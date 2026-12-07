@@ -1,6 +1,5 @@
 import { validateProject, type Project } from '../../document/src';
 import { captureLiveMotionTimeline, type LiveMotionSource } from './live-motion';
-import { prepareRememberedChildrenCapture } from './motion-capture';
 import { selectionTrajectoryStamp } from './selection-trajectory';
 import { compileMovieClockPlan } from './movie-clock-plan';
 import { validateLiveGraphicData } from '../../document/src/live-motion';
@@ -34,7 +33,7 @@ function read(reader: () => LiveMotionSource): LiveMotionSource {
     reading.delete(reader);
   }
 }
-type Options = { signal?: AbortSignal; validate?: () => void; rememberedChildren?: boolean };
+type Options = { signal?: AbortSignal; validate?: () => void };
 /** One frame-local detached render project, not authoring ownership or a bake.
  * All original root keys remain exact except the requested live interior pose.
  * Consumers replay ordinary movie/button clocks; this adapter owns none. */
@@ -51,15 +50,14 @@ export async function prepareLiveMotionFrameCapture(
     typeof options !== 'object' ||
     Array.isArray(options) ||
     Reflect.ownKeys(options).some(
-      (k) => !['signal', 'validate', 'rememberedChildren'].includes(k as string),
+      (k) => !['signal', 'validate'].includes(k as string),
     )
   )
     throw Error('Invalid live presentation options.');
-  const { signal, validate, rememberedChildren = false } = options;
+  const { signal, validate } = options;
   if (
     (signal !== undefined && !(signal instanceof AbortSignal)) ||
-    (validate !== undefined && typeof validate !== 'function') ||
-    typeof rememberedChildren !== 'boolean'
+    (validate !== undefined && typeof validate !== 'function')
   )
     throw Error('Invalid live presentation ownership.');
   function active() {
@@ -113,15 +111,7 @@ export async function prepareLiveMotionFrameCapture(
     }
     validateProject(draft);
     active();
-    const rootStamp = selectionTrajectoryStamp({ ...draft, symbols: undefined });
-    const prepared = rememberedChildren
-      ? await prepareRememberedChildrenCapture(draft, { signal, validate: active })
-      : draft;
-    active();
-    validateProject(prepared);
-    active();
-    if (selectionTrajectoryStamp({ ...prepared, symbols: undefined }) !== rootStamp)
-      throw Error('Live presentation root ownership changed during child preparation.');
+    const prepared = draft;
     const outputStamp = selectionTrajectoryStamp(prepared),
       output = structuredClone(prepared);
     validateProject(output);

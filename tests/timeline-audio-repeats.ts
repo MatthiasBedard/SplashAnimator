@@ -7,7 +7,6 @@ export function repeatWaveformFixture() {
   const project = newProject();
   project.duration = 84;
   project.fps = 29.97;
-  project.schemaVersion = 70;
   const bytes = pcm16WavFixture([Array.from({ length: 5600 }, (_, i) => i === 800 ? 16384 : -8192)], 48000);
   project.assets = [{ id: 'tone', path: 'assets/audio/tone.wav',
     audio: { name: 'Tone', format: 'pcm16-wav', frames: 5600, channels: 1, sampleRate: 48000 } }];
@@ -18,7 +17,6 @@ export function repeatWaveformFixture() {
 
 export function denseEnvelopeWaveformFixture() {
   const project = newProject();
-  project.schemaVersion = 67;
   const bytes = pcm16WavFixture([Array(8100).fill(16384)], 96000);
   project.assets = [{ id: 'tone', path: 'assets/audio/tone.wav',
     audio: { name: '96 kHz tone', format: 'pcm16-wav', frames: 8100, channels: 1, sampleRate: 96000 } }];

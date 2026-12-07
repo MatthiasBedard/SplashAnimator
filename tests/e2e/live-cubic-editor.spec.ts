@@ -2,7 +2,6 @@ import { expect, test, type Page } from '@playwright/test';
 import { liveSplitFixture } from '../live-motion-split-fixture';
 import { newLayer, type Project } from '../../packages/document/src';
 import { prepareMaskLayer } from '../../packages/document/src/mask-authoring';
-import { livePresentationFixture } from '../live-motion-presentation-fixture';
 
 async function setup(page: Page, advanced = false, custom?: Project, at = 4) {
   const p =
@@ -450,25 +449,6 @@ for (const mode of ['loss', 'cancel', 'target', 'policy', 'frame', 'close'] as c
     if (mode === 'target') await expect(page.getByLabel('Live curve document X')).toHaveValue('37');
     expect(f.errors).toEqual([]);
   });
-
-test('prepared remembered child pixels coexist with changed live root without altering library or origins', async ({
-  page,
-}) => {
-  const p = livePresentationFixture('graphic');
-  p.layers[0].liveMotionSpans![0].path = { startX: 0, startY: 20, endX: 0, endY: 20 };
-  const f = await setup(page, false, p, 2);
-  await page.getByLabel('Live curve remembered children').check();
-  await numeric(page, 20, 30);
-  await page.getByRole('button', { name: 'Preview live curve control', exact: true }).click();
-  await expect(page.getByLabel('Live curve status')).toContainText('Unapplied');
-  // Exposure begins at1. Current authored child endpoint is120, so its
-  // regenerated frame1 is30, rather than stored20 or root-relative frame2=60.
-  await expect.poll(() => pixel(page, p, 25, 45)).toEqual([255, 255, 255, 255]);
-  await expect.poll(() => pixel(page, p, 35, 45)).toEqual([0, 0, 255, 255]);
-  await expect.poll(() => pixel(page, p, 55, 25)).toEqual([255, 0, 0, 255]);
-  expect(await f.read()).toEqual(p);
-  expect(f.errors).toEqual([]);
-});
 
 for (const phase of ['initial', 'release'] as const)
   test(`actual ${phase} restored gesture policy rejects captured curve work and permits fresh retry`, async ({
@@ -1326,39 +1306,6 @@ test('direct root release author preference alone cannot capture and numeric Com
   const want = structuredClone(f.p);
   Object.assign(want.layers[0].liveMotionSpans![0].path!, { startX: 20, startY: 50 });
   expect(await f.read()).toEqual(want);
-  expect(f.errors).toEqual([]);
-});
-
-test('direct root release prepares remembered children without changing the library', async ({
-  page,
-}) => {
-  const p = livePresentationFixture('graphic');
-  p.layers[0].liveMotionSpans![0].path = { startX: 0, startY: 20, endX: 0, endY: 20 };
-  const f = await setup(page, false, p, 2);
-  await page.getByLabel('Live curve remembered children').check();
-  await enableRootRelease(page);
-  const a = await point(page, p, 0, 20),
-    b = await point(page, p, 20, 30);
-  await page.mouse.move(a.x, a.y);
-  await page.mouse.down();
-  await page.mouse.move(b.x, b.y, { steps: 3 });
-  await expect(page.getByLabel('Live curve status')).toContainText('Unapplied');
-  await expect.poll(() => pixel(page, p, 35, 45)).toEqual([0, 0, 255, 255]);
-  await expect.poll(() => pixel(page, p, 25, 45)).toEqual([255, 255, 255, 255]);
-  await expect.poll(() => pixel(page, p, 55, 25)).toEqual([255, 0, 0, 255]);
-  expect(await f.read()).toEqual(p);
-  await page.mouse.up();
-  await expect(f.panel).toBeHidden();
-  const expected = structuredClone(p);
-  Object.assign(expected.layers[0].liveMotionSpans![0].path!, { startX: 20, startY: 30 });
-  expect(await f.read()).toEqual(expected);
-  await expect(page.getByLabel('Shape X', { exact: true })).toHaveValue('0');
-  expect(await f.canvas.evaluate((c) => (c as HTMLCanvasElement).hasPointerCapture(1))).toBe(false);
-  await f.canvas.focus();
-  await page.keyboard.press('Control+z');
-  await expect.poll(f.read).toEqual(p);
-  await page.keyboard.press('Control+Shift+z');
-  await expect.poll(f.read).toEqual(expected);
   expect(f.errors).toEqual([]);
 });
 

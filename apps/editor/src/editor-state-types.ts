@@ -2,7 +2,6 @@ import type {SymbolStagePath} from './symbol-stage-ownership';
 import type {PaintRegion} from '../../../packages/geometry/src/paint-region';
 import type {TransformFrame,TransformHit} from './selection-transform';
 import type {AudioClip,Point,Project,Vector} from '../../../packages/document/src';
-import type {SampledMotionOwner} from '../../../packages/animation/src/motion-owner';
 import type {SymbolEditContext} from '../../../packages/geometry/src/symbol-context';
 import type {Bounds} from '../../../packages/geometry/src';
 import type {SelectionMode} from '../../../packages/geometry/src/lasso';
@@ -34,8 +33,6 @@ export type EditorHierarchyDrag = {
   };
 
 export type EditorScriptProgramSnapshot = {config:ScriptTimelineConfig;sources:{frame:number;source:string}[]};
-
-export type EditorRememberedPreview = {promote?:(owner:SampledMotionOwner,offset?:{x:number;y:number})=>void;timeline:boolean;snapshot:Project;ids:string[];start:number;end:number;validate:()=>void};
 
 export type EditorContextMenu<Action> = {
     x: number;

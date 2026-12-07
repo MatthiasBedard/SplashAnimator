@@ -1,10 +1,6 @@
-import {
-  type BasicMotionSpan,
-  type Layer,
-  type LiveMotionSpan,
-} from '../../../packages/document/src';
+import { type Layer, type LiveMotionSpan } from '../../../packages/document/src';
 
-export function tweenCellKind(span: BasicMotionSpan | LiveMotionSpan) {
+export function tweenCellKind(span: LiveMotionSpan) {
   return span.options?.nodes || span.options?.primitives ? 'shape' : 'motion';
 }
 
@@ -21,18 +17,9 @@ export function timelineTweenCell(
   heldFrame = timelineHeldKey(layer, frame).frame,
 ) {
   const live = layer.liveMotionSpans ?? [];
-  const baked = layer.motionSpans ?? [];
-  const interior = (span: BasicMotionSpan | LiveMotionSpan) =>
-    span.start <= frame && frame < span.end;
-  const endpoint = (span: BasicMotionSpan | LiveMotionSpan) => span.end === heldFrame;
-  const activeLive = live.find(interior);
-  if (activeLive) return { live: activeLive, span: activeLive };
-  const activeBaked = baked.find(interior);
-  if (activeBaked) return { span: activeBaked };
-  const endedLive = live.find(endpoint);
-  if (endedLive) return { live: endedLive, span: endedLive };
-  const endedBaked = baked.find(endpoint);
-  if (endedBaked) return { span: endedBaked };
+  const span = live.find(span => span.start <= frame && frame < span.end) ??
+    live.find(span => span.end === heldFrame);
+  return span && { live: span, span };
 }
 
 export function timelineHeldKey(layer: Layer, frame: number) {

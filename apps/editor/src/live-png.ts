@@ -6,7 +6,7 @@ import { captureDimensions } from '../../../packages/export-web/src';
 import { captureMoviePoseClock } from '../../../packages/animation/src/movie-pose-clock';
 
 /** One detached root pose for the existing script-free, integer-replayed PNG
- * renderer. It does not evaluate remembered children or borrow preview clocks. */
+ * renderer. It does not borrow preview clocks. */
 export async function prepareLivePNGFrame(
   project: Project,
   frame: number,

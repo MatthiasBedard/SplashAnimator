@@ -294,7 +294,6 @@ test('layer folders and guide layers work inside a symbol as on the scene', asyn
   await page.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
   await expect.poll(async () => (await f.read()).symbols![0].timeline?.folders?.map(folder => folder.name)).toEqual(['Parts']);
   const saved = await f.read();
-  expect(saved.schemaVersion).toBe(81);
   expect(saved.symbols![0].timeline!.layers!.filter(layer => layer.guideLayer)).toHaveLength(1);
   // Reopening keeps both.
   await f.openSymbol();

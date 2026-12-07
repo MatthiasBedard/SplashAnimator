@@ -1,7 +1,7 @@
 import type { createCanvasPan } from './canvas-pan';
 
 type Surface = Pick<HTMLCanvasElement, 'setPointerCapture' | 'hasPointerCapture' | 'releasePointerCapture'>;
-type Route = 'authored' | 'live-curve' | 'sampled';
+type Route = 'authored' | 'live-curve';
 type Host = {
   surface: () => Surface;
   navigation: ReturnType<typeof createCanvasPan>;
@@ -21,12 +21,6 @@ type Host = {
     down: (event: PointerEvent) => void;
     move: (event: PointerEvent) => void;
     up: (event: PointerEvent) => void;
-    cancel: () => void;
-  };
-  sampled: {
-    pointer: () => number | undefined;
-    down: (event: PointerEvent) => void;
-    move: (event: PointerEvent, finish: boolean) => void;
     cancel: () => void;
   };
   authored: {
@@ -84,8 +78,7 @@ export function createStagePointer(host: Host) {
     if (route === 'live-curve') {
       event.preventDefault();
       host.live.down(event);
-    } else if (route === 'sampled') host.sampled.down(event);
-    else host.authored.down(event, temporarySelect);
+    } else host.authored.down(event, temporarySelect);
   }
 
   function move(event: PointerEvent, flushNode = false) {
@@ -97,7 +90,6 @@ export function createStagePointer(host: Host) {
     if (host.navigation.move(event) || host.temporaryHand()) return;
     const route = host.route();
     if (route === 'live-curve') host.live.move(event);
-    else if (route === 'sampled') host.sampled.move(event, false);
     else host.authored.move(event, flushNode);
   }
 
@@ -110,7 +102,6 @@ export function createStagePointer(host: Host) {
     if (host.navigation.finish(event)) return;
     const route = host.route();
     if (route === 'live-curve') host.live.up(event);
-    else if (route === 'sampled') host.sampled.move(event, true);
     else if (authored?.pointer === event.pointerId) host.authored.up(event);
   }
 
@@ -127,7 +118,6 @@ export function createStagePointer(host: Host) {
     if (host.text.pointer() === event.pointerId) cancelText();
     host.navigation.end(event.pointerId);
     if (!lost && host.route() === 'live-curve') host.live.cancel();
-    if (host.sampled.pointer() === event.pointerId) host.sampled.cancel();
     if (owner?.pointer !== event.pointerId || authored !== owner) return;
     if (!lost || host.authored.hasGesture()) host.authored.cancel();
     else release();

@@ -24,7 +24,6 @@
   import type { Point, Project } from '../../../packages/document/src';
   import type { LiveCubicControlOwner } from '../../../packages/animation/src/live-cubic-controls';
   import { selectionTrajectoryStamp } from '../../../packages/animation/src/selection-trajectory';
-  import { prepareLiveMotionFrameCapture } from '../../../packages/animation/src/live-motion-presentation';
   import type {
     LiveCubicDraft,
     LiveCubicDragState,
@@ -82,7 +81,6 @@
     y = $state(NaN),
     enabled = $state(false),
     authoring = $state(false),
-    children = $state(false),
     dragging = $state(false);
   let message = $state('Preparing original curve handles…'),
     draft = $state.raw<LiveCubicDraft | null>(null);
@@ -131,29 +129,19 @@
   async function renderPreview(value: LiveCubicDraft) {
     clearPaint();
     const job = new AbortController(),
-      owned = serial,
-      rememberedChildren = children;
+      owned = serial;
     renderJob = job;
     const current = () => {
       job.signal.throwIfAborted();
       original.validate();
       value.validate();
-      if (!alive || owned !== serial || draft !== value || rememberedChildren !== children)
+      if (!alive || owned !== serial || draft !== value)
         throw Error(`${L} render changed.`);
     };
     let next: ReturnType<typeof createLiveStagePainter> | undefined;
     try {
       current();
-      const project = rememberedChildren
-        ? await prepareLiveMotionFrameCapture(
-            () => {
-              current();
-              return { project: value.project, revision: 0 };
-            },
-            original.at,
-            { signal: job.signal, validate: current, rememberedChildren: true },
-          )
-        : value.project;
+      const project = value.project;
       current();
       next = createLiveStagePainter(project, current);
       preparing = next;
@@ -499,18 +487,6 @@
       value={y}
       oninput={(e) => editTarget(x, e.currentTarget.valueAsNumber)}
     /></label
-  >
-  <label
-    ><input
-      aria-label="{L} remembered children"
-      type="checkbox"
-      checked={children}
-      onchange={(e) => {
-        children = e.currentTarget.checked;
-        inputs.revision++;
-        clear();
-      }}
-    />Evaluate remembered child timelines</label
   >
   <button disabled={!selectedOwner || dragging} onclick={numericPreview}
     >Preview {k.noun} control</button

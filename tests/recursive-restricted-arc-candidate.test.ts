@@ -2,12 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { recursiveRestrictedArcProject } from './recursive-restricted-arc-fixture';
 import { motionProgress } from '../packages/animation/src/motion-frames';
 import { restrictedArcProject } from './restricted-arc-project-fixture';
-import {
-  MAX_SYMBOL_ARTWORK,
-  migrateProject,
-  validateProject,
-  type Project,
-} from '../packages/document/src';
+import { MAX_SYMBOL_ARTWORK, validateProject, type Project } from '../packages/document/src';
 import {
   captureLiveGroupMotionAuthoringFrame as capture,
   prepareRestrictedArcLiveGroupMotionSpans as initial,
@@ -175,7 +170,7 @@ for (const basis of ['plain', 'affine', 'reflected'])
           }
         }
       }
-      equivalent(original, migrateProject(JSON.parse(JSON.stringify(q))));
+      equivalent(original, validateProject(JSON.parse(JSON.stringify(q))));
     });
 
 it('can split both reopened halves without changing the original absolute clock windows', () => {
@@ -183,7 +178,7 @@ it('can split both reopened halves without changing the original absolute clock 
   const first = operation(p, 2);
   const q = recursive(first.requests);
   first.scope.dispose();
-  const reopened = migrateProject(JSON.parse(JSON.stringify(q))),
+  const reopened = validateProject(JSON.parse(JSON.stringify(q))),
     second = operation(reopened, 6, 'fourth');
   const out = recursive(second.requests);
   second.scope.dispose();
@@ -217,7 +212,7 @@ for (const frame of [2, 6])
     const b = operation(halves, 4, 'quarter');
     const quarters = recursive(b.requests);
     b.scope.dispose();
-    const reopened = migrateProject(JSON.parse(JSON.stringify(quarters))),
+    const reopened = validateProject(JSON.parse(JSON.stringify(quarters))),
       c = operation(reopened, frame, 'eighth');
     if (frame === 2) {
       const before = structuredClone(reopened);
@@ -489,7 +484,7 @@ it('returns detached output, preserves current source and permits reopening for 
   a.layers[0].keys[1].shapes[0].points.push({ x: 10, y: 20 });
   expect(p).toEqual(before);
   expect(a).not.toEqual(b);
-  const reopened = migrateProject(JSON.parse(JSON.stringify(b))),
+  const reopened = validateProject(JSON.parse(JSON.stringify(b))),
     next = operation(reopened, 6, 'last');
   const out = recursive(next.requests);
   next.scope.dispose();

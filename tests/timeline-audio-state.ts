@@ -32,7 +32,6 @@ export function unavailableLayerAudioFixture() {
  project.duration = 24;
  project.layers[0].name = 'Unavailable audio';
  project.layers.push(newLayer('Healthy audio'));
- project.schemaVersion = 63;
  const sources = [
   { id: 'missing', path: 'assets/audio/missing.wav', name: 'Second tone', bytes: pcm16WavFixture([Array(4000).fill(-4096)]) },
   { id: 'healthy', path: 'assets/audio/healthy.wav', name: 'First tone', bytes: pcm16WavFixture([Array(4000).fill(8192)]) },
@@ -187,7 +186,7 @@ export async function toggleTimelineClipMix(page: Page, project: Project,
 }
 
 export function timelineAudioStateFixture(){
- const project=newProject();project.duration=24;project.fps=24;project.schemaVersion=71;
+ const project=newProject();project.duration=24;project.fps=24;
  const bytes=pcm16WavFixture([Array(4000).fill(16384)]);
  project.assets=[{id:'tone',path:'assets/audio/tone.wav',audio:{name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:1,frames:4000}}];
  project.audioClips=[{id:'enabled',assetId:'tone',layerId:project.layers[0].id,startFrame:0,offsetSamples:0,gain:1},
@@ -443,7 +442,6 @@ export function stereoTimelineWaveformFixture() {
  const project = newProject();
  project.fps = 100;
  project.duration = 180;
- project.schemaVersion = 63;
  const path = 'assets/audio/stereo.wav';
  project.assets = [{ id: 'stereo', path, audio: { name: 'Stereo tone', format: 'pcm16-wav', sampleRate: 48000, channels: 2, frames: 1440 } }];
  project.audioClips = [{ id: 'stereo-clip', assetId: 'stereo', layerId: project.layers[0].id,

@@ -21,7 +21,6 @@ export function movieButtonSoundFixture(name?: string) {
   const symbol = project.symbols![0];
   symbol.buttonSounds = { up: 'beep', over: 'beep', down: 'beep' };
   project.layers[0].keys[0].shapes = [symbolInstance(symbol, 100, 100)];
-  project.schemaVersion = 76;
   return fixture;
 }
 

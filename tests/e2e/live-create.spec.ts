@@ -3,7 +3,6 @@ import { liveSplitFixture } from '../live-motion-split-fixture';
 import { livePresentationFixture } from '../live-motion-presentation-fixture';
 import type { Project, MotionSpanOptions } from '../../packages/document/src';
 import { readFile } from 'node:fs/promises';
-import { createBasicMotionSpan } from '../../packages/animation/src/motion-spans';
 import { holdGeometry, pendingGeometry, releaseGeometry } from './held-worker';
 
 async function setup(page: Page, mode = 'plain') {
@@ -77,22 +76,8 @@ async function setup(page: Page, mode = 'plain') {
   if (mode === 'group')
     for (const key of p.layers[0].keys.slice(0, 2)) key.shapes[0].groups = ['group'];
   if (mode === 'blank') p.layers[0].keys[1].shapes = [];
-  if (mode === 'baked') createBasicMotionSpan(p, [p.layers[0].id], 0, 8, 'linear');
   if (mode === 'overlap')
     p.layers[0].liveMotionSpans = [{ id: 'existing', start: 0, end: 8, ease: 'linear' }];
-  if (mode === 'opacity')
-    p.opacityBindings = [
-      {
-        layerId: 'track',
-        shapeId: 'art',
-        start: 0,
-        end: 8,
-        keys: [
-          { frame: 0, opacity: 1 },
-          { frame: 8, opacity: 0.5 },
-        ],
-      },
-    ];
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript((p) => {
@@ -755,9 +740,7 @@ for (const mode of [
   'hidden',
   'blank',
   'group',
-  'baked',
   'overlap',
-  'opacity',
   'interior',
   'fraction',
   'missing',
@@ -844,7 +827,6 @@ for (const hook of ['clone', 'serialize'])
     'source',
     'editorFrame',
     'tool',
-    'mode',
     'close',
   ])
     test(`live creation ${hook} rejects actual late ${action} and keeps independent history`, async ({
@@ -853,14 +835,6 @@ for (const hook of ['clone', 'serialize'])
       const f = await setup(page);
       if (action === 'options')
         await f.d.getByText('Interpolation options', { exact: true }).click();
-      if (action === 'mode') {
-        await page
-          .getByRole('button', { name: 'Control', exact: true })
-          .evaluate((el) => (el as HTMLButtonElement).click());
-        await expect(
-          page.getByRole('button', { name: 'Show sampled motion on stage', exact: true }),
-        ).toBeAttached();
-      }
       await page.evaluate(
         ({ hook, action }) => {
           const w = window as unknown as { liveCreateHookHit: boolean };
@@ -907,16 +881,6 @@ for (const hook of ['clone', 'serialize'])
             if (action === 'tool')
               for (const label of ['Brush', 'Selection'])
                 (document.querySelector(`[aria-label="${label}"]`) as HTMLButtonElement).click();
-            if (action === 'mode')
-              for (let i = 0; i < 2; i++) {
-                const e = [...document.querySelectorAll('button')].find(
-                  (e) =>
-                    e.textContent === 'Show sampled motion on stage' ||
-                    e.textContent === 'Return to authored stage',
-                );
-                if (!e) throw Error('Missing actual sampled mode control');
-                e.click();
-              }
             if (action === 'close')
               (document.querySelector('[aria-label="Close dialog"]') as HTMLButtonElement).click();
           };

@@ -1,6 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
 import { newProject, type Vector } from '../../packages/document/src';
-import { createBasicMotionSpan } from '../../packages/animation/src/motion-spans';
 async function prepare(page: Page) {
   const { build } = await import('vite');
   const bundle = await build({
@@ -33,10 +32,10 @@ async function prepare(page: Page) {
         );
   await page.goto('/');
 }
-function fixture(remembered = false) {
+function fixture() {
   const p = newProject();
   p.width = p.height = 32;
-  p.duration = remembered ? 3 : 4;
+  p.duration = 4;
   p.fps = 20;
   const art: Vector = {
     id: 'art',
@@ -51,50 +50,7 @@ function fixture(remembered = false) {
     strokeWidth: 0,
     points: [],
   };
-  if (remembered) {
-    const ink = { ...art, id: 'ink', width: 8, height: 8, fill: '#0000ff' };
-    p.layers[0].keys = [
-      { frame: 0, shapes: [ink] },
-      { frame: 2, shapes: [{ ...ink, x: 16 }] },
-    ];
-    createBasicMotionSpan(p, [p.layers[0].id], 0, 2, 'linear');
-    p.layers[0].keys[2].shapes[0].x = 32;
-    p.symbols = [
-      {
-        id: 'child',
-        name: 'Child',
-        width: 32,
-        height: 32,
-        shapes: structuredClone(p.layers[0].keys[0].shapes),
-        timeline: {
-          duration: 3,
-          keys: structuredClone(p.layers[0].keys.slice(1)),
-          motionSpans: structuredClone(p.layers[0].motionSpans),
-        },
-      },
-    ];
-    p.layers.push({
-      id: 'movies',
-      name: 'Movies',
-      visible: true,
-      locked: false,
-      keys: [
-        {
-          frame: 0,
-          shapes: [
-            {
-              ...art,
-              id: 'movie',
-              kind: 'symbol',
-              symbolId: 'child',
-              y: 16,
-              symbolPlayback: { mode: 'movie', firstFrame: 0 },
-            },
-          ],
-        },
-      ],
-    });
-  } else {
+  {
     p.symbols = [
       {
         id: 'child',
@@ -176,12 +132,12 @@ function fixture(remembered = false) {
   p.frameScripts = [{ frame: 0, source: 'throw Error("MP4 export scripts must stay inert");' }];
   return p;
 }
-for (const mode of ['full', 'selected', 'remembered'] as const)
+for (const mode of ['full', 'selected',] as const)
   test(`detached project MP4 ${mode} preserves integer nested clocks, button Up and source`, async ({
     page,
   }) => {
     await prepare(page);
-    const p = fixture(mode === 'remembered');
+    const p = fixture();
     let downloads = 0;
     page.on('download', () => downloads++);
     const result = await page.evaluate(
@@ -194,14 +150,9 @@ for (const mode of ['full', 'selected', 'remembered'] as const)
           recovery = localStorage.getItem('splash-recovery-v1'),
           progress: number[] = [],
           range =
-            mode === 'selected'
-              ? { start: 1, end: 2 }
-              : mode === 'remembered'
-                ? { start: 1, end: 1 }
-                : undefined;
+            mode === 'selected' ? { start: 1, end: 2 } : undefined;
         const result = await exportProjectMp4(project, new AbortController().signal, {
           range,
-          remembered: mode === 'remembered',
           keyFrameInterval: 2,
           progress: (done) => {
             progress.push(done);
@@ -285,7 +236,6 @@ for (const mode of ['full', 'selected', 'remembered'] as const)
           start: result.start,
           end: result.end,
           count: result.frameCount,
-          remembered: result.remembered,
           source: JSON.stringify(project) === before,
           recovery: localStorage.getItem('splash-recovery-v1') === recovery,
           hosts: document.querySelectorAll('iframe[title="Detached frame replay"]').length,
@@ -298,24 +248,18 @@ for (const mode of ['full', 'selected', 'remembered'] as const)
     expect(result.hosts).toBe(0);
     expect(downloads).toBe(0);
     expect([result.start, result.end]).toEqual(
-      mode === 'selected' ? [1, 2] : mode === 'remembered' ? [1, 1] : [0, 3],
+      mode === 'selected' ? [1, 2] : [0, 3],
     );
     expect(result.progress).toEqual(
-      mode === 'selected' ? [1, 2] : mode === 'remembered' ? [1] : [1, 2, 3, 4],
+      mode === 'selected' ? [1, 2] : [1, 2, 3, 4],
     );
     expect(result.duration).toBeCloseTo(result.count / 20, 5);
-    expect(result.remembered).toBe(mode === 'remembered');
     for (const color of result.buttons) {
       expect(color[0]).toBeGreaterThan(220);
       expect(color[1]).toBeGreaterThan(220);
       expect(color[2]).toBeLessThan(30);
     }
-    if (mode === 'remembered') {
-      for (const colors of [result.root, result.child]) expect(colors[0][2]).toBeGreaterThan(220);
-      expect(result.old[0][0]).toBeGreaterThan(230);
-      expect(result.old[0][1]).toBeGreaterThan(230);
-    } else
-      for (const [i, c] of mode === 'selected'
+    for (const [i, c] of mode === 'selected'
         ? [
             [0, 1],
             [1, 2],
@@ -443,7 +387,7 @@ for (const gate of ['bitmap', 'font'] as const)
       const project = {
         id: 'ready',
         name: 'Ready',
-        schemaVersion: 59,
+        schemaVersion: 82,
         width: 32,
         height: 32,
         fps: 20,

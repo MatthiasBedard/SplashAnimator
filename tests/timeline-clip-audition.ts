@@ -5,7 +5,7 @@ import { pcm16WavFixture } from './wav-fixture';
 
 export function timelineClipAuditionFixture(fromKeyframe = false) {
   const project = newProject();
-  Object.assign(project, { duration: 24, fps: 24, schemaVersion: 71, audioMasterGain: .5 });
+  Object.assign(project, { duration: 24, fps: 24, schemaVersion: 82, audioMasterGain: .5 });
   if (fromKeyframe) {
     project.layers[0].locked = true;
     project.layers[0].keys.push({ frame: 3, shapes: [] });
@@ -29,7 +29,6 @@ export function timelineClipAuditionFixture(fromKeyframe = false) {
 
 export function highRateClipAuditionFixture() {
   const project = newProject();
-  project.schemaVersion = 63;
   const source = [0, 16384, 0];
   const bytes = pcm16WavFixture([source], 96000);
   project.assets = [{ id: 'impulse', path: 'assets/audio/impulse.wav', audio: {

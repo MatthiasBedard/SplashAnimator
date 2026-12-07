@@ -1,6 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
 import { type Project } from '../../packages/document/src';
-import { livePresentationFixture } from '../live-motion-presentation-fixture';
 import { liveRotationFixture } from '../live-motion-rotation-fixture';
 
 function fixture(basis = 'plain', mode = 'rigid') {
@@ -309,70 +308,6 @@ test('newer numeric input during original group selection is never overwritten',
     page.getByLabel('Live group waypoint handle document X', { exact: true }),
   ).toHaveValue('30');
 });
-for (const coupling of ['independent', 'aligned'] as const)
-  test(`${coupling} group handle prepared children alter presentation without library writes`, async ({
-    page,
-  }) => {
-    const p = fixture(),
-      lib = livePresentationFixture('graphic');
-    p.symbols = lib.symbols;
-    const layer = { ...structuredClone(lib.layers[1]), id: 'children', liveMotionSpans: undefined };
-    for (const key of layer.keys)
-      for (const s of key.shapes) {
-        s.x += 350;
-        s.y += 160;
-      }
-    p.layers.push(layer);
-    const f = await setup(page, p, 4);
-    await page
-      .getByLabel('Live group waypoint handle coupling', { exact: true })
-      .selectOption(coupling);
-    const pixel = (x: number, y: number) =>
-      f.canvas.evaluate(
-        (node, { x, y, p }) => {
-          const c = node as HTMLCanvasElement,
-            d = devicePixelRatio;
-          return Array.from(
-            c
-              .getContext('2d')!
-              .getImageData(
-                Math.round((c.width / d / 2 + x - p.width / 2) * d),
-                Math.round((c.height / d / 2 + y - p.height / 2) * d),
-                1,
-                1,
-              ).data,
-          );
-        },
-        { x, y, p },
-      );
-    await expect.poll(() => pixel(415, 205)).toEqual([0, 0, 255, 255]);
-    await page
-      .getByLabel('Live group waypoint handle remembered children', { exact: true })
-      .check();
-    await page.getByLabel('Live group waypoint handle document X', { exact: true }).fill('48');
-    await page
-      .getByRole('button', { name: 'Preview live group waypoint handle', exact: true })
-      .click();
-    await expect(
-      page.getByLabel('Live group waypoint handle status', { exact: true }),
-    ).toContainText('Unapplied');
-    await expect.poll(() => pixel(445, 205)).toEqual([0, 0, 255, 255]);
-    expect(await f.read()).toEqual(p);
-    await page
-      .getByRole('button', { name: 'Commit live group waypoint handle', exact: true })
-      .click();
-    const expected = structuredClone(p);
-    expected.layers[0].liveMotionSpans![0].path!.waypointTangents![1].x = 28;
-    if (coupling === 'aligned') {
-      const got = (await f.read()).layers[0].liveMotionSpans![0].path!.waypointIncoming![0];
-      const factor = Math.hypot(20, 10) / Math.hypot(28, 5);
-      expect(got.x).toBeCloseTo(-28 * factor, 12);
-      expect(got.y).toBeCloseTo(-5 * factor, 12);
-      Object.assign(expected.layers[0].liveMotionSpans![0].path!.waypointIncoming![0], got);
-    }
-    await expect.poll(f.read).toEqual(expected);
-    expect((await f.read()).symbols).toEqual(p.symbols);
-  });
 
 for (const phase of ['source', 'candidate'] as const)
   test(`a real discard during private ${phase} preview capture cannot resurrect a group proposal`, async ({

@@ -1,4 +1,3 @@
-import { livePresentationFixture } from '../live-motion-presentation-fixture';
 import { test, expect, type Page } from '@playwright/test';
 import { liveMovieFixture as originalMovieFixture, createLiveMovies } from '../live-movies-fixture';
 import {
@@ -600,54 +599,6 @@ test('pending Brush keeps movie insertion unavailable and paint history separate
   await f.undo();
   expect(await f.read()).toEqual(f.p);
 });
-
-test('remembered-child movie preview preserves original origins and script-free library/history', async ({
-  page,
-}) => {
-  const ref = livePresentationFixture('movie'),
-    { p, span } = liveMovieFixture();
-  p.width = 320;
-  p.height = 240;
-  p.fps = 1;
-  p.layers[0].name = 'Main';
-  p.symbols = ref.symbols;
-  p.frameScripts = ref.frameScripts;
-  for (const key of p.layers[0].keys)
-    for (const shape of key.shapes) {
-      shape.symbolId = 'child';
-      shape.width = 160;
-      shape.height = 20;
-      shape.x = key.frame === 2 ? 20 : 100;
-      shape.y = 40;
-      shape.rotation = 0;
-    }
-  const source = createLiveMovies(p, span),
-    f = await setup(page, 'loop', 'plain', '', source);
-  await f.open();
-  await page.getByLabel('Live movie split frame').fill('5');
-  await page.getByRole('button', { name: 'Preview preserved live movie key', exact: true }).click();
-  await expect(
-    page.getByRole('img', { name: 'Preserved live movie split preview', exact: true }),
-  ).toBeVisible();
-  await expect.poll(() => previewPixel(page, 105, 45)).toEqual([0, 0, 255, 255]);
-  await page.getByLabel('Movie split remembered children').check();
-  await page.getByRole('button', { name: 'Preview preserved live movie key', exact: true }).click();
-  await expect(
-    page.getByRole('img', { name: 'Preserved live movie split preview', exact: true }),
-  ).toBeVisible();
-  await expect.poll(() => previewPixel(page, 135, 45)).toEqual([0, 0, 255, 255]);
-  await expect.poll(() => previewPixel(page, 105, 45)).toEqual([255, 255, 255, 255]);
-  expect(await f.read()).toEqual(source);
-  await f.insert();
-  const out = await f.read();
-  expect(out).toEqual(expected(source, out, ['track'], 4));
-  expect(out.symbols).toEqual(source.symbols);
-  expect(out.frameScripts).toEqual(source.frameScripts);
-  await expect.poll(() => stagePixel(page, source, 65, 45)).toEqual([0, 0, 255, 255]);
-  await f.undo();
-  expect(await f.read()).toEqual(source);
-  expect(f.errors).toEqual([]);
-});
 test('reopened movie insertion supports a further preserved split', async ({ page }) => {
   const f = await setup(page);
   await f.open();
@@ -718,65 +669,6 @@ test('cloned movie track accessor rejects with zero reads and permits a fresh In
   await f.undo();
   expect(await f.read()).toEqual(f.p);
 });
-for (const hook of ['clone', 'serialize'])
-  test(`movie ${hook} restored sampled mode cannot publish`, async ({ page }) => {
-    const f = await setup(page);
-    await f.open();
-    await page
-      .getByRole('button', { name: 'Control', exact: true })
-      .evaluate((e: HTMLButtonElement) => e.click());
-    await expect(
-      page.getByRole('button', { name: 'Show sampled motion on stage', exact: true }),
-    ).toBeAttached();
-    await page.evaluate((hook) => {
-      const state = { hit: false, changes: 0 };
-      Object.assign(window, { movieModeHook: state });
-      const fire = (value: unknown) => {
-        if (state.hit || (value as Project)?.layers?.[0]?.liveMotionSpans?.length !== 2) return;
-        state.hit = true;
-        for (let i = 0; i < 2; i++) {
-          const e = Array.from(document.querySelectorAll('button')).find(
-            (e) =>
-              e.textContent === 'Show sampled motion on stage' ||
-              e.textContent === 'Return to authored stage',
-          );
-          if (!e) throw Error('Missing sampled mode control');
-          e.click();
-          state.changes++;
-        }
-      };
-      if (hook === 'clone') {
-        const clone = structuredClone;
-        window.structuredClone = <T>(v: T) => {
-          const out = clone(v);
-          fire(v);
-          return out;
-        };
-      } else {
-        const stringify = JSON.stringify;
-        JSON.stringify = ((...args: Parameters<typeof stringify>) => {
-          const out = stringify(...args);
-          fire(args[0]);
-          return out;
-        }) as typeof stringify;
-      }
-    }, hook);
-    await page
-      .getByRole('button', { name: 'Insert preserved live movie key', exact: true })
-      .click();
-    expect(
-      await page.evaluate(
-        () =>
-          (window as unknown as { movieModeHook: { hit: boolean; changes: number } }).movieModeHook,
-      ),
-    ).toEqual({ hit: true, changes: 2 });
-    expect(await f.read()).toEqual(f.p);
-    if (await page.getByRole('dialog').count()) await page.keyboard.press('Escape');
-    await f.open();
-    await f.insert();
-    await f.undo();
-    expect(await f.read()).toEqual(f.p);
-  });
 
 test('actual original selection changes reject a complete movie candidate without writing history', async ({
   page,

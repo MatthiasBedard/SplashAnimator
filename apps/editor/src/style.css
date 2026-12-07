@@ -526,16 +526,6 @@ kbd {
   font-size: 10px;
   color: #9399a9;
 }
-.sampled-stage-controls {
-  height: auto;
-  min-height: 38px;
-  flex-wrap: wrap;
-  flex-shrink: 0;
-  padding-block: 6px;
-}
-.sampled-stage-controls small {
-  flex-basis: 100%;
-}
 .panel-heading strong {
   font-size: 10px;
   letter-spacing: 1px;
@@ -1079,8 +1069,7 @@ kbd {
 .audio-preview-dialog,
 .audio-import-dialog,
 .mask-preview-dialog,
-.live-preview-dialog,
-.remembered-preview-dialog {
+.live-preview-dialog {
   box-sizing: border-box;
   max-height: calc(100dvh - 32px);
 }
@@ -1094,8 +1083,7 @@ dialog.script-preview-dialog,
 .audio-preview-dialog,
 .audio-import-dialog,
 .mask-preview-dialog,
-.live-preview-dialog,
-.remembered-preview-dialog {
+.live-preview-dialog {
   position: fixed;
   inset: 0;
   margin: auto;
@@ -1112,8 +1100,7 @@ dialog.script-preview-dialog::backdrop,
 .audio-preview-dialog::backdrop,
 .audio-import-dialog::backdrop,
 .mask-preview-dialog::backdrop,
-.live-preview-dialog::backdrop,
-.remembered-preview-dialog::backdrop {
+.live-preview-dialog::backdrop {
   background: #11151cbf;
   backdrop-filter: blur(4px);
 }

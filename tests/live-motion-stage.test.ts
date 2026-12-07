@@ -96,29 +96,6 @@ for (const mode of ['hidden', 'locked'] as const)
     expect(() => view.assertAuthored(f, 4, ['track'])).toThrow(/visible unlocked/);
     view.dispose();
   });
-it('applies independent root opacity channels without resetting held symbol origins or changing bindings', async () => {
-  const p = livePresentationFixture();
-  p.opacityBindings = [
-    {
-      layerId: 'graphic',
-      shapeId: 'instance',
-      start: 1,
-      end: 4,
-      keys: [
-        { frame: 1, opacity: 0.2 },
-        { frame: 4, opacity: 0.8 },
-      ],
-    },
-  ];
-  validateProject(p);
-  const view = capture(() => ({ project: p, revision: 0 })),
-    f = view.sample(2);
-  expect(f.project.layers[1].keys.map((k) => k.frame)).toEqual([0, 1]);
-  expect(f.project.layers[1].keys[1].shapes[0].opacity).toBeCloseTo(0.4);
-  expect(f.project.opacityBindings).toEqual(p.opacityBindings);
-  expect(f.project.symbols).toEqual(p.symbols);
-  view.dispose();
-});
 for (const kind of ['ellipse', 'bezier', 'polygon'] as const)
   for (const reflected of [false, true])
     it(`keeps ${reflected ? 'reflected' : 'affine'} ${kind} pose admission exact`, async () => {

@@ -2,7 +2,7 @@ import type { Project } from './index';
 
 const sceneFields = [
   'layers', 'duration', 'folders', 'layerMasks', 'guides', 'frameLabels', 'frameComments',
-  'frameScripts', 'audioClips', 'audioMasterGain', 'opacityBindings', 'multiFramePivot',
+  'frameScripts', 'audioClips', 'audioMasterGain', 'multiFramePivot',
 ] as const;
 
 export type SceneData = Pick<Project, (typeof sceneFields)[number]>;
@@ -40,8 +40,8 @@ export function* projectSceneData(project: Project): Iterable<SceneData> {
 export function validateSceneCatalog(project: Project): void {
   const descriptor = Object.getOwnPropertyDescriptor(project, 'scenes');
   if (!descriptor && !('scenes' in project)) return;
-  if (!descriptor || !descriptor.enumerable || !('value' in descriptor) || !Number.isInteger(project.schemaVersion) || project.schemaVersion < 61 || project.schemaVersion > 81)
-    throw Error('Scene catalogs require schema 61.');
+  if (!descriptor || !descriptor.enumerable || !('value' in descriptor))
+    throw Error('Invalid scene catalog.');
   const catalog = plainRecord(descriptor.value, ['activeId', 'entries']);
   if (typeof catalog.activeId !== 'string' || !Array.isArray(catalog.entries) || catalog.entries.length === 0)
     throw Error('Invalid scene catalog.');
@@ -118,5 +118,5 @@ export function changeProjectScenes(project: Project, command: SceneCommand): Pr
     next[incoming] = entry;
   }
 
-  return { ...result, schemaVersion: project.schemaVersion>=62?project.schemaVersion:61, scenes: { activeId: active, entries: next } };
+  return { ...result, scenes: { activeId: active, entries: next } };
 }

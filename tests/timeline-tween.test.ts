@@ -2,10 +2,6 @@ import { it, expect } from 'vitest';
 import { newProject, newLayer, type Vector } from '../packages/document/src';
 import { createMotionFrameSampler } from '../packages/animation/src/motion-frames';
 import {
-  createBasicMotionSpan,
-  motionInteriorBaseline,
-} from '../packages/animation/src/motion-spans';
-import {
   prepareTimelineTween,
   timelineTweenRange,
   tweenLayerLabel,
@@ -102,17 +98,6 @@ it('converts only one complete existing live range and preserves its identity/pa
   expect(converted.ease).toBe('in');
   expect(q.layers[0].keys).toEqual(p.layers[0].keys);
 });
-it('converts owned generated keys to sparse motion without discarding authored edits', () => {
-  const p = fixture();
-  createBasicMotionSpan(p, [p.layers[0].id], 0, 8, 'linear');
-  const before = structuredClone(p);
-  const q = prepareTimelineTween(p, p.layers[0].id, input('motion'));
-  expect(q.layers[0].motionSpans).toBeUndefined();
-  expect(q.layers[0].keys.map((k) => k.frame)).toEqual([0, 8, 10]);
-  expect(p).toEqual(before);
-  p.layers[0].keys.find((k) => k.frame === 4)!.shapes[0].x++;
-  expect(() => prepareTimelineTween(p, p.layers[0].id, input('shape'))).toThrow(/changed|recipe/);
-});
 for (const failure of [
   'locked',
   'hidden',
@@ -182,16 +167,4 @@ it('preserves unrelated layers and outline preferences', () => {
   expect(q.layers[1]).toEqual(other);
   expect(q.layers[0].outlineColor).toBe('#ff00ff');
   expect(q.layers[0].outline).toBe(true);
-});
-
-it('rejects a regenerated ownership baseline that conceals edited generated artwork', () => {
-  const p = fixture();
-  createBasicMotionSpan(p, [p.layers[0].id], 0, 8, 'linear');
-  p.layers[0].keys.find((k) => k.frame === 4)!.shapes[0].x += 20;
-  p.layers[0].motionSpans![0].baseline = motionInteriorBaseline(
-    p.layers[0].keys.filter((k) => k.frame > 0 && k.frame < 8),
-  );
-  const before = structuredClone(p);
-  expect(() => prepareTimelineTween(p, p.layers[0].id, input('motion'))).toThrow(/recipe/);
-  expect(p).toEqual(before);
 });

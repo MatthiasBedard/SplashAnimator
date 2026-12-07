@@ -66,23 +66,6 @@ export function validateRestrictedMotionArc(value: unknown): asserts value is Re
     throw Error('Restricted arc controls require an exact zero relative origin.');
 }
 
-/** Migration preflight uses descriptors so old schemas cannot lose a forward
- * field to a clone, accessor or legacy normalizer. No authored getter is read. */
-export function rejectUnversionedRestrictedArcs(value: unknown): void {
-  const pending = [value],
-    seen = new Set<object>();
-  while (pending.length) {
-    const row = pending.pop();
-    if (!row || typeof row !== 'object' || seen.has(row)) continue;
-    seen.add(row);
-    if ('restrictedArc' in row) throw Error('Restricted original arc timing requires schema 57.');
-    for (const key of Reflect.ownKeys(row)) {
-      const d = Object.getOwnPropertyDescriptor(row, key)!;
-      if ('value' in d) pending.push(d.value);
-    }
-  }
-}
-
 /** The document/save boundary must reject stale controls/endpoints even when
  * no animation sampler is requested. Same arithmetic/predicate as the binder. */
 export function validateRestrictedMotionArcGeometry(

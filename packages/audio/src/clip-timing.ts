@@ -67,12 +67,7 @@ export function audioLayerExposureEnd(layer: Layer, duration: number, startFrame
     if (layer.keys[mid].frame <= startFrame) first = mid + 1;
     else last = mid;
   }
-  for (let i = first; i < layer.keys.length; i++) {
-    const key = layer.keys[i];
-    if (key.endOfLayer || !layer.motionSpans?.some(span => span.autoRefresh && span.start < key.frame && key.frame < span.end))
-      return key.frame;
-  }
-  return end;
+  return layer.keys[first]?.frame ?? end;
 }
 
 /** Resolve a Stream clip against the authored exposure without changing its saved trim. */

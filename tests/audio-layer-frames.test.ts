@@ -1,7 +1,6 @@
 import { expect, it } from 'vitest';
 import { editRootExposure, insertRootKey, removeLayerKeyframes, routeLayerFrameClipboard } from '../packages/animation/src/timeline';
 import { captureAnimatedFrameClipboard, prepareAnimatedFramePaste } from '../packages/animation/src/animated-frame-clipboard';
-import { createBasicMotionSpan } from '../packages/animation/src/motion-spans';
 import { clone, layerFrameCount, newLayer, newProject, setAudioClips, setAudioMix, setLayerFrameCount, validateProject } from '../packages/document/src';
 import { copyLayerFrames, cutLayerFrames, editLayerFrameRanges, moveLayerFrames, pasteFrames, pasteLayerFrames, retimeLayerFrameRanges, relocateFrameKeys, transferFrameTracks, transferFrameBlock } from '../packages/animation/src/timeline';
 
@@ -20,7 +19,7 @@ it('owns balance points through ordinary and animated clipboard paste and older 
  expect(p.audioClips![1].balanceEnvelope![0].balance).toBe(-1);
  const {clipboard,project}=captureAnimatedFrameClipboard(p,[p.layers[0].id],4,8,false);project.audioClips![1].balanceEnvelope![0].balance=1;
  const animated=prepareAnimatedFramePaste(p,15,[p.layers[1].id],clipboard);expect(animated.audioClips!.slice(-2).every(c=>c.balanceEnvelope![0].balance===-1)).toBe(true);
- delete p.audioClips;p.schemaVersion=62;pasteLayerFrames(p,10,copied);expect(p.schemaVersion).toBe(71);
+ delete p.audioClips;pasteLayerFrames(p,10,copied);
  copied.audioClips![0].balanceEnvelope![0].balance=1;expect(p.audioClips![0].balanceEnvelope![0].balance).toBe(0);expect(validateProject(p)).toEqual(p);
 });
 it('pastes split playback windows after undo to an older schema', () => {
@@ -29,41 +28,39 @@ it('pastes split playback windows after undo to an older schema', () => {
  setAudioClips(p, [source]);
  const clipboard = copyLayerFrames(p, [owner], 2, 2);
  delete p.audioClips;
- p.schemaVersion = 62;
  pasteLayerFrames(p, 10, clipboard);
- expect(p.schemaVersion).toBe(78);
  expect(p.audioClips).toEqual([{ ...source, id: expect.any(String), startFrame: 10 }]);
  expect(validateProject(p)).toEqual(p);
 });
 it('pastes looped clips into an older schema and keeps them during master edits',()=>{
  const p=fixture();setAudioClips(p,p.audioClips!.map(c=>({...c,loopToEnd:true,repeatCount:3})));
- const copied=copyLayerFrames(p,[p.layers[0].id],4,8);delete p.audioClips;p.schemaVersion=62;
- pasteLayerFrames(p,10,copied);expect(p.schemaVersion).toBe(70);expect(p.audioClips!.every(c=>c.loopToEnd&&c.repeatCount===3)).toBe(true);
- setAudioMix(p,p.audioClips!,.5);expect(p.schemaVersion).toBe(70);expect(validateProject(p)).toEqual(p);
+ const copied=copyLayerFrames(p,[p.layers[0].id],4,8);delete p.audioClips;
+ pasteLayerFrames(p,10,copied);expect(p.audioClips!.every(c=>c.loopToEnd&&c.repeatCount===3)).toBe(true);
+ setAudioMix(p,p.audioClips!,.5);expect(validateProject(p)).toEqual(p);
 });
 it('keeps destination scene master volume when pasting audio frames',()=>{
  const p=fixture(),copy=copyLayerFrames(p,[p.layers[0].id],4,8);setAudioMix(p,p.audioClips!,.25);
- pasteLayerFrames(p,10,copy);expect(p.schemaVersion).toBe(69);expect(p.audioMasterGain).toBe(.25);expect(validateProject(p)).toEqual(p);
+ pasteLayerFrames(p,10,copy);expect(p.audioMasterGain).toBe(.25);expect(validateProject(p)).toEqual(p);
 });
 it('retains saved solo when pasting into an older document and never downgrades schema 68',()=>{
  const p=fixture();setAudioClips(p,p.audioClips!.map(c=>({...c,solo:true})));
- const copied=copyLayerFrames(p,[p.layers[0].id],4,8);delete p.audioClips;p.schemaVersion=62;
- pasteLayerFrames(p,10,copied);expect(p.schemaVersion).toBe(68);expect(p.audioClips!.every(c=>c.solo===true)).toBe(true);
+ const copied=copyLayerFrames(p,[p.layers[0].id],4,8);delete p.audioClips;
+ pasteLayerFrames(p,10,copied);expect(p.audioClips!.every(c=>c.solo===true)).toBe(true);
  const plain=clone(p);for(const clip of plain.audioClips??[])delete clip.solo;
  const plainCopy=copyLayerFrames(plain,[plain.layers[0].id],10,15);
- pasteLayerFrames(p,0,plainCopy);expect(p.schemaVersion).toBe(68);expect(validateProject(p)).toEqual(p);
+ pasteLayerFrames(p,0,plainCopy);expect(validateProject(p)).toEqual(p);
 });
 it('retains stereo balance when pasting after undo to an older schema',()=>{
  const p=fixture();setAudioClips(p,p.audioClips!.map(c=>({...c,balance:.5})));
- const copied=copyLayerFrames(p,[p.layers[0].id],4,8);delete p.audioClips;p.schemaVersion=62;
- pasteLayerFrames(p,10,copied);expect(p.schemaVersion).toBe(66);
+ const copied=copyLayerFrames(p,[p.layers[0].id],4,8);delete p.audioClips;
+ pasteLayerFrames(p,10,copied);
  expect(p.audioClips!.every(c=>c.balance===.5)).toBe(true);expect(validateProject(p)).toEqual(p);
 });
 for(const repeatCount of [undefined,3])it(`pastes muted owned cues with repeats=${repeatCount} after undo without downgrading schema`,()=>{
  const p=fixture();setAudioClips(p,p.audioClips!.map(c=>({...c,muted:true,...(repeatCount?{repeatCount}:{})})));
  const clipboard=copyLayerFrames(p,[p.layers[0].id],4,8),saved=clone(clipboard);
- delete p.audioClips;p.schemaVersion=62;
- pasteLayerFrames(p,10,clipboard);expect(p.schemaVersion).toBe(repeatCount?65:64);
+ delete p.audioClips;
+ pasteLayerFrames(p,10,clipboard);
  expect(p.audioClips!.every(c=>c.repeatCount===repeatCount)).toBe(true);
  expect(p.audioClips!.every(c=>c.muted===true)).toBe(true);expect(clipboard).toEqual(saved);
  expect(validateProject(p)).toEqual(p);
@@ -83,9 +80,9 @@ it('preserves audio-only animated clipboard rows and upgrades a paste after undo
   const p=fixture(),[a,b]=p.layers.map(l=>l.id),before=clone(p);
   const {clipboard,project}=captureAnimatedFrameClipboard(p,[a],4,8,true);
   expect(project.layers).toEqual(before.layers);expect(anchors(project)['cue-5']).toBeUndefined();
-  const reverted=clone(p);delete reverted.audioClips;reverted.schemaVersion=62;
+  const reverted=clone(p);delete reverted.audioClips;
   const pasted=prepareAnimatedFramePaste(reverted,10,[b],clipboard);
-  expect(pasted.schemaVersion).toBe(63);expect(pasted.layers).toEqual(before.layers);
+  expect(pasted.layers).toEqual(before.layers);
   expect(pasted.audioClips!.map(c=>[c.layerId,c.startFrame])).toEqual([[b,11],[b,14]]);
   expect(p).toEqual(before);
 });
@@ -165,18 +162,6 @@ it('reverses audio with the start of its owning keyframe exposure', () => {
   expect(p.audioClips).toEqual(before.audioClips);
 });
 
-it('retimes audio with its owning remembered motion endpoint', () => {
-  const p = fixture(), layer = p.layers[0];
-  const art = { id: 'art', kind: 'rectangle' as const, x: 0, y: 0,
-    width: 20, height: 20, rotation: 0, fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [] };
-  layer.keys = [0, 2, 8, 12].map(frame => ({ frame, shapes: [{ ...art, x: frame * 4 }] }));
-  createBasicMotionSpan(p, [layer.id], 2, 8, 'linear');
-  const before = clone(p);
-  retimeLayerFrameRanges(p, [layer.id], 2, 8, 14);
-  expect(layer.motionSpans?.[0].end).toBe(15);
-  expect(p.audioClips!.find(clip => clip.id === 'cue-8')).toEqual({ ...before.audioClips![2], startFrame: 15 });
-});
-
 it('retimes selected cue starts and following anchors without stretching the audio',()=>{
   const p=fixture(),before=clone(p),owner=p.layers[0].id;
   retimeLayerFrameRanges(p,[owner],2,8,14);
@@ -218,7 +203,6 @@ it('clears selected sound anchors and removes frames without moving other tracks
 it('uses shifted audio ends to calculate scene duration after deleting layer frames', () => {
   const project = fixture();
   const target = project.layers[0];
-  project.schemaVersion = 72;
   setLayerFrameCount(target, 20, project.duration);
   setLayerFrameCount(project.layers[1], 18, project.duration);
   project.assets[0].audio!.frames = 4000;
@@ -249,7 +233,6 @@ it('copies trimmed audio with fresh identities and shifts existing selected anch
 it.each([0, 8])('pastes into an empty cell of a %i-frame layer without shifting audio cues', length => {
   const p = fixture(), owner = p.layers[0].id;
   setLayerFrameCount(p.layers[0], length, p.duration);
-  p.schemaVersion = 72;
   const before = clone(p), clipboard = copyLayerFrames(p, [owner], 2, 3);
   pasteLayerFrames(p, 10, clipboard, { holdPastedArtwork: true });
   expect(p.duration).toBe(before.duration);
@@ -274,15 +257,15 @@ it('rejects malformed pasted audio atomically and upgrades a clipboard pasted af
     expect(()=>pasteLayerFrames(p,10,bad)).toThrow();expect(p).toEqual(before);
   }
   expect(()=>pasteLayerFrames(p,99999,clipboard)).toThrow();expect(p).toEqual(before);
-  delete p.audioClips;p.schemaVersion=62;
-  pasteLayerFrames(p,10,clipboard);expect(p.schemaVersion).toBe(63);expect(validateProject(p)).toEqual(p);
+  delete p.audioClips;
+  pasteLayerFrames(p,10,clipboard);expect(validateProject(p)).toEqual(p);
 });
 
 it('copies nested envelopes independently and preserves them when pasting to older schemas',()=>{
  const p=fixture();setAudioClips(p,p.audioClips!.map(c=>({...c,volumeEnvelope:[{sample:0,gain:.5},{sample:30,gain:0}]})));
  const copied=copyLayerFrames(p,[p.layers[0].id],4,8);copied.audioClips![0].volumeEnvelope![0].gain=.25;
  expect(p.audioClips![1].volumeEnvelope![0].gain).toBe(.5);
- delete p.audioClips;p.schemaVersion=62;pasteLayerFrames(p,10,copied);expect(p.schemaVersion).toBe(67);
+ delete p.audioClips;pasteLayerFrames(p,10,copied);
  copied.audioClips![0].volumeEnvelope![0].gain=1;expect(p.audioClips![0].volumeEnvelope![0].gain).toBe(.25);expect(validateProject(p)).toEqual(p);
 });
 

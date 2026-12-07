@@ -15,7 +15,6 @@ function graphicMix(samplesPerFrame: number, wave: (sample: number) => number = 
 
 export function sceneGraphicAudioFixture(name?: string, sampleRate = 8000) {
   const { project, path } = symbolTimelineAudioFixture(name);
-  project.schemaVersion = 77;
   project.duration = 12;
   const step = sampleRate / project.fps;
   Object.assign(project.assets[0].audio!, { frames: step * 6, sampleRate });
@@ -1012,7 +1011,6 @@ export function expectLibrarySoundsOnSeparateSymbolLayers(saved: Project, origin
 
 export function librarySymbolPlaybackFixture(name?: string) {
   const fixture = symbolLibraryDropFixture(name);
-  fixture.project.schemaVersion = 77;
   fixture.project.symbols![0].timeline!.audioClips = [
     { id: 'local-clip', assetId: 'beep', layerId: '@base', startFrame: 1, offsetSamples: 100, endSamples: 500, gain: .5 },
   ];
@@ -1412,7 +1410,6 @@ export async function verifyNestedSymbolAudio(page: Page, fps: number) {
 
 export function symbolWaveformFixture(name?: string) {
   const { project, path } = symbolTimelineAudioFixture(name);
-  project.schemaVersion = 77;
   Object.assign(project.assets[0].audio!, { frames: 19200, sampleRate: 48000 });
   const source = Array.from({ length: 19200 }, (_, i) => i < 4800 || i >= 14400 ? 28672 : i < 9600 ? 8192 : -16384);
   const clip = { id: 'near', assetId: 'beep', layerId: '@base', startFrame: 5, offsetSamples: 4800, endSamples: 14400, gain: .5 };
@@ -1511,7 +1508,6 @@ export function symbolAudioCutFixture(name?: string, action: SymbolAudioCut = 's
   Object.assign(timeline.audioClips![0], window ?
     { repeatCount: 3, fadeInSamples: 5600, fadeOutSamples: 5600 } : { fadeInSamples: 3, fadeOutSamples: 3 });
   if (action === 'stream') {
-    fixture.project.schemaVersion = 79;
     timeline.audioClips![0].startMode = 'stream';
     timeline.keys = [{ frame: 7, shapes: [] }];
   }

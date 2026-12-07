@@ -91,7 +91,6 @@ test('real browser pen events render pressure widths and persist them through sa
   await expect(page.getByText('Saved to folder', { exact: true })).toBeVisible();
   const root = path.resolve(process.env.SPLASH_PROJECTS || '.e2e-projects', name + '.spl'),
     manifest = JSON.parse(await fs.readFile(path.join(root, 'project.json'), 'utf8'));
-  expect(manifest.schemaVersion).toBe(59);
   const vectors = JSON.parse(await fs.readFile(path.join(root, manifest.vectors), 'utf8'));
   const shape = Object.values(vectors)[0] as {
     kind: string;

@@ -262,8 +262,7 @@ export function prepareCurrentLayerGroup(
       if (movingSource) {
         const from = movingSource.layer, to = destination;
         if (plans.some(plan => plan.key.frame !== key.frame || plan.end !== until) ||
-            from.drawingMode === 'merge' || from.outline || to.outline ||
-            candidate.opacityBindings?.some(binding => binding.layerId === from.id || binding.layerId === to.id))
+            from.drawingMode === 'merge' || from.outline || to.outline)
           throw Error('Group independently clocked artwork only across matching held exposures.');
         const [low, high] = [candidate.layers.indexOf(from), candidate.layers.indexOf(to)].sort((a, b) => a - b);
         if (candidate.layers.slice(low + 1, high).some(layer => layer.visible &&
@@ -276,7 +275,7 @@ export function prepareCurrentLayerGroup(
       start = Math.max(start, key.frame);
       end = Math.min(end, until);
       if (
-        [...(destination.motionSpans ?? []), ...(destination.liveMotionSpans ?? [])].some(
+        (destination.liveMotionSpans ?? []).some(
           (s) => s.start <= key.frame && key.frame <= s.end,
         )
       )

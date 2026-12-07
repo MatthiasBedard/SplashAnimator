@@ -5,8 +5,6 @@ import {symbolBlurBounds} from '../../stage/src/symbol-mask-painter';
 import {createLayerMaskCompositor} from '../../stage/src/layer-mask-compositor';
 import {hasMaskChain, maskAncestors, maskPaintChains} from '../../document/src/layer-masks';
 import {MASK_WORKING_PIXELS} from '../../stage/src/mask-budget';
-import { evaluatedMotionProgress } from '../../document/src/motion-ease';
-import { interpolateOpacityKeys } from '../../animation/src/opacity-track';
 import { createHeldKeySampler } from './held-key';
 import { createButtonChildViewBank } from '../../animation/src/button-child-view';
 import type { RootButton } from '../../animation/src/button-preview';
@@ -23,7 +21,7 @@ import { compileButtonStatePlans } from '../../animation/src/button-state-clock'
 import type { MovieClockPlan } from '../../animation/src/movie-clock-plan';
 import { createExportButtonRuntime, createMaskCoverage, type ExportHitItem } from './button-runtime';
 import { groupDrawingPaint, hasInstanceBlur, hasVisibleSymbolCompositing, expandSymbols, expandStaticButtonContainers, symbolLocalFrame, type SymbolPaintItem } from '../../geometry/src/symbols';
-import { appliedSymbolEffects, symbolEffectVisible } from '../../document/src/symbol-effects';
+import { appliedSymbolEffects } from '../../document/src/symbol-effects';
 import { createMovieClock } from '../../animation/src/movie-clock';
 import { compileMovieClockPlan } from '../../animation/src/movie-clock-plan';
 import { createMovieTreeRuntime } from '../../animation/src/movie-tree-clock';
@@ -146,28 +144,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
     const owner = resolveTextOwner?.(layer, frame, id);
     if (owner !== undefined) textOwners?.set(shape, owner);
   };
-  // Expand bound root artwork at unit opacity, then apply the sampled root factor to
-  // the compiled paint subtree. This also permits a zero-opacity authored root to fade in.
-  type Tag={channel:number;base:number};
-  const paintOwners=new WeakMap<object,Tag>(),targets=new Map<string,Map<string,number>>();
-  const channels:NonNullable<Project['opacityBindings']>[]=[];
-  for(const binding of valid.opacityBindings??[]){
-    let ids=targets.get(binding.layerId);if(!ids){ids=new Map();targets.set(binding.layerId,ids);}
-    let index=ids.get(binding.shapeId);if(index===undefined){index=channels.length;channels.push([]);ids.set(binding.shapeId,index);}
-    channels[index].push(binding);
-  }
-  for(const channel of channels)channel.sort((a,b)=>a.start-b.start);
-  const tags=new Map<string,Tag>(),tagKey=(layer:string,frame:number,id:string)=>JSON.stringify([layer,frame,id]);
-  for(const layer of valid.layers){
-    const ids=targets.get(layer.id);if(!ids)continue;
-    for(const key of layer.keys)for(const shape of key.shapes){
-      const channel=ids.get(shape.id);if(channel===undefined||!symbolEffectVisible(shape,'opacity'))continue;
-      tags.set(tagKey(layer.id,key.frame,shape.id),{channel,base:shape.opacity??1});shape.opacity=1;
-    }
-  }
-  function tagPaint(shape:object,layer:string,id:string,frame:number){
-    const tag=tags.get(tagKey(layer,frame,id));if(tag)paintOwners.set(shape,tag);
-  }
+  const tagKey=(layer:string,frame:number,id:string)=>JSON.stringify([layer,frame,id]);
   const replayGraphicIds=new Map<string,number>();
   type CompiledPose=Omit<PresentationPose,'hiddenGraphics'|'placementTransforms'|'spawnedGraphics'>&{hiddenGraphics?:number[];transforms?:[number,number][];spawns?:number[]};
   let trajectory:CompiledPose[]|undefined;
@@ -285,9 +262,8 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
     }
     if(transformTargets.size!==transformKeys.size)throw Error('Unknown replay Graphic transform target.');
   }
-  const tagRoot = channels.length || resolveTextOwner || visibilityTags.size || transformTags.size
+  const tagRoot = resolveTextOwner || visibilityTags.size || transformTags.size
     ? (shape: object, layer: string, id: string, start: number) => {
-        if (channels.length) tagPaint(shape, layer, id, start);
         tagText(shape, layer, id, start);
         const visibility=visibilityTags.get(tagKey(layer,start,id));
         if(visibility!==undefined)visibilityOwners.set(shape,visibility);
@@ -419,7 +395,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
       return flat;
     }
     if(!tagRoot)return expandUnbound(shapes,frame,scope,start,end);
-    if(!targets.has(layerId)&&!resolveTextOwner){
+    if(!resolveTextOwner){
       const exposure=JSON.stringify([layerId,start]);
       if(!visibilityExposures.has(exposure)&&!transformExposures.has(exposure))
         return expandUnbound(shapes,frame,scope,start,end);
@@ -869,8 +845,6 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
   const compiled = {
     ...p,
     ...(stops.length ? { stopFrames: stops } : {}),
-    opacityBindings:undefined,
-    opacityChannels:channels.length?channels:undefined,
     clockPlan: compileMovieClockPlan(valid),
     movieFrames,
     ...(sharedPaint?.artwork.length ? { sharedArtwork: sharedPaint.artwork } : {}),
@@ -892,17 +866,13 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
         shapes: groupDrawingPaint(exposurePaint.get(k.shapes) ?? k.shapes).map((shape) => {
           const transformOwner=replayOwner(shape);
           const transformTag=transformOwner===undefined?undefined:{transformOwner};
-          if(shape.kind==='masked-symbol' && shape.drawingGroup)return {...compileGroup(shape, member=>{
-            const data=compileItem(member,l.id),owner=paintOwners.get(member);
-            return owner ? {...data,groupMemberOpacity:owner} : data;
-          }),...transformTag};
+          if(shape.kind==='masked-symbol' && shape.drawingGroup)return {...compileGroup(shape, member=>compileItem(member,l.id)),...transformTag};
           const data = compileItem(shape, l.id);
-          const opacityOwner = paintOwners.get(shape), textInstance = textOwners?.get(shape);
-          if (opacityOwner === undefined && textInstance === undefined && !transformTag) return data;
+          const textInstance = textOwners?.get(shape);
+          if (textInstance === undefined && !transformTag) return data;
           return {
             ...data,
             ...transformTag,
-            ...(opacityOwner === undefined ? {} : { opacityOwner }),
             ...(textInstance === undefined ? {} : { textInstance }),
           };
         }),
@@ -914,7 +884,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
   const textData = textValues && JSON.stringify(textValues).replace(/</g, '\\u003c');
   const dynamicText = !!textData || !!textTrack;
   const heldPNG = captureFrame === 'sequence' && !trajectory && !dynamicText &&
-    !valid.symbols?.length && !channels.length && !valid.layerMasks?.length;
+    !valid.symbols?.length && !valid.layerMasks?.length;
   const wave=replayWave&&trajectory?encodeReplayWave(replayWave,trajectory.length-1,p.fps):undefined;
   const playback=replayText&&trajectory
     ? `${wave?`const soundtrack=document.querySelector('audio'),transport=document.querySelector('button');
@@ -1048,8 +1018,6 @@ const fontReady=(p.fonts??[]).map(async font=>{
 });
 const ready=Promise.all([...bitmapReady,...fontReady]);
 const makeHeldKeySampler=${createHeldKeySampler.toString()};
-${channels.length?`const easeOpacity=${evaluatedMotionProgress.toString()},interpolateOpacity=${interpolateOpacityKeys.toString()};
-function rootOpacity(owner,f){const list=p.opacityChannels[owner.channel];let lo=0,hi=list.length;while(lo<hi){const mid=Math.floor((lo+hi)/2);if(list[mid].start<=f)lo=mid+1;else hi=mid;}const binding=list[lo-1];return binding&&f<=binding.end?interpolateOpacity(binding.keys,f,easeOpacity):owner.base;}`:''}
 const rootTracks=p.layers.filter(l=>l.visible).map(l=>({id:l.id,sample:makeHeldKeySampler(l.keys)}));
 ${visibilityTags.size?'let hiddenGraphics=new Set();':''}
 ${spawnLayer?`let scriptPaint=[];const scriptLayer=${JSON.stringify(spawnLayer.id)};`:''}
@@ -1106,19 +1074,14 @@ ${(hasSymbolMasks || rootChain) && p.layerMasks?.length && buttons.length ? `for
   if(p.layerMasks.some(mask=>mask.maskLayerId===l.id))continue;
   const sources=ancestors(p.layerMasks,l.id).map(id=>rootPoses.find(track=>track.id===id));
   if(sources.some(source=>!source?.shapes.length))continue;
-  const clip=sources.length?(x,y)=>sources.reduce((a,source)=>a&&Math.round(a*maskCoverage(source.shapes.flatMap(s=>{
-    const items=frozen([s],source.id,movies);
-    if(!s.opacityOwner)return items;
-    const alpha=rootOpacity(s.opacityOwner,f);
-    return items.map(item=>({...item,opacity:(item.opacity??1)*alpha}));
-  }),x,y)/255),255):undefined;
+  const clip=sources.length?(x,y)=>sources.reduce((a,source)=>a&&Math.round(a*maskCoverage(source.shapes.flatMap(s=>frozen([s],source.id,movies)),x,y)/255),255):undefined;
   discover(l.shapes,l.id,movies,undefined,clip);
 }` : 'for(const l of rootPoses)discover(l.shapes,l.id);'}
 previousButtonPosition=position;for(const id of lastActive)if(!active.includes(id)){expired.add(id);localGuards.delete(id);}
 buttonRuntime.setAncestorClips(clips);buttonRuntime.update(active,expired);${trajectory ? 'buttonRuntime.commitTargetLifetimes(active,expired,continuity);' : ''}buttonMovies.update(active,new Set(),continuity);lastActive=active;
 ${windowResolution ? 'presentAtWindowResolution(()=>{' : ''}
 ${p.layerMasks?.length ? 'const maskScratchPixels=3*c.width*c.height;' : ''}
-${captureFrame !== undefined && transparentCapture ? "x.clearRect(0,0,p.width,p.height);" : "x.fillStyle=p.background;x.fillRect(0,0,p.width,p.height);"}function render(shapes,layer,clocks=movies,instanceId,target=x${resolveTextOwner ? ',inheritedTextOwner' : ''}){for(const s of shapes){${visibilityTags.size?'if(hiddenGraphics.has(s.visibilityOwner))continue;':''}${channels.length?'if(s.groupMemberOpacity){target.save();try{target.globalAlpha*=rootOpacity(s.groupMemberOpacity,f);render([{...s,groupMemberOpacity:undefined}],layer,clocks,instanceId,target);}finally{target.restore();}continue;}':''}${resolveTextOwner ? 'const textOwner=inheritedTextOwner??s.textInstance;' : ''}if(s.sharedSymbol!==undefined){
+${captureFrame !== undefined && transparentCapture ? "x.clearRect(0,0,p.width,p.height);" : "x.fillStyle=p.background;x.fillRect(0,0,p.width,p.height);"}function render(shapes,layer,clocks=movies,instanceId,target=x${resolveTextOwner ? ',inheritedTextOwner' : ''}){for(const s of shapes){${visibilityTags.size?'if(hiddenGraphics.has(s.visibilityOwner))continue;':''}${resolveTextOwner ? 'const textOwner=inheritedTextOwner??s.textInstance;' : ''}if(s.sharedSymbol!==undefined){
   const art=p.sharedArtwork[s.sharedSymbol];
   const local=s.localFrame??(s.firstFrame+(clocks[layer+'/'+s.movieId+'/'+s.symbolId]??0))%art.frames.length;
   for(const leaf of art.poses[art.frames[local]]){
@@ -1128,7 +1091,7 @@ ${captureFrame !== undefined && transparentCapture ? "x.clearRect(0,0,p.width,p.
   }
   continue;
 }
-if(s.maskLayers&&(s.blurRadius||s.blendMode||s.tint)){blurDrawing(target,{blurRadius:s.blurRadius,blendMode:s.blendMode,tint:s.tint,opacity:s.opacity,worldBounds:s.worldBounds},tile=>{const previous=reservedMaskPixels;reservedMaskPixels=tile.maskReservedPixels;try{render([{...s,blurRadius:undefined,blendMode:undefined,tint:undefined,opacity:1}],layer,clocks,instanceId,tile${resolveTextOwner ? ',textOwner' : ''});}finally{reservedMaskPixels=previous;}},reservedMaskPixels);continue;}if(s.maskLayers){const reserve=reservedMaskPixels;reservedMaskPixels+=s.masks.length?3*target.canvas.width*target.canvas.height:0;try{compositeMasks(target,s.maskLayers,s.masks,(dest,id)=>render(s.maskLayers.find(l=>l.id===id).shapes,layer,clocks,instanceId,dest${resolveTextOwner ? ',textOwner' : ''}),reserve,1,s.opacity);}finally{reservedMaskPixels=reserve;}continue;}if(s.button!==undefined){if(hidden?.has(p.buttons[s.button].token))continue;const state=buttonRuntime.state(s.button);const sampled=buttonMovies.sample(s.button,state,seconds);stateFrames.set(s.button,sampled);render(buttonRuntime.pose(s.button),'root',sampled,p.buttons[s.button].instanceId,target${resolveTextOwner ? ',textOwner' : ''});continue;}const frames=s.movie===undefined?undefined:p.movieFrames[s.movie];if(frames){const id=instanceId===undefined?s.id:'preview'+s.id.slice(instanceId.length);const local=(clocks[layer+'/'+id+'/'+s.symbolId]??0)%frames.length;${movieScripts ? `if(s.clip){const desc={...s.clip,id:s.id,symbolId:s.symbolId,layerId:layer,token:JSON.stringify([layer,s.id,s.symbolId]),currentFrame:(local+s.symbolPlayback.firstFrame)%frames.length,totalFrames:frames.length,visible:true,mouseEnabled:true,mouseChildren:true,buttonMode:false,useHandCursor:true};movieArtwork.draw(target,desc,(dest,index)=>render(frames[(index-s.symbolPlayback.firstFrame%frames.length+frames.length)%frames.length],layer,clocks,instanceId,dest),(dest,fx,draw)=>blurDrawing(dest,fx,draw,reservedMaskPixels));continue;}` : ''}render(frames[local],layer,clocks,instanceId,target${resolveTextOwner ? ',textOwner' : ''});}else paint(target,s,layout,s.bitmap?images[s.bitmap.assetId]:undefined,richPaint${resolveTextOwner ? ',textOwner' : ''});}}${p.layerMasks?.length?`compositeMasks(x,p.layers,p.layerMasks,(target,id)=>{const l=rootPoses.find(l=>l.id===id);if(!l)return;reservedMaskPixels+=maskScratchPixels;try{for(const s of l.shapes){target.save();try{if(s.opacityOwner)target.globalAlpha*=rootOpacity(s.opacityOwner,f);render([s],l.id,movies,undefined,target);}finally{target.restore();}}}finally{reservedMaskPixels-=maskScratchPixels;}},p.assets.reduce((n,a)=>n+(a.bitmap?a.bitmap.width*a.bitmap.height:0),0));`:channels.length?`for(const l of rootPoses)for(const s of l.shapes){if(!s.opacityOwner){render([s],l.id);continue;}x.save();try{x.globalAlpha*=rootOpacity(s.opacityOwner,f);render([s],l.id);}finally{x.restore();}}`:'for(const l of rootPoses)render(l.shapes,l.id);'}${windowResolution ? '});' : ''}if(exactFrame===undefined)requestAnimationFrame(draw)}
+if(s.maskLayers&&(s.blurRadius||s.blendMode||s.tint)){blurDrawing(target,{blurRadius:s.blurRadius,blendMode:s.blendMode,tint:s.tint,opacity:s.opacity,worldBounds:s.worldBounds},tile=>{const previous=reservedMaskPixels;reservedMaskPixels=tile.maskReservedPixels;try{render([{...s,blurRadius:undefined,blendMode:undefined,tint:undefined,opacity:1}],layer,clocks,instanceId,tile${resolveTextOwner ? ',textOwner' : ''});}finally{reservedMaskPixels=previous;}},reservedMaskPixels);continue;}if(s.maskLayers){const reserve=reservedMaskPixels;reservedMaskPixels+=s.masks.length?3*target.canvas.width*target.canvas.height:0;try{compositeMasks(target,s.maskLayers,s.masks,(dest,id)=>render(s.maskLayers.find(l=>l.id===id).shapes,layer,clocks,instanceId,dest${resolveTextOwner ? ',textOwner' : ''}),reserve,1,s.opacity);}finally{reservedMaskPixels=reserve;}continue;}if(s.button!==undefined){if(hidden?.has(p.buttons[s.button].token))continue;const state=buttonRuntime.state(s.button);const sampled=buttonMovies.sample(s.button,state,seconds);stateFrames.set(s.button,sampled);render(buttonRuntime.pose(s.button),'root',sampled,p.buttons[s.button].instanceId,target${resolveTextOwner ? ',textOwner' : ''});continue;}const frames=s.movie===undefined?undefined:p.movieFrames[s.movie];if(frames){const id=instanceId===undefined?s.id:'preview'+s.id.slice(instanceId.length);const local=(clocks[layer+'/'+id+'/'+s.symbolId]??0)%frames.length;${movieScripts ? `if(s.clip){const desc={...s.clip,id:s.id,symbolId:s.symbolId,layerId:layer,token:JSON.stringify([layer,s.id,s.symbolId]),currentFrame:(local+s.symbolPlayback.firstFrame)%frames.length,totalFrames:frames.length,visible:true,mouseEnabled:true,mouseChildren:true,buttonMode:false,useHandCursor:true};movieArtwork.draw(target,desc,(dest,index)=>render(frames[(index-s.symbolPlayback.firstFrame%frames.length+frames.length)%frames.length],layer,clocks,instanceId,dest),(dest,fx,draw)=>blurDrawing(dest,fx,draw,reservedMaskPixels));continue;}` : ''}render(frames[local],layer,clocks,instanceId,target${resolveTextOwner ? ',textOwner' : ''});}else paint(target,s,layout,s.bitmap?images[s.bitmap.assetId]:undefined,richPaint${resolveTextOwner ? ',textOwner' : ''});}}${p.layerMasks?.length?`compositeMasks(x,p.layers,p.layerMasks,(target,id)=>{const l=rootPoses.find(l=>l.id===id);if(!l)return;reservedMaskPixels+=maskScratchPixels;try{render(l.shapes,l.id,movies,undefined,target);}finally{reservedMaskPixels-=maskScratchPixels;}},p.assets.reduce((n,a)=>n+(a.bitmap?a.bitmap.width*a.bitmap.height:0),0));`:'for(const l of rootPoses)render(l.shapes,l.id);'}${windowResolution ? '});' : ''}if(exactFrame===undefined)requestAnimationFrame(draw)}
 ${movieScripts && eventAudio && !scriptedEvents ? artworkReady : ''}
 ${playback ?? (trajectory ? `Promise.all([ready,document.fonts.ready]).then(async()=>{const poses=${JSON.stringify(trajectory).replace(/</g, '\\u003c')};let hiddenButtons;for(let i=0;i<poses.length;i++){hiddenButtons=poses[i].hiddenButtons??hiddenButtons;${textData ? 'presentText=i===poses.length-1;' : ''}draw(0,poses[i].frame,poses[i].tick,poses[i].buttonState,hiddenButtons);if(i%32===31)await new Promise(resolve=>setTimeout(resolve,0));}c.dataset.frame=String(poses.at(-1).frame);c.dataset.tick=String(poses.at(-1).tick);c.splashButtonAt=(x,y)=>buttonRuntime.targetAt(x,y);c.dataset.capture='ready';}).catch(()=>{c.dataset.capture='error';});` : captureFrame === undefined ? standalonePlayback : captureFrame === 'sequence' ? `Promise.all([ready,document.fonts.ready]).then(()=>{let next=0;c.addEventListener('capture-next',()=>{try{if(next>=p.duration)throw new Error('Capture finished');draw(0,next);c.dataset.frame=String(next++);c.dataset.capture='ready';}catch{c.dataset.capture='error';}});c.dataset.capture='waiting';}).catch(()=>{c.dataset.capture='error';});` : `Promise.all([ready,document.fonts.ready]).then(async()=>{for(let f=0;f<=${captureFrame};f++){draw(0,f);if(f%32===31)await new Promise(resolve=>setTimeout(resolve,0));}c.dataset.capture="ready";}).catch(()=>{c.dataset.capture="error";});`)}
 

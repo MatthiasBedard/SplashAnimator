@@ -1,7 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import type { Project } from '../../packages/document/src';
 import { liveSplitFixture } from '../live-motion-split-fixture';
-import { livePresentationFixture } from '../live-motion-presentation-fixture';
 function fixture(mode = 'custom', basis = 'plain') {
   const p = liveSplitFixture((_p, s) => {
     s.path = {
@@ -320,24 +319,6 @@ test('numeric waypoint handle keeps no-op and opted-in tangent bearing rejection
   expect(await f.read()).toEqual(f.p);
   await numeric(page);
   await commit(page, f);
-});
-test('numeric waypoint handle prepared remembered children change only presentation and preserve library', async ({
-  page,
-}) => {
-  const p = fixture();
-  const lib = livePresentationFixture('graphic');
-  p.symbols = lib.symbols;
-  p.layers.push({ ...structuredClone(lib.layers[1]), id: 'children', liveMotionSpans: undefined });
-  const f = await setup(page, p);
-  await expect.poll(() => pixel(page, p, 65, 45)).toEqual([0, 0, 255, 255]);
-  await page.getByLabel('Live waypoint handle remembered children').check();
-  await numeric(page);
-  await preview(page);
-  await expect.poll(() => pixel(page, p, 95, 45)).toEqual([0, 0, 255, 255]);
-  await expect.poll(() => pixel(page, p, 65, 45)).toEqual([255, 255, 255, 255]);
-  expect(await f.read()).toEqual(p);
-  await commit(page, f);
-  expect((await f.read()).symbols).toEqual(p.symbols);
 });
 test('numeric waypoint handle owns later-track complete membership and preserves earlier source', async ({
   page,
@@ -1301,25 +1282,6 @@ for (const phase of ['initial', 'release'] as const)
       .click();
     await commit(page, f, expected(f.p, { x: 58, y: 57 }));
   });
-test('canvas waypoint handle draft prepares remembered child pixels without rewriting the library', async ({
-  page,
-}) => {
-  const p = fixture(),
-    lib = livePresentationFixture('graphic');
-  p.symbols = lib.symbols;
-  p.layers.push({ ...structuredClone(lib.layers[1]), id: 'children', liveMotionSpans: undefined });
-  const f = await setup(page, p);
-  await expect.poll(() => pixel(page, p, 65, 45)).toEqual([0, 0, 255, 255]);
-  await page.getByLabel('Live waypoint handle remembered children').check();
-  await page.getByLabel('Drag live waypoint handles').check();
-  await handleDrag(page, p, 38, 47);
-  await expect.poll(() => pixel(page, p, 95, 45)).toEqual([0, 0, 255, 255]);
-  await expect.poll(() => pixel(page, p, 65, 45)).toEqual([255, 255, 255, 255]);
-  expect(await f.read()).toEqual(p);
-  await page.getByRole('button', { name: 'Use waypoint handle draft target', exact: true }).click();
-  await commit(page, f, expected(p, { x: 58, y: 57 }));
-  expect((await f.read()).symbols).toEqual(p.symbols);
-});
 test('canvas waypoint handle tangent-bearing failure retains source and permits radius-only recovery', async ({
   page,
 }) => {
@@ -1767,26 +1729,6 @@ for (const basis of ['plain', 'affine', 'reflected'])
     expect((await f.read()).layers[0].keys).toEqual(p.layers[0].keys);
   });
 
-test('release waypoint handle remembered-child pixels are prepared before one exact publication', async ({
-  page,
-}) => {
-  const p = fixture(),
-    lib = livePresentationFixture('graphic');
-  p.symbols = lib.symbols;
-  p.layers.push({ ...structuredClone(lib.layers[1]), id: 'children', liveMotionSpans: undefined });
-  const f = await setup(page, p);
-  await page.getByLabel('Live waypoint handle remembered children').check();
-  await page.getByLabel('Drag live waypoint handles').check();
-  await page.getByLabel('Author live waypoint handle on release').check();
-  const g = await beginHandleRelease(page, f);
-  await expect.poll(() => pixel(page, p, 95, 45)).toEqual([0, 0, 255, 255]);
-  await expect.poll(() => pixel(page, p, 65, 45)).toEqual([255, 255, 255, 255]);
-  expect(await f.read()).toEqual(p);
-  await g.finish();
-  await authoredHandle(page, f, expected(p, { x: 58, y: 57 }));
-  expect((await f.read()).symbols).toEqual(p.symbols);
-});
-
 function alignedExpected(
   p: Project,
   q: { x: number; y: number },
@@ -1954,24 +1896,6 @@ test('paired numeric waypoint changing and restoring mode cancels an active inde
   const fresh = await beginHandleRelease(page, f);
   await fresh.finish();
   await authoredHandle(page, f, expected(f.p, { x: 58, y: 57 }));
-});
-test('paired numeric waypoint prepared children preserve the original library and exact history', async ({
-  page,
-}) => {
-  const p = fixture(),
-    lib = livePresentationFixture('graphic');
-  p.symbols = lib.symbols;
-  p.layers.push({ ...structuredClone(lib.layers[1]), id: 'children', liveMotionSpans: undefined });
-  const f = await setup(page, p);
-  await expect.poll(() => pixel(page, p, 65, 45)).toEqual([0, 0, 255, 255]);
-  await page.getByLabel('Live waypoint handle remembered children').check();
-  await page.getByLabel('Live waypoint handle coupling').selectOption('aligned');
-  await numeric(page, 43, 62);
-  await preview(page);
-  await expect.poll(() => pixel(page, p, 95, 45)).toEqual([0, 0, 255, 255]);
-  await expect.poll(() => pixel(page, p, 65, 45)).toEqual([255, 255, 255, 255]);
-  await commit(page, f, alignedExpected(p, { x: 43, y: 62 }));
-  expect((await f.read()).symbols).toEqual(p.symbols);
 });
 for (const action of ['no-op', 'zero', 'invalid mode'] as const)
   test(`paired numeric waypoint ${action} rejects without geometry loss and permits recovery`, async ({
@@ -2533,25 +2457,6 @@ for (const action of [
     ).toBeEnabled();
     await commit(page, f, alignedExpected(f.p, { x: 43, y: 62 }));
   });
-test('paired canvas waypoint prepared children preserve the library and exact history', async ({
-  page,
-}) => {
-  const p = fixture(),
-    lib = livePresentationFixture('graphic');
-  p.symbols = lib.symbols;
-  p.layers.push({ ...structuredClone(lib.layers[1]), id: 'children', liveMotionSpans: undefined });
-  const f = await setup(page, p);
-  await pairedDraft(page);
-  await expect.poll(() => pixel(page, p, 65, 45)).toEqual([0, 0, 255, 255]);
-  await page.getByLabel('Live waypoint handle remembered children').check();
-  await handleDrag(page, p, 38, 47, 5, 15);
-  await expect.poll(() => pixel(page, p, 95, 45)).toEqual([0, 0, 255, 255]);
-  await expect.poll(() => pixel(page, p, 65, 45)).toEqual([255, 255, 255, 255]);
-  expect(await f.read()).toEqual(p);
-  await page.getByRole('button', { name: 'Use waypoint handle draft target', exact: true }).click();
-  await commit(page, f, alignedExpected(p, { x: 43, y: 62 }));
-  expect((await f.read()).symbols).toEqual(p.symbols);
-});
 test('paired canvas waypoint proposed controls cannot own a new original pick', async ({
   page,
 }) => {
@@ -3171,25 +3076,6 @@ for (const action of ['zero', 'return', 'escape', 'loss', 'disabled', 'cancel'] 
       .click();
     await commit(page, f, alignedExpected(f.p, { x: 43, y: 62 }));
   });
-test('paired release waypoint prepared children retain the original library and one history edit', async ({
-  page,
-}) => {
-  const p = fixture(),
-    lib = livePresentationFixture('graphic');
-  p.symbols = lib.symbols;
-  p.layers.push({ ...structuredClone(lib.layers[1]), id: 'children', liveMotionSpans: undefined });
-  const f = await setup(page, p);
-  await alignedAuthor(page);
-  await expect.poll(() => pixel(page, p, 65, 45)).toEqual([0, 0, 255, 255]);
-  await page.getByLabel('Live waypoint handle remembered children').check();
-  const g = await beginHandleRelease(page, f, 38, 47, 5, 15);
-  await expect.poll(() => pixel(page, p, 95, 45)).toEqual([0, 0, 255, 255]);
-  await expect.poll(() => pixel(page, p, 65, 45)).toEqual([255, 255, 255, 255]);
-  expect(await f.read()).toEqual(p);
-  await g.finish();
-  await authoredHandle(page, f, alignedExpected(p, { x: 43, y: 62 }));
-  expect((await f.read()).symbols).toEqual(p.symbols);
-});
 test('paired release waypoint retained aligned preference cannot authorize independent drags', async ({
   page,
 }) => {

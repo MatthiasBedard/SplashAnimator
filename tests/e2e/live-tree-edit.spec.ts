@@ -1,5 +1,4 @@
 import { test, expect, type Page } from '@playwright/test';
-import { livePresentationFixture } from '../live-motion-presentation-fixture';
 import { readFile } from 'node:fs/promises';
 import { liveTreeFixture, createLiveMovieTrees } from '../live-tree-edit-fixture';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
@@ -156,30 +155,6 @@ async function setup(page: Page, mode = 'one', basis = 'plain', special = '') {
       id: 'sibling',
       symbolPlayback: { mode: 'movie', firstFrame: 2 },
     });
-  if (special === 'remembered') {
-    const ref = livePresentationFixture('movie'),
-      parent = out.symbols![0],
-      leaf = { ...ref.symbols![0], id: 'leaf' };
-    out.frameScripts = ref.frameScripts;
-    out.symbols![1] = leaf;
-    parent.width = 160;
-    parent.height = 20;
-    parent.shapes = [
-      {
-        ...symbolInstance(leaf, 0, 0),
-        id: 'nested',
-        symbolPlayback: { mode: 'movie', firstFrame: 1 },
-      },
-    ];
-    for (const k of out.layers[0].keys)
-      for (const shape of k.shapes) {
-        shape.width = 160;
-        shape.height = 20;
-        shape.x = k.frame === 2 ? 20 : 100;
-        shape.y = 40;
-        shape.rotation = 0;
-      }
-  }
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript((p) => {
@@ -932,42 +907,4 @@ test('nested editing preserves independent sibling offsets and pixels in actual 
   expect(await f.read()).toEqual(out);
   await f.undo();
   expect(await f.read()).toEqual(f.p);
-});
-
-test('edited nested recipe supports optional prepared remembered-child preview with exact source and history', async ({
-  page,
-}) => {
-  const f = await setup(page, 'one', 'plain', 'remembered');
-  await f.timing();
-  await f.apply();
-  const out = await f.read();
-  await expect.poll(() => pixel(page, out, 45, 45)).toEqual([0, 0, 255, 255]);
-  await page.getByRole('button', { name: 'Control', exact: true }).click();
-  await page.getByRole('button', { name: 'Preview live timeline…', exact: true }).click();
-  await page.getByLabel('Live preview frame').fill('5');
-  const read = async (x: number) =>
-    page.getByRole('img', { name: 'Live motion pose', exact: true }).evaluate(async (el, x) => {
-      const image = el as HTMLImageElement;
-      await image.decode();
-      const canvas = document.createElement('canvas');
-      canvas.width = image.naturalWidth;
-      canvas.height = image.naturalHeight;
-      canvas.getContext('2d')!.drawImage(image, 0, 0);
-      return Array.from(canvas.getContext('2d')!.getImageData(x, 45, 1, 1).data);
-    }, x);
-  await page.getByRole('button', { name: 'Render live pose', exact: true }).click();
-  await expect(page.getByRole('img', { name: 'Live motion pose', exact: true })).toBeVisible();
-  await expect.poll(() => read(90)).toEqual([0, 0, 255, 255]);
-  await page.getByLabel('Evaluate remembered child timelines').check();
-  await page.getByRole('button', { name: 'Render live pose', exact: true }).click();
-  await expect(page.getByRole('img', { name: 'Live motion pose', exact: true })).toBeVisible();
-  await expect.poll(() => read(120)).toEqual([0, 0, 255, 255]);
-  await expect.poll(() => read(90)).toEqual([255, 255, 255, 255]);
-  expect(await f.read()).toEqual(out);
-  expect(out.symbols).toEqual(f.p.symbols);
-  expect(out.frameScripts).toEqual(f.p.frameScripts);
-  await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
-  await f.undo();
-  expect(await f.read()).toEqual(f.p);
-  expect(f.errors).toEqual([]);
 });

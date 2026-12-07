@@ -537,12 +537,3 @@ test('bitmap mask artwork clips a nested graphic without losing saved mask owner
     )
     .toEqual(red);
 });
-
-test('sampled-stage display keeps the complete saved group clipped without source writes',async({page})=>{
-  const p=prepareMaskMember(prepareMaskLayer(fixture(),'Mask',true),'Mask','Extra'),f=await setup(page,p);
-  await page.getByRole('button',{name:'Control',exact:true}).click();
-  await page.getByRole('button',{name:'Show sampled motion on stage',exact:true}).click();
-  await expect.poll(f.pixels).toEqual([red,blue,white,white]);expect(await f.read()).toEqual(p);
-  await page.getByRole('button',{name:'Return to authored stage',exact:true}).click();
-  await expect.poll(f.pixels).toEqual([red,blue,white,white]);expect(await f.read()).toEqual(p);
-});

@@ -1,6 +1,5 @@
 import { clone, id, layerFrameCount, setAudioClips, setLayerFrameCount, validateProject, type AudioClip, type Layer, type Project } from '@splash/document';
 import { validateLiveGraphicData } from '../../document/src/live-motion';
-import { checkMotionReconstruction, requireOwnedMotionInterior } from './motion-ownership';
 import { selectionTrajectoryStamp } from './selection-trajectory';
 import { checkFrameBlockLiveRecipes, framePasteGap, replaceFrameBlockArtwork, routeFrameBlockArtwork, setFrameBlockLiveSpans } from './timeline';
 
@@ -21,22 +20,14 @@ export function captureAnimatedFrameClipboard(source: Project, ids: string[], st
     if (!layer || layer.locked) throw Error('Select existing, unlocked timeline layers.');
     const keys = layer.keys.filter(key => key.frame >= start && key.frame <= end);
     const live = layer.liveMotionSpans?.filter(span => span.start <= end && span.end >= start) ?? [];
-    const remembered = layer.motionSpans?.filter(span => span.start <= end && span.end >= start) ?? [];
-    if ([...live, ...remembered].some(span => span.start < start || span.end > end))
+    if (live.some(span => span.start < start || span.end > end))
       throw Error('Select the complete tween, including both endpoints, before copying or cutting frames.');
     checkFrameBlockLiveRecipes(next, { ...layer, liveMotionSpans: live });
-    for (const span of remembered) checkMotionReconstruction(next, { ...layer, visible: true }, span,
-      requireOwnedMotionInterior(layer, span), 'Refresh remembered motion before copying or cutting its keys.');
-    layers.push(structuredClone({ ...layer, keys, liveMotionSpans: live, motionSpans: remembered }));
+    layers.push(structuredClone({ ...layer, keys, liveMotionSpans: live }));
     if (!cut || !keys.length) continue;
     layer.keys = layer.keys.filter(key => key.frame < start || key.frame > end);
     if (layer.keys[0]?.frame !== 0) layer.keys.unshift({ frame: 0, shapes: [] });
     if (live.length) setFrameBlockLiveSpans(layer, layer.liveMotionSpans!.filter(span => span.end < start || span.start > end));
-    if (remembered.length) {
-      const retained = layer.motionSpans!.filter(span => span.end < start || span.start > end);
-      if (retained.length) layer.motionSpans = retained;
-      else delete layer.motionSpans;
-    }
   }
   const audioClips = (next.audioClips ?? []).filter(clip => clip.layerId !== undefined && ids.includes(clip.layerId) &&
     clip.startFrame >= start && clip.startFrame <= end).map(clip => clone(clip));
@@ -76,12 +67,6 @@ export function prepareAnimatedFramePaste(source: Project, at: number, targets: 
   });
   for (const { target, artwork } of plans) {
     if (!artwork.keys.length) continue;
-    for (const span of target.motionSpans ?? []) {
-      if (span.end < at || span.start >= tail) continue;
-      if (span.start < at || span.end >= tail) throw Error('The paste would replace part of a remembered motion span.');
-      checkMotionReconstruction(next, { ...target, visible: true }, span, requireOwnedMotionInterior(target, span),
-        'Refresh destination motion before replacing its keyframes.');
-    }
     const length = lengths.get(target.id)!;
     if (tail > length) {
       target.keys = framePasteGap(target, length, at).keys;
@@ -90,14 +75,12 @@ export function prepareAnimatedFramePaste(source: Project, at: number, targets: 
     }
     replaceFrameBlockArtwork(target, at, tail, artwork);
     if (target.keys[0]?.frame !== 0) target.keys.unshift({ frame: 0, shapes: [] });
-    if (target.motionSpans && !target.motionSpans.length) delete target.motionSpans;
   }
   if (next.duration > source.duration || extendedTracks.size) {
     for (const layer of next.layers) {
       if (next.duration > source.duration || extendedTracks.has(layer.id))
         setLayerFrameCount(layer, lengths.get(layer.id)!, next.duration);
     }
-    if (next.schemaVersion < 72 && next.layers.some(layer => layer.keys.at(-1)?.endOfLayer)) next.schemaVersion = 72;
   }
   const activeTargets = new Set(targets.filter((_, index) => originals.layers[index].keys.length ||
     originals.audioClips.some(clip => clip.layerId === originals.layers[index].id)));
@@ -111,8 +94,6 @@ export function prepareAnimatedFramePaste(source: Project, at: number, targets: 
   for (const { target, artwork } of plans) {
     if (!artwork.keys.length) continue;
     checkFrameBlockLiveRecipes(next, target);
-    for (const span of artwork.spans) checkMotionReconstruction(next, { ...target, visible: true }, span,
-      requireOwnedMotionInterior(target, span), 'Pasted motion cannot reconstruct its original keyframes.');
   }
   validateLiveGraphicData(next);
   validateLiveGraphicData(source);

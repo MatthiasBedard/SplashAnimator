@@ -20,7 +20,7 @@ export interface StagePlacement {
 
 // Capture authored exposure boundaries once. No vector geometry or project object
 // crosses the worker boundary. A blank key ends the previous placement's lifetime.
-export async function captureStagePlacements(layers: readonly Layer[], project?:ScriptLibrarySource & Pick<Project, 'layerMasks' | 'opacityBindings'>, allowDirectButtons = false, duration?: number, allowNestedScripts=false) {
+export async function captureStagePlacements(layers: readonly Layer[], project?:ScriptLibrarySource & Pick<Project, 'layerMasks'>, allowDirectButtons = false, duration?: number, allowNestedScripts=false) {
   const owner=project && graphicVisibilityOwner(project, allowDirectButtons);
   const transformOwner=project && graphicTransformOwner(project);
   const nested=project && nestedButtonOwners(project,layers,allowDirectButtons);

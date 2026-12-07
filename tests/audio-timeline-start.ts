@@ -6,7 +6,6 @@ import { showAudioClipSection } from './audio-clip-section';
 
 export function timelineStartFixture(highRate = false) {
   const { project, bytes } = audioFadeFixture();
-  project.schemaVersion = 73;
   const secondLayer = newLayer('Responses');
   project.layers.push(secondLayer);
   Object.assign(project.audioClips![0], { layerId: project.layers[0].id, playbackFrames: 8 });
@@ -39,7 +38,7 @@ export async function enableTimelineStarts(page: Page, project: Project) {
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
   await dialog.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
-  const expected: Project = { ...project, schemaVersion: 74, audioClips: project.audioClips!.map((clip, index) =>
+  const expected: Project = { ...project, schemaVersion: 82, audioClips: project.audioClips!.map((clip, index) =>
     index === 0 ? clip : { ...clip, startMode: 'if-idle' }) };
   await expect.poll(read).toEqual(expected);
   const timeline = page.getByLabel('Timeline frames', { exact: true });

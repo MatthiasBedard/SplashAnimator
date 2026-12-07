@@ -5,7 +5,6 @@ import { objectBounds } from '../../packages/geometry/src/layout';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { newProject, newLayer, type Project, type Vector } from '../../packages/document/src';
 import { prepareTimelineTween } from '../../apps/editor/src/timeline-tween';
-import { createBasicMotionSpan } from '../../packages/animation/src/motion-spans';
 const rect = (x: number, fill: string, id = 'same'): Vector => ({
   id,
   kind: 'rectangle',
@@ -100,10 +99,7 @@ async function setup(page: Page, merge: boolean | 'both' = false, overlap = fals
     p.layers[1].keys[0].shapes[0].groups = ['original-group'];
   }
   if (tween) p.layers[1].keys[1].shapes = [rect(80, '#0000ff')];
-  if (tween === 'baked' || tween === 'edited-baked' || tween === 'affine-baked') {
-    createBasicMotionSpan(p, ['l1'], 0, 8, 'linear', { affine: tween !== 'baked' });
-    if (tween === 'edited-baked') p.layers[1].keys[5].shapes[0].x++;
-  } else if (tween) {
+  if (tween) {
     p = prepareTimelineTween(p, 'l1', {
       start: 0, end: 8, kind: 'motion', symbolize: true,
       ease: 'linear', affine: tween === 'affine', createEndpoints: false,
@@ -335,84 +331,6 @@ test('cross-layer scale stays atomic when a live recipe has affine interpolation
   await expect.poll(f.read).toEqual(moved);
   await f.canvas.press('Control+z');
   await expect.poll(f.read).toEqual(f.p);
-  expect(f.errors).toEqual([]);
-});
-
-test('cross-layer drag of a remembered endpoint refreshes the owned baked keys in one edit', async ({ page }) => {
-  const f = await setup(page, false, false, false, false, 'baked');
-  const blue = [0, 0, 255, 255], white = [255, 255, 255, 255];
-  await f.pick();
-  await f.drag({ x: 60, y: 90 }, { x: 80, y: 100 }, async () => {
-    await expect.poll(() => f.pixel(208, 106)).toEqual(blue);
-    expect(await f.read()).toEqual(f.p);
-  });
-  const moved = structuredClone(f.p);
-  moved.layers[0].keys[0].shapes[0].x += 20;
-  moved.layers[0].keys[0].shapes[0].y += 10;
-  const track = moved.layers[1];
-  for (const key of track.keys.slice(0, -1)) {
-    const weight = 1 - key.frame / 8;
-    key.shapes[0].x += 20 * weight;
-    key.shapes[0].y += 10 * weight;
-  }
-  track.motionSpans![0].baseline = JSON.stringify(track.keys.slice(1, -1));
-  await expect.poll(f.read).toEqual(moved);
-  await expect(page.getByText('2 cross-layer members selected', { exact: true })).toBeVisible();
-  await page.getByLabel('Timeline frames', { exact: true }).click({ position: { x: 4 * 18 + 9, y: 10 } });
-  await expect.poll(() => f.pixel(165, 100)).toEqual(blue);
-  await f.canvas.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-  await expect.poll(() => f.pixel(165, 100)).toEqual(white);
-  await f.canvas.press('Control+Shift+z');
-  await expect.poll(f.read).toEqual(moved);
-  await expect.poll(() => f.pixel(165, 100)).toEqual(blue);
-  expect(f.errors).toEqual([]);
-});
-
-test('cross-layer scale of a remembered endpoint rebuilds its baked poses with the saved affine recipe', async ({ page }) => {
-  const f = await setup(page, false, false, false, false, 'affine-baked');
-  const blue = [0, 0, 255, 255], white = [255, 255, 255, 255];
-  await f.pick();
-  await f.drag({ x: 200, y: 110 }, { x: 240, y: 130 }, async () => {
-    await expect.poll(() => f.pixel(230, 120)).toEqual(blue);
-    expect(await f.read()).toEqual(f.p);
-  });
-  const scaled = structuredClone(f.p);
-  scaled.layers[0].keys[0].shapes[0].transform = [1.25, 0, 0, 1.5];
-  const track = scaled.layers[1];
-  for (const key of track.keys.slice(0, -1)) {
-    const t = key.frame / 8;
-    const shape = key.shapes[0];
-    shape.x = 190 + (80 - 190) * t;
-    shape.transform = [1.25 - .25 * t, 0, 0, 1.5 - .5 * t];
-  }
-  track.motionSpans![0].baseline = JSON.stringify(track.keys.slice(1, -1));
-  await expect.poll(f.read).toEqual(scaled);
-  await expect(page.getByText('2 cross-layer members selected', { exact: true })).toBeVisible();
-  await page.getByLabel('Timeline frames', { exact: true }).click({ position: { x: 4 * 18 + 9, y: 10 } });
-  await expect.poll(() => f.pixel(175, 100)).toEqual(blue);
-  await f.canvas.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
-  await expect.poll(() => f.pixel(175, 100)).toEqual(white);
-  await f.canvas.press('Control+Shift+z');
-  await expect.poll(f.read).toEqual(scaled);
-  await expect.poll(() => f.pixel(175, 100)).toEqual(blue);
-  expect(f.errors).toEqual([]);
-});
-
-test('cross-layer drag keeps all tracks exact when a generated baked key was edited', async ({ page }) => {
-  const f = await setup(page, false, false, false, false, 'edited-baked');
-  await f.pick();
-  await f.drag({ x: 60, y: 90 }, { x: 80, y: 100 });
-  await expect(page.getByText(/Generated keys changed/)).toBeVisible();
-  expect(await f.read()).toEqual(f.p);
-  await expect(page.getByText('2 cross-layer members selected', { exact: true })).toBeVisible();
-  await f.canvas.press('Control+z');
-  expect(await f.read()).toEqual(f.p);
-  await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
-  await f.drag({ x: 200, y: 110 }, { x: 240, y: 130 });
-  await expect(page.getByText(/Generated keys changed/)).toBeVisible();
-  expect(await f.read()).toEqual(f.p);
   expect(f.errors).toEqual([]);
 });
 

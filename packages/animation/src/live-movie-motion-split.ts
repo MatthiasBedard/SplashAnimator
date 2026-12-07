@@ -1,5 +1,5 @@
 import { applyLiveSplitParts, splitCheckerProject, splitLiveCorrespondences, splitLiveGradientOptions, splitLiveRotations } from './live-split-recipe';
-import { splitSymbolPlacementKeys } from './motion-spans';
+import { splitSymbolPlacementKeys } from './motion-split';
 import { validateLiveGraphicData } from '../../document/src/live-motion';
 import { selectionTrajectoryStamp } from './selection-trajectory';
 import { validateProject, symbolArtworks, type Project, type Layer, type LiveMotionSpan, type Vector } from '../../document/src';
@@ -76,8 +76,7 @@ function prepareMovieSplit(
   if (
     !rightId ||
     typeof rightId !== 'string' ||
-    layer.liveMotionSpans?.some((s) => s.id === rightId) ||
-    layer.motionSpans?.some((s) => s.id === rightId)
+    layer.liveMotionSpans?.some((s) => s.id === rightId)
   )
     throw Error('Choose a distinct new live span identity.');
   const first = layer.keys.find((key) => key.frame === span.start)!.shapes,

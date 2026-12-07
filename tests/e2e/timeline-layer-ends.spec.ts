@@ -19,7 +19,7 @@ for (const command of ['Shift+F5','menu'] as const) test(`${command} removes hel
   await select(7,9);
   if(command==='Shift+F5')await timeline.press(command);
   else {const at=await point(8);await page.mouse.click(at.x,at.y,{button:'right'});await page.getByRole('menuitem',{name:'Delete frames',exact:true}).click();}
-  const removed=structuredClone(p);removed.schemaVersion=72;removed.layers[1].keys.push({frame:7,shapes:[],endOfLayer:true});
+  const removed=structuredClone(p);removed.layers[1].keys.push({frame:7,shapes:[],endOfLayer:true});
   await expect.poll(read).toEqual(removed);
   await select(5,6);await timeline.press('Shift+F5');
   removed.layers[1].keys[1].frame=5;

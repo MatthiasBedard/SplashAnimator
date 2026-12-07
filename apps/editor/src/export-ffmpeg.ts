@@ -1,7 +1,6 @@
 import { validateProject, type Project } from '../../../packages/document/src';
 import { encodePcm16WavAsync } from '../../../packages/audio/src/wav-encode-async';
 import { capturePNGSequenceFrames, type PNGFrameRange } from './export-png';
-import { prepareRememberedPNGProject } from './remembered-png';
 import { PNGArchive } from './png-archive';
 import { ffmpegBundlePlan } from './ffmpeg-bundle-plan';
 import { prepareFixedRateVideoAudio } from './export-video-audio';
@@ -12,7 +11,6 @@ export interface FFmpegBundleOptions {
   transparent?: boolean;
   includeAudio?: boolean;
   rejectClipping?: boolean;
-  remembered?: boolean;
   timeoutMs?: number;
   maxBytes?: number;
   audioChannels?: 1 | 2;
@@ -81,7 +79,6 @@ async function prepareFFmpegBundle(
           'transparent',
           'includeAudio',
           'rejectClipping',
-          'remembered',
           'timeoutMs',
           'maxBytes',
           'audioChannels',
@@ -97,7 +94,6 @@ async function prepareFFmpegBundle(
     transparent = false,
     includeAudio = false,
     rejectClipping = false,
-    remembered = false,
     timeoutMs = 60000,
     maxBytes = 512 * 1024 * 1024,
     audioChannels,
@@ -114,7 +110,6 @@ async function prepareFFmpegBundle(
     typeof includeAudio !== 'boolean' ||
     typeof rejectClipping !== 'boolean' ||
     typeof transparent !== 'boolean' ||
-    typeof remembered !== 'boolean' ||
     !Number.isSafeInteger(timeoutMs) ||
     timeoutMs < 1 ||
     timeoutMs > 60000 ||
@@ -265,20 +260,11 @@ async function prepareFFmpegBundle(
         resampledAssets: prepared.resampling.assets,
       };
     }
-    const capture = remembered
-      ? await wait(
-          prepareRememberedPNGProject(
-            snapshot,
-            { frame: 'sequence', range: selected, scale, sheet: false, padding: 0 },
-            { signal: controller.signal, validate: active },
-          ),
-        )
-      : snapshot;
     active();
     let next = plan.video.sourceStartFrame;
     await wait(
       capturePNGSequenceFrames(
-        capture,
+        snapshot,
         async (frame, blob) => {
           active();
           if (
@@ -333,7 +319,7 @@ async function prepareFFmpegBundle(
     active();
     if (next !== plan.video.sourceEndFrameExclusive)
       throw Error('Incomplete FFmpeg frame sequence.');
-    const manifest = { ...plan, audio, remembered };
+    const manifest = { ...plan, audio };
     await wait(
       archive.add(
         'ffmpeg.json',

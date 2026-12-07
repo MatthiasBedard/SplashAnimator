@@ -7,7 +7,6 @@ export function audioTailFixture(){const fixture=audioFadeFixture();fixture.proj
 export function shiftedAudioTailFixture() {
  const fixture = audioFadeFixture();
  const { project } = fixture;
- project.schemaVersion = 72;
  setLayerFrameCount(project.layers[0], 20, project.duration);
  Object.assign(project.audioClips![0], { startFrame: 12, layerId: project.layers[0].id });
  return fixture;

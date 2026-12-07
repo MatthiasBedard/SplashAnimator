@@ -10,7 +10,6 @@ import {
   createMovieTreeClock,
   createRootButtonMoviePlayback,
   evaluate,
-  createStageOpacityView,
   rect,
 } from './layer-presentation-fixture';
 
@@ -203,30 +202,6 @@ it('retains legacy rendering/defaults without opting into capture and does not c
   expect(clone).not.toHaveBeenCalled();
   expect(() => s.presentation()).toThrow('Enable');
   clone.mockRestore();
-});
-
-it('captures opacity presentation without changing interaction Hit geometry or source artwork', () => {
-  const p = layerPresentationFixture();
-  p.opacityBindings = [
-    {
-      layerId: 'a',
-      shapeId: 'same',
-      start: 0,
-      end: 4,
-      keys: [
-        { frame: 0, opacity: 0.25 },
-        { frame: 4, opacity: 0.25 },
-      ],
-    },
-  ];
-  const before = structuredClone(p),
-    view = createStageOpacityView(p)(0),
-    h = host(view),
-    s = h.sample(0, 0),
-    data = s.snapshot.presentation(s.bank.artwork, s.bank.stateFrames);
-  expect(data.buttons.filter((b) => b.layerId === 'a')[0].shape.opacity).toBe(0.25);
-  expect(data.layers[0].shapes.find((s) => s.id.startsWith('same/'))!.opacity).toBe(0.25);
-  expect(p).toEqual(before);
 });
 
 for (const value of [NaN, Infinity, -Infinity])

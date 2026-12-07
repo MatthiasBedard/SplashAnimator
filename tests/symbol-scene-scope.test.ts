@@ -26,11 +26,9 @@ describe('shared symbol scene scope', () => {
     const edited=prepareTimelineFrameInsertion(draft.project,'@base',7,'frame');
     const result=finishSymbolScene(definition,draft.original,edited);
     const saved=composeScopedSymbolProject(source,[result]);
-    expect(saved.schemaVersion).toBe(72);
     expect(result.timeline!.duration).toBe(8);
     expect(result.timeline!.layers![0].keys.at(-1)).toEqual({frame:5,shapes:[],endOfLayer:true});
     expect(prepareSymbolScene(saved,result)!.project.layers).toEqual(edited.layers);
-    expect(source.schemaVersion).toBe(59);
     validateProject(saved);
   });
   it('preserves a zero-length Artwork layer when another Movie Clip layer is extended', () => {
@@ -39,7 +37,6 @@ describe('shared symbol scene scope', () => {
     definition.timeline!.layers![0].keys[0].shapes = [art];
     const draft = prepareSymbolScene(source, definition)!;
     const local = draft.project;
-    local.schemaVersion = 72;
     local.layers[0].keys = [{ frame: 0, shapes: [], endOfLayer: true }];
     const extended = prepareTimelineFrameInsertion(local, 'paint', 8, 'frame');
     const result = finishSymbolScene(definition, draft.original, extended);
@@ -53,12 +50,10 @@ describe('shared symbol scene scope', () => {
     draft.project.layerMasks = [{ maskLayerId: 'paint', layerIds: ['@base'] }];
     const edited = finishSymbolScene(definition, draft.original, draft.project);
     const saved = composeScopedSymbolProject(source, [edited]);
-    expect(saved.schemaVersion).toBe(60);
     expect(saved.layerMasks).toBeUndefined();
-    expect(source.schemaVersion).toBe(59);
     expect(definition.timeline!.layerMasks).toBeUndefined();
     expect(prepareSymbolScene(saved, edited)!.project.layerMasks).toEqual(draft.project.layerMasks);
-    expect(() => validateProject({ ...saved, schemaVersion: 59 })).toThrow(/schema 60/);
+
     edited.timeline!.layerMasks![0].layerIds = ['foreign'];
     expect(() => composeScopedSymbolProject(source, [edited])).toThrow(/mask/i);
     let reads = 0;
@@ -119,14 +114,13 @@ describe('shared symbol scene scope', () => {
       name: 'tone.wav', format: 'pcm16-wav' as const, sampleRate: 8000, channels: 1 as const, frames: 80,
     } };
     addScopedAssets(child.project, [audio]);
-    child.project.schemaVersion = 77;
     setAudioClips(child.project, [{ id: 'cue', assetId: audio.id, layerId: '@base', startFrame: 0, offsetSamples: 0, gain: 1,
       ...(curves ? { leftVolumeEnvelope: [{ sample: 0, gain: 0 }], rightVolumeEnvelope: [{ sample: 17, gain: .5 }] } : {}),
     }]);
     const edited = finishSymbolScene(definition, child.original, child.project);
     const staged = stageScopedNestedDefinitions(parent.original, parent.project, [edited], scopedAssets(child.original, child.project));
     const result = composeScopedSymbolProject(source, [edited], scopedAssets(parent.original, staged));
-    expect(result.schemaVersion).toBe(curves ? 80 : 77);
+
     expect(result.assets).toEqual([audio]);
     expect(result.symbols![0].timeline!.audioClips).toEqual(child.project.audioClips);
     expect(result.audioClips).toBeUndefined();

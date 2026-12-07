@@ -44,10 +44,8 @@ it('insertion extends just its layer, and a shorter layer can grow without exten
   expect(otherExtended.layers.map(layer=>layerFrameCount(layer,otherExtended.duration))).toEqual([9,15]);
   validateProject(otherExtended);
 });
-it('rejects artwork in a layer-end boundary and old-schema boundary data', () => {
+it('rejects artwork in a layer-end boundary', () => {
   const source=fixture(), p=prepareTimelineFrameInsertion(source,source.layers[0].id,9,'frame');
-  const old=structuredClone(p);old.schemaVersion=71;
-  expect(()=>validateProject(old)).toThrow('layer end boundary');
   p.layers[1].keys.at(-1)!.shapes=source.layers[0].keys[0].shapes;
   expect(()=>validateProject(p)).toThrow('layer end boundary');
 });

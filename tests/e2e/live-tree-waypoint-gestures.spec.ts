@@ -2,7 +2,6 @@ import { test, expect, type Page } from '@playwright/test';
 import type { Project } from '../../packages/document/src';
 import { liveTreeFixture, createLiveMovieTrees } from '../live-tree-edit-fixture';
 import { treeSplitFixture } from '../live-tree-split-fixture';
-import { livePresentationFixture } from '../live-motion-presentation-fixture';
 function fixture(mode = 'straight', basis = 'plain', first = 1) {
   const { p, span } = liveTreeFixture(first, basis);
   p.width = 260;
@@ -581,30 +580,6 @@ for (const phase of ['initial', 'release'] as const)
       }
       expect(f.errors).toEqual([]);
     });
-test('nested waypoint canvas uses actually regenerated remembered children with exact library/history', async ({
-  page,
-}) => {
-  const p = fixture(),
-    ref = livePresentationFixture('movie');
-  p.symbols = ref.symbols;
-  p.frameScripts = ref.frameScripts;
-  for (const key of p.layers[0].keys)
-    for (const shape of key.shapes) {
-      shape.symbolId = 'child';
-      shape.width = 160;
-      shape.height = 20;
-      shape.rotation = 0;
-    }
-  const f = await setup(page, p);
-  await page.getByLabel('Live nested movie waypoint remembered children').check();
-  await page.getByLabel('Drag live nested movie waypoints').check();
-  await drag(page, p);
-  await expect.poll(() => pixel(page, p, 103, 52)).toEqual([0, 0, 255, 255]);
-  await expect.poll(() => pixel(page, p, 83, 52)).toEqual([255, 255, 255, 255]);
-  expect(await f.read()).toEqual(p);
-  const out = await useAndCommit(page, f);
-  expect(out.expected.symbols).toEqual(p.symbols);
-});
 
 test('foreground artwork prevents original waypoint capture', async ({ page }) => {
   const p = fixture(),
@@ -753,28 +728,6 @@ for (const kind of ['touch', 'nonprimary'] as const)
       page.getByRole('button', { name: 'Use nested waypoint draft target', exact: true }),
     ).toBeDisabled();
     expect(f.errors).toEqual([]);
-  });
-
-for (const first of [0, 1, 9998])
-  test(`nested waypoint gesture preserves stopped child pose and first offset ${first}`, async ({
-    page,
-  }) => {
-    const p = fixture('straight', 'plain', first),
-      leaf = p.symbols![1];
-    for (const key of [{ frame: 0, shapes: leaf.shapes }, ...(leaf.timeline?.keys ?? [])])
-      for (const a of key.shapes) {
-        a.x = key.frame * 10;
-        a.width = 4;
-        a.height = 4;
-      }
-    const f = await setup(page, p);
-    await page.getByLabel('Live nested movie waypoint remembered children').check();
-    await page.getByLabel('Drag live nested movie waypoints').check();
-    await drag(page, p);
-    await expect.poll(() => pixel(page, p, 70, 49)).toEqual([255, 0, 0, 255]);
-    await expect.poll(() => pixel(page, p, 60, 44)).toEqual([255, 255, 255, 255]);
-    expect(await f.read()).toEqual(p);
-    await useAndCommit(page, f);
   });
 for (const phase of ['movement', 'release'] as const)
   test(`nested waypoint ${phase} actual complete clock metadata rejection cleans capture and allows fresh retry`, async ({

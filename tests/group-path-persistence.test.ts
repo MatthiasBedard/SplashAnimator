@@ -1,10 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  validateProject,
-  migrateProject,
-  type Project,
-  type LiveMotionSpan,
-} from '../packages/document/src';
+import { validateProject, type Project, type LiveMotionSpan } from '../packages/document/src';
 import {
   validateGroupMotionPaths,
   type GroupMotionPath,
@@ -59,11 +54,11 @@ for (const basis of ['plain', 'affine', 'reflected'])
       expect(p).toEqual(before);
       expect(q.layers[0].keys).toEqual(p.layers[0].keys);
       expect(q.symbols).toEqual(p.symbols);
-      expect(migrateProject(JSON.parse(JSON.stringify(q)))).toEqual(q);
+      expect(validateProject(JSON.parse(JSON.stringify(q)))).toEqual(q);
       sampler.dispose();
       expected.dispose();
     });
-it('roundtrips current-schema manifest and rejects an older manifest wrapper', async () => {
+it('roundtrips the project manifest', async () => {
   const p = update(fixture(), [route()]),
     files = new Map<string, string>();
   const store = {
@@ -76,24 +71,15 @@ it('roundtrips current-schema manifest and rejects an older manifest wrapper', a
       files.set(path, text);
     },
   };
-  const raw = await saveProject(store, p, null),
-    m = JSON.parse(raw);
-  expect(m.schemaVersion).toBe(59);
+  await saveProject(store, p, null);
   expect((await loadProject(store)).project).toEqual(p);
-  files.set('project.json', JSON.stringify({ ...m, schemaVersion: 55 }));
-  await expect(loadProject(store)).rejects.toThrow(/schema 59/i);
 });
 it('migrates schema 55 without materializing group paths', () => {
   const p = fixture(),
-    old = { ...p, schemaVersion: 55 };
-  const q = migrateProject(old);
+    old = { ...p, schemaVersion: 82 };
+  const q = validateProject(old);
   expect(q).toEqual(p);
   expect(Object.hasOwn(q.layers[0].liveMotionSpans![0], 'groupPaths')).toBe(false);
-});
-it('rejects a forward field in every older live schema', () => {
-  const p = update(fixture(), [route()]);
-  for (const schemaVersion of [54, 55])
-    expect(() => migrateProject({ ...p, schemaVersion })).toThrow(/schema 56/);
 });
 it('removes an explicit bank without altering the original shared route', () => {
   const base = fixture(),
@@ -257,16 +243,6 @@ it('validates empty banks but retains their explicit serialized meaning', () => 
   expect(a.sample(4)).toEqual(b.sample(4));
   a.dispose();
   b.dispose();
-});
-
-it('rejects independent banks on remembered baked recipes', () => {
-  const p = fixture(),
-    l = p.layers[0],
-    span = { ...l.liveMotionSpans![0], baseline: 'old', groupPaths: [route()] };
-  delete l.liveMotionSpans;
-  l.motionSpans = [span];
-  expect(() => validateProject(p)).toThrow(/sparse live spans/);
-  expect(() => createMotionFrameSampler(p, l.id, span)).toThrow(/sparse live recipe/);
 });
 it('rejects a transient duplicate of an already persisted original group route', () => {
   const p = update(fixture(), [route()]);

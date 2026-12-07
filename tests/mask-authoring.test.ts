@@ -1,12 +1,6 @@
 import { removeRootLayer } from '../packages/animation/src/layers';
 import { it, expect, vi } from 'vitest';
-import {
-  newProject,
-  newLayer,
-  validateProject,
-  migrateProject,
-  clone,
-} from '../packages/document/src';
+import { newProject, newLayer, validateProject, clone } from '../packages/document/src';
 import { prepareMaskLayer, prepareMaskMember } from '../packages/document/src/mask-authoring';
 import { saveProject, loadProject } from '../packages/document/src/storage';
 function fixture() {
@@ -82,12 +76,6 @@ it('rejects raw getters and sparse lists without invoking the getter', () => {
   q.layerMasks = new Array(1);
   expect(() => validateProject(q)).toThrow();
 });
-it('upgrades schema57 without materializing masks and rejects unversioned rendering behavior', () => {
-  const p = fixture();
-  expect(migrateProject({ ...p, schemaVersion: 57 })).toEqual(p);
-  expect(migrateProject({ ...p, schemaVersion: 57 })).not.toHaveProperty('layerMasks');
-  expect(() => migrateProject({ ...p, schemaVersion: 57, layerMasks: [] })).toThrow(/schema 58/);
-});
 it('saves and reopens mask membership in the existing directory transport', async () => {
   const p = prepareMaskMember(prepareMaskLayer(fixture(), 'Mask', true), 'Mask', 'Extra'),
     files = new Map<string, string>();
@@ -103,20 +91,14 @@ it('saves and reopens mask membership in the existing directory transport', asyn
   };
   await saveProject(store, p, null);
   expect((await loadProject(store)).project).toEqual(p);
-  expect(JSON.parse(files.get('project.json')!).schemaVersion).toBe(59);
   const art = { id: 'fill', kind: 'rectangle' as const, x: 0, y: 0, width: 10, height: 10,
     rotation: 0, points: [], fill: '#000000', stroke: '#000000', strokeWidth: 0 };
   p.symbols = [{ id: 'clip', name: 'Clip', width: 10, height: 10, shapes: [art],
     timeline: { duration: 1, keys: [], layers: [newLayer('Source')], layerMasks: [] } }];
   const local = p.symbols[0].timeline!;
   local.layerMasks!.push({ maskLayerId: local.layers![0].id, layerIds: ['@base'] });
-  p.schemaVersion = 60;
   await saveProject(store, p, files.get('project.json')!);
   expect((await loadProject(store)).project).toEqual(p);
-  const manifest = JSON.parse(files.get('project.json')!);
-  expect(manifest.schemaVersion).toBe(60);
-  files.set('project.json', JSON.stringify({ ...manifest, schemaVersion: 59 }));
-  await expect(loadProject(store)).rejects.toThrow(/schema 60 manifest/i);
 });
 
 it('removes mask-source ownership when deleting the source and keeps children unchanged', () => {
@@ -127,9 +109,9 @@ it('removes mask-source ownership when deleting the source and keeps children un
   expect(p).not.toHaveProperty('layerMasks');
   validateProject(p);
 });
-it('retains explicit empty channel/mask metadata when deleting an unrelated normal layer',()=>{
-  const p=fixture();p.opacityBindings=[];p.layerMasks=[];
-  removeRootLayer(p,'Extra');expect(p.opacityBindings).toEqual([]);expect(p.layerMasks).toEqual([]);validateProject(p);
+it('retains explicit empty mask metadata when deleting an unrelated normal layer',()=>{
+  const p=fixture();p.layerMasks=[];
+  removeRootLayer(p,'Extra');expect(p.layerMasks).toEqual([]);validateProject(p);
 });
 it('deleting a member preserves the remaining mask and deleting its final member releases the source', () => {
   const p = prepareMaskMember(prepareMaskLayer(fixture(), 'Mask', true), 'Mask', 'Extra');

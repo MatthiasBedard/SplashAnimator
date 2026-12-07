@@ -3,14 +3,7 @@ import { openWebExport, readWebDownload, readWebExport } from './web-export-file
 import { exportHTML } from '../../packages/export-web/src';
 import { expect, test, type Page, type Locator } from '@playwright/test';
 import { promises as fs } from 'node:fs';
-import {
-  newProject,
-  newLayer,
-  symbolLayers,
-  type Project,
-  type SymbolDefinition,
-  type Vector,
-} from '../../packages/document/src';
+import { newProject, newLayer, type Project, type SymbolDefinition, type Vector } from '../../packages/document/src';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { objectBounds } from '../../packages/geometry/src/layout';
 
@@ -20,7 +13,6 @@ function drawnPaint(shapes: Vector[]) {
   const paint = shapes.find((s) => s.fill === '#00ccff' && s.fillEnabled !== false);
   return paint && objectBounds(paint);
 }
-import { createBasicMotionSpan } from '../../packages/animation/src/motion-spans';
 const errors = new WeakMap<Page, string[]>();
 test.afterEach(async ({ page }) => expect(errors.get(page) ?? []).toEqual([]));
 
@@ -31,7 +23,6 @@ async function setup(
   nested = false,
   references = false,
   extraLayer: boolean | number = false,
-  baseTween = false,
   playbackChildren = false,
   placement?: 'rotated' | 'stretched' | 'skewed' | 'surrounding-masks' | 'mask-target' | 'mask-source' | 'grouped' | 'grouped-child' | 'gradient-skew' | 'node-skew' | 'attached-skew' | 'width-skew' | 'button' | 'library-cycle' | 'library-bitmap' | 'library-bitmap-fill' | 'editable-clipboard' | 'library-child' | 'magnified' | 'reduced' | 'oversized' | 'local-mask' | 'local-mask-members' | 'matching-keys',
   denseMask = false,
@@ -291,12 +282,6 @@ async function setup(
     id: 'green', name: 'Green', visible: true, locked: false,
     keys: [{ frame: 0, shapes: [{ ...art, id: 'green-art', width: 45, fill: '#00ff00' }] }],
   });
-  if (baseTween) {
-    const layers = symbolLayers(definition);
-    createBasicMotionSpan({ layers, duration: 8 }, ['@base'], 0, 4, 'linear', { paint: true });
-    definition.timeline!.keys = layers[0].keys.slice(1);
-    definition.timeline!.motionSpans = layers[0].motionSpans;
-  }
   await page.addInitScript((p) => {
     if (sessionStorage.getItem('symbol-workspace-seeded')) return;
     sessionStorage.setItem('symbol-workspace-seeded', '1');
@@ -355,7 +340,7 @@ async function setup(
 }
 
 test('symbol layer mask clips both scene instances and survives local and scene history', async ({ page }) => {
-  const f = await setup(page, false, false, false, false, true, false, false, 'local-mask');
+  const f = await setup(page, false, false, false, false, true, false, 'local-mask');
   const red = [255, 0, 0, 255], white = [255, 255, 255, 255], orange = [255, 136, 0, 255];
   const sample = async (x: number) => f.pixel(f.stage, await f.screen(x, 95));
   const halfRed = (rgba: number[]) => rgba[0] === 255 && Math.abs(rgba[1] - 127.5) <= 1.5 &&
@@ -377,7 +362,6 @@ test('symbol layer mask clips both scene instances and survives local and scene 
     await expect.poll(() => sample(x + 75)).toEqual(white);
   }
   const expected = structuredClone(f.p);
-  expected.schemaVersion = 60;
   expected.symbols![0].timeline!.layerMasks = [{ maskLayerId: 'upper', layerIds: ['@base'] }];
   await expect.poll(f.read).toEqual(expected);
   await f.stage.press('Control+Enter');
@@ -425,8 +409,7 @@ test('symbol layer mask clips both scene instances and survives local and scene 
 });
 
 test('movie-local masks advance in raster exports and beside an interactive button', async ({ page }) => {
-  const { p, definition } = await setup(page, true, false, false, false, true, false, false, 'local-mask');
-  p.schemaVersion = 60;
+  const { p, definition } = await setup(page, true, false, false, false, true, false, 'local-mask');
   definition.timeline!.layerMasks = [{ maskLayerId: 'upper', layerIds: ['@base'] }];
   const mask = definition.timeline!.layers![0].keys[0].shapes[0];
   definition.timeline!.layers![0].keys.push({ frame: 4, shapes: [{ ...mask, x: 0, width: 20 }] });
@@ -564,9 +547,8 @@ test('movie-local masks advance in raster exports and beside an interactive butt
 
 for (const placement of ['scene and symbol','two scene','two symbol'] as const)
 test(placement+' masks intersect for selection, Test Movie and exported playback', async ({ page }) => {
-  const f = await setup(page, false, false, false, false, true, false, false, 'local-mask');
+  const f = await setup(page, false, false, false, false, true, false, 'local-mask');
   const { p, definition } = f, art = definition.shapes[0];
-  p.schemaVersion = 60;
   const child: SymbolDefinition = { id: 'button', name: 'Nested button', width: 60, height: 40,
     shapes: [art], buttonStates: { up: 0, over: 1, down: 2, hit: 3 }, timeline: { duration: 4, keys: [
       { frame: 1, shapes: [{ ...art, fill: '#00ff00' }] }, { frame: 2, shapes: [{ ...art, fill: '#0000ff' }] },
@@ -688,8 +670,7 @@ test(placement+' masks intersect for selection, Test Movie and exported playback
 });
 
 for (const mode of ['loop', 'movie'] as const) test('masked '+mode+' ancestry clips nested button input across moving masks and reentry', async ({ page }) => {
-  const { p, definition } = await setup(page, false, false, false, false, true, false, false, 'local-mask');
-  p.schemaVersion = 60;
+  const { p, definition } = await setup(page, false, false, false, false, true, false, 'local-mask');
   p.fps = 10;
   const art = definition.shapes[0];
   const button: SymbolDefinition = {
@@ -875,7 +856,7 @@ for (const mode of ['loop', 'movie'] as const) test('masked '+mode+' ancestry cl
 
 test('licensed PNG downloads symbol mask artwork authored through Properties and member drag', async ({ page }) => {
   test.skip(!process.env.SPLASH_TEST_LICENSE, 'Run with the matching signed licensing fixture.');
-  const f = await setup(page, false, false, false, false, true, false, false, 'local-mask-members');
+  const f = await setup(page, false, false, false, false, true, false, 'local-mask-members');
   await f.open('stage');
   const row = (name: string) => page.getByRole('group', { name: 'Layer row ' + name, exact: true });
   await row('Upper').locator('button.layer-name').click({ button: 'right' });
@@ -946,7 +927,7 @@ test('licensed PNG downloads symbol mask artwork authored through Properties and
 }
 
 test('symbol instance properties edit only the selected placement', async ({ page }) => {
-  const f = await setup(page, true, false, false, false, false, false, true);
+  const f = await setup(page, true, false, false, false, false, true);
   const panel = page.getByRole('region', { name: 'Symbol instance', exact: true });
   const name = panel.getByLabel('Symbol instance name'),
     type = panel.getByLabel('Symbol instance type'),
@@ -1065,7 +1046,7 @@ test('shared scene editor keeps the stage, tools and timeline while editing a mo
 });
 
 test('shared scene editor remaps Button frames with local history and one document save', async ({ page }) => {
-  const f = await setup(page, false, false, false, false, false, false, false, 'button');
+  const f = await setup(page, false, false, false, false, false, false, 'button');
   const art = await f.screen(130, 100);
   await f.open('stage');
   const scene = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
@@ -1154,7 +1135,7 @@ test('shared scene editor opens from the Library and cancels a drawing without p
 });
 
 test('shared scene editor plays the local movie timeline and independent nested clips', async ({ page }) => {
-  const f = await setup(page, true, false, false, false, false, false, true);
+  const f = await setup(page, true, false, false, false, false, true);
   const art = await f.screen(130, 100);
   const graphic = await f.screen(180, 95), movie = await f.screen(180, 125);
   await f.open('stage');
@@ -1177,7 +1158,7 @@ test('shared scene editor plays the local movie timeline and independent nested 
 });
 
 test('child of a clean Library parent keeps its placement and faded sibling', async ({ page }) => {
-  const f = await setup(page, false, false, true, false, false, false, false, 'library-child');
+  const f = await setup(page, false, false, true, false, false, false, 'library-child');
   await f.open('library');
   const bounds = (await f.stage.boundingBox())!;
   const origin = { x: bounds.x + bounds.width / 2 - 50, y: bounds.y + bounds.height / 2 - 40 };
@@ -1207,7 +1188,7 @@ test('child of a clean Library parent keeps its placement and faded sibling', as
 
 for (const entry of ['stage', 'library'] as const) {
   test('oversized definition retains far-edge artwork from ' + entry, async ({ page }) => {
-    const f = await setup(page, false, false, false, false, false, false, false, 'oversized');
+    const f = await setup(page, false, false, false, false, false, false, 'oversized');
     await f.open(entry);
     await expect(page.getByText('12000 × 400 px', { exact: false }).first()).toBeVisible();
     const b = (await f.stage.boundingBox())!;
@@ -1230,7 +1211,7 @@ for (const entry of ['stage', 'library'] as const) {
 }
 
 test('reduced instance supports snapped dragging and gradual zoom below five percent', async ({ page }) => {
-  const f = await setup(page, false, false, false, false, false, false, false, 'reduced');
+  const f = await setup(page, false, false, false, false, false, false, 'reduced');
   await f.open('stage');
   const zoom = page.getByRole('combobox', { name: 'Zoom', exact: true });
   await expect(zoom).toHaveValue('0.04');
@@ -1266,7 +1247,7 @@ test('reduced instance supports snapped dragging and gradual zoom below five per
 });
 
 test('enlarged instance keeps its screen geometry at maximum scene zoom', async ({ page }) => {
-  const f = await setup(page, false, false, false, false, false, false, false, 'magnified');
+  const f = await setup(page, false, false, false, false, false, false, 'magnified');
   const zoom = page.getByRole('combobox', { name: 'Zoom', exact: true });
   await zoom.selectOption('20');
   const center = await f.screen(250, 150);
@@ -1518,7 +1499,7 @@ test('shared symbol conversion stages a new nested graphic until scene Save', as
 });
 
 test('shared Library placement rejects cyclic symbols and saves a valid instance locally', async ({ page }) => {
-  const f = await setup(page, false, false, true, false, false, false, false, 'library-cycle');
+  const f = await setup(page, false, false, true, false, false, false, 'library-cycle');
   const point = await f.screen(175, 130);
   await f.open('stage');
   const place = async (name: string) => {
@@ -1555,7 +1536,7 @@ test('shared Library placement rejects cyclic symbols and saves a valid instance
 });
 
 test('shared Library bitmap placement keeps the asset and existing artwork through local history', async ({ page }) => {
-  const f = await setup(page, false, false, false, false, false, false, false, 'library-bitmap');
+  const f = await setup(page, false, false, false, false, false, false, 'library-bitmap');
   const point = await f.screen(155, 125);
   const originalArt = await f.screen(130, 100);
   const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
@@ -1592,7 +1573,7 @@ test('shared Library bitmap placement keeps the asset and existing artwork throu
 
 test('shared editable clipboard keeps vectors in local history until Save', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  const f = await setup(page, false, false, false, false, false, false, false, 'editable-clipboard');
+  const f = await setup(page, false, false, false, false, false, false, 'editable-clipboard');
   await f.open('stage');
   await expect(page.getByRole('combobox', { name: 'Drawing mode', exact: true })).toHaveValue('object');
   await f.stage.press('Control+a');
@@ -1633,7 +1614,7 @@ test('shared editable clipboard keeps vectors in local history until Save', asyn
 
 for (const format of ['editable Splash Artwork JSON', 'plain text from clipboard']) {
   test(`shared clipboard rejects ${format} that completes after Cancel`, async ({ page }) => {
-    const f = await setup(page, false, false, false, false, false, false, false, 'editable-clipboard');
+    const f = await setup(page, false, false, false, false, false, false, 'editable-clipboard');
     await f.open('stage');
     await page.evaluate(() => {
       document.body.dataset.clipboardRead = 'waiting';
@@ -1813,7 +1794,7 @@ for (const finish of ['save', 'cancel'] as const) {
 }
 
 test('dragging a Library bitmap onto the shared canvas stays local until Save', async ({ page }) => {
-  const f = await setup(page, false, false, false, false, false, false, false, 'library-bitmap');
+  const f = await setup(page, false, false, false, false, false, false, 'library-bitmap');
   await f.open('stage');
   const drop = await f.screen(180, 130);
   const ink = await f.screen(186, 135);
@@ -1840,7 +1821,7 @@ test('dragging a Library bitmap onto the shared canvas stays local until Save', 
 });
 
 test('shared Library bitmap fill preserves compound contours and local history', async ({ page }) => {
-  const f = await setup(page, false, false, false, false, false, false, false, 'library-bitmap-fill');
+  const f = await setup(page, false, false, false, false, false, false, 'library-bitmap-fill');
   const paint = await f.screen(111, 91), hole = await f.screen(123, 105);
   await f.open('stage');
   const item = page.getByRole('option', { name: 'Library item tiles.png', exact: true });
@@ -1924,7 +1905,7 @@ test('shared in-place symbol editing retains the rotated scene camera and local 
 for (const placement of ['rotated', 'stretched', 'skewed', 'reflected'] as const) {
 test(`a ${placement} instance opens in the shared editor without shifting artwork`, async ({ page }) => {
   const reflected = placement === 'reflected';
-  const f = await setup(page, true, reflected, false, false, false, false, false, reflected ? undefined : placement);
+  const f = await setup(page, true, reflected, false, false, false, false, reflected ? undefined : placement);
   const view = page.getByRole('button', { name: 'View', exact: true });
   await view.click();
   const turn = page.getByRole('button', { name: 'Rotate stage view right', exact: true });
@@ -1994,7 +1975,7 @@ test(`a ${placement} instance opens in the shared editor without shifting artwor
 }
 
 test('an unmasked instance opens in place with the surrounding groups still clipped', async ({ page }) => {
-  const f = await setup(page, true, false, false, false, false, false, false, 'surrounding-masks');
+  const f = await setup(page, true, false, false, false, false, false, 'surrounding-masks');
   const points = await Promise.all([[35, 50], [65, 50], [245, 100], [275, 100]].map(([x, y]) => f.screen(x, y)));
   const pixels = () => Promise.all(points.map(p => f.pixel(f.stage, p)));
   const white = [255, 255, 255, 255];
@@ -2028,7 +2009,7 @@ test('an unmasked instance opens in place with the surrounding groups still clip
 });
 
 test('masked target symbols edit in place with clipped drawing and reachable handles', async ({ page }) => {
-  const f = await setup(page, true, false, false, false, false, false, false, 'mask-target');
+  const f = await setup(page, true, false, false, false, false, false, 'mask-target');
   const at = (x: number, y: number) => f.screen(x, y);
   const red = await at(125, 100), hidden = await at(145, 100);
   const white = [255, 255, 255, 255], cyan = [0, 204, 255, 255];
@@ -2100,7 +2081,7 @@ test('in-place Brush previews reuse the dense enclosing mask while the stroke gr
       return Reflect.apply(drawImage, this, args);
     } as typeof drawImage;
   });
-  const f = await setup(page, true, false, false, false, false, false, false, 'mask-target', true);
+  const f = await setup(page, true, false, false, false, false, false, 'mask-target', true);
   await f.open('stage');
   await page.getByLabel('Drawing tools', { exact: true }).getByRole('button', { name: 'Brush', exact: true }).click();
   await page.getByLabel('Drawing fill', { exact: true }).fill('#00ccff');
@@ -2148,7 +2129,7 @@ test('in-place Brush previews reuse the dense enclosing mask while the stroke gr
 });
 
 test('mask source symbols edit in place and reveal target paint during the gesture', async ({ page }) => {
-  const f = await setup(page, true, false, false, false, false, false, false, 'mask-source');
+  const f = await setup(page, true, false, false, false, false, false, 'mask-source');
   const visible = await f.screen(125, 100), newReveal = await f.screen(135, 139);
   const white = [255, 255, 255, 255], green = [0, 255, 0, 255], fadedGreen = [178, 255, 178, 255];
   await expect.poll(() => f.pixel(f.stage, visible)).toEqual(green);
@@ -2192,7 +2173,7 @@ test('mask source symbols edit in place and reveal target paint during the gestu
 });
 
 test('Library Edit inside a scene group uses the shared canvas and restores isolation', async ({ page }) => {
-  const f = await setup(page, true, false, false, false, false, false, false, 'grouped');
+  const f = await setup(page, true, false, false, false, false, false, 'grouped');
   const art = await f.screen(110, 90);
   const depth = page.getByLabel('Group editing depth', { exact: true });
   await page.mouse.dblclick(art.x, art.y);
@@ -2221,7 +2202,7 @@ test('Library Edit inside a scene group uses the shared canvas and restores isol
 });
 
 test('a symbol opened inside an isolated scene group returns to that group after Save or Cancel', async ({ page }) => {
-  const f = await setup(page, true, false, false, false, false, false, false, 'grouped');
+  const f = await setup(page, true, false, false, false, false, false, 'grouped');
   const art = await f.screen(110, 90), ink = await f.screen(135, 139);
   const group = page.getByLabel('Group editing depth', { exact: true });
   const editor = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
@@ -2266,7 +2247,7 @@ test('a symbol opened inside an isolated scene group returns to that group after
 });
 
 test('a grouped child symbol restores the parent symbol frame, its group and selection', async ({ page }) => {
-  const f = await setup(page, true, false, true, false, false, false, false, 'grouped-child');
+  const f = await setup(page, true, false, true, false, false, false, 'grouped-child');
   const art = await f.screen(115, 95);
   const group = page.getByLabel('Group editing depth', { exact: true });
   const crumbs = page.getByRole('navigation', { name: 'Symbol edit breadcrumbs' });
@@ -2314,7 +2295,7 @@ test('a grouped child symbol restores the parent symbol frame, its group and sel
 });
 
 test('Gradient Transform keeps a CSS-sized stop pickup in a skewed in-place symbol', async ({ page }) => {
-  const f = await setup(page, true, false, false, false, false, false, false, 'gradient-skew');
+  const f = await setup(page, true, false, false, false, false, false, 'gradient-skew');
   const interior = await f.screen(130, 90);
   await page.mouse.dblclick(interior.x, interior.y);
   await expect(page.getByRole('main', { name: 'Symbol editing workspace', exact: true })).toBeVisible();
@@ -2356,7 +2337,7 @@ test('Gradient Transform keeps a CSS-sized stop pickup in a skewed in-place symb
 });
 
 test('Subselection picks skewed symbol anchors and tangents at CSS distances', async ({ page }) => {
-  const f = await setup(page, true, false, false, false, false, false, false, 'node-skew');
+  const f = await setup(page, true, false, false, false, false, false, 'node-skew');
   const interior = await f.screen(130, 90);
   await page.mouse.dblclick(interior.x, interior.y);
   await expect(page.getByRole('main', { name: 'Symbol editing workspace', exact: true })).toBeVisible();
@@ -2407,7 +2388,7 @@ test('Subselection picks skewed symbol anchors and tangents at CSS distances', a
 });
 
 test('Subselection bends and Alt-inserts on skewed symbol edges from outside the fill', async ({ page }) => {
-  const f = await setup(page, true, false, false, false, false, false, false, 'node-skew');
+  const f = await setup(page, true, false, false, false, false, false, 'node-skew');
   const interior = await f.screen(130, 90), first = await f.screen(104, 84);
   const edge = await f.screen(138.375, 78), ink = await f.screen(138, 81), insert = await f.screen(138.375, 84);
   const editor = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
@@ -2458,7 +2439,7 @@ test('Subselection bends and Alt-inserts on skewed symbol edges from outside the
 });
 
 test('Selection reshapes an off-center attached stroke and fill in a skewed symbol', async ({ page }) => {
-  const f = await setup(page, true, false, false, false, false, false, false, 'attached-skew');
+  const f = await setup(page, true, false, false, false, false, false, 'attached-skew');
   await f.open('stage');
   const pickup = await f.screen(138.375, 80), reveal = await f.screen(138, 76);
   const red = [255, 0, 0, 255], white = [255, 255, 255, 255];
@@ -2499,7 +2480,7 @@ test('Selection reshapes an off-center attached stroke and fill in a skewed symb
 });
 
 test('Subselection edits a skewed symbol Brush width from an off-center handle pickup', async ({ page }) => {
-  const f = await setup(page, true, false, false, false, false, false, false, 'width-skew');
+  const f = await setup(page, true, false, false, false, false, false, 'width-skew');
   await f.open('stage');
   const center = await f.screen(150, 90), start = await f.screen(160, 100), end = await f.screen(154, 94);
   await page.mouse.click(center.x, center.y);
@@ -2542,7 +2523,7 @@ test('Subselection edits a skewed symbol Brush width from an off-center handle p
 });
 
 test('Pressure Profile keeps a Brush stroke editable on a symbol Merge Drawing layer', async ({ page }) => {
-  const f = await setup(page, true, false, false, false, false, false, false, 'width-skew');
+  const f = await setup(page, true, false, false, false, false, false, 'width-skew');
   await f.open('stage');
   const center = await f.screen(150, 90);
   const pick = () => page.mouse.click(center.x, center.y);
@@ -2710,7 +2691,7 @@ test('shared symbol frame comments stay local until Save and reopen on their own
 
 test('converts to a motion tween from the shared symbol timeline and wraps its artwork in a symbol', async ({ page }) => {
   // A symbol timeline converts its artwork to a symbol just as the scene timeline does.
-  const f = await setup(page, true, false, false, false, false, false, false, 'matching-keys');
+  const f = await setup(page, true, false, false, false, false, false, 'matching-keys');
   await f.open('stage');
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   await timeline.click({ button: 'right', position: { x: 8, y: 40 } });
@@ -3033,7 +3014,7 @@ test('Movie Clip collision layer is created in the shared timeline and survives 
 for (const mode of ['active', 'visible'] as const) {
   for (const tween of [false, true]) {
     test(`symbol stage drag keys the current ${tween ? 'tween' : 'held'} frame in ${mode} layers`, async ({ page }) => {
-      const f = await setup(page, true, false, false, false, false, false, false, tween ? 'matching-keys' : undefined);
+      const f = await setup(page, true, false, false, false, false, false, tween ? 'matching-keys' : undefined);
       const point = await f.screen(120, 100);
       await f.open('stage');
       const timeline = page.getByLabel('Timeline frames', { exact: true });

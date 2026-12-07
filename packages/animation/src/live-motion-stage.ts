@@ -2,7 +2,6 @@ import { validateProject, type Project } from '../../document/src';
 import { freezeSnapshot } from '../../document/src/immutable-snapshot';
 import { validateLiveMotionData } from '../../document/src/live-motion';
 import { captureLiveMotionTimeline, type LiveMotionSource } from './live-motion';
-import { createStageOpacityView } from './stage-opacity';
 import { selectionTrajectoryStamp } from './selection-trajectory';
 
 export interface LiveStageFrame {
@@ -73,8 +72,7 @@ export function captureLiveMotionStage(reader: () => LiveMotionSource, options: 
     invalid = false,
     admitting = false,
     epoch = 0;
-  let sampler: ReturnType<typeof captureLiveMotionTimeline> | undefined,
-    opacity: ReturnType<typeof createStageOpacityView> | undefined;
+  let sampler: ReturnType<typeof captureLiveMotionTimeline> | undefined;
   let cache: { frame: number; project: Project; stamp: string; sampled: string[] } | undefined;
   const handles = new WeakMap<
     LiveStageFrame,
@@ -86,7 +84,6 @@ export function captureLiveMotionStage(reader: () => LiveMotionSource, options: 
     cache = undefined;
     sampler?.dispose();
     sampler = undefined;
-    opacity = undefined;
     source = undefined;
     sourceReader = undefined;
     validator = undefined;
@@ -136,7 +133,6 @@ export function captureLiveMotionStage(reader: () => LiveMotionSource, options: 
     if (selectionTrajectoryStamp(snapshot) !== stamp)
       throw Error('Live stage source clone changed.');
     freezeSnapshot(snapshot);
-    opacity = snapshot.opacityBindings?.length ? createStageOpacityView(snapshot) : undefined;
     sampler = captureLiveMotionTimeline(() => {
       active();
       return { project: snapshot!, revision };
@@ -177,7 +173,7 @@ export function captureLiveMotionStage(reader: () => LiveMotionSource, options: 
           throw Error('Choose an exact live stage frame.');
         if (!cache || cache.frame !== frame) {
           const poses = sampler!.sample(frame),
-            base = opacity?.(frame) ?? snapshot!,
+            base = snapshot!,
             baseStamp = selectionTrajectoryStamp(base),
             draft = structuredClone(base);
           active();

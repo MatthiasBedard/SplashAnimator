@@ -83,10 +83,8 @@ it('opens a motion tween on a static symbol and builds editable keys only after 
   // The symbol saves a live tween, like the scene, plus its in-between frames for playback.
   expect(result.layers[0].liveMotionSpans?.map(span => [span.start, span.end])).toEqual([[0, 3]]);
   expect(result.layers[0].keys.map(key => key.frame)).toEqual([0, 3]);
-  expect(authored.timeline?.motionSpans).toBeUndefined();
   expect(authored.timeline?.liveMotionSpans).toEqual(result.layers[0].liveMotionSpans);
   const saved = composeScopedSymbolProject(scene, [authored, ...scopedNestedDefinitions(original, result)]);
-  expect(saved.schemaVersion).toBe(81);
   expect(saved.symbols!.find(symbol => symbol.id === wrapper.id)).toEqual(wrapper);
   expect(convert(result, '@base', 1, 'motion', undefined, undefined, definition.id)).toEqual(result);
 });
@@ -160,7 +158,6 @@ it('Remove motion tween in a symbol removes its generated frames, as on the scen
   const { project } = prepareSymbolScene(scene, definition)!;
   const tweened = convert(project, '@base', 0, 'motion', undefined, undefined, definition.id);
   const removed = prepareTimelineFrameInsertion(tweened, '@base', 3, 'remove-motion', undefined, definition.id);
-  expect(removed.layers[0].motionSpans).toBeUndefined();
   expect(removed.layers[0].keys.map(key => key.frame)).toEqual(rootRemoved.layers[0].keys.map(key => key.frame));
   expect(removed.layers[0].keys.map(key => key.frame)).toEqual([0, 8, 10]);
 });

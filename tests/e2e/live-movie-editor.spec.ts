@@ -14,19 +14,6 @@ async function setup(page: Page, mode = 'graphic', wait = true, beforeOpen?: () 
   p.fps = 1;
   if (mode === 'hidden') p.layers[0].visible = false;
   if (mode === 'locked') p.layers[0].locked = true;
-  if (mode === 'opacity')
-    p.opacityBindings = [
-      {
-        layerId: 'graphic',
-        shapeId: 'instance',
-        start: 1,
-        end: 4,
-        keys: [
-          { frame: 1, opacity: 0.2 },
-          { frame: 4, opacity: 0.8 },
-        ],
-      },
-    ];
   if (mode === 'bad')
     p.layers[0].liveMotionSpans![0].path = {
       startX: 0,
@@ -453,18 +440,6 @@ test('native live movie timeout retains its phase and a fresh Render recovers wi
   await f.d.getByRole('button', { name: 'Render live movie', exact: true }).click();
   await expect(f.d.getByLabel('Live movie status')).toContainText('Live movie ready');
   await expect(f.d.getByLabel('Live movie position')).toContainText('Tick 0');
-  expect(await f.read()).toEqual(f.p);
-  expect(f.errors).toEqual([]);
-});
-
-test('actual live movie opacity composes once while held graphic ages advance', async ({
-  page,
-}) => {
-  const f = await setup(page, 'opacity');
-  await step(page, 1);
-  await step(page, 2);
-  expect(await pixel(page, 25, 45)).toEqual([153, 153, 255, 255]);
-  expect(await pixel(page, 45, 5)).toEqual([255, 0, 0, 255]);
   expect(await f.read()).toEqual(f.p);
   expect(f.errors).toEqual([]);
 });

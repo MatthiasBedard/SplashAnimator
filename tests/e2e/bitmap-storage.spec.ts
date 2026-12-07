@@ -30,7 +30,6 @@ test('bitmap folder save and reopen hydrates its immutable payload through the h
   const raw = await fs.readFile(path.join(root, 'project.json'), 'utf8');
   const manifest = JSON.parse(raw);
   expect(raw).not.toContain('data:image');
-  expect(manifest.schemaVersion).toBe(59);
   const payload = JSON.parse(
     await fs.readFile(path.join(root, manifest.document.assets[0].path), 'utf8'),
   );

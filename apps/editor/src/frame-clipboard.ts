@@ -39,10 +39,9 @@ function frameTrack(project: Project, layerId: string) {
   const layer = project.layers.find(layer => layer.id === layerId);
   if (!layer || !layer.visible || layer.locked)
     throw Error('Choose existing, visible, unlocked timeline layers.');
-  if (layer.motionSpans?.length || layer.liveMotionSpans?.length ||
-      project.opacityBindings?.some(binding => binding.layerId === layerId) ||
+  if (layer.liveMotionSpans?.length ||
       project.layerMasks?.some(mask => mask.maskLayerId === layerId || mask.layerIds.includes(layerId)))
-    throw Error('Splash Frame JSON supports plain layers without tweens, masks or opacity bindings.');
+    throw Error('Splash Frame JSON supports plain layers without tweens or masks.');
   return layer;
 }
 
@@ -51,7 +50,7 @@ export function encodeClipboardFrames(project: Project, layerIds: string[], star
   validateLiveGraphicData(project);
   validateProject(project);
   const layers = layerIds.map(layerId => frameTrack(project, layerId));
-  const block = copyLayerFrames(project, layerIds, start, end, false);
+  const block = copyLayerFrames(project, layerIds, start, end);
   const payload: PortableFrames = {
     format: frameFormat,
     duration: end - start + 1,

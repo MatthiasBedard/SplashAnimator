@@ -7,7 +7,7 @@ Use the [README](README.md) to start the editor. This guide explains where to ma
 | To change | Start here |
 | --- | --- |
 | A stage tool, shortcut, dialog, or timeline control | [Editor](apps/editor/src), starting at `App.svelte` for command wiring |
-| A saved field, schema migration, or project revision | [Document model and storage](packages/document/src) and the [.spl format](docs/SPL_FORMAT.md) |
+| A saved field, schema change, or project revision | [Document model and storage](packages/document/src) and the [.spl format](docs/SPL_FORMAT.md) |
 | A brush stroke, editable curve, selection, or paint cut | [Geometry](packages/geometry/src), with editor worker calls in [geometry-worker.ts](apps/editor/src/geometry-worker.ts) |
 | A tween, held drawing, or Movie Clip clock | [Animation](packages/animation/src) |
 | Rendering one shape or compositing a layer | [Stage renderer](packages/stage/src) |
@@ -22,7 +22,7 @@ Use the [README](README.md) to start the editor. This guide explains where to ma
 - Scenes and symbols use the same stage, timeline, property panels and tool commands. Implement editor features in the shared workspace and exercise symbol-specific behavior by opening a symbol in that workspace.
 - A document edit should publish one complete result and create a coherent Undo entry. Async drawing and motion operations prepare a candidate, then confirm that the original project and editing context still own the result before applying it.
 - Match the surrounding coordinate system and frame numbering. Document frames are zero based. The timeline and Export fields display one-based frame numbers. A Movie Clip can keep advancing while the parent timeline is stopped.
-- Start from existing validation when adding saved data. Preserve older projects through migrations and keep immutable components separate from the published manifest.
+- Start from existing validation when adding saved data. Keep immutable components separate from the published manifest. While the app is early, a format change does not need a migration for older projects; raise the schema version and say so.
 - Prefer names that identify the domain object. Comment ownership, coordinate spaces, ordering requirements and why a limit or validation exists. Avoid comments that repeat the next line.
 
 ## Tests

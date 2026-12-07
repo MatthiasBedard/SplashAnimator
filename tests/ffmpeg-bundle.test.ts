@@ -7,12 +7,8 @@ const deps = vi.hoisted(() => ({
   frames: vi.fn(),
   audio: vi.fn(),
   wav: vi.fn(),
-  remembered: vi.fn(),
 }));
 vi.mock('../apps/editor/src/export-png', () => ({ capturePNGSequenceFrames: deps.frames }));
-vi.mock('../apps/editor/src/remembered-png', () => ({
-  prepareRememberedPNGProject: deps.remembered,
-}));
 vi.mock('../packages/audio/src/project-preview', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../packages/audio/src/project-preview')>()),
   prepareProjectAudio: deps.audio,
@@ -81,7 +77,6 @@ beforeEach(() => {
         await consume(i, frame(p.width * scale, p.height * scale, i));
       }
     });
-  deps.remembered.mockReset().mockImplementation(async (p) => structuredClone(p));
   deps.audio.mockReset().mockImplementation(async (p, load, job) => {
     await load(p.assets[0].path, job.signal);
     const r = audioSampleRange(job.startFrame, job.endFrame, p.fps, 48000);
@@ -206,18 +201,10 @@ it('admits exact archive capacity and rejects one byte less without a complete r
     exportFFmpegBundle(p, undefined, new AbortController().signal, { maxBytes: size - 1 }),
   ).rejects.toThrow(/limit/);
 });
-it('routes remembered capture through detached original input and the same frame consumer', async () => {
-  const p = fixture(),
-    r = await exportFFmpegBundle(p, undefined, new AbortController().signal, { remembered: true });
-  expect(deps.remembered).toHaveBeenCalledTimes(1);
-  expect(deps.remembered.mock.calls[0][0]).not.toBe(p);
-  expect(r.manifest.remembered).toBe(true);
-});
 for (const options of [
   { includeAudio: 1 },
   { rejectClipping: 1 },
   { transparent: 'false' },
-  { remembered: 1 },
   { scale: NaN },
   { maxBytes: Infinity },
   { maxBytes: 21 },
@@ -417,7 +404,6 @@ for (const audio of [false, true])
         options = {
           includeAudio: audio,
           range: selected ? { start: 1, end: 2 } : undefined,
-          remembered: selected,
         };
       const load = async () => new Blob(['wav']);
       const full = await exportFFmpegBundle(p, load, new AbortController().signal, options);

@@ -1,11 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  migrateProject,
-  validateProject,
-  MAX_SYMBOL_ARTWORK,
-  type Project,
-  type LiveMotionSpan,
-} from '../packages/document/src';
+import { validateProject, MAX_SYMBOL_ARTWORK, type Project, type LiveMotionSpan } from '../packages/document/src';
 import { symbolInstance } from '../packages/geometry/src/symbols';
 import { evaluate } from '../packages/animation/src';
 import { matrix, mapPoint } from '../packages/geometry/src/affine';
@@ -108,7 +102,7 @@ for (const first of [0, 1, 9998])
 it('reopens exact metadata and later endpoint edits immediately affect both read-only consumers', async () => {
   const { p, request } = fixture(),
     out = create(p, [request]),
-    reopened = migrateProject(JSON.parse(JSON.stringify(out)));
+    reopened = validateProject(JSON.parse(JSON.stringify(out)));
   expect(reopened).toEqual(out);
   validateProject(reopened);
   reopened.layers[0].keys[2].shapes[0].x += 40;

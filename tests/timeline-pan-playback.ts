@@ -4,7 +4,7 @@ import {newProject,type Project} from '../packages/document/src';
 import {pcm16WavFixture} from './wav-fixture';
 
 export function timelinePanFixture(){
- const project=newProject();project.duration=40;project.fps=20;project.schemaVersion=71;project.audioMasterGain=.5;
+ const project=newProject();project.duration=40;project.fps=20;project.audioMasterGain=.5;
  const bytes=pcm16WavFixture([Array(48000).fill(16384)],48000);
  project.assets=[{id:'pan-tone',path:'assets/audio/pan.wav',audio:{name:'Mono pan tone',format:'pcm16-wav',sampleRate:48000,channels:1,frames:48000}}];
  project.audioClips=[{id:'pan-clip',assetId:'pan-tone',layerId:project.layers[0].id,startFrame:3,offsetSamples:2400,endSamples:26400,gain:.5,loopToEnd:true,balanceEnvelope:[{sample:0,balance:-1},{sample:23999,balance:1}]}];

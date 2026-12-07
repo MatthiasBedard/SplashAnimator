@@ -6,7 +6,6 @@ import {
   type BasicMotionSpan,
   type Layer,
   type Vector,
-  type RootOpacityBinding,
 } from './index';
 import { type MotionEase, evaluatedMotionProgress, validateMotionEase } from './motion-ease';
 import { validateMotionPath } from './motion-path';
@@ -446,7 +445,6 @@ export function validateGraphicGroupMotion(
 export function validateLiveMotionLayer(
   layer: Layer,
   duration: number,
-  bindings: readonly RootOpacityBinding[] = [],
 ): void {
   if (layer.liveMotionSpans === undefined) return;
   if (!Array.isArray(layer.liveMotionSpans)) throw Error('Invalid live motion spans.');
@@ -545,16 +543,11 @@ export function validateLiveMotionLayer(
     }
     if (
       ids.has(span.id) ||
-      span.start < end ||
-      layer.motionSpans?.some(
-        (baked) => baked.id === span.id || (baked.start < span.end && baked.end > span.start),
-      )
+      span.start < end
     )
-      throw Error('Live and baked motion ownership overlaps.');
+      throw Error('Live motion ownership overlaps.');
     ids.add(span.id);
     end = span.end;
-    if (bindings.some((b) => b.layerId === layer.id && b.start < span.end && b.end > span.start))
-      throw Error('Live motion and opacity binding ownership overlaps.');
     const endpoints = layer.keys.filter(
       (key) => key.frame === span.start || key.frame === span.end,
     );

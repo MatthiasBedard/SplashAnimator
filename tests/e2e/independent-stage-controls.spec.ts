@@ -1,6 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
 import { liveRotationFixture } from '../live-motion-rotation-fixture';
-import { livePresentationFixture } from '../live-motion-presentation-fixture';
 import type { Project } from '../../packages/document/src';
 function fixture(basis = 'plain') {
   const { p } = liveRotationFixture('rigid', basis, true);
@@ -205,30 +204,6 @@ test('Close discards proposed poses and native stage movements cannot author ind
     .click();
   await expect.poll(() => f.pixel(43, 31)).toEqual([255, 0, 0, 255]);
   expect(await f.read()).toEqual(f.p);
-});
-test('prepared remembered children coexist with independent group previews without library writes', async ({
-  page,
-}) => {
-  const p = livePresentationFixture('graphic');
-  for (const k of p.layers[0].keys.slice(0, 2)) {
-    k.shapes[0].groups = ['outer'];
-    k.shapes.push({ ...structuredClone(k.shapes[0]), id: 'member', x: k.shapes[0].x + 30 });
-  }
-  const s = p.layers[0].liveMotionSpans![0];
-  s.rotation = { direction: 'shortest', turns: 0, rigidGroups: true };
-  s.path = { startX: 0, startY: 20, endX: 0, endY: 20 };
-  s.groupPaths = [
-    { groupId: 'outer', composition: 'additive', path: { startX: 0, startY: 0, endX: 0, endY: 0 } },
-  ];
-  const f = await setup(page, p, 2);
-  await f.panel.getByLabel('Independent group curve remembered children', { exact: true }).check();
-  await f.numeric(20, 10);
-  await f.preview();
-  await expect.poll(() => f.pixel(25, 45)).toEqual([255, 255, 255, 255]);
-  await expect.poll(() => f.pixel(35, 45)).toEqual([0, 0, 255, 255]);
-  await expect.poll(() => f.pixel(55, 25)).toEqual([255, 0, 0, 255]);
-  expect(await f.read()).toEqual(p);
-  expect(f.errors).toEqual([]);
 });
 
 for (const action of [
@@ -933,47 +908,6 @@ test('independent canvas foreground artwork on a foreign layer blocks original c
   expect(f.errors).toEqual([]);
 });
 
-test('independent canvas drafts render prepared remembered children and preserve script-free source', async ({
-  page,
-}) => {
-  const p = livePresentationFixture('graphic');
-  p.width = 280;
-  p.height = 200;
-  for (const k of p.layers[0].keys.slice(0, 2)) {
-    k.shapes[0].groups = ['outer'];
-    k.shapes.push({ ...structuredClone(k.shapes[0]), id: 'member', x: k.shapes[0].x + 30 });
-  }
-  for (const layer of p.layers)
-    for (const k of layer.keys)
-      for (const v of k.shapes) {
-        v.x += 60;
-        v.y += 60;
-      }
-  const s = p.layers[0].liveMotionSpans![0];
-  s.rotation = { direction: 'shortest', turns: 0, rigidGroups: true };
-  s.path = { startX: 0, startY: 20, endX: 0, endY: 20 };
-  s.groupPaths = [
-    { groupId: 'outer', composition: 'additive', path: { startX: 0, startY: 0, endX: 0, endY: 0 } },
-  ];
-  const f = await setup(page, p, 2);
-  await f.panel.getByLabel('Independent group curve remembered children', { exact: true }).check();
-  await f.panel.getByLabel('Drag independent group curve controls', { exact: true }).check();
-  const a = await stagePoint(page, p, 60, 60),
-    z = await stagePoint(page, p, 80, 70);
-  await page.mouse.move(a.x, a.y);
-  await page.mouse.down();
-  await page.mouse.move(z.x, z.y, { steps: 4 });
-  await page.mouse.up();
-  await expect(f.panel.getByLabel('Independent group curve status', { exact: true })).toContainText(
-    'Unapplied',
-  );
-  await expect.poll(() => f.pixel(85, 105)).toEqual([255, 255, 255, 255]);
-  await expect.poll(() => f.pixel(95, 105)).toEqual([0, 0, 255, 255]);
-  await expect.poll(() => f.pixel(125, 85)).toEqual([255, 0, 0, 255]);
-  expect(await f.read()).toEqual(p);
-  expect(f.errors).toEqual([]);
-});
-
 async function enableIndependentRelease(f: Awaited<ReturnType<typeof setup>>) {
   await f.panel.getByLabel('Drag independent group curve controls', { exact: true }).check();
   const author = f.panel.getByLabel('Author independent group curve on release', { exact: true });
@@ -1432,53 +1366,6 @@ test('independent author preference alone cannot capture and keeps numeric previ
   q.layers[0].liveMotionSpans![0].groupPaths![0].path.startX = 45;
   q.layers[0].liveMotionSpans![0].groupPaths![0].path.startY = -20;
   expect(await f.read()).toEqual(q);
-  expect(f.errors).toEqual([]);
-});
-test('independent authoring prepares remembered child pixels before release without library or script changes', async ({
-  page,
-}) => {
-  const p = livePresentationFixture('graphic');
-  p.width = 280;
-  p.height = 200;
-  for (const k of p.layers[0].keys.slice(0, 2)) {
-    k.shapes[0].groups = ['outer'];
-    k.shapes.push({ ...structuredClone(k.shapes[0]), id: 'member', x: k.shapes[0].x + 30 });
-  }
-  for (const layer of p.layers)
-    for (const k of layer.keys)
-      for (const v of k.shapes) {
-        v.x += 60;
-        v.y += 60;
-      }
-  const s = p.layers[0].liveMotionSpans![0];
-  s.rotation = { direction: 'shortest', turns: 0, rigidGroups: true };
-  s.path = { startX: 0, startY: 20, endX: 0, endY: 20 };
-  s.groupPaths = [
-    { groupId: 'outer', composition: 'additive', path: { startX: 0, startY: 0, endX: 0, endY: 0 } },
-  ];
-  const f = await setup(page, p, 2),
-    c = page.getByLabel('Drawing stage', { exact: true });
-  await f.panel.getByLabel('Independent group curve remembered children', { exact: true }).check();
-  await enableIndependentRelease(f);
-  const a = await stagePoint(page, p, 60, 60),
-    z = await stagePoint(page, p, 80, 70);
-  await page.mouse.move(a.x, a.y);
-  await page.mouse.down();
-  await page.mouse.move(z.x, z.y, { steps: 4 });
-  await expect(f.panel.getByLabel('Independent group curve status', { exact: true })).toContainText(
-    'Unapplied',
-  );
-  await expect.poll(() => f.pixel(85, 105)).toEqual([255, 255, 255, 255]);
-  await expect.poll(() => f.pixel(95, 105)).toEqual([0, 0, 255, 255]);
-  await expect.poll(() => f.pixel(125, 85)).toEqual([255, 0, 0, 255]);
-  expect(await f.read()).toEqual(p);
-  await page.mouse.up();
-  await expect(f.panel).toBeHidden();
-  const q = structuredClone(p);
-  q.layers[0].liveMotionSpans![0].groupPaths![0].path.startX = 20;
-  q.layers[0].liveMotionSpans![0].groupPaths![0].path.startY = 10;
-  expect(await f.read()).toEqual(q);
-  expect(await c.evaluate((n) => (n as HTMLCanvasElement).hasPointerCapture(1))).toBe(false);
   expect(f.errors).toEqual([]);
 });
 

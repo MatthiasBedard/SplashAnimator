@@ -246,7 +246,6 @@ export function splitCheckerProject(
     duration: 1,
     symbols,
     layerMasks: undefined,
-    opacityBindings: undefined,
     frameScripts: undefined,
     frameLabels: undefined,
     frameComments: undefined,
@@ -267,7 +266,6 @@ export function splitCheckerProject(
       {
         ...layer,
         liveMotionSpans: undefined,
-        motionSpans: undefined,
         keys: [{ frame: 0, shapes: [] }],
       },
     ],

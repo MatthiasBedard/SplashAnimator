@@ -41,7 +41,7 @@ function atBoundary<T>(items:readonly T[],frame:number,start:(item:T)=>number):T
 }
 
 export async function prepareNestedGraphics(
-  project:Pick<Project,'layers'|'symbols'|'layerMasks'|'opacityBindings'>,fps:number,seed:number,
+  project:Pick<Project,'layers'|'symbols'|'layerMasks'>,fps:number,seed:number,
   options:{signal?:AbortSignal;timeoutMs?:number;allowDirectButtons?:boolean;boundedEngine?:boolean},
   animation?:{duration:number;buttons:Readonly<ReturnType<typeof animatedButtonOwners>>},
 ){
@@ -71,7 +71,7 @@ export async function prepareNestedGraphics(
     const {up,over,down}=definition.buttonStates,duration=definition.timeline?.duration??1;
     const layers=symbolLayers(definition);
     const allowed=new Set(layers.filter(layer=>!layer.guideLayer&&!layer.id.includes('/')&&
-      !layer.liveMotionSpans?.length&&!layer.motionSpans?.length).map(layer=>layer.id));
+      !layer.liveMotionSpans?.length).map(layer=>layer.id));
     const plan=compileGraphicButtonPlan({layers,symbols:project.symbols,duration},stateRouteBudget);
     const authored=captureAuthoredStateLeaves(plan,{
       root:layer=>allowed.has(layer),
@@ -120,7 +120,6 @@ export async function prepareNestedGraphics(
   const stateMovieRoutes=new Map<string,ReturnType<typeof captureAuthoredStateMovies>>();
   type MovieButtonRoute={layerId:string;path:string;symbolId:string;identity:string;start:number;end:number};
   const buttonRoutes=new Map<string,MovieButtonRoute[]>();
-  const opacityOwners=new Set(project.opacityBindings?.map(binding=>JSON.stringify([binding.layerId,binding.shapeId])));
   let visibilityOwner:ReturnType<typeof graphicVisibilityOwner>|undefined;
   let captured=0;
   function capture(owner:GraphicOwner,sharesParentClock=false){
@@ -256,7 +255,7 @@ export async function prepareNestedGraphics(
     if(cached)return cached;
     const layers=symbolLayers(definition);
     const allowed=new Set(layers.filter(layer=>!layer.guideLayer&&!layer.id.includes('/')&&
-      !layer.liveMotionSpans?.length&&!layer.motionSpans?.length).map(layer=>layer.id));
+      !layer.liveMotionSpans?.length).map(layer=>layer.id));
     const plan=compileGraphicButtonPlan({layers,symbols:project.symbols,duration},stateRouteBudget);
     const routes=captureAuthoredStateMovies(plan,{
       root:layer=>allowed.has(layer),
@@ -324,8 +323,7 @@ export async function prepareNestedGraphics(
     const prefixes=new Set(key.shapes.filter(shape=>shape.id.includes('/')).map(shape=>shape.id.split('/')[0]));
     return key.shapes.flatMap(instance=>{
       if(instance.kind!=='symbol'||instance.symbolPlayback?.mode!=='movie'||!instance.symbolId||
-        !instance.instanceName||instance.id.includes('/')||prefixes.has(instance.id)||
-        opacityOwners.has(JSON.stringify([layer.id,instance.id])))return [];
+        !instance.instanceName||instance.id.includes('/')||prefixes.has(instance.id))return [];
       const scope=captureMovieScope(instance,layer.id,JSON.stringify([layer.id,'movie',instance.id,instance.symbolId]));
       return scope?[scope]:[];
     });
@@ -333,7 +331,7 @@ export async function prepareNestedGraphics(
   // As in Flash, a tween keeps its instances and their scripts: its in-between
   // frames continue the exposure that starts it. Buttons still need a still layer.
   const tracks=project.layers.filter(layer=>layer.visible&&!layer.guideLayer&&!excluded.has(layer.id)).map(layer=>{
-    const tweened=!!(layer.liveMotionSpans?.length||layer.motionSpans?.length);
+    const tweened=!!layer.liveMotionSpans?.length;
     return exposureKeys(layer).map(key=>({
       frame:key.frame,
       children:captureChildGraphics(layer,key),
@@ -374,7 +372,7 @@ export async function prepareNestedGraphics(
     if(!animation||!captureChildren||hasInstanceBlur(project)||
       project.symbols?.some(definition=>definition.timeline?.layerMasks?.length))return rows;
     const eligible=project.layers.filter(layer=>layer.visible&&!layer.guideLayer&&!excluded.has(layer.id)&&
-      !layer.liveMotionSpans?.length&&!layer.motionSpans?.length);
+      !layer.liveMotionSpans?.length);
     const nested=new Map<string,boolean>();
     function containsButtonMovie(symbolId:string):boolean{
       const saved=nested.get(symbolId);
@@ -391,7 +389,7 @@ export async function prepareNestedGraphics(
       return found;
     }
     const root=(layerId:string,shape:Vector)=>shape.kind==='symbol'&&!!shape.symbolId&&!!shape.instanceName&&
-      !opacityOwners.has(JSON.stringify([layerId,shape.id]))&&shape.symbolPlayback?.mode!=='movie'&&containsButtonMovie(shape.symbolId);
+      shape.symbolPlayback?.mode!=='movie'&&containsButtonMovie(shape.symbolId);
     if(!eligible.some(layer=>layer.keys.some(key=>key.shapes.some(shape=>root(layer.id,shape)))))return rows;
     const plan=compileGraphicButtonPlan({layers:eligible,symbols:project.symbols,duration:animation.duration});
     const paths=captureAuthoredMovieBoundaries(plan,{

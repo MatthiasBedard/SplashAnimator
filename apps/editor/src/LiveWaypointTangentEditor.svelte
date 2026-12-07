@@ -20,7 +20,6 @@
     type LiveWaypointTangentRole,
   } from '../../../packages/animation/src/live-waypoint-tangents';
   import { selectionTrajectoryStamp } from '../../../packages/animation/src/selection-trajectory';
-  import { prepareLiveMotionFrameCapture } from '../../../packages/animation/src/live-motion-presentation';
   import { createLiveStagePainter } from './live-stage-paint';
   import type { LiveCubicStageHooks } from './LiveCubicEditor.svelte';
   import type { LiveCubicView } from './live-cubic-drag';
@@ -75,7 +74,6 @@
     role = $state<LiveWaypointTangentRole>('outgoing'),
     x = $state(NaN),
     y = $state(NaN),
-    children = $state(false),
     enabled = $state(false),
     authoring = $state(false),
     alignedAuthoring = $state(false),
@@ -284,30 +282,20 @@
   async function renderPreview(value: Draft) {
     clearPaint();
     const controller = new AbortController(),
-      owned = serial,
-      remembered = children;
+      owned = serial;
     job = controller;
     const current = () => {
       controller.signal.throwIfAborted();
       original.validate();
       value.validate();
-      if (!alive || serial !== owned || draft !== value || children !== remembered)
+      if (!alive || serial !== owned || draft !== value)
         throw Error('Live waypoint handle preview changed.');
     };
     let next: typeof painter;
     try {
       current();
       message = 'Preparing waypoint preview…';
-      const project = remembered
-        ? await prepareLiveMotionFrameCapture(
-            () => {
-              current();
-              return { project: value.project, revision: 0 };
-            },
-            original.at,
-            { signal: controller.signal, validate: current, rememberedChildren: true },
-          )
-        : value.project;
+      const project = value.project;
       current();
       next = createLiveStagePainter(project, current);
       preparing = next;
@@ -651,18 +639,6 @@
       value={y}
       oninput={(e) => editTarget(x, e.currentTarget.valueAsNumber)}
     /></label
-  >
-  <label
-    ><input
-      aria-label="Live waypoint handle remembered children"
-      type="checkbox"
-      checked={children}
-      onchange={(e) => {
-        children = e.currentTarget.checked;
-        if (draft) void renderPreview(draft);
-        else original.invalidate();
-      }}
-    />Evaluate remembered child timelines</label
   >
   <label
     ><input

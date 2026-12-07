@@ -667,7 +667,7 @@ for (const target of ['html', 'windows'] as const)
     } finally { await viewer.close(); }
   });
 
-for (const [target, label] of [['html', 'HTML web folder'], ['remembered', 'Remembered HTML web folder'],
+for (const [target, label] of [['html', 'HTML web folder'],
   ['windows', 'Windows app kit'], ['android', 'Android app kit'], ['ios', 'iOS app kit']] as const)
   test(`${label} evaluates independent Start sounds during playback`, async ({ page, browser }, testInfo) => {
     const license = process.env.SPLASH_TEST_LICENSE;
@@ -689,7 +689,7 @@ for (const [target, label] of [['html', 'HTML web folder'], ['remembered', 'Reme
     const recovery = () => page.evaluate(() => localStorage.getItem('splash-recovery-v1'));
     const before = await recovery();
     const settings = await openExportSettings(page);
-    const web = target === 'html' || target === 'remembered';
+    const web = target === 'html';
     if (web) await settings.getByLabel('Export format').selectOption('html');
     if (web) await settings.getByLabel('HTML audio format').selectOption('wav-events');
     else {
@@ -699,7 +699,7 @@ for (const [target, label] of [['html', 'HTML web folder'], ['remembered', 'Reme
     await settings.getByLabel(`${web ? '' : 'App '}WAV for assets/audio/tone.wav`).setInputFiles({
       name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),
     });
-    const button = web ? (target === 'html' ? 'Export HTML animation…' : 'Export remembered HTML animation…')
+    const button = web ? 'Export HTML animation…'
       : `Export ${label.replace(' app kit', '')} app build kit…`;
     const pending = page.waitForEvent('download');
     await settings.getByRole('button', { name: button, exact: true }).click();
@@ -981,7 +981,7 @@ for (const [target, platform] of [['windows', 'Windows'], ['android', 'Android']
     const license = process.env.SPLASH_TEST_LICENSE;
     test.skip(!license, 'Run with the isolated licensing fixture.');
     const project = livePresentationFixture('button');
-    Object.assign(project, { fps: 24, schemaVersion: 67 });
+    Object.assign(project, { fps: 24, schemaVersion: 82 });
     const path = 'assets/audio/tone.wav';
     project.assets = [{ id: 'tone', path, audio: {
       name: 'Tone', format: 'pcm16-wav', sampleRate: 48000, channels: 2, frames: 4000,

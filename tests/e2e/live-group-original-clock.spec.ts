@@ -1,7 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { restrictedArcProject } from '../restricted-arc-project-fixture';
 import type { Project } from '../../packages/document/src';
-import { captureLiveMotionStage } from '../../packages/animation/src/live-motion-stage';
 import {
   captureLiveGroupMotionAuthoringFrame,
   prepareRestrictedArcLiveGroupMotionSpans,
@@ -63,105 +62,6 @@ function expected(p: Project, q: Project, ids = ['track']) {
     c.dispose();
   }
 }
-function probes(p: Project, frame = 4) {
-  const c = captureLiveMotionStage(() => ({ project: p, revision: 0 }));
-  try {
-    const shapes = c.sample(frame).project.layers[0].keys.find((k) => k.frame === frame)!.shapes;
-    return ['a', 'c', 'loose'].map((id) => {
-      const s = shapes.find((s) => s.id === id)!,
-        b = s.transform!;
-      return {
-        x: Math.floor(s.x + b[0] * 6 + b[2] * 5),
-        y: Math.floor(s.y + b[1] * 6 + b[3] * 5),
-        color: id === 'a' ? [255, 0, 0, 255] : id === 'c' ? [0, 255, 0, 255] : [0, 0, 255, 255],
-      };
-    });
-  } finally {
-    c.dispose();
-  }
-}
-async function pixels(page: Page, p: Project, points: ReturnType<typeof probes>, preview = false) {
-  return page
-    .locator(
-      preview
-        ? 'img[alt="Preserved live group split preview"]'
-        : 'canvas[aria-label="Drawing stage"]',
-    )
-    .evaluate(
-      (node, { p, points, preview }) => {
-        let canvas = node as HTMLCanvasElement;
-        if (preview) {
-          const image = node as HTMLImageElement;
-          canvas = document.createElement('canvas');
-          canvas.width = image.naturalWidth;
-          canvas.height = image.naturalHeight;
-          canvas.getContext('2d')!.drawImage(image, 0, 0);
-        }
-        return points.map(({ x, y }) =>
-          Array.from(
-            canvas
-              .getContext('2d')!
-              .getImageData(
-                preview ? x : canvas.width / 2 + (x - p.width / 2) * devicePixelRatio,
-                preview ? y : canvas.height / 2 + (y - p.height / 2) * devicePixelRatio,
-                1,
-                1,
-              ).data,
-          ),
-        );
-      },
-      { p, points, preview },
-    );
-}
-
-for (const basis of ['plain', 'affine', 'reflected'])
-  test(`original-clock ${basis} preview and insertion retain exact data, stage/PNG pixels, complete selection and history`, async ({
-    page,
-  }) => {
-    const f = await setup(page, restrictedArcProject(basis).p),
-      points = probes(f.p);
-    await open(page);
-    await page.getByRole('button', { name: previewName, exact: true }).click();
-    await expect(
-      page.getByRole('img', { name: 'Preserved live group split preview' }),
-    ).toBeVisible();
-    await expect.poll(() => pixels(page, f.p, points, true)).toEqual(points.map((p) => p.color));
-    expect(await f.read()).toEqual(f.p);
-    await insert(page);
-    const out = await f.read();
-    expect(out).toEqual(expected(f.p, out));
-    expect(out.layers[0].keys.map((k) => k.frame)).toEqual([0, 4, 8, 10]);
-    await expect.poll(() => pixels(page, f.p, points)).toEqual(points.map((p) => p.color));
-    await expect(
-      page.getByText('5 vectors selected. Drag or use arrow keys to move together.', {
-        exact: true,
-      }),
-    ).toBeVisible();
-    await undo(page);
-    expect(await f.read()).toEqual(f.p);
-    await undo(page, true);
-    expect(await f.read()).toEqual(out);
-    await page.reload();
-    await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-    expect(await f.read()).toEqual(out);
-    await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
-    await page.getByRole('button', { name: 'Control', exact: true }).click();
-    await page.getByRole('button', { name: 'Show sampled motion on stage', exact: true }).click();
-    let current = 0;
-    for (const frame of [3, 5]) {
-      await page.getByLabel('Timeline frames', { exact: true }).focus();
-      while (current < frame) {
-        await page.keyboard.press('ArrowRight');
-        current++;
-      }
-      const originalPoints = probes(f.p, frame);
-      await expect
-        .poll(() => pixels(page, f.p, originalPoints))
-        .toEqual(originalPoints.map((p) => p.color));
-      expect(await f.read()).toEqual(out);
-    }
-    expect(f.errors).toEqual([]);
-  });
 
 test('default remains conservative; Cancel is history-free and opted-in retry succeeds', async ({
   page,
@@ -231,51 +131,6 @@ test('all-track admission is atomic and a failed later track permits a single-tr
   expect(out.layers[1]).toEqual(p.layers[1]);
   await undo(page);
   expect(await f.read()).toEqual(p);
-});
-
-test('two-track original-clock preview retains stable right identities and complete library/settings through one edit', async ({
-  page,
-}) => {
-  const p = restrictedArcProject().p;
-  p.layers.push({ ...structuredClone(p.layers[0]), id: 'later', name: 'Later' });
-  const f = await setup(page, p);
-  await open(page);
-  await page.getByLabel('Split live group track Later').check();
-  await page.evaluate(() => {
-    const clone = structuredClone;
-    Object.assign(window, { clockPreviewIds: [] });
-    window.structuredClone = <T>(v: T): T => {
-      const out = clone(v),
-        p = v as Project;
-      if (
-        p?.layers?.every(
-          (l) =>
-            l.liveMotionSpans?.length === 2 &&
-            l.liveMotionSpans.every((s) => s.groupPaths?.every((b) => !!b.restrictedArc)),
-        )
-      )
-        Object.assign(window, { clockPreviewIds: p.layers.map((l) => l.liveMotionSpans![1].id) });
-      return out;
-    };
-  });
-  await page.getByLabel('Group split remembered children').check();
-  await page.getByRole('button', { name: previewName }).click();
-  await expect(page.getByRole('img', { name: 'Preserved live group split preview' })).toBeVisible();
-  const ids = await page.evaluate(
-    () => (window as unknown as { clockPreviewIds: string[] }).clockPreviewIds,
-  );
-  expect(ids).toHaveLength(2);
-  expect(new Set(ids).size).toBe(2);
-  expect(await f.read()).toEqual(p);
-  await insert(page);
-  const out = await f.read();
-  expect(out.layers.map((l) => l.liveMotionSpans![1].id)).toEqual(ids);
-  expect(out).toEqual(expected(p, out, ['track', 'later']));
-  await undo(page);
-  expect(await f.read()).toEqual(p);
-  await undo(page, true);
-  expect(await f.read()).toEqual(out);
-  expect(f.errors).toEqual([]);
 });
 
 test('changed-and-restored policy cancels pending PNG work and permits a fresh preview', async ({

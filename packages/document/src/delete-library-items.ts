@@ -21,12 +21,9 @@ export function prepareLibraryDeletion(source: Project, items: {kind: LibraryIte
   } while (symbols.size !== previousSize);
 
   function cleanLayer(layer: Layer, liveOwner: { liveMotionSpans?: Layer['liveMotionSpans'] } = layer) {
-    const removed = new Map<number, string[]>();
     const changed = new Set<number>();
     for (const key of layer.keys) {
-      const ids = key.shapes.filter(removedSymbol).map(shape => shape.id);
-      if (ids.length) {
-        removed.set(key.frame, ids);
+      if (key.shapes.some(removedSymbol)) {
         changed.add(key.frame);
         key.shapes = key.shapes.filter(shape => !removedSymbol(shape));
         if (!key.shapes.length) delete key.openMotionTween;
@@ -38,18 +35,12 @@ export function prepareLibraryDeletion(source: Project, items: {kind: LibraryIte
     }
     const unaffected = (span: {start:number; end:number}) =>
       !Array.from(changed).some(frame => span.start <= frame && frame <= span.end);
-    if (layer.motionSpans) layer.motionSpans = layer.motionSpans.filter(unaffected);
     // A symbol timeline keeps a removed tween's saved frames as ordinary keys.
     if (liveOwner.liveMotionSpans) liveOwner.liveMotionSpans = liveOwner.liveMotionSpans.filter(unaffected);
-    return removed;
   }
   for (const scene of projectSceneData(project)) {
     for (const layer of scene.layers) {
-      const removed = cleanLayer(layer);
-      if (removed.size && scene.opacityBindings) scene.opacityBindings = scene.opacityBindings.filter(binding =>
-        binding.layerId !== layer.id || !layer.keys.some((key,index) =>
-          key.frame <= binding.end && (layer.keys[index+1]?.frame ?? Infinity) > binding.start &&
-          removed.get(key.frame)?.includes(binding.shapeId)));
+      cleanLayer(layer);
     }
     if (scene.audioClips) scene.audioClips = scene.audioClips.filter(clip => !assets.has(clip.assetId));
   }
@@ -63,7 +54,6 @@ export function prepareLibraryDeletion(source: Project, items: {kind: LibraryIte
     // The base layer and its frame zero are projections of the definition.
     symbol.shapes = layers[0].keys[0].shapes;
     if (!layers[0].keys[0].openMotionTween) delete symbol.openMotionTween;
-    if (symbol.timeline?.motionSpans) symbol.timeline.motionSpans = layers[0].motionSpans;
     if (symbol.timeline?.audioClips) symbol.timeline.audioClips = symbol.timeline.audioClips.filter(clip => !assets.has(clip.assetId));
     if (symbol.buttonSounds) {
       for (const state of ['up','over','down'] as const) if (assets.has(symbol.buttonSounds[state]!)) delete symbol.buttonSounds[state];

@@ -65,7 +65,7 @@ it('admits the complete batch placement before persisting any WAV', async () => 
 it('captures an unlocked layer before reading and persists versioned ownership atomically',async()=>{
  const project=newProject(),before=clone(project),clip={startFrame:2,offsetSamples:0,gain:1,layerId:project.layers[0].id};
  const pending=prepareAudioImport(project,file(),'Sound',{clip});clip.layerId='changed';
- const prepared=await pending;expect(prepared.nextProject.schemaVersion).toBe(63);
+ const prepared=await pending;
  expect(prepared.nextProject.audioClips![0].layerId).toBe(project.layers[0].id);expect(project).toEqual(before);
  const writeNewAudio=vi.fn(async()=>{});project.layers[0].locked=true;
  await expect(persistAudioImport(prepared,{writeNewAudio},()=>project)).rejects.toThrow(/changed/);expect(writeNewAudio).not.toHaveBeenCalled();

@@ -97,11 +97,8 @@ it('reuses same-time retries and resets only on explicit Restart', () => {
   session.dispose();
 });
 
-it('samples a root clock and complete state prune once per tick, including opacity-only paint resolution', () => {
+it('samples a root clock and complete state prune once per tick', () => {
   const p = layerPresentationMaskFixture();
-  p.opacityBindings = [
-    { layerId: 'mask', shapeId: 'button', start: 0, end: 0, keys: [{ frame: 0, opacity: 0.25 }] },
-  ];
   const makeMovie = movieModule.createMovieTreeClock,
     makeButtons = buttonModule.createRootButtonMoviePlayback;
   const movieSamples: number[] = [],
@@ -127,8 +124,7 @@ it('samples a root clock and complete state prune once per tick, including opaci
   });
   try {
     const session = createMaskPreviewSession(p, 0);
-    const a = session.current();
-    expect(a.presentation.layers[1].shapes[0].opacity).toBe(0.25);
+    session.current();
     session.current();
     session.current();
     const b = session.step();

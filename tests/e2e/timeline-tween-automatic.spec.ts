@@ -1,7 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { newProject, type Project, type Vector, newLayer } from '../../packages/document/src';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
-import { createBasicMotionSpan } from '../../packages/animation/src/motion-spans';
 
 async function setup(
   page: Page,
@@ -11,7 +10,6 @@ async function setup(
   shapePaint = false,
   artwork: 'plain' | 'paint' | 'bitmap' = 'plain',
   animatedGraphic = false,
-  remembered = false,
   otherTrack?: 'artwork' | 'blank',
 ) {
   const p = newProject();
@@ -152,7 +150,6 @@ async function setup(
   p.layers.push(other);
   if (otherTrack === 'blank') p.layers.reverse();
   if (otherTrack) p.layers.unshift(newLayer('Outside selection'));
-  if (remembered) createBasicMotionSpan(p, [p.layers[0].id], 0, 8, 'linear');
   await page.addInitScript(
     (p) =>
       localStorage.setItem(
@@ -212,7 +209,7 @@ async function selectTweenBlock(page: Page, f: Awaited<ReturnType<typeof setup>>
 
 for (const kind of ['motion', 'shape'] as const) {
   test(`converts a selected block across layers to a ${kind} tween`, async ({ page }) => {
-    const f = await setup(page, kind === 'motion' ? 'object' : 'merge', true, false, false, 'plain', false, false, 'artwork');
+    const f = await setup(page, kind === 'motion' ? 'object' : 'merge', true, false, false, 'plain', false, 'artwork');
     await selectTweenBlock(page, f);
     await f.convert(kind, 4, 1);
 
@@ -236,7 +233,7 @@ for (const kind of ['motion', 'shape'] as const) {
 }
 
 test('a blank selected layer rejects the whole tween conversion', async ({ page }) => {
-  const f = await setup(page, 'object', true, false, false, 'plain', false, false, 'blank');
+  const f = await setup(page, 'object', true, false, false, 'plain', false, 'blank');
   await selectTweenBlock(page, f);
   await f.convert('motion', 4, 0);
   await expect(page.getByRole('alert')).toContainText('Other');
@@ -290,10 +287,10 @@ test('saves a tween wrapper after dragging its endpoint inside a symbol in the s
   expect(result.layers).toEqual(f.p.layers);
 });
 
-for (const [mode, remembered] of [['symbol', false], ['movie', false], ['symbol', true]] as const) {
-  test(`Effects track ${mode} keyframes in a ${remembered ? 'remembered' : 'live'} motion tween`, async ({ page }) => {
-    const f = await setup(page, mode, true, false, false, 'plain', false, remembered);
-    if (!remembered) await f.convert('motion');
+for (const mode of ['symbol', 'movie'] as const) {
+  test(`Effects track ${mode} keyframes in a live motion tween`, async ({ page }) => {
+    const f = await setup(page, mode, true, false, false, 'plain', false);
+    await f.convert('motion');
     const add = page.getByLabel('Add effect', { exact: true });
     const opacity = page.getByLabel('Object opacity', { exact: true });
     const tint = page.getByLabel('Instance tint amount', { exact: true });
@@ -324,8 +321,7 @@ for (const [mode, remembered] of [['symbol', false], ['movie', false], ['symbol'
     const pose = (at: number) => track.keys.find(key => key.frame === at)!.shapes[0];
     expect(pose(0)).toMatchObject({ opacity: 1, instanceTint: { color: '#0000ff', amount: 1 }, instanceBlur: 4 });
     expect(pose(8)).toMatchObject({ opacity: 0.2, instanceTint: { color: '#0000ff', amount: 0.2 }, instanceBlur: 12 });
-    if (remembered) expect(pose(4)).toMatchObject({ opacity: 0.6, instanceTint: { color: '#0000ff', amount: 0.6 }, instanceBlur: 8 });
-    else expect(track.keys.map(key => key.frame)).toEqual([0, 8, 10]);
+    expect(track.keys.map(key => key.frame)).toEqual([0, 8, 10]);
     await f.seek(4);
     await expect.poll(() => f.pixel(80, 69)).toEqual([163, 102, 194, 255]);
     await f.seek(8);

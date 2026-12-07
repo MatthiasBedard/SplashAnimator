@@ -107,19 +107,6 @@ function fixture(mode = 'plain') {
     p.folders = [{ id: 'other', name: 'Other' }];
     p.layers[0].folderId = 'other';
   }
-  if (mode === 'opacity')
-    p.opacityBindings = [
-      {
-        layerId: 'mask',
-        shapeId: mask.id,
-        start: 0,
-        end: 7,
-        keys: [
-          { frame: 0, opacity: 0.25 },
-          { frame: 7, opacity: 0.25 },
-        ],
-      },
-    ];
   return p;
 }
 async function setup(page: Page, mode = 'plain') {
@@ -356,18 +343,6 @@ for (const mode of [
     expect(await f.read()).toEqual(f.p);
     expect(f.errors).toEqual([]);
   });
-
-test('saved opacity presentation enters the mask without changing authored opacity', async ({
-  page,
-}) => {
-  const f = await setup(page, 'opacity');
-  await open(page);
-  await choose(page);
-  await render(page);
-  expect((await pixels(page))[0]).toEqual([64, 0, 191, 255]);
-  expect(await f.read()).toEqual(f.p);
-  expect(f.errors).toEqual([]);
-});
 
 for (const change of ['clear', 'close'])
   test(`completed preview ${change} releases all four owned canvases`, async ({ page }) => {

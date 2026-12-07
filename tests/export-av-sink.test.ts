@@ -1,7 +1,6 @@
 import {runInNewContext} from 'node:vm';
 import {afterEach,expect,it,vi} from 'vitest';
-import {newProject,type Vector} from '../packages/document/src';
-import {createBasicMotionSpan} from '../packages/animation/src/motion-spans';
+import { newProject } from '../packages/document/src';
 import {pcm16WavFixture} from './wav-fixture';
 const mock=vi.hoisted(()=>({frames:[] as number[],snapshots:[] as unknown[],signals:[] as AbortSignal[],disposed:0,stall:false,realmData:undefined as Uint8ClampedArray|undefined}));
 vi.mock('../packages/audio/src/wav-async',async()=>{const {decodePcm16Wav}=await import('../packages/audio/src/wav');return {decodePcm16WavAsync:vi.fn(async(bytes,options)=>decodePcm16Wav(bytes,options))};});
@@ -22,7 +21,6 @@ const deferred=()=>{let resolve:()=>void=()=>{};const promise=new Promise<void>(
 it('rejects a clipping selection before encoding or writing and allows a clean selection', async () => {
  setup();
  const p = fixture(), clip = p.audioClips![0];
- p.schemaVersion = 71;
  delete clip.fadeInSamples;
  p.audioClips!.push({ ...clip, id: 'overlap', startFrame: 1, endSamples: 480, gain: 2 });
  const write = vi.fn(), abort = vi.fn(), load = async () => blob();
@@ -38,7 +36,6 @@ it('rejects a clipping selection before encoding or writing and allows a clean s
  expect(write).toHaveBeenCalledOnce();
 });
 for(const selected of [false,true])it('detaches project/range/WAV/mix/native/sink/options before async load '+selected,async()=>{setup();const p=fixture(),Native=VideoEncoder,range=selected?{start:1,end:1}:undefined;let release:(b:Blob)=>void=()=>{};const load=vi.fn(()=>new Promise<Blob>(r=>{release=r;})),options:AvCaptureOptions={range,audioChannels:selected?2 as const:undefined,progress:vi.fn()},chunks:Uint8Array[]=[],abort=vi.fn(),sink:AvWebmSink={write(b){expect(this).toBe(sink);chunks.push(b.slice());},abort};const job=exportProjectAvWebmToSink(p,load,new AbortController().signal,sink,options);p.duration=1;p.fps=1;p.audioClips![0].gain=0;if(range){range.start=0;range.end=0;}options.progress=()=>{throw Error('replacement progress');};sink.write=()=>{throw Error('replacement write');};sink.abort=()=>{throw Error('replacement abort');};vi.stubGlobal('VideoEncoder',undefined);release(blob());const r=await job;expect([r.start,r.end,r.audioStartSample,r.audioEndSample,r.audioInputSampleCount]).toEqual(selected?[1,1,480,960,480]:[0,2,0,1440,1440]);const args=vi.mocked(encodeAvWebmToSink).mock.calls[0];expect(args[1]).toHaveLength(selected?2:1);expect(args[1][0][0]).toBeCloseTo(.5*(selected?480:0)/1439);expect(args[6]!.video.Encoder).toBe(Native);expect(mock.frames).toEqual(selected?[1]:[0,1,2]);expect(chunks).toEqual([new Uint8Array([26,69,223,163])]);expect(r.bytesWritten).toBe(4);expect('bytes'in r).toBe(false);expect(mock.disposed).toBe(1);expect(abort).not.toHaveBeenCalled();});
-for(const remembered of [false,true])it('preserves explicit remembered capture '+remembered,async()=>{setup();const p=fixture(),art:Vector={id:'ink',kind:'rectangle',x:0,y:0,width:1,height:1,rotation:0,fill:'#ff0000',stroke:'#000000',strokeWidth:0,points:[]};p.layers[0].keys=[{frame:0,shapes:[art]},{frame:2,shapes:[{...art,x:20}]}];createBasicMotionSpan(p,[p.layers[0].id],0,2,'linear');p.layers[0].keys[2].shapes[0].x=40;const before=structuredClone(p),abort=vi.fn();await exportProjectAvWebmToSink(p,async()=>blob(),new AbortController().signal,{write:()=>{},abort},{remembered});const captured=mock.snapshots[0]as typeof p;expect(captured.layers[0].keys[1].shapes[0].x).toBe(remembered?20:10);expect(p).toEqual(before);expect(abort).not.toHaveBeenCalled();});
 for(const phase of ['loader','metadata','no audio','range','numeric','preabort','native','async validation']as const)it('aborts before writes for '+phase,async()=>{setup();const p=fixture(),write=vi.fn(),abort=vi.fn(),c=new AbortController();if(phase==='no audio')delete p.audioClips;if(phase==='numeric')p.audioClips![0].gain=NaN;if(phase==='preabort')c.abort(Error('before load'));if(phase==='native')vi.stubGlobal('AudioEncoder',undefined);await expect(exportProjectAvWebmToSink(p,async()=>{if(phase==='loader')throw Error('asset missing');return phase==='metadata'?new Blob([pcm16WavFixture([[1]],48000)]):blob();},c.signal,{write,abort},{range:phase==='range'?{start:2,end:0}:undefined,validate:phase==='async validation'?async()=>{}:undefined})).rejects.toThrow();expect(write).not.toHaveBeenCalled();expect(abort).toHaveBeenCalledOnce();if(mock.signals.length)expect(mock.signals[0].aborted).toBe(true);});
 for(const phase of ['load cancel','load timeout','codec cancel','codec timeout']as const)it('cleans pending '+phase+' and ignores late assets',async()=>{
  setup();vi.useFakeTimers();const c=new AbortController(),abort=vi.fn(),write=vi.fn();

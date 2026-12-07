@@ -2,7 +2,6 @@ import { preserveGraphicTweenBoundaries } from '../../document/src/graphic-clock
 import {
   clone,
   symbolLayers,
-  schemaVersionForSymbols,
   symbolArtworks,
   id,
   keyAt,
@@ -554,12 +553,10 @@ export function updateSymbolTimelines(project: Project, edits: readonly (readonl
     replacements.set(id, replacement);
   }
   const symbols = (project.symbols ?? []).map(symbol => replacements.get(symbol.id) ?? symbol);
-  const schemaVersion = schemaVersionForSymbols(symbols, project.schemaVersion);
-  const candidate = { ...project, symbols, schemaVersion };
+  const candidate = { ...project, symbols };
   validateProject(candidate);
   const repaired = preserveGraphicTweenBoundaries(candidate, previousDurations);
   if (repaired.layers !== project.layers) project.layers = repaired.layers;
   if (repaired.scenes !== project.scenes) project.scenes = repaired.scenes;
   project.symbols = symbols;
-  project.schemaVersion = schemaVersion;
 }

@@ -81,7 +81,7 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
     layers.findIndex(layer => layer.id === entry.layerId && hasAnnotationKey(layer, entry.frame));
   const inset = (value: number) => value * cellWidth / DEFAULT_FRAME_WIDTH;
   const tweenSpans = layers.map((layer) =>
-    layer.folderRowId ? [] : [...(layer.liveMotionSpans ?? []), ...(layer.motionSpans ?? [])],
+    layer.folderRowId ? [] : layer.liveMotionSpans ?? [],
   );
   for (let i = 0; i < count; i++) {
     const f = i + frameStart,

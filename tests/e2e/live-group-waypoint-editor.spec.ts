@@ -1,7 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import type { Project } from '../../packages/document/src';
 import { liveRotationFixture } from '../live-motion-rotation-fixture';
-import { livePresentationFixture } from '../live-motion-presentation-fixture';
 function fixture(mode = 'straight', basis = 'plain') {
   const { p } = liveRotationFixture('rigid', basis, true);
   p.width = 300;
@@ -331,45 +330,6 @@ test('numeric live group waypoint no-op and stationary tangent failure retain pl
   await page.getByRole('button', { name: 'Commit live group waypoint', exact: true }).click();
   await expect(f.panel).toBeHidden();
   expect((await f.read()).layers[0].liveMotionSpans![0].path!.tangent).toBe(true);
-  expect(f.errors).toEqual([]);
-});
-test('numeric live group waypoint uses prepared remembered children with unchanged library and authored keys', async ({
-  page,
-}) => {
-  const p = livePresentationFixture('graphic');
-  for (const key of p.layers[0].keys.slice(0, 2)) {
-    key.shapes[0].groups = ['outer'];
-    key.shapes.push({ ...structuredClone(key.shapes[0]), id: 'member', x: key.shapes[0].x + 30 });
-  }
-  p.layers[0].liveMotionSpans![0].rotation = { direction: 'shortest', turns: 0, rigidGroups: true };
-  p.layers[0].liveMotionSpans![0].path = {
-    startX: 3,
-    startY: 7,
-    endX: -2,
-    endY: 6,
-    waypoints: [
-      { x: 20, y: 20 },
-      { x: 60, y: 20 },
-    ],
-  };
-  const f = await setup(page, p, 2);
-  await page.getByLabel('Live group waypoint remembered children').check();
-  await numeric(page, 40, 30);
-  await page.getByRole('button', { name: 'Preview live group waypoint', exact: true }).click();
-  await expect(page.getByLabel('Live group waypoint status')).toContainText('Unapplied');
-  await expect.poll(() => pixel(page, p, 25, 45)).toEqual([255, 255, 255, 255]);
-  await expect.poll(() => pixel(page, p, 35, 45)).toEqual([0, 0, 255, 255]);
-  await expect.poll(() => pixel(page, p, 55, 30)).toEqual([255, 0, 0, 255]);
-  expect(await f.read()).toEqual(p);
-  const expected = structuredClone(p);
-  (expected.layers[0].liveMotionSpans![0].path!.waypoints as { x: number; y: number }[])[0] = {
-    x: 40,
-    y: 30,
-  };
-  await page.getByRole('button', { name: 'Commit live group waypoint', exact: true }).click();
-  await expect(f.panel).toBeHidden();
-  expect(await f.read()).toEqual(expected);
-  await undoRedo(page, f, expected);
   expect(f.errors).toEqual([]);
 });
 test('numeric live group waypoint owns later-track membership and preserves the earlier track', async ({

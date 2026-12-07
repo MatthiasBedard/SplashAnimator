@@ -198,7 +198,6 @@ test('Stream synchronization follows the next authored keyframe in the waveform 
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
   const project = newProject(), folder = 'C:/SplashTests/StreamSync.spl';
-  project.schemaVersion = 63;
   project.duration = 12;
   project.fps = 20;
   project.layers[0].keys = [0, 1, 5].map(frame => ({ frame, shapes: [] }));
@@ -227,7 +226,6 @@ test('Stream synchronization follows the next authored keyframe in the waveform 
   const sync = page.getByLabel('Sound sync for Tone', { exact: true });
   await sync.selectOption('stream');
   await expect.poll(async () => (await recovery(page) as Project).audioClips?.[0].startMode).toBe('stream');
-  expect((await recovery(page) as Project).schemaVersion).toBe(79);
   const wave = page.locator('[data-waveform-samples]');
   const lastColumn = async () => {
     const path = await wave.getAttribute('d');
@@ -313,7 +311,7 @@ test('Stream outside its layer stays silent and returns when the layer is extend
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
   const project = newProject(), folder = 'C:/SplashTests/StreamLayerEnd.spl';
-  Object.assign(project, { schemaVersion: 72, duration: 8, fps: 20 });
+  Object.assign(project, { schemaVersion: 82, duration: 8, fps: 20 });
   const layer = project.layers[0];
   layer.keys.push({ frame: 2, shapes: [], endOfLayer: true });
   project.assets = [{ id: 'tone', path: 'assets/audio/tone.wav', audio: {
@@ -1618,7 +1616,7 @@ test('stops a layered audio clip during a repeat without changing retained faded
   await editor.getByRole('button', { name: 'Clear clip 1 playback limit', exact: true }).click();
   expect(await recovery(page)).toEqual(expected);
   await editor.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
-  expect(await recovery(page)).toEqual({ ...project, schemaVersion: 73 });
+  expect(await recovery(page)).toEqual({ ...project, schemaVersion: 82 });
 });
 
 for (const mode of ['timeline', 'keyframe', 'high-rate'] as const) test(mode === 'keyframe'
@@ -1661,7 +1659,7 @@ test('saves and downloads an audio-only Opus soundtrack for the full timeline an
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
   const project = newProject();
-  Object.assign(project, { schemaVersion: 71, duration: 8, fps: 20 });
+  Object.assign(project, { schemaVersion: 82, duration: 8, fps: 20 });
   const source = [440, 670].map(frequency => Array.from({ length: 6000 }, (_, i) =>
     Math.round(14000 * Math.sin(2 * Math.PI * frequency * i / 48000)),
   ));
@@ -1903,7 +1901,6 @@ for (const loopToEnd of [false, true]) {
   await page.getByRole('menuitem', { name: 'Split audio', exact: true }).click();
   const splitInside = await recovery(page) as Project;
   const [head, continuation] = splitInside.audioClips!;
-  expect(splitInside.schemaVersion).toBe(78);
   expect(head).toEqual({ ...clip, playbackWindowFrames: 3 });
   expect(continuation).toEqual({ ...clip, id: continuation.id, startFrame: 4, playbackOffsetFrames: 3 });
   expect(await wave(8000)).toEqual(before[0]);
@@ -2522,7 +2519,6 @@ test('timeline waveform distinguishes muted zero-volume and Solo-excluded clips'
 test('reuses the saved sound across visible layer waveforms and reloads it on Refresh', async ({ page }) => {
   const project = newProject(), folder = 'C:/SplashTests/SharedWaveform.spl';
   const source = 'assets/audio/shared.wav';
-  project.schemaVersion = 63;
   project.layers = Array.from({ length: 4 }, (_, index) => newLayer(`Sound layer ${index + 1}`));
   project.assets = [{ id: 'shared', path: source, audio: {
     name: 'Shared', format: 'pcm16-wav', sampleRate: 8000, channels: 1, frames: 2000,
@@ -2578,7 +2574,6 @@ test('reuses the saved sound across visible layer waveforms and reloads it on Re
 test('keeps waveforms aligned when scrolling and seeking with touch and pen on a large audio timeline', async ({ page }) => {
   const project = newProject(), folder = 'C:/SplashTests/LargeWaveform.spl';
   const path = 'assets/audio/shared.wav';
-  project.schemaVersion = 63;
   project.duration = 240;
   project.layers = Array.from({ length: 96 }, (_, row) => newLayer(`Sound layer ${row + 1}`));
   project.assets = [{ id: 'shared', path, audio: {
@@ -3586,7 +3581,6 @@ test('loops selected timeline audio, restores the selection on Stop and plays th
  const project = newProject(), folder = 'C:/SplashTests/SelectedLoop.spl';
  project.duration = 12;
  project.fps = 29.97;
- project.schemaVersion = 70;
  project.assets = [{ id: 'tone', path: 'assets/audio/tone.wav',
    audio: { name: 'Tone', format: 'pcm16-wav', sampleRate: 8000, channels: 1, frames: 800 } }];
  project.audioClips = [{ id: 'loop', assetId: 'tone', layerId: project.layers[0].id, startFrame: 1,
@@ -3698,7 +3692,6 @@ for (const owner of ['layer', 'scene'] as const) test(`splits a trimmed ${owner}
  const license = process.env.SPLASH_TEST_LICENSE;
  test.skip(!license, 'Run with the isolated licensing fixture.');
  const project = newProject(), folder = 'C:/SplashTests/Split.spl';
- project.schemaVersion = 71;
  project.duration = 16;
  project.fps = 20;
  project.assets = [{ id: 'tone', path: 'assets/audio/tone.wav',
@@ -3909,7 +3902,7 @@ for (const owner of ['layer', 'scene'] as const) test(`splits a trimmed ${owner}
 
 test('clears one clip effects with draft discard undo and unchanged timing in exported audio',async({page})=>{
  const license=process.env.SPLASH_TEST_LICENSE;test.skip(!license,'Run with the isolated licensing fixture.');
- const project=newProject(),folder='C:/SplashTests/Effects.spl';project.duration=40;project.fps=20;project.schemaVersion=71;project.audioMasterGain=.5;
+ const project=newProject(),folder='C:/SplashTests/Effects.spl';project.duration=40;project.fps=20;project.audioMasterGain=.5;
  project.layers.push({...structuredClone(project.layers[0]),id:'locked',name:'Locked audio',locked:true});
  const samples=Array.from({length:8000},(_,i)=>(i%1000)-500),bytes=pcm16WavFixture([samples]);
  project.assets=[{id:'tone',path:'assets/audio/tone.wav',audio:{name:'Tone',format:'pcm16-wav',sampleRate:8000,channels:1,frames:8000}}];
@@ -4085,7 +4078,6 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   expect(asset.audio).toMatchObject({name:`tone.${format}`,format:'pcm16-wav',channels,sampleRate:48000,frames:11520});
   if(placeOnTimeline){
    expect(loaded.audioClips).toHaveLength(loaded.assets.length);
-   expect(loaded.schemaVersion).toBe(63);
    expect(loaded.audioClips!.at(-1)).toMatchObject({assetId:asset.id,layerId:project.layers[0].id,startFrame:6,offsetSamples:0,gain:1});
   }else expect(loaded.audioClips).toBeUndefined();
   const stored=await page.evaluate(path=>Array.from((Reflect.get(window,'importedAudio') as Map<string,Uint8Array>).get(path)!),asset.path);
@@ -4296,7 +4288,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   expect(await recovery(page)).toEqual(imported);
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
   await expect.poll(async()=>(await recovery(page) as Project).audioClips![0].layerId).toBe(imported.layers[0].id);
-  const owned=await recovery(page) as Project;expect(owned.schemaVersion).toBe(63);
+  const owned=await recovery(page) as Project;
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveAttribute('title',new RegExp(imported.layers[0].name));
   const ownerRow=page.locator(`[data-layer-audio="${imported.layers[0].id}"]`);
@@ -4662,7 +4654,6 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect.poll(async()=>(await recovery(page) as Project).audioClips?.[0]?.startFrame).toBe(32);
   const dropped=await recovery(page) as Project;
   expect(dropped.audioClips).toHaveLength(1);
-  expect(dropped.schemaVersion).toBe(63);
   expect(dropped.audioClips![0].layerId).toBe(imported.layers[0].id);
   expect(dropped.audioClips![0]).toMatchObject({assetId:imported.assets[1].id,offsetSamples:0,gain:1});
   expect(dropped.assets).toEqual(imported.assets);
@@ -5010,7 +5001,7 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByLabel('Loop clip 1 to scene end',{exact:true}).check();await expect(page.getByLabel('Clip 1 total plays',{exact:true})).toBeDisabled();
   await page.getByLabel('Solo clip 1 in project mix',{exact:true}).check();expect(await recovery(page)).toEqual(mixedProject);
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
-  const soloProject=await recovery(page) as Project;expect(soloProject.schemaVersion).toBe(71);expect(soloProject.audioClips![0].balanceEnvelope).toEqual([{sample:0,balance:-1},{sample:2400,balance:1}]);expect(soloProject.audioClips![0].loopToEnd).toBe(true);expect(soloProject.audioMasterGain).toBe(.5);expect(soloProject.audioClips![0].solo).toBe(true);
+  const soloProject=await recovery(page) as Project;expect(soloProject.audioClips![0].balanceEnvelope).toEqual([{sample:0,balance:-1},{sample:2400,balance:1}]);expect(soloProject.audioClips![0].loopToEnd).toBe(true);expect(soloProject.audioMasterGain).toBe(.5);expect(soloProject.audioClips![0].solo).toBe(true);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
   await control.click();await page.getByRole('button',{name:'Preview saved audio...',exact:true}).click();
@@ -5059,7 +5050,6 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   expect(await recovery(page)).toEqual(mixedProject);
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
   const mutedProject=await recovery(page) as Project;
-  expect(mutedProject.schemaVersion).toBe(67);
   expect(mutedProject.audioClips).toEqual((mixedProject as Project).audioClips!.map(clip=>({...clip,muted:true})));
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
@@ -5086,7 +5076,6 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByLabel('Mute clip 1',{exact:true}).uncheck();
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
   const unmuted=await recovery(page) as Project;
-  expect(unmuted.schemaVersion).toBe(67);
   expect(unmuted.audioClips![0]).toEqual((mixedProject as Project).audioClips![0]);
   expect(unmuted.audioClips![1].muted).toBe(true);
  }

@@ -76,7 +76,6 @@ export function collectProjectSwatches(projects: readonly Project[]): string[] {
       add(track.outlineColor);
       for (const key of track.keys) shapes(key.shapes);
       motion(track.liveMotionSpans ?? []);
-      motion(track.motionSpans ?? []);
     }
   };
   for (const project of projects) {
@@ -87,7 +86,6 @@ export function collectProjectSwatches(projects: readonly Project[]): string[] {
       shapes(symbol.shapes);
       for (const key of symbol.timeline?.keys ?? []) shapes(key.shapes);
       layers(symbol.timeline?.layers ?? []);
-      motion(symbol.timeline?.motionSpans ?? []);
     }
   }
   return [...colors];

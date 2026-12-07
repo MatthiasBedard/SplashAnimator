@@ -1,5 +1,5 @@
 import { evaluatedMotionProgress } from '../../document/src/motion-ease';
-import { splitSimpleMotionEase } from './motion-spans';
+import { splitSimpleMotionEase } from './motion-split';
 import type { Layer, LiveMotionSpan, Vector } from '../../document/src';
 import {
   validateGroupMotionPaths,

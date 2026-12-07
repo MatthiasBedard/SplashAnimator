@@ -4,7 +4,6 @@ export { createInteractiveButtonView } from '../packages/animation/src/movie-but
 export { createMovieTreeClock } from '../packages/animation/src/movie-tree-clock';
 export { createRootButtonMoviePlayback } from '../packages/animation/src/button-preview';
 export { evaluate, evaluateLayers } from '../packages/animation/src';
-export { createStageOpacityView } from '../packages/animation/src/stage-opacity';
 export { prepareLayerScene, disposeLayerScene } from '../packages/animation/src/layer-scene';
 export { prepareMaskedLayerPainter } from '../packages/stage/src/masked-layers';
 export { drawShape } from '../packages/stage/src';

@@ -8,7 +8,6 @@ async function setup(page: Page, rounded = false, denseEditable = false) {
   p.width = 600;
   p.height = 360;
   p.layers[0].drawingMode = 'object';
-  p.opacityBindings = [];
   const curve: Vector = {
     id: 'editable',
     kind: 'bezier',

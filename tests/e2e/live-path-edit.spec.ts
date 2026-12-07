@@ -195,7 +195,6 @@ async function trajectory(page: Page, controls = arch) {
 
 for (const hook of ['clone', 'serialize'])
   for (const action of [
-    'mode',
     'startY',
     'endX',
     'distance',
@@ -203,7 +202,6 @@ for (const hook of ['clone', 'serialize'])
     'source',
     'frame',
     'tool',
-    'context',
   ])
     test(`live path ${hook} rejects actual late ${action} and permits a fresh retry`, async ({
       page,
@@ -211,14 +209,6 @@ for (const hook of ['clone', 'serialize'])
       const f = await setup(page);
       await f.open();
       await trajectory(page);
-      if (action === 'context') {
-        await page
-          .getByRole('button', { name: 'Control', exact: true })
-          .evaluate((el) => (el as HTMLButtonElement).click());
-        await expect(
-          page.getByRole('button', { name: 'Show sampled motion on stage', exact: true }),
-        ).toBeAttached();
-      }
       await page.evaluate(
         ({ hook, action }) => {
           const w = window as unknown as { pathHookHit: boolean };
@@ -227,15 +217,6 @@ for (const hook of ['clone', 'serialize'])
             const p = value as Project;
             if (w.pathHookHit || !p?.layers?.[0]?.liveMotionSpans?.[0]?.path) return;
             w.pathHookHit = true;
-            if (action === 'mode') {
-              const e = document.querySelector(
-                '[aria-label="Live trajectory mode"]',
-              ) as HTMLSelectElement;
-              for (const value of ['keep', 'replace']) {
-                e.value = value;
-                e.dispatchEvent(new Event('change', { bubbles: true }));
-              }
-            }
             if (action === 'startY' || action === 'endX') {
               const e = document.querySelector(
                   `[aria-label="Live cubic ${action}"]`,
@@ -266,16 +247,6 @@ for (const hook of ['clone', 'serialize'])
             if (action === 'tool')
               for (const label of ['Brush', 'Selection'])
                 (document.querySelector(`[aria-label="${label}"]`) as HTMLButtonElement).click();
-            if (action === 'context')
-              for (let i = 0; i < 2; i++) {
-                const e = [...document.querySelectorAll('button')].find(
-                  (e) =>
-                    e.textContent === 'Show sampled motion on stage' ||
-                    e.textContent === 'Return to authored stage',
-                );
-                if (!e) throw Error('Missing actual sampled-mode control');
-                e.click();
-              }
           };
           if (hook === 'clone') {
             const clone = structuredClone;

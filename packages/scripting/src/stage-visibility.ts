@@ -11,7 +11,7 @@ import {captureAuthoredButtonRoutes} from './authored-button-routes';
 
 export const hiddenPlacementsKey = '$splashHiddenPlacements';
 
-type VisibilitySource = Pick<Project, 'symbols' | 'layerMasks' | 'opacityBindings'>;
+type VisibilitySource = Pick<Project, 'symbols' | 'layerMasks'>;
 
 export { graphicVisibilityOwner };
 
@@ -73,20 +73,18 @@ export function nestedButtonOwners(project: VisibilitySource, layers: readonly L
   const definitions = new Map(project.symbols?.map(definition => [definition.id, definition]));
   const eligible = enabled && simpleNestedPresentation(project,layers);
   const masked = new Set(project.layerMasks?.flatMap(mask => [mask.maskLayerId,...mask.layerIds]));
-  const bound = new Set(project.opacityBindings?.map(binding => JSON.stringify([binding.layerId,binding.shapeId])));
   const owner = graphicVisibilityOwner(project, enabled);
   let captured = 0;
   return (layer: Layer, key: Layer['keys'][number]) => {
     const children: {placement: StagePlacement; token: string; parentSymbolId:string; childKey:number}[] = [];
-    if (!eligible || layer.guideLayer || masked.has(layer.id) || layer.liveMotionSpans?.length || layer.motionSpans?.length)
+    if (!eligible || layer.guideLayer || masked.has(layer.id) || layer.liveMotionSpans?.length)
       return children;
     const rootIds = new Set(key.shapes.map(shape => shape.id));
     for (const parent of key.shapes) {
       const definition = definitions.get(parent.symbolId!);
       if (parent.kind !== 'symbol' || !parent.instanceName || !parent.id || parent.id.includes('/') ||
           parent.symbolPlayback?.mode === 'movie' || !definition || definition.buttonStates ||
-          ((definition.timeline?.duration ?? 1) > 1 && parent.symbolPlayback?.mode !== 'single') ||
-          bound.has(JSON.stringify([layer.id,parent.id]))) continue;
+          ((definition.timeline?.duration ?? 1) > 1 && parent.symbolPlayback?.mode !== 'single')) continue;
       const exposures = symbolExposures(definition,0,parent.symbolPlayback);
       const localFrame = symbolLocalFrame(definition.timeline?.duration ?? 1,0,parent.symbolPlayback);
       const childPaths = new Map<string,number>();
@@ -142,7 +140,6 @@ function simpleNestedPresentation(project: VisibilitySource, layers: readonly La
 export function deepFixedButtonRoutes(project:VisibilitySource,layers:readonly Layer[],artwork?:(symbolId:string)=>boolean){
   const definitions=new Map(project.symbols?.map(definition=>[definition.id,definition]));
   const eligible=simpleNestedPresentation(project,layers);
-  const bound=new Set(project.opacityBindings?.map(binding=>JSON.stringify([binding.layerId,binding.shapeId])));
   const owner=graphicVisibilityOwner(project,true);
   let work=0;
   return (layer:Layer,key:Layer['keys'][number])=>{
@@ -177,7 +174,7 @@ export function deepFixedButtonRoutes(project:VisibilitySource,layers:readonly L
     }
     for(const root of key.shapes){
       if(root.kind!=='symbol'||!root.symbolId)continue;
-      walk(root,root.id,root.id,[layer.id,root.id,root.symbolId],1,!bound.has(JSON.stringify([layer.id,root.id])));
+      walk(root,root.id,root.id,[layer.id,root.id,root.symbolId],1,true);
     }
     return routes.filter(route=>counts.get(route.id)===1);
   };
@@ -188,20 +185,18 @@ export function animatedButtonOwners(project: VisibilitySource, layers: readonly
   if (duration === undefined || !simpleNestedPresentation(project,layers)) return [];
   const definitions = new Map(project.symbols?.map(definition=>[definition.id,definition]));
   const masked = new Set(project.layerMasks?.flatMap(mask=>[mask.maskLayerId,...mask.layerIds]));
-  const bound = new Set(project.opacityBindings?.map(binding=>JSON.stringify([binding.layerId,binding.shapeId])));
   const owner = graphicVisibilityOwner(project,true);
   type Candidate = {layerId:string;parentId:string;name:string};
   const candidates = new Map<string,Candidate>();
   for (const layer of layers) {
-    if (!layer.visible || layer.guideLayer || masked.has(layer.id) || layer.liveMotionSpans?.length || layer.motionSpans?.length) continue;
+    if (!layer.visible || layer.guideLayer || masked.has(layer.id) || layer.liveMotionSpans?.length) continue;
     for (const key of layer.keys) {
       const rootIds = new Set(key.shapes.map(shape=>shape.id));
       for (const parent of key.shapes) {
         const definition = definitions.get(parent.symbolId!);
         if (parent.kind !== 'symbol' || !parent.instanceName || !parent.id || parent.id.includes('/') ||
             parent.symbolPlayback?.mode === 'movie' || parent.symbolPlayback?.mode === 'single' ||
-            !definition?.timeline || definition.timeline.duration < 2 || definition.buttonStates ||
-            bound.has(JSON.stringify([layer.id,parent.id]))) continue;
+            !definition?.timeline || definition.timeline.duration < 2 || definition.buttonStates) continue;
         for (const track of symbolLayers(definition)) {
           if (!track.visible) continue;
           for (const exposure of track.keys) for (const child of exposure.shapes) {
@@ -255,12 +250,11 @@ export function deepGraphicButtonSpans(project:VisibilitySource,layers:readonly 
   const admitted=(symbolId:string,depth:number)=>artwork?depth>1&&artwork(symbolId):
     depth>2&&!!library.get(symbolId)?.timeline?.frameScripts?.length;
   const masked=new Set(project.layerMasks?.flatMap(mask=>[mask.maskLayerId,...mask.layerIds]));
-  const bound=new Set(project.opacityBindings?.map(binding=>JSON.stringify([binding.layerId,binding.shapeId])));
   const allowed=new Set(layers.filter(layer=>layer.visible&&!layer.guideLayer&&!masked.has(layer.id)&&
-    !layer.liveMotionSpans?.length&&!layer.motionSpans?.length).map(layer=>layer.id));
+    !layer.liveMotionSpans?.length).map(layer=>layer.id));
   const admitsRoot=(layer:string,shape:Vector)=>allowed.has(layer)&&shape.kind==='symbol'&&
     shape.symbolPlayback?.mode!=='single'&&shape.symbolPlayback?.mode!=='movie'&&
-    !bound.has(JSON.stringify([layer,shape.id]))&&(library.get(shape.symbolId!)?.timeline?.duration??1)>1;
+    (library.get(shape.symbolId!)?.timeline?.duration??1)>1;
   if(!layers.some(layer=>layer.keys.some(key=>key.shapes.some(shape=>admitsRoot(layer.id,shape)))))return [];
   const plan=compileGraphicButtonPlan({layers:layers.filter(layer=>!layer.guideLayer),symbols:project.symbols,duration});
   return captureAuthoredButtonRoutes(plan,{

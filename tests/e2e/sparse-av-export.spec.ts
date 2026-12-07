@@ -154,7 +154,7 @@ for (const { selected, save } of [false, true].flatMap((selected) =>
           : undefined;
     const channels = customAudio?.layout === 'mono' ? 1 : 2;
     const project = newProject();
-    Object.assign(project, { width: 32, height: 32, duration: 8, fps: 24, schemaVersion: 70 });
+    Object.assign(project, { width: 32, height: 32, duration: 8, fps: 24, schemaVersion: 82 });
     const square: Vector = {
       id: 'square',
       kind: 'rectangle',
@@ -665,7 +665,6 @@ for (const { fullStereo, save } of [false, true].flatMap((fullStereo) =>
         )
       : undefined;
     const frameCount = fullStereo ? project.duration : 3;
-    project.schemaVersion = fullStereo ? 67 : 62;
     project.assets = [
       {
         id: 'tone',
@@ -1092,7 +1091,7 @@ for (const saveToFile of [true, false]) test(`WebM clipping preflight protects t
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing fixture.');
   const project = newProject();
-  Object.assign(project, { width: 32, height: 32, duration: 15, fps: 24, schemaVersion: 70 });
+  Object.assign(project, { width: 32, height: 32, duration: 15, fps: 24, schemaVersion: 82 });
   const art: Vector = { id: 'square', kind: 'rectangle', x: 0, y: 0, width: 32, height: 32, rotation: 0,
     fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [] };
   project.layers[0].keys = [{ frame: 0, shapes: [art] }, { frame: 5, shapes: [{ ...art, fill: '#00ff00' }] }];

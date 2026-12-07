@@ -1,13 +1,5 @@
 import { expect, it, vi, afterEach } from 'vitest';
-import {
-  newProject,
-  validateProject,
-  migrateProject,
-  MAX_SYMBOL_ARTWORK,
-  type Project,
-  type Vector,
-  type LiveMotionSpan,
-} from '../packages/document/src';
+import { newProject, validateProject, MAX_SYMBOL_ARTWORK, type Project, type Vector, type LiveMotionSpan } from '../packages/document/src';
 import {
   prepareCreateLiveMotionSpans as create,
   prepareUpdateLiveMotionSpans as update,
@@ -228,7 +220,6 @@ for (const mode of ['rigid', 'uniform', 'axes', 'shear', 'both-shears'] as const
         expect(v.sample(9)[0].key).toEqual(before.layers[0].keys[1]);
         expect(v.sample(10)[0].key.shapes).toEqual([]);
         expect(out.layers[0].keys).toEqual(before.layers[0].keys);
-        expect(out.layers[0].motionSpans).toBeUndefined();
         expect(out.layers[0].liveMotionSpans).toEqual([f.span]);
         expect(f.p).toEqual(before);
         v.dispose();
@@ -326,7 +317,7 @@ for (const mode of [
 it('reopens JSON group recipes and observes coherent later endpoint edits without Refresh', () => {
   const f = fixture(),
     out = add(f),
-    reopened = migrateProject(JSON.parse(JSON.stringify(out))),
+    reopened = validateProject(JSON.parse(JSON.stringify(out))),
     old = capture(() => ({ project: reopened, revision: 0 }));
   checkWorld(old.sample(4)[0].key.shapes, f, 0.5);
   for (const s of reopened.layers[0].keys[1].shapes.slice(0, 2)) s.x += 20;

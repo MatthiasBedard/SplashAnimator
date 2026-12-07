@@ -10,20 +10,18 @@ function fixture() {
 }
 const clip={id:'cue',assetId:'sound',startFrame:2,offsetSamples:10,endSamples:90,gain:.5,fadeOutSamples:20};
 
-it('versions ownership against the current scene and retains newer schemas after detaching',()=>{
+it('checks ownership against the current scene and keeps it after detaching',()=>{
   const p=fixture(),before=clone(p),owned={...clip,layerId:p.layers[0].id};
-  expect(()=>validateProject({...p,audioClips:[owned]})).toThrow(/schema 63/);
   for(const layerId of ['', 'missing', null, 3]){
     expect(()=>setAudioClips(p,[{...owned,layerId:layerId as string}])).toThrow();expect(p).toEqual(before);
   }
-  setAudioClips(p,[owned]);expect(p.schemaVersion).toBe(63);
+  setAudioClips(p,[owned]);
   const second=changeProjectScenes(p,{kind:'add',id:'second',data:{duration:24,layers:[newLayer('Second scene')]}});
-  expect(validateProject(second).schemaVersion).toBe(63);
   const wrong=clone(second);wrong.scenes!.entries[0].data!.audioClips![0].layerId=second.layers[0].id;
   expect(()=>validateProject(wrong)).toThrow(/layer reference/);
   const restored=changeProjectScenes(second,{kind:'open',id:'main'});
-  expect(restored.audioClips).toEqual([owned]);expect(restored.schemaVersion).toBe(63);
-  setAudioClips(restored,[clip]);expect(restored.schemaVersion).toBe(63);
+  expect(restored.audioClips).toEqual([owned]);
+  setAudioClips(restored,[clip]);
 });
 
 it('duplicates owned clips with fresh identities and deletes only the removed layer sound',()=>{

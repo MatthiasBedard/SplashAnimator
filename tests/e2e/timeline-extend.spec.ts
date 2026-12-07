@@ -32,7 +32,6 @@ async function setup(
   if (long) p.duration = 80;
   if (short) {
     setLayerFrameCount(p.layers[0], 8, p.duration);
-    p.schemaVersion = 72;
   }
   const other = newLayer('Other');
   other.locked = true;
@@ -104,7 +103,6 @@ for (const short of [false, true]) test(`pastes a frame beyond the ${short ? 'la
   }
   const expected = structuredClone(f.p);
   expected.duration = Math.max(at + 1, f.p.duration);
-  expected.schemaVersion = 72;
   if (!short) setLayerFrameCount(expected.layers[0], f.p.duration, expected.duration);
   const track = expected.layers[1];
   track.keys = track.keys.filter(key => !key.endOfLayer);
@@ -190,7 +188,6 @@ for (const action of ['F6', 'F7'] as const)
     await f.timeline.press(action);
     const expected = structuredClone(f.p);
     expected.duration = at + 1;
-    expected.schemaVersion = 72;
     expected.layers[0].keys.push({frame:f.p.duration,shapes:[],endOfLayer:true});
     expected.layers[1].keys.push({
       frame: at,
@@ -283,7 +280,6 @@ for (const live of [false, true])
       const out = await f.read(),
         expected = structuredClone(f.p);
       expected.duration = at + 1;
-    expected.schemaVersion = 72;
     expected.layers[0].keys.push({frame:f.p.duration,shapes:[],endOfLayer:true});
       if (action !== 'Insert frame')
         expected.layers[1].keys.push({

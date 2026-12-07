@@ -1,7 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import type { Project } from '../../packages/document/src';
 import { liveRotationFixture } from '../live-motion-rotation-fixture';
-import { livePresentationFixture } from '../live-motion-presentation-fixture';
 function fixture(mode = 'straight', basis = 'plain') {
   const { p } = liveRotationFixture('rigid', basis, true);
   p.width = 300;
@@ -544,36 +543,6 @@ for (const phase of ['initial', 'release', 'final'] as const)
       }
       expect(f.errors).toEqual([]);
     });
-test('direct group waypoint remembered children use detached artwork and preserve library/history', async ({
-  page,
-}) => {
-  const p = livePresentationFixture('graphic');
-  for (const key of p.layers[0].keys.slice(0, 2)) {
-    key.shapes[0].groups = ['outer'];
-    key.shapes.push({ ...structuredClone(key.shapes[0]), id: 'member', x: key.shapes[0].x + 30 });
-  }
-  p.layers[0].liveMotionSpans![0].rotation = { direction: 'shortest', turns: 0, rigidGroups: true };
-  p.layers[0].liveMotionSpans![0].path = {
-    startX: 3,
-    startY: 7,
-    endX: -2,
-    endY: 6,
-    waypoints: [
-      { x: 20, y: 20 },
-      { x: 60, y: 20 },
-    ],
-  };
-  const f = await setup(page, p, 2);
-  await page.getByLabel('Live group waypoint remembered children').check();
-  await enable(page);
-  const g = await begin(page, p, 20, 20);
-  await expect(page.getByLabel('Live group waypoint status')).toContainText('Unapplied');
-  await expect.poll(() => pixel(page, p, 35, 45)).toEqual([0, 0, 255, 255]);
-  await expect.poll(() => pixel(page, p, 25, 45)).toEqual([255, 255, 255, 255]);
-  await expect.poll(() => pixel(page, p, 55, 30)).toEqual([255, 0, 0, 255]);
-  expect(await f.read()).toEqual(p);
-  await authored(page, f, await g.finish());
-});
 test('direct group waypoint opt-out retains Use target and fresh numeric Commit', async ({
   page,
 }) => {

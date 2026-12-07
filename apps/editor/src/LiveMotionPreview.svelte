@@ -7,7 +7,6 @@
     $props();
   const original = untrack(() => ({ snapshot, at, validate }));
   let requested = $state(original.at + 1),
-    children = $state(false),
     url = $state(''),
     working = $state(false),
     shown = $state<number>(),
@@ -36,7 +35,6 @@
     const job = new AbortController(),
       owned = revision,
       input = requested,
-      rememberedChildren = children,
       frame = input - 1;
     controller = job;
     working = true;
@@ -49,8 +47,7 @@
         !alive ||
         controller !== job ||
         revision !== owned ||
-        !Object.is(requested, input) ||
-        children !== rememberedChildren
+        !Object.is(requested, input)
       )
         throw Error('Live preview choices changed. Render again.');
       job.signal.throwIfAborted();
@@ -63,7 +60,7 @@
           return { project: original.snapshot, revision: 0 };
         },
         frame,
-        { signal: job.signal, validate: active, rememberedChildren },
+        { signal: job.signal, validate: active },
       );
       active();
       const blob = await exportPNGFrame(view, frame, job.signal);
@@ -111,20 +108,6 @@
     }}
   /></label
 >
-<label
-  ><input
-    aria-label="Evaluate remembered child timelines"
-    type="checkbox"
-    checked={children}
-    onchange={(event) => {
-      children = event.currentTarget.checked;
-      change();
-    }}
-  />Evaluate remembered child timelines</label
->
-<p>
-  Unchecked uses their stored artwork. Other root tracks keep their stored poses in either mode.
-</p>
 <button bind:this={renderButton} onclick={render}>Render live pose</button>
 <button
   bind:this={clearButton}

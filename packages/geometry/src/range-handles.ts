@@ -4,13 +4,6 @@ import { snapAngle } from './snapping';
 
 type RangeBox = { left: number; right: number; top: number; bottom: number };
 
-export function rangeHandleTransform(
-  handle: string, box: RangeBox, pivot: Point, start: Point, end: Point,
-  shift: boolean, alt: boolean, angleIncrement = 0,
-): Matrix {
-  return rangeHandlePose(handle, box, pivot, start, end, shift, alt, angleIncrement).operation;
-}
-
 /** Use the resolved angle for both artwork and the stage cue. */
 export function rangeHandlePose(
   handle: string,

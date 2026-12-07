@@ -4,7 +4,7 @@ import {pcm16WavFixture} from './wav-fixture';
 import {showAudioClipSection} from './audio-clip-section';
 
 export function audioFadeFixture(stereo = false){
- const project=newProject();project.duration=24;project.fps=24;project.schemaVersion=71;project.audioMasterGain=.5;
+ const project=newProject();project.duration=24;project.fps=24;project.audioMasterGain=.5;
  const channels = [Array(4000).fill(16384)];
  if (stereo) channels.push(Array(4000).fill(-8192));
  const bytes = pcm16WavFixture(channels);

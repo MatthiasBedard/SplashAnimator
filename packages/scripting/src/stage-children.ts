@@ -76,7 +76,7 @@ export function captureGraphicChildren(project: Pick<Project, 'symbols' | 'layer
     },
     capture(layer: Layer, key: Layer['keys'][number]): ScriptGraphicParent[] {
       // A parent on a tween keeps its children. Each key restarts the parent's
-      // clock, as remembered tween keys do; a live tween stores only its first key.
+      // clock; a live tween stores only its first key.
       if (!layer.visible || layer.guideLayer || masked.has(layer.id)) return [];
       const start = key.frame;
       // The same layer is allowed to have arbitrary authored IDs. Keep flattened

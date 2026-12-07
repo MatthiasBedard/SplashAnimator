@@ -1,5 +1,4 @@
 import { test, expect, type Page } from '@playwright/test';
-import { livePresentationFixture } from '../live-motion-presentation-fixture';
 import { holdGeometry, pendingGeometry, releaseGeometry } from './held-worker';
 import type { Project } from '../../packages/document/src';
 import { liveTreeFixture, createLiveMovieTrees } from '../live-tree-edit-fixture';
@@ -401,42 +400,6 @@ test('numeric live nested movie waypoint no-op and stationary tangent failure re
   expect((await f.read()).layers[0].liveMotionSpans![0].path!.tangent).toBe(true);
   expect(f.errors).toEqual([]);
 });
-for (const first of [0, 1, 9998])
-  test(`numeric nested waypoints retain stopped prepared child pose with first offset ${first}`, async ({
-    page,
-  }) => {
-    const p = fixture('straight', 'plain', first),
-      leaf = p.symbols![1];
-    for (const key of [{ frame: 0, shapes: leaf.shapes }, ...(leaf.timeline?.keys ?? [])])
-      for (const a of key.shapes) {
-        a.x = key.frame * 10;
-        a.width = 4;
-        a.height = 4;
-      }
-    const f = await setup(page, p);
-    await page.getByLabel('Live nested movie waypoint remembered children').check();
-    await numeric(page);
-    await page
-      .getByRole('button', { name: 'Preview live nested movie waypoint', exact: true })
-      .click();
-    await expect(page.getByLabel('Live nested movie waypoint status')).toContainText('Unapplied');
-    await expect.poll(() => pixel(page, p, 65, 49)).toEqual([255, 0, 0, 255]);
-    await expect.poll(() => pixel(page, p, 60, 44)).toEqual([255, 255, 255, 255]);
-    expect(await f.read()).toEqual(p);
-    const expected = structuredClone(p);
-    (expected.layers[0].liveMotionSpans![0].path!.waypoints as { x: number; y: number }[])[0] = {
-      x: 30,
-      y: 40,
-    };
-    await page
-      .getByRole('button', { name: 'Commit live nested movie waypoint', exact: true })
-      .click();
-    await expect(f.panel).toBeHidden();
-    expect(await f.read()).toEqual(expected);
-    expect((await f.read()).symbols).toEqual(p.symbols);
-    await undoRedo(page, f, expected);
-    expect(f.errors).toEqual([]);
-  });
 
 test('numeric live nested movie waypoint owns later-track membership and preserves the earlier track', async ({
   page,
@@ -1132,50 +1095,6 @@ test('final nested waypoint clock-library corruption after recovery serializatio
     y: 40,
   };
   expect(await f.read()).toEqual(expected);
-  await undoRedo(page, f, expected);
-  expect(f.errors).toEqual([]);
-});
-
-test('nested waypoint remembered-child regeneration changes presentation pixels without rewriting library or history', async ({
-  page,
-}) => {
-  const p = fixture(),
-    ref = livePresentationFixture('movie');
-  p.symbols = ref.symbols;
-  p.frameScripts = ref.frameScripts;
-  for (const key of p.layers[0].keys)
-    for (const shape of key.shapes) {
-      shape.symbolId = 'child';
-      shape.width = 160;
-      shape.height = 20;
-      shape.rotation = 0;
-    }
-  const f = await setup(page, p);
-  await numeric(page);
-  await page
-    .getByRole('button', { name: 'Preview live nested movie waypoint', exact: true })
-    .click();
-  await expect(page.getByLabel('Live nested movie waypoint status')).toContainText('Unapplied');
-  await expect.poll(() => pixel(page, p, 78, 52)).toEqual([0, 0, 255, 255]);
-  await page.getByLabel('Live nested movie waypoint remembered children').check();
-  await page
-    .getByRole('button', { name: 'Preview live nested movie waypoint', exact: true })
-    .click();
-  await expect(page.getByLabel('Live nested movie waypoint status')).toContainText('Unapplied');
-  await expect.poll(() => pixel(page, p, 98, 52)).toEqual([0, 0, 255, 255]);
-  await expect.poll(() => pixel(page, p, 78, 52)).toEqual([255, 255, 255, 255]);
-  expect(await f.read()).toEqual(p);
-  const expected = structuredClone(p);
-  (expected.layers[0].liveMotionSpans![0].path!.waypoints as { x: number; y: number }[])[0] = {
-    x: 30,
-    y: 40,
-  };
-  await page
-    .getByRole('button', { name: 'Commit live nested movie waypoint', exact: true })
-    .click();
-  await expect(f.panel).toHaveCount(0);
-  expect(await f.read()).toEqual(expected);
-  expect((await f.read()).symbols).toEqual(p.symbols);
   await undoRedo(page, f, expected);
   expect(f.errors).toEqual([]);
 });

@@ -30,9 +30,7 @@ it('validates button state sound references before publishing a symbol edit', ()
   expect(() => updateSymbolTimeline(project, definition.id, { ...definition, buttonSounds: { down: 'missing' } })).toThrow(/Library audio asset/);
   expect(project).toEqual(before);
   const withSound: SymbolDefinition = { ...definition, buttonSounds: { down: 'beep' } };
-  expect(() => validateProject({ ...project, symbols: [withSound] })).toThrow(/schema 76/);
   updateSymbolTimeline(project, definition.id, withSound);
-  expect(project.schemaVersion).toBe(76);
   expect(project.symbols[0].buttonSounds).toEqual({ down: 'beep' });
   expect(() => validateProject({ ...project, assets: [] })).toThrow(/Library audio asset/);
   expect(() => updateSymbolTimeline(project, definition.id, { ...withSound, buttonStates: undefined })).toThrow(/mapped states/);

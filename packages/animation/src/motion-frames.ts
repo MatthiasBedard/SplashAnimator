@@ -53,7 +53,7 @@ export function motionProgress(t: number, ease: MotionEase): number {
   return evaluatedMotionProgress(t,ease);
 }
 
-export function validateMotionPose(shape: Vector): void {
+function validateMotionPose(shape: Vector): void {
   if (
     ![shape.x, shape.y, shape.rotation, shape.opacity === undefined ? 1 : shape.opacity].every(
       Number.isFinite,
@@ -324,7 +324,7 @@ export function liveGradientEndpoints(a:Vector,b:Vector,options:MotionSpanOption
   if (first.gradient.stops.length !== last.gradient.stops.length) return undefined;
   return {first:first.gradient.stops,last:last.gradient.stops};
 }
-export function prepareGradientColorKeys(a:Vector,b:Vector,options:MotionSpanOptions,
+function prepareGradientColorKeys(a:Vector,b:Vector,options:MotionSpanOptions,
   tracks:NonNullable<LiveMotionSpan['gradientColorTracks']>,length:number,paintTiming:MotionEase) {
   const gradients=liveGradientEndpoints(a,b,options);
    return tracks.map(({stop,keys:values,eases})=>{
@@ -960,7 +960,7 @@ export function colorKeyAt(colors: readonly {offset:number;color:string;opacity?
   const t=(offset-from.offset)/(to.offset-from.offset);
   return mixGradientColor(from,to,timing?motionProgress(t,timing[low-1]):t,weighted);
 }
-export function prepareNumericProperty(
+function prepareNumericProperty(
   property: typeof liveNumericChannels[number]['property'], first:Vector, last:Vector,
   length:number, keys:readonly {offset:number;value:number}[], affine=false, intervalEases?:readonly MotionEase[],
 ) {
@@ -1156,7 +1156,7 @@ export function createMotionFrameSampler(project:Pick<Project,'layers'|'duration
  };
 }
 /** Stateless integer-frame evaluation of an endpoint recipe. Does not adopt or overwrite
- * interior keys, inspect remembered baselines, execute scripts or publish timeline edits.
+ * interior keys, execute scripts or publish timeline edits.
  * Uses the generation validators and interpolation, but allocates only one output pose.
  * Endpoint samples return exact detached authored shapes. Not a whole-span certification. */
 export function sampleMotionFrame(project:Pick<Project,'layers'|'duration'|'symbols'>,layerId:string,recipe:MotionFrameRecipe,frame:number):Vector[]{

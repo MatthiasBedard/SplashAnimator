@@ -18,7 +18,7 @@ export interface ScriptPreviewCheckpoint {version:1;sourceIdentity:string;sessio
  * The original TypeScript identity also binds checkpoints when different sources emit identical JS.
  */
 export async function prepareScriptPreview(config:ScriptTimelineConfig,sources:readonly ScriptFrameSource[],
-  state:ScriptState={},options:{signal?:AbortSignal;timeoutMs?:number;namespace?:string;stage?:ScriptStageInfo;layers?:readonly Layer[];artwork?:ScriptLibrarySource & Pick<Project,'layers'|'layerMasks'|'opacityBindings'>;validateSource?:()=>void;allowDirectButtons?:boolean;allowSound?:boolean;allowNestedGraphics?:boolean;boundedEngine?:boolean}={}){
+  state:ScriptState={},options:{signal?:AbortSignal;timeoutMs?:number;namespace?:string;stage?:ScriptStageInfo;layers?:readonly Layer[];artwork?:ScriptLibrarySource & Pick<Project,'layers'|'layerMasks'>;validateSource?:()=>void;allowDirectButtons?:boolean;allowSound?:boolean;allowNestedGraphics?:boolean;boundedEngine?:boolean}={}){
   const {namespace,validateSource}=options;
   const boundedEngine=options.boundedEngine===true;
   let admitting=false;

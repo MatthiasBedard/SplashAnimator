@@ -1,6 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
 import { liveTreeFixture, createLiveMovieTrees } from '../live-tree-edit-fixture';
-import { livePresentationFixture } from '../live-motion-presentation-fixture';
 import { treeSplitFixture } from '../live-tree-split-fixture';
 import type { Project } from '../../packages/document/src';
 import { holdGeometry, pendingGeometry, releaseGeometry } from './held-worker';
@@ -399,56 +398,6 @@ test('numeric nested previews default to gesture opt-out and discarding stays hi
     .getByRole('button', { name: 'Close nested movie curve controls', exact: true })
     .click();
   expect(await f.read()).toEqual(f.p);
-  expect(f.errors).toEqual([]);
-});
-
-test('nested numeric previews evaluate remembered children without changing the original library', async ({
-  page,
-}) => {
-  const p = fixture(),
-    ref = livePresentationFixture('movie');
-  p.symbols = ref.symbols;
-  p.frameScripts = ref.frameScripts;
-  for (const key of p.layers[0].keys)
-    for (const shape of key.shapes) {
-      shape.symbolId = 'child';
-      shape.width = 160;
-      shape.height = 20;
-      shape.rotation = 0;
-    }
-  const f = await setup(page, false, p);
-  await numeric(page, 28, 62);
-  await page
-    .getByRole('button', { name: 'Preview nested movie curve control', exact: true })
-    .click();
-  await expect(page.getByLabel('Nested movie curve status')).toContainText('Unapplied');
-  // Both stage previews retain the stopped movie first pose. Remembered-child preparation regenerates its stored frame1 from20 to30; it does not advance the authoring clock.
-  await page
-    .getByRole('button', { name: 'Close nested movie curve controls', exact: true })
-    .click();
-  await page.getByLabel('Timeline frames', { exact: true }).focus();
-  await page.keyboard.press('ArrowLeft');
-  await page.keyboard.press('ArrowLeft');
-  await page.getByRole('button', { name: 'Control', exact: true }).click();
-  await page
-    .getByRole('button', { name: 'Edit nested movie curve controls…', exact: true })
-    .click();
-  await numeric(page, 28, 62);
-  await page
-    .getByRole('button', { name: 'Preview nested movie curve control', exact: true })
-    .click();
-  await expect(page.getByLabel('Nested movie curve status')).toContainText('Unapplied');
-  const x = 28.9375,
-    y = 38.71875;
-  await expect.poll(() => pixel(page, p, x + 25, y + 5)).toEqual([0, 0, 255, 255]);
-  await page.getByLabel('Nested movie curve remembered children').check();
-  await page
-    .getByRole('button', { name: 'Preview nested movie curve control', exact: true })
-    .click();
-  await expect(page.getByLabel('Nested movie curve status')).toContainText('Unapplied');
-  await expect.poll(() => pixel(page, p, x + 45, y + 5)).toEqual([0, 0, 255, 255]);
-  await expect.poll(() => pixel(page, p, x + 25, y + 5)).toEqual([255, 255, 255, 255]);
-  expect(await f.read()).toEqual(p);
   expect(f.errors).toEqual([]);
 });
 
@@ -1118,47 +1067,6 @@ for (const phase of ['initial', 'release'] as const)
       expect(f.errors).toEqual([]);
     });
 
-test('nested canvas remembered-child drag retains stopped origins and exact library through commit', async ({
-  page,
-}) => {
-  const p = fixture(),
-    ref = livePresentationFixture('movie');
-  p.symbols = ref.symbols;
-  p.frameScripts = ref.frameScripts;
-  for (const key of p.layers[0].keys)
-    for (const shape of key.shapes) {
-      shape.symbolId = 'child';
-      shape.width = 160;
-      shape.height = 20;
-      shape.rotation = 0;
-    }
-  const f = await setup(page, false, p, 2);
-  await page.getByLabel('Nested movie curve remembered children').check();
-  await page.getByLabel('Drag nested movie curve controls').check();
-  const start = await point(page, p, 8, 52),
-    end = await point(page, p, 48, 72);
-  await page.mouse.move(start.x, start.y);
-  await page.mouse.down();
-  await page.mouse.move(end.x, end.y, { steps: 4 });
-  await page.mouse.up();
-  await expect(page.getByLabel('Nested movie curve status')).toContainText('Unapplied');
-  await expect.poll(() => pixel(page, p, 82.375, 47.9375)).toEqual([0, 0, 255, 255]);
-  expect(await f.read()).toEqual(p);
-  await page
-    .getByRole('button', { name: 'Use nested movie curve draft target', exact: true })
-    .click();
-  await page
-    .getByRole('button', { name: 'Commit nested movie curve control', exact: true })
-    .click();
-  const want = structuredClone(p);
-  Object.assign(want.layers[0].liveMotionSpans![0].path!, { startX: 40, startY: 60 });
-  expect(await f.read()).toEqual(want);
-  await f.canvas.focus();
-  await page.keyboard.press('Control+z');
-  expect(await f.read()).toEqual(p);
-  expect(f.errors).toEqual([]);
-});
-
 async function enableRelease(page: Page) {
   await page.getByLabel('Drag nested movie curve controls', { exact: true }).check();
   await page.getByLabel('Author nested movie curve on release', { exact: true }).check();
@@ -1484,42 +1392,6 @@ test('direct nested release keeps numeric preview lifetime independent and resto
   await expect.poll(() => pixel(page, f.p, 48, 72)).toEqual([0, 126, 170, 255]);
   expect(await f.read()).toEqual(f.p);
   await expect(page.getByLabel('Nested movie curve document X')).toHaveValue('48');
-  expect(f.errors).toEqual([]);
-});
-test('direct nested release preserves prepared remembered-child pixels, exact library and one history edit', async ({
-  page,
-}) => {
-  const p = fixture(),
-    ref = livePresentationFixture('movie');
-  p.symbols = ref.symbols;
-  p.frameScripts = ref.frameScripts;
-  for (const key of p.layers[0].keys)
-    for (const shape of key.shapes) {
-      shape.symbolId = 'child';
-      shape.width = 160;
-      shape.height = 20;
-      shape.rotation = 0;
-    }
-  const f = await setup(page, false, p, 2);
-  await page.getByLabel('Nested movie curve remembered children').check();
-  await enableRelease(page);
-  const start = await point(page, p, 8, 52),
-    end = await point(page, p, 48, 72);
-  await page.mouse.move(start.x, start.y);
-  await page.mouse.down();
-  await page.mouse.move(end.x, end.y, { steps: 4 });
-  await expect.poll(() => pixel(page, p, 82.375, 47.9375)).toEqual([0, 0, 255, 255]);
-  expect(await f.read()).toEqual(p);
-  await page.mouse.up();
-  const want = structuredClone(p);
-  Object.assign(want.layers[0].liveMotionSpans![0].path!, { startX: 40, startY: 60 });
-  await expect(f.panel).toBeHidden();
-  expect(await f.read()).toEqual(want);
-  await f.canvas.focus();
-  await page.keyboard.press('Control+z');
-  expect(await f.read()).toEqual(p);
-  await page.keyboard.press('Control+Shift+z');
-  expect(await f.read()).toEqual(want);
   expect(f.errors).toEqual([]);
 });
 for (const phase of ['release', 'last'] as const)

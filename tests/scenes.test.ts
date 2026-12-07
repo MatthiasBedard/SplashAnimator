@@ -29,7 +29,7 @@ it('keeps timelines separate and restores the exact authored scene data', () => 
   const second = validateProject(add(project));
   expect(projectScenes(project).activeId).toBe('main');
   expect(project.scenes).toBeUndefined();
-  expect(second).toMatchObject({ id: project.id, schemaVersion: 61, duration: 8, width: project.width, fps: project.fps });
+  expect(second).toMatchObject({ id: project.id, schemaVersion: 82, duration: 8, width: project.width, fps: project.fps });
   expect(second.frameLabels).toBeUndefined();
   expect(second.frameScripts).toBeUndefined();
   expect(second.multiFramePivot).toBeUndefined();
@@ -112,7 +112,7 @@ it('round-trips the catalog through directory storage and keeps legacy saves cat
   expect((await loadProject(store)).project).toEqual(before);
   const next = changeProjectScenes(add(before), { kind: 'rename', id: 'second', name: 'Credits' });
   const saved = JSON.parse(await saveProject(store, next, legacy));
-  expect(saved).toMatchObject({ schemaVersion: 61, sceneCatalog: expect.stringMatching(/^scenes\/catalog-/) });
+  expect(saved).toMatchObject({ schemaVersion: 82, sceneCatalog: expect.stringMatching(/^scenes\/catalog-/) });
   expect(JSON.parse(files.get(saved.scene)!)).toMatchObject({ id: 'second', name: 'Credits' });
   expect((await loadProject(store)).project).toEqual(next);
   files.set(saved.scene, JSON.stringify({ id: 'main', name: 'Scene 1', timeline: saved.timeline }));

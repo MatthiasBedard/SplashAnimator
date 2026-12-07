@@ -42,7 +42,6 @@ function fixture(
 function expected(p: Project, at: number) {
   const q = structuredClone(p);
   q.duration++;
-  if (q.layers.length > 1) q.schemaVersion = 72;
   for (const layer of q.layers.slice(1)) layer.keys.push({ frame: p.duration, shapes: [], endOfLayer: true });
   q.layers[0].keys = q.layers[0].keys.map((k) => (k.frame > at ? { ...k, frame: k.frame + 1 } : k));
   q.layers[0].liveMotionSpans = q.layers[0].liveMotionSpans!.map((s) => ({

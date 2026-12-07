@@ -149,19 +149,12 @@ it('retains saved symbol/library/playback data when adding a future key', () => 
   expect(q.symbols).toEqual(p.symbols);
   expect(q.layers[0].keys.at(-1)!.shapes).toEqual(p.layers[0].keys.at(-1)!.shapes);
 });
-it('ordinary Insert frame shifts only following keys on the target layer and preserves selected opacity holds', () => {
+it('ordinary Insert frame shifts only following keys on the target layer', () => {
   const p = fixture(),
     q = prepareTimelineFrameInsertion(p, 'track', 3, 'frame');
   expect(q.duration).toBe(p.duration + 1);
   expect(q.layers[0].keys).toEqual([p.layers[0].keys[0], { ...p.layers[0].keys[1], frame: 9 }]);
   expect(q.layers[1]).toEqual({ ...p.layers[1], keys: [...p.layers[1].keys, { frame: p.duration, shapes: [], endOfLayer: true }] });
-  const bound = fixture();
-  bound.opacityBindings = [
-    { layerId: 'track', shapeId: 'art', start: 0, end: 3, keys: [{ frame: 0, opacity: 0.5 }] },
-  ];
-  const result = prepareTimelineFrameInsertion(bound, 'track', 35, 'frame');
-  expect(result.opacityBindings).toEqual(bound.opacityBindings);
-  expect(result.layers).toEqual([bound.layers[0], { ...bound.layers[1], keys: [...bound.layers[1].keys, { frame: bound.duration, shapes: [], endOfLayer: true }] }]);
 });
 it('inserts time inside live tween ownership and permits held time after its end', () => {
   const p = fixture(true),

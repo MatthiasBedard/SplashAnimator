@@ -33,7 +33,7 @@ for(const preparation of ['saved','private'])for(const basis of ['plain','affine
         const scope=api.captureLiveGroupMotionAuthoringFrame(()=>({project:p,revision:0,frame:4}));
         q=api.prepareRestrictedArcLiveGroupMotionSpans([{owner:scope.resolve('track','outer'),rightSpanId:'private-right'}]);scope.dispose();
       }
-      const reopened=api.migrateProject(JSON.parse(JSON.stringify(q))),before=JSON.stringify(reopened);
+      const reopened=api.validateProject(JSON.parse(JSON.stringify(q))),before=JSON.stringify(reopened);
       const a=api.captureLiveMotionStage(()=>({project:p,revision:0})),b=api.captureLiveMotionStage(()=>({project:reopened,revision:0}));
       const projects=[a.sample(frame).project,b.sample(frame).project,await api.prepareLiveMotionFrameCapture(()=>({project:reopened,revision:0}),frame)];
       const pixels:Uint8ClampedArray[]=[];
@@ -57,7 +57,7 @@ for (const basis of ['plain', 'affine', 'reflected'])
       await page.goto('/'); await page.addScriptTag({ content: code });
       const result = await page.evaluate(async ({ basis, frame }) => {
         const api = (window as unknown as { GroupPaths: API }).GroupPaths, { p, r } = api.recursiveRestrictedArcProject(basis);
-        const before = JSON.stringify(r), reopened = api.migrateProject(JSON.parse(before));
+        const before = JSON.stringify(r), reopened = api.validateProject(JSON.parse(before));
         const a = api.captureLiveMotionStage(() => ({ project: p, revision: 0 }));
         const b = api.captureLiveMotionStage(() => ({ project: reopened, revision: 0 }));
         const pictures: Uint8ClampedArray[] = [];
@@ -123,7 +123,7 @@ for (const side of ['original', 'left', 'right'])
                 },
               },
             ]),
-            reopened = api.migrateProject(
+            reopened = api.validateProject(
               JSON.parse(
                 JSON.stringify(
                   side === 'original'

@@ -2,7 +2,7 @@ import { validateProject, type Project } from '../../document/src';
 import { validateLiveMotionData } from '../../document/src/live-motion';
 import { validateLiveGraphicData } from '../../document/src/live-motion';
 import { prepareIndependentGroupPath } from './independent-group-path';
-import { splitSimpleMotionEase } from './motion-spans';
+import { splitSimpleMotionEase } from './motion-split';
 import { prepareRestrictedIndependentGroupPath } from './restricted-independent-group-path';
 import { sameMotionArtwork } from './motion-ownership';
 import { motionProgress } from './motion-frames';

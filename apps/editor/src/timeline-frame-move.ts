@@ -5,7 +5,6 @@ import {
   type FrameTrackMapping,
 } from '../../../packages/animation/src/timeline';
 import { selectionTrajectoryStamp } from '../../../packages/animation/src/selection-trajectory';
-import { promoteEditedTweenPoses, splitBasicMotionSpan } from '../../../packages/animation/src/motion-spans';
 import { prepareTimelineKeyframe } from './timeline-keyframe';
 
 const preparing = new WeakMap<Project, { invalid: boolean }>();
@@ -32,17 +31,11 @@ function isolateTweenRange(
       candidate.layers.find(track => track.id === layerId)!.visible = visible;
     }
   }
-  // Remembered motion already has a stored pose at each frame. Keep those
-  // keys when only part of the recipe is moving or being replaced.
   const layer = candidate.layers.find(layer => layer.id === layerId)!;
   // The segment across each cut connects a moving key to a stationary key.
   if (layer.liveMotionSpans?.some(partial)) {
     layer.liveMotionSpans = layer.liveMotionSpans.filter(span => !partial(span));
     if (!layer.liveMotionSpans.length) delete layer.liveMotionSpans;
-  }
-  if (layer.motionSpans?.some(partial)) {
-    layer.motionSpans = layer.motionSpans.filter(span => !partial(span));
-    if (!layer.motionSpans.length) delete layer.motionSpans;
   }
   return candidate;
 }
@@ -95,16 +88,6 @@ export function prepareTimelineFrameMove(
       selectionTrajectoryStamp(routes) !== requestStamp
     )
       throw Error('Timeline movement capture changed.');
-    if (!copy) {
-      for (const { sourceId, targetId } of routes) {
-        if (at === start && sourceId === targetId) continue;
-        const layer = candidate.layers.find(track => track.id === sourceId);
-        if (layer && !layer.locked) {
-          promoteEditedTweenPoses(candidate, layer, start, end);
-          if (sourceId === targetId) promoteEditedTweenPoses(candidate, layer, at, at + end - start);
-        }
-      }
-    }
     if (!copy && routes.some(route => route.sourceId !== route.targetId) &&
         [start, end, at].every(Number.isSafeInteger) && start >= 0 && end >= start &&
         end < candidate.duration && at >= 0 && at + end - start < 100000) {
@@ -131,9 +114,9 @@ export function prepareTimelineFrameMove(
       for (const { sourceId, targetId } of across) {
         const from = candidate.layers.find(layer => layer.id === sourceId)!;
         const to = candidate.layers.find(layer => layer.id === targetId)!;
-        const occupied = new Set([...(to.liveMotionSpans ?? []), ...(to.motionSpans ?? [])]
+        const occupied = new Set((to.liveMotionSpans ?? [])
           .filter(span => span.end < at || span.start > at + end - start).map(span => span.id));
-        for (const span of [...(from.liveMotionSpans ?? []), ...(from.motionSpans ?? [])])
+        for (const span of from.liveMotionSpans ?? [])
           if (span.start >= start && span.end <= end && occupied.has(span.id)) span.id = id();
       }
     }
@@ -142,15 +125,6 @@ export function prepareTimelineFrameMove(
         if (sourceId !== targetId) continue;
         const layer = candidate.layers.find(l => l.id === sourceId);
         if (!layer || layer.locked) continue;
-        for (const frame of new Set([start, end])) {
-          const span = layer.motionSpans?.find(s => s.start < frame && frame < s.end);
-          if (span) {
-            const visible = layer.visible;
-            layer.visible = true;
-            splitBasicMotionSpan(candidate, [sourceId], span.start, span.end, frame, true, true);
-            layer.visible = visible;
-          }
-        }
         if (start === end && layer.liveMotionSpans?.some(s => s.start < start && start < s.end))
           candidate = prepareTimelineKeyframe(candidate, sourceId, start, false, current);
       }

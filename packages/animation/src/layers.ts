@@ -1,7 +1,5 @@
 import { releaseFolderAnchor } from './folders';
 import { validateLiveGraphicData } from '../../document/src/live-motion';
-import { motionInteriorBaseline } from './motion-ownership';
-import { projectDistributedMotion } from './motion-spans';
 import { mapFrameAnnotations } from './frame-annotations';
 import { assertSingleKeyframeSound, clone, id, nextLayerOutlineColor, validateProject, type Project } from '@splash/document';
 export function removeRootLayer(project: Project, layerId: string) {
@@ -9,19 +7,12 @@ export function removeRootLayer(project: Project, layerId: string) {
   if (!layer || layer.locked || project.layers.length < 2)
     throw new Error('Choose an unlocked layer and keep at least one layer.');
   const layers = project.layers.filter((item) => item !== layer);
-  if (project.opacityBindings !== undefined || project.layerMasks !== undefined || project.audioClips?.some(clip=>clip.layerId!==undefined)) {
+  if (project.layerMasks !== undefined || project.audioClips?.some(clip=>clip.layerId!==undefined)) {
     validateProject(project);
     const candidate = { ...project, layers };
     if(project.audioClips?.some(clip=>clip.layerId===layerId)){
       candidate.audioClips=project.audioClips.filter(clip=>clip.layerId!==layerId);
       if(!candidate.audioClips.length)delete candidate.audioClips;
-    }
-    if (project.opacityBindings !== undefined) {
-      const remaining = project.opacityBindings.filter((binding) => binding.layerId !== layerId);
-      if (remaining.length !== project.opacityBindings.length) {
-        if (remaining.length) candidate.opacityBindings = remaining;
-        else delete candidate.opacityBindings;
-      }
     }
     if (project.layerMasks !== undefined) {
       const remaining = project.layerMasks
@@ -32,9 +23,6 @@ export function removeRootLayer(project: Project, layerId: string) {
       else if (project.layerMasks.length) delete candidate.layerMasks;
     }
     validateProject(candidate);
-    if (candidate.opacityBindings !== undefined)
-      project.opacityBindings = candidate.opacityBindings;
-    else delete project.opacityBindings;
     if (candidate.layerMasks !== undefined) project.layerMasks = candidate.layerMasks;
     else delete project.layerMasks;
     if(candidate.audioClips!==undefined)project.audioClips=candidate.audioClips;
@@ -63,16 +51,6 @@ export function copyLayerArtwork(source: Project['layers'][number]) {
       shape.id = fresh(ids, shape.id);
       if (shape.groups) shape.groups = shape.groups.map((g) => fresh(groups, g));
     }
-  // Only rebase an interior that still matches the source recipe's ownership record.
-  // Spans are ordered and disjoint, so the cursor visits each key at most once.
-  let cursor = 0;
-  for (const span of layer.motionSpans ?? []) {
-    while (cursor < source.keys.length && source.keys[cursor].frame <= span.start) cursor++;
-    const first = cursor;
-    while (cursor < source.keys.length && source.keys[cursor].frame < span.end) cursor++;
-    if (span.baseline === motionInteriorBaseline(source.keys.slice(first, cursor)))
-      span.baseline = JSON.stringify(layer.keys.slice(first, cursor));
-  }
   return { layer, ids, groups };
 }
 
@@ -81,16 +59,9 @@ export function duplicateLayer(project: Project, sourceId: string): string {
   if (index < 0 || project.layers.length >= 1000)
     throw new Error('Layer duplication exceeds limits.');
   const source = project.layers[index];
-  const validateCopy = project.opacityBindings !== undefined || !!source.motionSpans?.length || !!project.audioClips?.some(clip=>clip.layerId!==undefined);
+  const validateCopy = !!project.audioClips?.some(clip=>clip.layerId!==undefined);
   if (validateCopy) validateProject(project);
-  const { layer, ids } = copyLayerArtwork(source);
-  const copiedBindings = (project.opacityBindings ?? [])
-    .filter((binding) => binding.layerId === sourceId)
-    .map((binding) => {
-      const shapeId = ids.get(binding.shapeId);
-      if (!shapeId) throw new Error('The copied opacity target is missing.');
-      return { ...clone(binding), layerId: layer.id, shapeId };
-    });
+  const { layer } = copyLayerArtwork(source);
   const layers = [...project.layers];
   layers.splice(index + 1, 0, layer);
   const candidate = { ...project, layers };
@@ -99,10 +70,7 @@ export function duplicateLayer(project: Project, sourceId: string): string {
     candidate.audioClips = [...project.audioClips!, ...copiedAudio];
     assertSingleKeyframeSound(project.audioClips!, candidate.audioClips);
   }
-  if (copiedBindings.length)
-    candidate.opacityBindings = [...project.opacityBindings!, ...copiedBindings];
   if (validateCopy) validateProject(candidate);
-  if (copiedBindings.length) project.opacityBindings = candidate.opacityBindings;
   if(copiedAudio.length)project.audioClips=candidate.audioClips;
   project.layers = layers;
   return layer.id;
@@ -250,35 +218,19 @@ export function distributeLayerArtwork(
   const source = project.layers[index];
   if (!source || source.locked || !source.visible)
     throw new Error('Choose a visible unlocked layer to distribute.');
-  const validate = project.opacityBindings !== undefined || !!source.motionSpans?.length;
-  const captured = validate ? validateProject(project) : project;
   const partition = partitionLayerArtwork(
-    captured.layers[index],
+    source,
     capacity - project.layers.length + 1,
   );
   if (!partition) return [source.id];
-  const { layers, owners, destinations } = partition;
+  const { layers } = partition;
   const siblings = [...project.layers];
   for (const layer of layers.slice(1)) {
     layer.outlineColor = nextLayerOutlineColor(siblings);
     siblings.push(layer);
   }
-  if (source.motionSpans?.length) projectDistributedMotion(captured, source, layers);
   const nextLayers = [...project.layers];
   nextLayers.splice(index, 1, ...layers);
-  const candidate = { ...project, layers: nextLayers };
-  if (project.opacityBindings !== undefined) {
-    const opacityBindings = project.opacityBindings.map((binding) => {
-      if (binding.layerId !== sourceId) return binding;
-      const unit = owners.get(binding.shapeId);
-      const layerId = unit === undefined ? undefined : destinations.get(unit);
-      if (layerId === undefined) throw new Error('Distributed opacity target is missing.');
-      return layerId === sourceId ? binding : { ...binding, layerId };
-    });
-    candidate.opacityBindings = opacityBindings;
-  }
-  if (validate) validateProject(candidate);
-  if (candidate.opacityBindings !== undefined) project.opacityBindings = candidate.opacityBindings;
   project.layers = nextLayers;
   return layers.map((layer) => layer.id);
 }

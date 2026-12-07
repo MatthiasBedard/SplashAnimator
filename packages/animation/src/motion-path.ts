@@ -4,53 +4,6 @@ import type { Point } from '@splash/document';
 import { validateMotionPath, type MotionPath } from '../../document/src/motion-path';
 export { validateMotionPath, type MotionPath } from '../../document/src/motion-path';
 
-/** Reverse a route with frozen controls; callers verify reconstructed artwork. */
-export function reverseMotionPath(from: Point, to: Point, path: MotionPath): MotionPath {
-  validateMotionPath(path);
-  if(path.tangent)throw new Error('Tangent path reversal requires angular correction.');
-  let result:MotionPath;
-  if(!path.waypoints)result={...path,startX:path.endX,startY:path.endY,endX:path.startX,endY:path.startY};
-  else if(path.curvedWaypoints){
-    const parts=curvedWaypointSegments(from,to,path.waypoints,path.waypointTangents,path.waypointIncoming);
-    result={...curvedPartsRecipe(parts.reverse().map(([a,b,c,d])=>[d,c,b,a])),...(path.distance?{distance:true}:{})};
-  }else result={...path,waypoints:[...path.waypoints].reverse().map(p=>({x:from.x+p.x-to.x,y:from.y+p.y-to.y}))};
-  validateMotionPath(result);return result;
-}
-
-export function reverseTangentCubicPath(from: Point, to: Point, path: MotionPath) {
-  if (path.waypoints !== undefined) throw new Error('Choose a single tangent cubic path.');
-  return reverseTangentMotionPath(from, to, path);
-}
-
-/** Return the reversed geometry and the two corrections to attach to its recipe. */
-export function reverseTangentMotionPath(from: Point, to: Point, path: MotionPath): {path: MotionPath; headingOffset: number; headingOffsetEnd?: number} {
-  validateMotionPath(path);
-  if (!path.tangent)
-    throw new Error('Choose a tangent cubic or waypoint path.');
-  if (![from.x,from.y,to.x,to.y].every(Number.isFinite))
-    throw new Error('Tangent reversal endpoints must be finite.');
-  // Compile both directions before returning anything. These preserve existing
-  // interior stationary-derivative and continuous heading-branch guards.
-  const {headingOffset:priorOffset=0,headingOffsetEnd:priorEnd,...base}=path;
-  const original = createMotionPathSampler(from,to,base);
-  const reversed: MotionPath = {...reverseMotionPath(from,to,{...base,tangent:false}),tangent:true};
-  const sample = createMotionPathSampler(to,from,reversed);
-  // The first forward segment and last backward segment have opposite travel
-  // directions. Their endpoint limits avoid the outgoing-heading convention
-  // at interior corners. Cubics use the midpoint to avoid stationary endpoints.
-  const anchor = path.waypoints === undefined ? 0.5 : 0;
-  const difference = original(anchor).tangentAngle! - sample(1-anchor).tangentAngle!;
-  const headingOffset = 180 + 360 * Math.round((difference - 180) / 360);
-  if (!Number.isSafeInteger(headingOffset) || !Number.isFinite(difference))
-    throw new Error('Tangent reversal angular correction exceeds numeric limits.');
-  // Reverse the correction in the same progress domain as the cubic. Preserve
-  // an explicit end even when equal, and validate both composed original values.
-  const correction={headingOffset:headingOffset+(priorEnd??priorOffset),
-    ...(priorEnd!==undefined?{headingOffsetEnd:headingOffset+priorOffset}:{})};
-  validateMotionPath({...reversed,...correction});
-  return {path:reversed,...correction};
-}
-
 /** Distance-timed polylines remain distance-timed after cutting an interior segment. */
 export function splitPreservedMotionPath(from: Point, to: Point, path: MotionPath, progress: number): [MotionPath, MotionPath] {
   validateMotionPath(path);
@@ -228,24 +181,6 @@ function curvedPartsRecipe(parts: [Point,Point,Point,Point][]):MotionPath {
       waypointIncoming:parts.slice(0,-1).map(s=>({x:s[2].x-s[3].x,y:s[2].y-s[3].y}))};
 }
 
-/** Add a linear endpoint displacement ramp to a detached equal-time route.
- * Curved waypoint splits already carry explicit outgoing/incoming controls. */
-export function offsetPreservedPath(path: MotionPath, delta: Point): MotionPath {
-  validateMotionPath(path);
-  if(path.distance||path.tangent)throw new Error('Pivot path correction requires equal-time segments.');
-  const n=(path.waypoints?.length??0)+1,x=delta.x/(3*n),y=delta.y/(3*n);
-  let result:MotionPath;
-  if(!path.waypoints)result={...path,startX:path.startX+x,startY:path.startY+y,endX:path.endX-x,endY:path.endY-y};
-  else {
-    if(path.curvedWaypoints&&(!path.waypointTangents||!path.waypointIncoming))throw new Error('Pivot waypoint correction requires explicit controls.');
-    result={...path,waypoints:path.waypoints.map((p,i)=>({x:p.x+delta.x*((i+1)/n),y:p.y+delta.y*((i+1)/n)})),
-      ...(path.waypointTangents?{waypointTangents:path.waypointTangents.map(p=>({x:p.x+x,y:p.y+y}))}:{}),
-      ...(path.waypointIncoming?{waypointIncoming:path.waypointIncoming.map(p=>({x:p.x-x,y:p.y-y}))}:{})};
-  }
-  validateMotionPath(result);return result;
-}
-
-/** Restrict one parameter-timed cubic; handles remain offsets from each new endpoint. */
 export function splitCubicMotionPath(from: Point, to: Point, path: MotionPath, progress: number): [MotionPath, MotionPath] {
   validateMotionPath(path);
   if (path.waypoints || path.distance || path.tangent)

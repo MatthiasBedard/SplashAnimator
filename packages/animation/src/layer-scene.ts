@@ -151,7 +151,6 @@ export function prepareLayerScene(
     validateProject({
       ...snapshot,
       layerMasks: undefined,
-      opacityBindings: undefined,
       frameScripts: undefined,
       frameLabels: undefined,
       frameComments: undefined,

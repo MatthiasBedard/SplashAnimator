@@ -1,7 +1,7 @@
 import { id, layerFrameCount, setLayerFrameCount, validateProject, type AudioClip, type Layer, type LiveMotionSpan, type Project } from '../../../packages/document/src';
 import { isAudioKeyframe } from '../../../packages/animation/src/audio-frame-anchors';
 import { liveNumericChannels, liveColorChannels, validateLiveGraphicData } from '../../../packages/document/src/live-motion';
-import { insertRootKey, editRootExposure, keyEveryFrame, shiftOwnedSpan } from '../../../packages/animation/src/timeline';
+import { insertRootKey, editRootExposure, keyEveryFrame } from '../../../packages/animation/src/timeline';
 import { mapFrameAnnotations, publishFrameAnnotations } from '../../../packages/animation/src/frame-annotations';
 import { selectionTrajectoryStamp } from '../../../packages/animation/src/selection-trajectory';
 import { createMotionFrameSampler } from '../../../packages/animation/src/motion-frames';
@@ -9,8 +9,7 @@ import {
   prepareCreateLiveMotionSpans,
   prepareRemoveLiveMotionSpans,
 } from '../../../packages/animation/src/live-motion';
-import { detachBasicMotionSpan, promoteEditedTweenPoses, splitBasicMotionSpan } from '../../../packages/animation/src/motion-spans';
-import { requireOwnedMotionInterior, checkMotionReconstruction, motionInteriorBaseline, sameMotionArtwork } from '../../../packages/animation/src/motion-ownership';
+import { sameMotionArtwork } from '../../../packages/animation/src/motion-ownership';
 import { motionSymbolPlayback } from '../../../packages/animation/src/motion-symbols';
 import { splitLiveMotionLayerAtKey } from '../../../packages/animation/src/live-motion-split';
 import { splitLiveGroupMotionLayerAtKey } from '../../../packages/animation/src/live-group-motion-split';
@@ -87,33 +86,6 @@ function trimTweensForBlankKey(project: Project, layer: Layer, at: number) {
     if (!layer.liveMotionSpans.length) delete layer.liveMotionSpans;
   }
 
-  if (!layer.motionSpans?.some(touches)) return;
-  const anchored = new Set([
-    ...project.frameLabels ?? [], ...project.frameComments ?? [], ...project.frameScripts ?? [],
-  ].filter(entry => entry.layerId === layer.id || entry.layerId === undefined).map(entry => entry.frame));
-  for (const clip of project.audioClips ?? []) if (clip.layerId === layer.id) anchored.add(clip.startFrame);
-  const discarded = new Set<number>();
-  for (const span of layer.motionSpans.filter(touches)) {
-    if (!span.autoRefresh) continue;
-    const baseline: Layer['keys'] = JSON.parse(span.baseline);
-    for (const key of layer.keys) {
-      if (key.frame <= at || key.frame <= span.start) continue;
-      if (key.frame >= span.end || anchored.has(key.frame) ||
-          !sameMotionArtwork(key, baseline[key.frame - span.start - 1], 0)) break;
-      discarded.add(key.frame);
-    }
-    if (span.start >= previous) continue;
-    const draft = { ...layer, visible: true };
-    try {
-      splitBasicMotionSpan({ ...project, layers: [draft] }, [layer.id], span.start, span.end, previous, true, true);
-      layer.motionSpans = draft.motionSpans;
-    } catch {
-      // The stored poses already preserve the prefix, including hand edits.
-    }
-  }
-  layer.keys = layer.keys.filter(key => !discarded.has(key.frame));
-  layer.motionSpans = layer.motionSpans?.filter(span => !touches(span));
-  if (!layer.motionSpans?.length) delete layer.motionSpans;
 }
 
 export type TimelineCellCommand =
@@ -175,20 +147,6 @@ export function prepareAudioCutKeys(source: Project, clips: readonly AudioClip[]
   }
   return candidate;
 }
-/** A drag edits the sampled pose. Ordinary F6 still requires an exact preserved split. */
-export function prepareTimelineMoveKey(source: Project, layerId: string, at: number,
-    validate: () => void, symbolId?: string) {
-  const span = source.layers.find(layer => layer.id === layerId)?.motionSpans?.find(span =>
-    span.autoRefresh && span.start < at && at < span.end);
-  if (!span) return prepareTimelineFrameInsertion(source, layerId, at, 'key', validate, symbolId);
-  validate();
-  const candidate = structuredClone(source);
-  splitBasicMotionSpan(candidate, [layerId], span.start, span.end, at, true, true, 'edit-endpoint');
-  validateProject(candidate);
-  validate();
-  return candidate;
-}
-
 /** The clicked authoring column owns the target independently of the current
  * playable frame. Duration extension is part of the same detached edit. */
 export function prepareTimelineFrameInsertion(
@@ -256,10 +214,8 @@ export function prepareTimelineFrameInsertion(
     if (!layer || layer.locked) throw Error('Timeline layer is locked or missing.');
     const capturedKeys = layer.keys;
     if (blank) trimTweensForBlankKey(candidate, layer, at);
-    if (action === 'key' && symbolId !== undefined)
-      promoteEditedTweenPoses(candidate, layer, at, end, true);
     const keysBeforeInsertion = capturedKeys === layer.keys ? sourceLayer.keys : structuredClone(layer.keys);
-    if (keyRange && (sourceLayer.liveMotionSpans?.length || sourceLayer.motionSpans?.length ||
+    if (keyRange && (sourceLayer.liveMotionSpans?.length ||
         sourceLayer.keys.some(key => key.openMotionTween))) {
       // Use the same pose-preserving split as F6 for each tween cell. The far end
       // establishes the continuation before its interior is promoted to keys.
@@ -279,34 +235,17 @@ export function prepareTimelineFrameInsertion(
     const open = held.shapes.length ? held.openMotionTween : undefined;
     const removingOpen = action === 'remove-motion' && !!open && at < source.duration;
     let completedOpen = false;
-    const removedGenerated = new Set<number>();
     if (removingOpen) {
       delete held.openMotionTween;
     } else if (removing) {
       if (at >= source.duration || !tween || action !== `remove-${tweenCellKind(tween.span)}`)
         throw Error('The selected cell no longer owns that tween.');
-      if (tween.live)
-        return prepareRemoveLiveMotionSpans(candidate, [{ layerId, spanId: tween.live.id }], {
-          validate: current,
-        });
-      const generated = symbolId !== undefined && 'autoRefresh' in tween.span && tween.span.autoRefresh
-        ? requireOwnedMotionInterior(layer, tween.span) : [];
-      if (generated.length) {
-        // A symbol timeline stores the in-between frames as generated keys. Removing the
-        // tween removes them too, so the frames hold the start pose as on the scene.
-        checkMotionReconstruction(candidate, { ...layer, visible: true }, tween.span, generated,
-          'Refresh remembered motion before removing its generated keys.');
-        const owned = new Set(generated);
-        layer.keys = layer.keys.filter(key => !owned.has(key));
-        for (const key of generated) removedGenerated.add(key.frame);
-      }
-      detachBasicMotionSpan(candidate, [layerId], tween.span.start, tween.span.end);
+      return prepareRemoveLiveMotionSpans(candidate, [{ layerId, spanId: tween.span.id }], {
+        validate: current,
+      });
     }
     candidate.duration = Math.max(source.duration, end + 1);
     const span = layer.liveMotionSpans?.find((span) => span.start < at && at < span.end);
-    const remembered = symbolId === undefined ? undefined : layer.motionSpans?.find((span) =>
-      span.autoRefresh && span.start < at && at < span.end,
-    );
     if (action === 'plain' && tween && at <= tween.span.end)
       throw Error('Remove the tween before inserting a plain key inside it.');
     if (action === 'frame') {
@@ -350,8 +289,6 @@ export function prepareTimelineFrameInsertion(
       }
     } else if (keyRange) {
       layer.keys = keyEveryFrame(layer, at, end, candidate.symbols);
-    } else if (remembered && !removing) {
-      splitBasicMotionSpan(candidate, [layerId], remembered.start, remembered.end, at, true, true);
     } else if (span) {
       const sampler = createMotionFrameSampler(candidate, layerId, span);
       let promoted: string;
@@ -453,7 +390,6 @@ export function prepareTimelineFrameInsertion(
         ? key.frame < at || key.frame > end || originalFrames.has(key.frame)
         : key.frame !== at || removingOpen)
       .filter(key => !completedOpen || key.frame <= held.frame || key.frame > at)
-      .filter(key => !removedGenerated.has(key.frame))
       .map(key => {
         if ((!completedOpen && !removingOpen) || key.frame !== held.frame) return key;
         const artwork = { ...key };
@@ -501,35 +437,11 @@ export function prepareTimelineFrameInsertion(
           selectionTrajectoryStamp(outsideKeys(keysBeforeInsertion)))
     )
       throw Error('Keyframe preparation changed outside artwork or project settings.');
-    if (action === 'frame' && originalLayer.motionSpans?.some(span => span.autoRefresh && span.end > at)) {
-      // Symbol tweens store their in-between poses. Move the recipe along with
-      // its keys so an old endpoint cannot turn into an extra authored key.
-      editedLayer.motionSpans = originalLayer.motionSpans.map(span => {
-        if (!span.autoRefresh || span.end <= at) return span;
-        if (span.start > at) return shiftOwnedSpan(originalLayer, span, count);
-        const generated = requireOwnedMotionInterior(originalLayer, span);
-        checkMotionReconstruction(source, { ...originalLayer, visible: true }, span, generated,
-          'Refresh the tween before inserting frames into edited in-between artwork.');
-        const recipe = { ...span, ...insertTimeAfter(span, at, count) };
-        const keys = editedLayer.keys.filter(key => key.frame <= recipe.start || key.frame >= recipe.end);
-        const sampler = createMotionFrameSampler({ ...candidate, layers: [{ ...editedLayer, visible: true, keys }] }, layerId, recipe);
-        const interior: typeof keys = [];
-        try {
-          for (let frame = recipe.start + 1; frame < recipe.end; frame++)
-            interior.push({ frame, shapes: sampler.sample(frame) });
-        } finally {
-          sampler.dispose();
-        }
-        editedLayer.keys = [...keys, ...interior].sort((a, b) => a.frame - b.frame);
-        return { ...recipe, baseline: motionInteriorBaseline(interior) };
-      });
-    }
     if (!removing) {
       for (const [i, track] of candidate.layers.entries()) {
         const length = track.id === layerId ? nextLength : layerFrameCount(source.layers[i], source.duration);
         setLayerFrameCount(track, length, duration);
       }
-      if (candidate.schemaVersion < 72 && candidate.layers.some(track => track.keys.some(key => key.endOfLayer))) candidate.schemaVersion = 72;
     }
     validateProject(candidate);
     validateLiveGraphicData(candidate);

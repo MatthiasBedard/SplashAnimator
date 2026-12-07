@@ -190,7 +190,7 @@ for (const patch of ['hidden', 'locked', 'merge', 'missing', 'tween', 'selected-
     if (patch === 'merge') p.layers[0].drawingMode = 'merge';
     if (patch === 'missing') layer = 'missing';
     if (patch === 'tween')
-      p.layers[1].motionSpans = [{ id: 'owned', start: 0, end: 8, ease: 'linear', baseline: '[]' }];
+      p.layers[1].liveMotionSpans = [{ id: 'owned', start: 0, end: 8, ease: 'linear' }];
     if (patch === 'selected-group') {
       p.layers[0].keys[0].shapes[0].groups = ['owned'];
       groups = ['owned'];

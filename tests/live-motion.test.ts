@@ -1,23 +1,10 @@
 import { expect, it, vi } from 'vitest';
-import {
-  newProject,
-  newLayer,
-  validateProject,
-  migrateProject,
-  MAX_SYMBOL_ARTWORK,
-  type Project,
-  type Vector,
-  type LiveMotionSpan,
-} from '../packages/document/src';
+import { newProject, newLayer, validateProject, MAX_SYMBOL_ARTWORK, type Project, type Vector, type LiveMotionSpan } from '../packages/document/src';
 import {
   prepareCreateLiveMotionSpans as create,
   prepareRemoveLiveMotionSpans as remove,
   captureLiveMotionTimeline as capture,
 } from '../packages/animation/src/live-motion';
-import {
-  createBasicMotionSpan,
-  refreshBasicMotionSpan,
-} from '../packages/animation/src/motion-spans';
 import { sampleMotionFrame } from '../packages/animation/src/motion-frames';
 import { matrix } from '../packages/geometry/src/affine';
 
@@ -67,7 +54,6 @@ it('stores only an explicit recipe and exact authored keys, with independent out
   expect(p).toEqual(before);
   expect(result.layers[0].keys).toEqual(before.layers[0].keys);
   expect(Object.hasOwn(result.layers[0].keys[0].shapes[0], 'gradient')).toBe(true);
-  expect(result.layers[0].motionSpans).toBeUndefined();
   expect(result.layers[0].liveMotionSpans).toEqual([input.span]);
   result.layers[0].keys[0].shapes[0].x = 15;
   result.layers[0].liveMotionSpans![0].ease = 'out';
@@ -111,18 +97,6 @@ it('fresh capture reads edited endpoint values immediately while prior captures 
   expect(() => view.sample(2)).toThrow(/source changed/);
   expect(sample(p)[0].key.shapes[0].x).toBe(60);
   expect(p.layers[0].keys.length).toBe(3);
-});
-it('legacy stale generated keys still require Refresh and cannot be automatically converted', () => {
-  const p = fixture();
-  createBasicMotionSpan(p, ['track'], 0, 4, 'linear');
-  const before = structuredClone(p);
-  expect(() => create(p, [request()])).toThrow(/overlaps/);
-  expect(p).toEqual(before);
-  p.layers[0].keys.find((k) => k.frame === 4)!.shapes[0].x = 120;
-  expect(p.layers[0].keys.find((k) => k.frame === 2)!.shapes[0].x).toBe(40);
-  refreshBasicMotionSpan(p, ['track'], 0, 4);
-  expect(p.layers[0].keys.find((k) => k.frame === 2)!.shapes[0].x).toBe(60);
-  expect(p.layers[0].liveMotionSpans).toBeUndefined();
 });
 it('keeps explicit geometry/opacity/paint easing independent and exactly matches the shared interpolation kernel', () => {
   const p = fixture();
@@ -430,11 +404,11 @@ it('admits the actual original symbol aggregate budget without projecting durati
 }, 120_000);
 it('schema53 upgrades without materializing live metadata; forged older live records never silently migrate', () => {
   const p = fixture(),
-    legacy = { ...p, schemaVersion: 53 };
-  expect(migrateProject(legacy)).toEqual(p);
-  expect(Object.hasOwn(migrateProject(legacy).layers[0], 'liveMotionSpans')).toBe(false);
+    legacy = { ...p, schemaVersion: 82 };
+  expect(validateProject(legacy)).toEqual(p);
+  expect(Object.hasOwn(validateProject(legacy).layers[0], 'liveMotionSpans')).toBe(false);
   const live = create(p, [request()]);
-  expect(() => migrateProject({ ...live, schemaVersion: 53 })).toThrow(/schema 54/);
+
   expect(validateProject(live)).toEqual(live);
 });
 for (const place of ['root', 'definition', 'timeline', 'child'])
@@ -457,8 +431,8 @@ for (const place of ['root', 'definition', 'timeline', 'child'])
     if (place === 'timeline') Object.assign(definition.timeline!, { liveMotionSpans: [span] });
     if (place === 'child')
       definition.timeline!.layers = [{ ...newLayer('Child'), liveMotionSpans: [span] }];
-    // Symbol timeline layers can hold live tweens from schema 81, with their saved frames.
-    expect(() => validateProject(p)).toThrow(place === 'root' ? /root/ : place === 'definition' ? /timeline layers/ : /schema 81/);
+    // Symbol timeline layers can hold live tweens, but only over two saved keys.
+    expect(() => validateProject(p)).toThrow(place === 'root' ? /root/ : place === 'definition' ? /timeline layers/ : /two nonempty/);
   });
 
 for (const mode of ['sourceClone', 'requestClone', 'endpointClone'])
@@ -544,15 +518,6 @@ it('rejects real symbol endpoints instead of guessing their exposure clocks', ()
     Object.assign(key.shapes[0], { kind: 'symbol', symbolId: 's' });
   validateProject(p);
   expect(() => create(p, [request()])).toThrow(/continuity/);
-});
-it('rejects conflicting opacity binding and duplicate/overlapping live records', () => {
-  const p = fixture();
-  p.opacityBindings = [
-    { layerId: 'track', shapeId: 'art', start: 0, end: 4, keys: [{ frame: 0, opacity: 1 }] },
-  ];
-  expect(() => create(p, [request()])).toThrow(/opacity binding/);
-  delete p.opacityBindings;
-  expect(() => create(p, [request(), request()])).toThrow(/overlaps/);
 });
 
 for (const mode of ['getter', 'nonfinite'])

@@ -1,4 +1,4 @@
-import { migrateProject } from '../../../packages/document/src';
+import { openProject } from '../../../packages/document/src';
 import type { EditorRecovery } from './editor-state-types';
 
 export const DOCUMENT_RECOVERY_KEY = 'splash-recovery-v1';
@@ -135,7 +135,7 @@ export function readDocumentRecovery(raw: string): EditorRecovery[] {
     const { project, folder, manifest } = entry as EditorRecovery;
     if ((folder !== null && typeof folder !== 'string') || (manifest !== null && typeof manifest !== 'string'))
       throw Error('Invalid document recovery location.');
-    return { project: migrateProject(project), folder, manifest };
+    return { project: openProject(project), folder, manifest };
   };
   if (data?.documents !== undefined && !Array.isArray(data.documents)) throw Error('Invalid document recovery list.');
   return [read(data), ...(data.documents ?? []).map(read)];

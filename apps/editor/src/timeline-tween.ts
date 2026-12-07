@@ -14,10 +14,6 @@ import {
   prepareCreateLiveMotionSpans,
   prepareRemoveLiveMotionSpans,
 } from '../../../packages/animation/src/live-motion';
-import {
-  requireOwnedMotionInterior,
-  checkMotionReconstruction,
-} from '../../../packages/animation/src/motion-ownership';
 import { selectionTrajectoryStamp } from '../../../packages/animation/src/selection-trajectory';
 import { symbolizeTweenEndpoints } from './tween-symbol';
 import { ownScopedSymbolCreation } from './symbol-scene-scope';
@@ -40,7 +36,7 @@ export type TimelineTweenInput = {
   shapeHints?: { spanId: string; text: string; pair?: { sourceId: string; targetId: string } };
 };
 export function tweenLayerLabel(layer: Layer) {
-  const spans = [...(layer.liveMotionSpans ?? []), ...(layer.motionSpans ?? [])];
+  const spans = (layer.liveMotionSpans ?? []);
   const shape = spans.some((s) => s.options?.nodes || s.options?.primitives);
   const motion = spans.some((s) => !s.options?.nodes && !s.options?.primitives) ||
     layer.keys.some(key => key.openMotionTween && key.shapes.length);
@@ -62,9 +58,9 @@ export function timelineTweenRange(
   if (!layer) throw Error('Choose an existing layer.');
   if (selected && selected.end - selected.start >= 2) return selected;
   const span =
-    [...(layer.liveMotionSpans ?? []), ...(layer.motionSpans ?? [])].find(
+    (layer.liveMotionSpans ?? []).find(
       (s) => s.start <= at && at < s.end,
-    ) ?? [...(layer.liveMotionSpans ?? []), ...(layer.motionSpans ?? [])].find((s) => s.end === at);
+    ) ?? (layer.liveMotionSpans ?? []).find((s) => s.end === at);
   if (span) return { start: span.start, end: span.end };
   const key = keyAt(layer, at),
     next = layer.keys.find((k) => k.frame > at);
@@ -151,7 +147,7 @@ export function prepareTimelineTween(
       throw Error('Original tween snapshot changed.');
     let layer = candidate.layers.find((l) => l.id === layerId);
     if (!layer || !layer.visible || layer.locked) throw Error('Choose a visible, unlocked layer.');
-    const overlaps = [...(layer.liveMotionSpans ?? []), ...(layer.motionSpans ?? [])].filter(
+    const overlaps = (layer.liveMotionSpans ?? []).filter(
       (s) => s.start < end && s.end > start,
     );
     if (overlaps.some((s) => s.start !== start || s.end !== end) || overlaps.length > 1)
@@ -203,7 +199,7 @@ export function prepareTimelineTween(
       if (!startKey?.shapes.length) throw Error('Choose an authored keyframe with artwork to start the motion tween.');
       if (layer.keys.some(key => key.frame > start && key.frame < end))
         throw Error('Authored interior keys are protected. Choose adjacent endpoint keys.');
-      if ([...(layer.liveMotionSpans ?? []), ...(layer.motionSpans ?? [])].some(span =>
+      if ((layer.liveMotionSpans ?? []).some(span =>
         span.start <= start && start < span.end))
         throw Error('Choose an authored exposure outside another tween.');
       if (symbolize) {
@@ -218,27 +214,7 @@ export function prepareTimelineTween(
     }
     if (end - start < 2)
       throw Error('Choose start/end frames at least two frames apart within the timeline.');
-    if (old && layer.motionSpans?.includes(old as NonNullable<Layer['motionSpans']>[number])) {
-      if (
-        layer.keys.some(
-          (k) => k.frame >= start && k.frame <= end && k.shapes.some((s) => s.kind === 'symbol'),
-        )
-      )
-        throw Error('Use authored symbol endpoints before converting generated symbol animation.');
-      const basic = old as NonNullable<Layer['motionSpans']>[number];
-      const generated = requireOwnedMotionInterior(layer, basic);
-      checkMotionReconstruction(
-        candidate,
-        layer,
-        basic,
-        generated,
-        'Generated keys no longer match their recipe; detach to preserve edits.',
-      );
-      const owned = new Set(generated);
-      layer.keys = layer.keys.filter((k) => !owned.has(k));
-      layer.motionSpans = layer.motionSpans!.filter((s) => s !== old);
-      if (!layer.motionSpans.length) delete layer.motionSpans;
-    } else if (old) {
+    if (old) {
       candidate = prepareRemoveLiveMotionSpans(candidate, [{ layerId, spanId: old.id }], {
         validate: current,
       });

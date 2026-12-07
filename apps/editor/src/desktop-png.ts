@@ -1,6 +1,5 @@
 import { movieLayerView, symbolArtworks, validateProject, type Project } from '@splash/document';
 import { createMovieTreeClock } from '../../../packages/animation/src/movie-tree-clock';
-import { createStageOpacityView } from '../../../packages/animation/src/stage-opacity';
 import { createUpButtonPlayback } from '../../../packages/animation/src/up-button-playback';
 import { hasMaskChain } from '../../../packages/document/src/layer-masks';
 import { validateLiveMotionData } from '../../../packages/document/src/live-motion';
@@ -130,7 +129,6 @@ export async function* streamProjectCanvasFrames(
     context.scale(raster.width / source.width, raster.height / source.height);
     const renderer = new CanvasStage(canvas, { transparent, images: new Map(bitmaps) });
     const clock = createMovieTreeClock();
-    const opacity = createStageOpacityView(source);
     const up = source.symbols?.some((definition) => definition.buttonStates)
       ? createUpButtonPlayback(source) : undefined;
     const masked = hasMaskChain(source.layerMasks) || hasInstanceBlur(source) ||
@@ -146,13 +144,13 @@ export async function* streamProjectCanvasFrames(
       const prepared = frame >= start && prepareLive && spans.some(span => span.start < frame && frame < span.end)
         ? await wait(prepareLive(original, frame, scale, { signal, validate: active })) : undefined;
       prepared?.check();
-      const frameOpacity = prepared ? createStageOpacityView(movieLayerView(prepared.project)) : opacity;
+      const painted = prepared ? movieLayerView(prepared.project) : source;
       // Geometry comes from the detached pose. Movie and Button Up ages still
       // belong to the original authored exposures, including the skipped frames.
       const frames = clock.sample(source, frame, seconds, frame);
-      const pose = up?.(frame, frame, seconds, frames, clock.origins(), frameOpacity);
+      const pose = up?.(frame, frame, seconds, frames, clock.origins(), painted);
       if (frame >= start) {
-        const view = pose?.project ?? frameOpacity(frame);
+        const view = pose?.project ?? painted;
         const tracks = pose && masked
           ? maskedButtonPose(view, frame, frames, pose.snapshot.buttons, pose.stateFrames, null, null).tracks
           : undefined;

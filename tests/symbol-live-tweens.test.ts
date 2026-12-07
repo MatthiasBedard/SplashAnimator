@@ -1,20 +1,10 @@
 import { expect, it } from 'vitest';
-import {
-  newLayer,
-  newProject,
-  symbolAuthoredLayers,
-  validateProject,
-  type Layer,
-  type Project,
-  type SymbolDefinition,
-  type Vector,
-} from '../packages/document/src';
+import { newLayer, newProject, symbolAuthoredLayers, validateProject, type Project, type SymbolDefinition, type Vector } from '../packages/document/src';
 import { prepareLibraryDeletion } from '../packages/document/src/delete-library-items';
 import { expandSymbols, symbolFrame, symbolInstance } from '../packages/geometry/src/symbols';
 import { createMotionFrameSampler } from '../packages/animation/src/motion-frames';
 import { prepareUpdateLiveMotionSpans } from '../packages/animation/src/live-motion';
 import { assignFolder, createFolder } from '../packages/animation/src/folders';
-import { createBasicMotionSpan } from '../packages/animation/src/motion-spans';
 import { sameMotionArtwork } from '../packages/animation/src/motion-ownership';
 import { prepareTimelineTween } from '../apps/editor/src/timeline-tween';
 import { prepareTimelineFrameInsertion } from '../apps/editor/src/timeline-keyframe';
@@ -65,9 +55,7 @@ it('saves a symbol live tween with its recipe and every in-between frame', () =>
   const { edited, saved, composed } = liveTween();
   const span = edited.layers[0].liveMotionSpans![0];
   expect(saved.timeline!.liveMotionSpans).toEqual([span]);
-  expect(saved.timeline!.motionSpans).toBeUndefined();
   expect(saved.timeline!.keys.map(key => key.frame)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-  expect(composed.schemaVersion).toBe(81);
   validateProject(composed);
   // Playback reads the saved frames, which match the live tween.
   const sampler = createMotionFrameSampler(edited, '@base', span);
@@ -98,29 +86,10 @@ it('reopens a saved symbol live tween exactly like a main-timeline tween', () =>
 
 it('requires schema 81 and every saved in-between frame', () => {
   const { composed } = liveTween();
-  expect(() => validateProject({ ...composed, schemaVersion: 80 })).toThrow(/schema 81/);
+
   const missing = structuredClone(composed);
   missing.symbols![0].timeline!.keys = missing.symbols![0].timeline!.keys.filter(key => key.frame !== 5);
   expect(() => validateProject(missing)).toThrow(/in-between frames/);
-});
-
-it('turns an older saved symbol tween into a live tween when it draws the same frames', () => {
-  const { project, definition } = scene();
-  const layers: Layer[] = [{ id: '@base', name: 'Artwork', visible: true, locked: false,
-    keys: [{ frame: 0, shapes: definition.shapes }, ...definition.timeline!.keys] }];
-  createBasicMotionSpan({ layers, duration: 12 }, ['@base'], 0, 8, 'linear', { paint: true, affine: true });
-  const [, ...generated] = layers[0].keys;
-  definition.timeline = { duration: 12, keys: generated,
-    motionSpans: layers[0].motionSpans!.map(span => ({ ...span, autoRefresh: true })) };
-  validateProject(project);
-  const opened = prepareSymbolScene(project, definition)!;
-  const layer = opened.project.layers[0];
-  expect(layer.motionSpans).toBeUndefined();
-  expect(layer.liveMotionSpans?.map(span => [span.start, span.end])).toEqual([[0, 8]]);
-  expect(layer.keys.map(key => key.frame)).toEqual([0, 8]);
-  // Saving it again keeps exactly the frames the symbol played before.
-  const saved = finishSymbolScene(definition, opened.original, opened.project);
-  saved.timeline!.keys.forEach((key, i) => expect(sameMotionArtwork(key.shapes, generated[i].shapes)).toBe(true));
 });
 
 it('redraws a parent symbol live tween when the symbol it moves changes', () => {
@@ -186,7 +155,6 @@ it('a live tween inside a symbol follows a guide layer, which never draws in out
   expect(saved.timeline!.layers![0]).toMatchObject({ id: 'route', guideLayer: true });
   expect(saved.timeline!.liveMotionSpans![0].guide).toEqual({ layerId: 'route', frame: 0, shapeId: 'guide' });
   const composed = composeScopedSymbolProject(project, [saved]);
-  expect(composed.schemaVersion).toBe(81);
   // The saved in-between frame follows the curved guide, not the straight line.
   const sampler = createMotionFrameSampler(guided, '@base', guided.layers[0].liveMotionSpans![0]);
   try {
@@ -200,7 +168,7 @@ it('a live tween inside a symbol follows a guide layer, which never draws in out
   expect(symbolFrame(saved, 4, { mode: 'single', firstFrame: 4 }).map(shape => shape.id)).toEqual(['art']);
   const reopened = prepareSymbolScene(composed, composed.symbols![0])!;
   expect(reopened.project.layers.find(layer => layer.id === 'route')?.guideLayer).toBe(true);
-  expect(() => validateProject({ ...composed, schemaVersion: 80 })).toThrow();
+
 });
 
 it('symbol timelines keep layer folders, as the main timeline does', () => {
@@ -217,12 +185,11 @@ it('symbol timelines keep layer folders, as the main timeline does', () => {
   expect(saved.baseLayer?.folderId).toBe(folder);
   expect(saved.timeline!.layers![0].folderId).toBe(folder);
   const composed = composeScopedSymbolProject(project, [saved]);
-  expect(composed.schemaVersion).toBe(81);
   validateProject(composed);
   const reopened = prepareSymbolScene(composed, composed.symbols![0])!;
   expect(reopened.project.folders).toEqual(saved.timeline!.folders);
   expect(reopened.project.layers.map(layer => layer.folderId)).toEqual([folder, folder]);
-  expect(() => validateProject({ ...composed, schemaVersion: 80 })).toThrow(/schema 81/);
+
 });
 
 it('a font embedded inside a symbol joins the project when the symbol is saved', async () => {

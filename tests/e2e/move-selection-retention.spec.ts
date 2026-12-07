@@ -63,11 +63,8 @@ async function setup(
     p.layers[0].keys[0].shapes.push(rect('remote-paint',45,175,'#0000ff'));
   if (kind === 'curve-over-fill') p.layers[0].keys[0].shapes.push(rect('back',180,60,'#0000ff'));
   if (multiple) p.layers[0].keys[0].shapes.push(rect('second', 220));
-  if (kind === 'overlap' || kind === 'bound-overlap')
+  if (kind === 'overlap')
     p.layers[0].keys[0].shapes.push({ ...rect('above', 130, 60, '#0000ff'), width: 100 });
-  if (kind === 'bound-overlap')
-    p.opacityBindings = [{ layerId:p.layers[0].id, shapeId:art.id, start:0, end:1,
-      keys:[{frame:0,opacity:1},{frame:1,opacity:0.5}] }];
   validateProject(p);
   await page.addInitScript(
     (p) =>
@@ -125,7 +122,7 @@ async function setup(
 
 for (const [mode, kind] of [
   ['object', 'fill'],
-  ['merge', 'bound-overlap'],
+  ['merge', 'overlap'],
 ] as const) {
   test(`${mode} move on a held frame creates a new keyframe`, async ({ page }) => {
     const f = await setup(page, mode, kind, true);
@@ -164,7 +161,6 @@ for (const [mode, kind] of [
     expect(moved.layers[0].keys[1].shapes.find(shape => shape.id === 'art')).toMatchObject({ x: 90, y: 130 });
     expect(moved.layers[0].keys[1].shapes.filter(shape => shape.id !== 'art'))
       .toEqual(original.shapes.filter(shape => shape.id !== 'art'));
-    expect(moved.opacityBindings).toEqual(f.p.opacityBindings);
     await expect.poll(() => f.pixel(at)).toEqual(white);
     await expect.poll(() => f.pixel(destination)).toEqual(red);
 
@@ -384,24 +380,6 @@ test('partial paint selection survives successive moves and nudge, and clears on
   await page.keyboard.press('ArrowRight');
   await f.settle();
   expect(await f.read()).toEqual(before);
-});
-
-test('a move with an opacity binding keeps the destination intact until deselected', async ({page}) => {
-  await holdGeometry(page);
-  const f = await setup(page, 'merge', 'bound-overlap', false, true);
-  const blue = f.p.layers[0].keys[0].shapes[1];
-  await f.drag({x:65,y:85}, {x:105,y:85});
-  const placed = await f.read();
-  expect(placed.layers[0].keys[0].shapes).toEqual([
-    blue, {...f.p.layers[0].keys[0].shapes[0],x:80},
-  ]);
-  expect(await pendingGeometry(page)).toBe(0);
-  await f.canvas.press('Escape');
-  await expect.poll(() => pendingGeometry(page)).toBe(1);
-  await releaseGeometry(page);
-  await expect.poll(f.read).not.toEqual(placed);
-  await f.canvas.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
 });
 
 test('a failed deselection merge keeps the drop and allows the artwork to be moved again', async ({

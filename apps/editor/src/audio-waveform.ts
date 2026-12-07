@@ -102,9 +102,6 @@ export function waveformProjectRange(project:Project,first:number,last:number,sa
     const {start,end}=timelineClipSamples(clip,audio,snapshot,sampleRate);
     return end>start&&start<range.end&&end>range.start;
   });
-  // The detached mix may add an exposure limit to a clip saved before limits were introduced.
-  if (snapshot.schemaVersion < 73 && snapshot.audioClips.some(clip => clip.playbackFrames !== undefined))
-    snapshot.schemaVersion = 73;
   return snapshot;
 }
 

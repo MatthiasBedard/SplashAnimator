@@ -1,10 +1,9 @@
 <script lang="ts">
   import PopupWindow from './PopupWindow.svelte';
   import { createButtonStateClock } from '../../../packages/animation/src/button-state-clock';
-  import {prepareSymbolRememberedButton} from '../../../packages/animation/src/symbol-remembered-button';
   import { onMount, untrack } from 'svelte';
   import { wrapDialogTab } from './dialog-focus';
-  import type { ButtonSoundState, Project, SymbolDefinition, Vector } from '../../../packages/document/src';
+  import type { ButtonSoundState, Project, SymbolDefinition } from '../../../packages/document/src';
   import { prepareButtonSoundPreview } from './button-sound-preview';
   import { expandSymbols, symbolInstance } from '../../../packages/geometry/src/symbols';
   import { hit } from '../../../packages/geometry/src';
@@ -21,9 +20,8 @@
   const project=$derived({symbols:[...symbols.filter(s=>s.id!==definition.id),definition]});
   const frames=$derived(definition.buttonStates??{up:0,over:1,down:2,hit:3});
   let movieClock:ReturnType<typeof createButtonStateClock>|undefined;
-  let remembered=$state(false),pending=$state(false),failure=$state(''),status=$state('');
-  let session=$state.raw<Awaited<ReturnType<typeof prepareSymbolRememberedButton>>>();
-  let job:AbortController|undefined,validateRemembered:(()=>void)|undefined,alive=false,signature='';
+  let failure=$state('');
+  let alive=false,signature='';
   let audioJob: AbortController | undefined, audioContext: AudioContext | undefined;
   let audioPlayer: Awaited<ReturnType<typeof prepareButtonSoundPreview>> | undefined;
   let audioStatus = $state<'off' | 'loading' | 'ready'>('off'), audioError = $state('');
@@ -73,7 +71,6 @@
       catch (error) { releaseAudio(); audioError = String(error); }
     });
   });
-  function stamp(){return JSON.stringify([definition,symbols,assets,fps]);}
   function clearCanvas(){
     if(!canvas)return;
     const c=canvas.getContext('2d')!;c.setTransform(1,0,0,1,0,0);c.fillStyle='#fff';c.fillRect(0,0,540,330);
@@ -84,43 +81,12 @@
     if(captured!==null&&canvas?.hasPointerCapture(captured))canvas.releasePointerCapture(captured);
   }
   function release(){
-    reset();job?.abort();job=undefined;session?.dispose();session=undefined;validateRemembered=undefined;pending=false;signature='';
+    reset();signature='';
   }
-  function fail(cause:unknown){release();failure=String(cause);status='';clearCanvas();}
+  function fail(cause:unknown){release();failure=String(cause);clearCanvas();}
   function dismiss(){releaseAudio();release();dialog.close();close();}
-  function togglePreparation(){
-    if(!pending){void prepare();return;}
-    release();status='Remembered preparation cancelled.';clearCanvas();
-  }
   function usable(){
-    if(!alive||(remembered&&(pending||!!failure||!session)))return false;
-    if(remembered)try{validateRemembered!();}catch(cause){fail(cause);return false;}
-    return true;
-  }
-  async function prepare(){
-    release();failure='';status='';
-    if(!alive||!remembered)return;
-    pending=true;const current=new AbortController();job=current;
-    try{
-      validateSource();
-      const originalDefinition=definition,originalSymbols=symbols,originalAssets=assets,expected=stamp();
-      const active=()=>{
-        current.signal.throwIfAborted();validateSource();
-        if(!alive||!remembered||job!==current||definition!==originalDefinition||symbols!==originalSymbols||assets!==originalAssets||stamp()!==expected)
-          throw new Error('Button test source changed. Close and reopen the test.');
-      };
-      validateRemembered=active;
-      const source={definition:structuredClone($state.snapshot(definition)),symbols:structuredClone($state.snapshot(symbols)),revision:0,frame:0};
-      clearCanvas();
-      const ready=await prepareSymbolRememberedButton(()=>source,fps,{signal:current.signal,validate:active});
-      try{active();}catch(cause){ready.dispose();throw cause;}
-      session=ready;pending=false;status='Remembered button states ready.';paint();
-    }catch(cause){if(job===current&&!current.signal.aborted)fail(cause);}
-  }
-  function changeMode(){
-    release();failure='';status='';
-    if(remembered)void prepare();
-    else{movieClock=createButtonStateClock(definition,project.symbols,fps);paint();}
+    return alive;
   }
   function artwork(frame:number,movies?:Record<string,number>){
     return expandSymbols(project,[{...symbolInstance(definition,0,0),id:'preview',symbolPlayback:{mode:'single',firstFrame:frame}}],0,
@@ -128,16 +94,13 @@
   }
   function paint(force=true){
     if(!canvas)return;
-    if(remembered&&!usable()){clearCanvas();return;}
     try{
       const display=pose==='Down'?frames.down:pose==='Over'?frames.over:frames.up;
-      let shapes:Vector[]|undefined,movies:Record<string,number>|undefined;
-      if(remembered){const result=session!.sample(pose==='Down'?'down':pose==='Over'?'over':'up',performance.now()/1000);movies=result.frames;shapes=result.shapes;}
-      else movies=movieClock?.sample(display,performance.now()/1000);
-      const next=JSON.stringify([remembered,display,movies]);
+      const movies=movieClock?.sample(display,performance.now()/1000);
+      const next=JSON.stringify([display,movies]);
       if(!force&&next===signature)return;
       signature=next;clearCanvas();const c=canvas.getContext('2d')!;c.translate(20,20);c.scale(scale,scale);
-      for(const shape of shapes??artwork(display,movies))drawShape(c,shape,assets,paint);
+      for(const shape of artwork(display,movies))drawShape(c,shape,assets,paint);
     }catch(cause){fail(cause);}
   }
   function contains(e:PointerEvent){
@@ -145,7 +108,7 @@
     const rect=canvas.getBoundingClientRect();if(!(rect.width>0&&rect.height>0))return false;
     const point={x:((e.clientX-rect.left)*540/rect.width-20)/scale,y:((e.clientY-rect.top)*330/rect.height-20)/scale};
     if(!Number.isFinite(point.x)||!Number.isFinite(point.y))return false;
-    try{return remembered?session!.contains(point):artwork(frames.hit).some(shape=>hit(shape,point,0));}
+    try{return artwork(frames.hit).some(shape=>hit(shape,point,0));}
     catch(cause){fail(cause);return false;}
   }
   function down(e:PointerEvent){
@@ -195,11 +158,6 @@
     mapped display frame restarts its movies; states sharing a frame preserve continuity. Hit artwork
     stays frozen.
   </p>
-  <label><input type="checkbox" aria-label="Use remembered button states" bind:checked={remembered} onchange={changeMode}/>Evaluate remembered button artwork and nested children</label>
-  {#if remembered}
-    <button onclick={togglePreparation}>{pending ? 'Cancel remembered button preparation' : 'Restart remembered button test'}</button>
-    <p role="status">{pending ? 'Preparing remembered button states.' : status}</p>
-  {/if}
   {#if failure}<p role="alert">{failure}</p>{/if}
   {#if definition.buttonSounds}
     <button onclick={toggleAudio} disabled={!loadButtonSound}>
@@ -216,7 +174,6 @@
     tabindex="0"
     aria-label="Test symbol button"
     aria-pressed={pose === 'Down'}
-    aria-disabled={remembered&&(pending||!!failure||!session)}
     onpointerdown={down}
     onpointermove={move}
     onpointerup={up}

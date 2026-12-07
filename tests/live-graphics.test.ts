@@ -1,11 +1,6 @@
 import { symbolInstance, updateSymbolTimeline } from '../packages/geometry/src/symbols';
 import { expect, it, vi } from 'vitest';
-import {
-  validateProject,
-  migrateProject,
-  MAX_SYMBOL_ARTWORK,
-  type Project,
-} from '../packages/document/src';
+import { openProject, validateProject, MAX_SYMBOL_ARTWORK, type Project } from '../packages/document/src';
 import { compileMovieClockPlan } from '../packages/animation/src/movie-clock-plan';
 import { liveGraphicFixture, createLiveGraphics as create } from './live-graphics-fixture';
 import {
@@ -65,7 +60,7 @@ for (const mode of ['default', 'loop', 'once', 'single'])
       }
       expect(out).toEqual(source);
       owner.dispose();
-      expect(migrateProject(JSON.parse(JSON.stringify(out)))).toEqual(out);
+      expect(validateProject(JSON.parse(JSON.stringify(out)))).toEqual(out);
     });
 it('recovers a saved-pivot graphic orbit and rejects an incompatible second member atomically', () => {
   const {p, span, definition} = liveGraphicFixture();
@@ -80,7 +75,7 @@ it('recovers a saved-pivot graphic orbit and rejects an incompatible second memb
       x:graphic.x+(end ? 0 : 12), y:graphic.y+(end ? 12 : 0), rotation:graphic.rotation});
   }
   const saved = create(p,span);
-  expect(migrateProject(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+  expect(validateProject(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
   p.layers[0].keys[2].shapes[1].y++;
   const before = structuredClone(p);
   expect(()=>create(p,span)).toThrow(/member offsets/);
@@ -107,7 +102,7 @@ for (const fault of ['none', 'drift', 'basis', 'orbit', 'clock', 'membership']) 
     const before = structuredClone(p);
     if (fault === 'none') {
       const saved = create(p, span);
-      const plan = createMotionFrameSampler(migrateProject(JSON.parse(JSON.stringify(saved))), 'track', span);
+      const plan = createMotionFrameSampler(validateProject(JSON.parse(JSON.stringify(saved))), 'track', span);
       try {
         const [instance, neighbor] = plan.sample(6);
         expect(instance.symbolPlayback).toEqual({ mode: 'loop', firstFrame: 0 });
@@ -155,7 +150,7 @@ it('uses an authored playback cut only at the end key and round-trips it through
   const end = p.layers[0].keys[2].shapes[0];
   end.symbolPlayback = { mode: 'single', firstFrame: 3, keyframeCut: true };
   const source = create(p, span);
-  const sampler = createMotionFrameSampler(migrateProject(JSON.parse(JSON.stringify(source))), p.layers[0].id, span);
+  const sampler = createMotionFrameSampler(validateProject(JSON.parse(JSON.stringify(source))), p.layers[0].id, span);
   try {
     expect(sampler.sample(9)[0].symbolPlayback).toEqual({ mode: 'loop', firstFrame: 3 });
     expect(sampler.sample(10)[0]).toEqual(end);
@@ -574,7 +569,6 @@ it('admits only explicit grouped movie placements with stable authored offsets',
 it.each(['loop', 'once'])('preserves %s playback keys in every scene when a shared graphic changes duration', mode => {
   const { p, span, definition } = liveGraphicFixture(mode);
   const project = create(p, span);
-  project.schemaVersion = 61;
   project.scenes = { activeId: 'main', entries: [
     { id: 'main', name: 'Main' },
     { id: 'second', name: 'Second', data: { duration: project.duration, layers: structuredClone(project.layers) } },
@@ -598,7 +592,7 @@ it.each(['start', 'end'] as const)('switches to an independent movie clock at th
   const keys = p.layers[0].keys;
   keys[startIsMovie ? 1 : 2].shapes[0].symbolPlayback = { mode: 'movie', firstFrame: 3 };
   const saved = create(p, span);
-  const project = migrateProject(JSON.parse(JSON.stringify(saved)));
+  const project = validateProject(JSON.parse(JSON.stringify(saved)));
   expect(project).toEqual(saved);
   const clocks = compileMovieClockPlan(project);
   expect(clocks.layers[0].keys.filter(key => key.shapes.length).map(key => key.frame))
@@ -632,10 +626,10 @@ it('recovers old one-frame graphic endpoints without changing the stored artwork
   for (const key of keys) for (const shape of key.shapes) shape.symbolPlayback = { mode: 'loop', firstFrame: 0 };
   p.layers[0].liveMotionSpans = [span];
   const before = structuredClone(p);
-  const recovered = migrateProject(p);
+  const recovered = openProject(p);
   expect(recovered.layers[0].keys[2].shapes[0].symbolPlayback).toEqual({ mode: 'loop', firstFrame: 0, keyframeCut: true });
   expect(p).toEqual(before);
-  expect(migrateProject(recovered)).toEqual(recovered);
+  expect(validateProject(recovered)).toEqual(recovered);
   const owner = captureLiveMotionTimeline(() => ({ project: recovered, revision: 1 }));
   expect(owner.sample(6)[0].key.shapes).toHaveLength(1);
   owner.dispose();

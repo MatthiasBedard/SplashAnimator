@@ -3,7 +3,7 @@ import { newProject, newLayer, type Vector } from '../packages/document/src';
 import { multiFrameId } from '../packages/animation/src/multi-frame';
 import { copyCurrentLayers, pasteCurrentLayers } from '../apps/editor/src/cross-layer-clipboard';
 import { mergeSelectedArtwork } from '../packages/geometry/src/merge-selection';
-import { createBasicMotionSpan } from '../packages/animation/src/motion-spans';
+import { prepareCreateLiveMotionSpans } from '../packages/animation/src/live-motion';
 import type { CrossLayerRebuilder } from '../apps/editor/src/cross-layer-selection';
 const rect = (id: string, x = 20): Vector => ({
   id,
@@ -196,7 +196,7 @@ for (const kind of ['missing', 'hidden', 'locked', 'tween', 'document', 'duplica
     if (kind === 'tween') {
       p.layers[1].drawingMode = 'object';
       p.layers[1].keys[1].shapes = [rect('same', 100)];
-      createBasicMotionSpan(p, [p.layers[1].id], 0, 8, 'linear');
+      Object.assign(p, prepareCreateLiveMotionSpans(p, [{ layerId: p.layers[1].id, span: { id: 'tween', start: 0, end: 8, ease: 'linear' } }]));
     }
     if (kind === 'document') clip.projectId = 'other';
     if (kind === 'duplicate-track') clip.tracks.push(structuredClone(clip.tracks[0]));

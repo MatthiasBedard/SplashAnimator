@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {newProject,validateProject,migrateProject,setAudioClips,setAudioMix,clone,History,type AudioClip} from '../packages/document/src';
+import { newProject, validateProject, setAudioClips, setAudioMix, clone, History, type AudioClip } from '../packages/document/src';
 import {MAX_AUDIO_FILE_BYTES,MAX_AUDIO_PCM_BYTES} from '../packages/document/src/audio-limits';
 const project=()=>{const p=newProject();p.assets=[{id:'sound',path:'assets/audio/sound.wav',audio:{name:'Sound',format:'pcm16-wav' as const,sampleRate:8000,channels:1 as const,frames:8000}}];return p;};
 const clip=():AudioClip=>({id:'clip',assetId:'sound',startFrame:4,offsetSamples:12,gain:0.5});
@@ -7,8 +7,7 @@ it('versions idle-only Start and rejects unknown modes atomically', () => {
  const p = project();
  setAudioClips(p, [{ ...clip(), startMode: 'if-idle' }]);
  const before = clone(p);
- expect(p.schemaVersion).toBe(74);
- expect(() => validateProject({ ...p, schemaVersion: 73 })).toThrow(/schema 74/);
+
  expect(() => setAudioClips(p, [{ ...clip(), startMode: 'later' as AudioClip['startMode'] }])).toThrow(/start mode/);
  expect(p).toEqual(before);
 });
@@ -16,9 +15,8 @@ it('versions split playback windows and rejects invalid timing or sync atomicall
  const p = project();
  const fragment = { ...clip(), playbackOffsetFrames: 3, playbackWindowFrames: 6 };
  setAudioClips(p, [fragment]);
- expect(p.schemaVersion).toBe(78);
  expect(p.audioClips).toEqual([fragment]);
- expect(() => validateProject({ ...p, schemaVersion: 77 })).toThrow(/schema 78/);
+
  const before = clone(p);
  for (const edits of [{ playbackOffsetFrames: 0 }, { playbackWindowFrames: 100001 }, { startMode: 'event' as const }]) {
   expect(() => setAudioClips(p, [{ ...fragment, ...edits }])).toThrow(/playback window/);
@@ -28,71 +26,69 @@ it('versions split playback windows and rejects invalid timing or sync atomicall
 it('versions clip playback limits and rejects invalid frame counts atomically', () => {
  const p = project();
  setAudioClips(p, [{ ...clip(), playbackFrames: 6 }]);
- expect(p.schemaVersion).toBe(73);
- expect(() => validateProject({ ...p, schemaVersion: 72 })).toThrow(/schema 73/);
+
  const before = clone(p);
  for (const playbackFrames of [0, -1, 1.5, 100001]) {
   expect(() => setAudioClips(p, [{ ...clip(), playbackFrames }])).toThrow(/playback length/);
   expect(p).toEqual(before);
  }
  setAudioClips(p, [clip()]);
- expect(p.schemaVersion).toBe(73);
 });
 it('validates, owns and versions balance envelope edits atomically',()=>{
  const p=project(),balanceEnvelope=[{sample:0,balance:-1},{sample:40,balance:1}];setAudioClips(p,[{...clip(),balanceEnvelope}]);
- expect(p.schemaVersion).toBe(71);expect(()=>validateProject({...p,schemaVersion:70})).toThrow(/schema 71/);
+
  balanceEnvelope[0].balance=0;expect(p.audioClips![0].balanceEnvelope![0].balance).toBe(-1);const before=clone(p);
  for(const points of [[],null,[null],Array(9).fill({sample:0,balance:0}),[{sample:0,balance:NaN}],[{sample:0,balance:-1.01}],[{sample:8000,balance:0}],[{sample:1,balance:0},{sample:1,balance:1}]]){
   expect(()=>setAudioClips(p,[{...clip(),balanceEnvelope:points as AudioClip['balanceEnvelope']}])).toThrow(/balance envelope/);expect(p).toEqual(before);
  }
- setAudioMix(p,[clip()],.5);expect(p.schemaVersion).toBe(71);expect(p.audioClips![0].balanceEnvelope).toBeUndefined();
+ setAudioMix(p,[clip()],.5);expect(p.audioClips![0].balanceEnvelope).toBeUndefined();
 });
 it('versions looping, rejects invalid and empty loops atomically and preserves master edits',()=>{
- const p=project();setAudioClips(p,[{...clip(),loopToEnd:true,repeatCount:3}]);expect(p.schemaVersion).toBe(70);
- expect(()=>validateProject({...p,schemaVersion:69})).toThrow(/schema 70/);const before=clone(p);
+ const p=project();setAudioClips(p,[{...clip(),loopToEnd:true,repeatCount:3}]);
+const before=clone(p);
  for(const loopToEnd of [null,1,'true']){expect(()=>setAudioClips(p,[{...clip(),loopToEnd:loopToEnd as unknown as boolean}])).toThrow(/loop/);expect(p).toEqual(before);}
  expect(()=>setAudioClips(p,[{...clip(),loopToEnd:true,endSamples:12}])).toThrow(/nonempty/);expect(p).toEqual(before);
- setAudioMix(p,p.audioClips!,.5);expect(p.schemaVersion).toBe(70);expect(p.audioMasterGain).toBe(.5);
- setAudioClips(p,[{...clip(),repeatCount:3}]);expect(p.schemaVersion).toBe(70);expect(p.audioClips![0].loopToEnd).toBeUndefined();
+ setAudioMix(p,p.audioClips!,.5);expect(p.audioMasterGain).toBe(.5);
+ setAudioClips(p,[{...clip(),repeatCount:3}]);expect(p.audioClips![0].loopToEnd).toBeUndefined();
 });
 it('commits master volume and clip edits atomically and retains schema after reset',()=>{
- const p=project();setAudioMix(p,[clip()],.25);expect(p.schemaVersion).toBe(69);expect(p.audioMasterGain).toBe(.25);
- expect(()=>validateProject({...p,schemaVersion:68})).toThrow(/schema 69/);const before=clone(p);
+ const p=project();setAudioMix(p,[clip()],.25);expect(p.audioMasterGain).toBe(.25);
+const before=clone(p);
  for(const master of [NaN,Infinity,-.01,1.01,null,'0']){expect(()=>setAudioMix(p,[],master as number)).toThrow(/master volume/);expect(p).toEqual(before);}
  expect(()=>setAudioMix(p,[{...clip(),gain:NaN}],.5)).toThrow(/gain/);expect(p).toEqual(before);
- setAudioMix(p,p.audioClips!,1);expect(p.audioMasterGain).toBeUndefined();expect(p.schemaVersion).toBe(69);expect(p.audioClips).toEqual(before.audioClips);
+ setAudioMix(p,p.audioClips!,1);expect(p.audioMasterGain).toBeUndefined();expect(p.audioClips).toEqual(before.audioClips);
  p.audioMasterGain=NaN;expect(()=>setAudioMix(p,[],1)).toThrow(/master volume/);
 });
 it('versions saved solo and preserves original state on invalid flags',()=>{
- const p=project();setAudioClips(p,[{...clip(),solo:true,muted:true}]);expect(p.schemaVersion).toBe(68);
- expect(()=>validateProject({...p,schemaVersion:67})).toThrow(/schema 68/);const before=clone(p);
+ const p=project();setAudioClips(p,[{...clip(),solo:true,muted:true}]);
+const before=clone(p);
  for(const solo of [null,0,1,'true']){expect(()=>setAudioClips(p,[{...clip(),solo:solo as unknown as boolean}])).toThrow(/solo/);expect(p).toEqual(before);}
- setAudioClips(p,[clip()]);expect(p.schemaVersion).toBe(68);expect(p.audioClips![0].solo).toBeUndefined();
+ setAudioClips(p,[clip()]);expect(p.audioClips![0].solo).toBeUndefined();
 });
 it('versions balance and rejects invalid settings before mutation',()=>{
- const p=project();setAudioClips(p,[{...clip(),balance:-1}]);expect(p.schemaVersion).toBe(66);
- expect(()=>validateProject({...p,schemaVersion:65})).toThrow(/schema 66/);const before=clone(p);
+ const p=project();setAudioClips(p,[{...clip(),balance:-1}]);
+const before=clone(p);
  for(const balance of [null,NaN,Infinity,-1.01,1.01,'0']){
   expect(()=>setAudioClips(p,[{...clip(),balance:balance as number}])).toThrow(/balance/);expect(p).toEqual(before);
  }
- setAudioClips(p,[{...clip(),repeatCount:3,muted:true}]);expect(p.schemaVersion).toBe(66);
+ setAudioClips(p,[{...clip(),repeatCount:3,muted:true}]);
 });
 it('versions finite repeat counts and rejects invalid counts atomically',()=>{
- const p=project();setAudioClips(p,[{...clip(),repeatCount:3}]);expect(p.schemaVersion).toBe(65);
- expect(()=>validateProject({...p,schemaVersion:64})).toThrow(/schema 65/);
+ const p=project();setAudioClips(p,[{...clip(),repeatCount:3}]);
+
  const before=clone(p);
  for(const repeatCount of [null,0,-1,1.5,10001,NaN,Infinity,'2']){
   expect(()=>setAudioClips(p,[{...clip(),repeatCount:repeatCount as number}])).toThrow(/repeat count/);expect(p).toEqual(before);
  }
- setAudioClips(p,[{...clip(),muted:true,layerId:p.layers[0].id}]);expect(p.schemaVersion).toBe(65);
+ setAudioClips(p,[{...clip(),muted:true,layerId:p.layers[0].id}]);
 });
 it('versions mute without losing signed gain and never downgrades a muted document',()=>{
  const p=project();setAudioClips(p,[{...clip(),gain:-.5,muted:true}]);
- expect(p.schemaVersion).toBe(64);expect(p.audioClips![0].gain).toBe(-.5);
- expect(()=>validateProject({...p,schemaVersion:63})).toThrow(/schema 64/);
+ expect(p.audioClips![0].gain).toBe(-.5);
+
  const before=clone(p);
  for(const muted of [null,0,1,'true']){expect(()=>setAudioClips(p,[{...clip(),muted:muted as unknown as boolean}])).toThrow(/mute/);expect(p).toEqual(before);}
- setAudioClips(p,[{...clip(),layerId:p.layers[0].id}]);expect(p.schemaVersion).toBe(64);
+ setAudioClips(p,[{...clip(),layerId:p.layers[0].id}]);
  expect(p.audioClips![0].muted).toBeUndefined();
 });
 it('owns detached root audio references with independent history and no artwork changes',()=>{
@@ -118,14 +114,6 @@ it('enforces audio paths and aggregate PCM budgets without accepting bitmap alia
  p.assets[1].audio!.frames++;expect(()=>validateProject(p)).toThrow(/PCM budget/);
  expect(()=>validateProject({...project(),assets:[{...a,bitmap:{name:'bad',width:1,height:1}}]})).toThrow(/ambiguous/);
 });
-it('migrates schema 41 without inventing audio and rejects unversioned references before cloning',()=>{
- const p=newProject(),legacy={...p,schemaVersion:41};expect(migrateProject(legacy)).toEqual(p);expect(legacy.schemaVersion).toBe(41);
- for(const schemaVersion of [0,40,41]){
-  expect(()=>migrateProject({...legacy,schemaVersion,audioClips:[]})).toThrow(/schema 42/);
-  expect(()=>migrateProject({...project(),schemaVersion})).toThrow(/schema 42/);
- }
- const invalid={...legacy,fps:NaN};expect(()=>migrateProject(invalid)).toThrow();expect(Number.isNaN(invalid.fps)).toBe(true);
-});
 it('keeps root audio timing independent of short symbol timelines',()=>{
  const p=project();setAudioClips(p,[{...clip(),startFrame:40}]);
  p.symbols=[{id:'symbol',name:'Short',width:10,height:10,shapes:[{id:'shape',kind:'rectangle',x:0,y:0,width:10,height:10,rotation:0,fill:'#ff0000',stroke:'#000000',strokeWidth:0,points:[]}],timeline:{duration:2,keys:[]}}];
@@ -135,22 +123,22 @@ it('keeps root audio timing independent of short symbol timelines',()=>{
 it('persists detached fade references through history and migrates only versioned envelopes',()=>{
  const p=project(),before=clone(p),history=new History(),draft={...clip(),fadeInSamples:400,fadeOutSamples:800};setAudioClips(p,[draft]);history.record(before,'Fade audio');draft.fadeInSamples=1;
  expect(p.audioClips![0].fadeInSamples).toBe(400);const undone=history.undo(p)!;expect(undone.audioClips).toBeUndefined();expect(history.redo(undone)).toEqual(p);
- const legacy={...before,schemaVersion:42};expect(migrateProject(legacy)).toEqual(before);expect(legacy.schemaVersion).toBe(42);
- expect(()=>migrateProject({...p,schemaVersion:42})).toThrow(/schema 43/);
+ const legacy={...before,schemaVersion:82};expect(validateProject(legacy)).toEqual(before);
+
  for(const fade of [NaN,Infinity,-1,0.5,null,7989]){const snapshot=clone(p);expect(()=>setAudioClips(p,[{...clip(),fadeInSamples:fade as number}])).toThrow(/fade/);expect(p).toEqual(snapshot);}
  const invalid={...p,audioClips:[{...clip(),fadeOutSamples:NaN}]};expect(()=>validateProject(invalid)).toThrow(/fade/);expect(Number.isNaN(invalid.audioClips[0].fadeOutSamples)).toBe(true);
 });
 
 it('owns versioned envelope points and rejects invalid edits atomically',()=>{
  const p=project(),draft={...clip(),volumeEnvelope:[{sample:0,gain:.5},{sample:20,gain:0}]};
- setAudioClips(p,[draft]);expect(p.schemaVersion).toBe(67);draft.volumeEnvelope[0].gain=1;
+ setAudioClips(p,[draft]);draft.volumeEnvelope[0].gain=1;
  expect(p.audioClips![0].volumeEnvelope![0].gain).toBe(.5);
- expect(()=>validateProject({...p,schemaVersion:66})).toThrow(/schema 67/);
+
  const before=clone(p);
  for(const volumeEnvelope of [null,[],Array(9).fill({sample:0,gain:1}),[null],[{sample:0,gain:NaN}],[{sample:0,gain:1.01}],[{sample:7988,gain:1}],[{sample:0,gain:1},{sample:0,gain:0}],[{sample:.5,gain:1}]]){
   expect(()=>setAudioClips(p,[{...clip(),volumeEnvelope:volumeEnvelope as AudioClip['volumeEnvelope']}])).toThrow(/envelope/);expect(p).toEqual(before);
  }
- setAudioClips(p,[clip()]);expect(p.schemaVersion).toBe(67);
+ setAudioClips(p,[clip()]);
 });
 
 it('allows one sound per layer keyframe and rejects conflicting placements atomically', () => {

@@ -5,7 +5,7 @@ import { captureCubicDistanceCorrespondence, motionPathPosition } from '../packa
 import { liveRotationFixture } from './live-motion-rotation-fixture';
 import { splitLiveGroupMotionLayer as split } from '../packages/animation/src/live-group-motion-split';
 import { createMotionFrameSampler } from '../packages/animation/src/motion-frames';
-import { validateProject, migrateProject, type Project } from '../packages/document/src';
+import { validateProject, type Project } from '../packages/document/src';
 import {
   captureLiveGroupMotionAuthoringFrame as capture,
   prepareSplitLiveGroupMotionSpans as prepare,
@@ -147,7 +147,7 @@ it('retains mixed parameter/distance banks, loose roots and full original settin
 });
 it('retains recursive restrictions and JSON reopening for resolved distance banks', () => {
   const p = fixture(false);
-  let q = migrateProject(
+  let q = validateProject(
     JSON.parse(
       JSON.stringify({
         ...p,
@@ -290,7 +290,7 @@ it('keeps eased distance travel on its original arc through saved and recursive 
     expect(pose.x).toBeCloseTo(expected.x,9);
     expect(pose.y).toBeCloseTo(expected.y,9);
     const initial = splitRestrictedArcLiveGroupMotionLayer(p,layer,span,4,'right');
-    const saved = migrateProject(JSON.parse(JSON.stringify({...p,layers:[initial]})));
+    const saved = validateProject(JSON.parse(JSON.stringify({...p,layers:[initial]})));
     const left = saved.layers[0].liveMotionSpans![0];
     expect(left.groupPaths![0].restrictedArc?.descriptor.to).toBe(0.25);
     expect(left.groupPaths![1].restrictedArc?.descriptor.to).toBe(0.5);
@@ -302,7 +302,7 @@ it('keeps eased distance travel on its original arc through saved and recursive 
     expect(edited[0]).toEqual({...old,ease:timing});
     expect(edited[1]).toEqual(left.groupPaths![1]);
     const recursive = splitRecursiveRestrictedArcLiveGroupMotionLayer(saved,saved.layers[0],left,2,'quarter');
-    const reopened = migrateProject(JSON.parse(JSON.stringify({...saved,layers:[recursive]})));
+    const reopened = validateProject(JSON.parse(JSON.stringify({...saved,layers:[recursive]})));
     for (const part of reopened.layers[0].liveMotionSpans!) {
       const sampler = createMotionFrameSampler(reopened,layer.id,part);
       try {

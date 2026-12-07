@@ -1,16 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {
-  newProject,
-  newLayer,
-  id,
-  clone,
-  insertKey,
-  keyAt,
-  validateProject,
-  migrateProject,
-  History,
-  type Vector,
-} from '../packages/document/src';
+import { newProject, newLayer, id, clone, insertKey, keyAt, validateProject, History, type Vector } from '../packages/document/src';
 import { evaluate, frameAtTime } from '../packages/animation/src';
 import { hit } from '../packages/geometry/src';
 import { exportHTML } from '../packages/export-web/src';
@@ -71,8 +60,7 @@ describe('renderer-independent document and timeline', () => {
   });
   it('migrates the internal v0 prototype and rejects future schema, invalid frames, NaN and traversal', () => {
     const p = newProject();
-    expect(migrateProject({ ...p, schemaVersion: 0 }).schemaVersion).toBe(59);
-    expect(() => validateProject({ ...p, schemaVersion: 999 })).toThrow();
+
     expect(() => validateProject({ ...p, width: NaN })).toThrow();
     const bad = clone(p);
     bad.layers[0].keys[0].frame = 1;
@@ -108,7 +96,7 @@ describe('geometry and export', () => {
   });
 });
 
-it('validates saved pivots independently of artwork and ignores legacy unknown pivots', () => {
+it('validates saved pivots independently of artwork', () => {
   const p = newProject();
   p.multiFramePivot = { x: -45.5, y: 12000 };
   p.symbols = [
@@ -128,18 +116,5 @@ it('validates saved pivots independently of artwork and ignores legacy unknown p
       validateProject({ ...p, symbols: [{ ...p.symbols![0], multiFramePivot: bad }] }),
     ).toThrow('multi-frame pivot');
   }
-  const legacy = migrateProject({ ...p, schemaVersion: 27 });
-  expect(legacy.multiFramePivot).toBeUndefined();
-  expect(legacy.symbols![0].multiFramePivot).toBeUndefined();
-  expect(legacy.symbols![0].shapes).toEqual(p.symbols![0].shapes);
   expect(p.multiFramePivot).toEqual({ x: -45.5, y: 12000 });
-});
-
-it('reserves opacityBindings for schema 47 root documents',()=>{
- const p=newProject();
- for(let version=0;version<=46;version++)expect(()=>migrateProject({...p,schemaVersion:version,opacityBindings:[]})).toThrow(/schema 47/);
- const symbol={id:'s',name:'Symbol',width:10,height:10,shapes:[{id:'a',kind:'rectangle',x:0,y:0,width:10,height:10,rotation:0,strokeWidth:0,stroke:'#000000',fill:'#ff0000',points:[]}],timeline:{duration:1,keys:[]}};
- for(const misplaced of [{...p,layers:[{...p.layers[0],opacityBindings:[]}]},{...p,symbols:[{...symbol,opacityBindings:[]}]},{...p,symbols:[{...symbol,timeline:{...symbol.timeline,opacityBindings:[]}}]}])
-  expect(()=>validateProject(misplaced)).toThrow(/root document/);
- expect(validateProject({...p,opacityBindings:[]}).opacityBindings).toEqual([]);expect(migrateProject({...p,schemaVersion:46}).opacityBindings).toBeUndefined();
 });

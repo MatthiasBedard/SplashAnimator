@@ -1,10 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  validateProject,
-  migrateProject,
-  type Project,
-  type Layer,
-} from '../packages/document/src';
+import { validateProject, type Project, type Layer } from '../packages/document/src';
 import type { MotionEase } from '../packages/document/src/motion-ease';
 import { liveRotationFixture, secondRotationTrack } from './live-motion-rotation-fixture';
 import { splitLiveGroupMotionLayer as split } from '../packages/animation/src/live-group-motion-split';
@@ -153,7 +148,7 @@ for (const at of [2, 6])
 it('repeated cubic restriction and JSON reopening retain the original corner trajectory', () => {
   const p = fixture(),
     first = operation(p);
-  let q = migrateProject(JSON.parse(JSON.stringify({ ...p, layers: [first] })));
+  let q = validateProject(JSON.parse(JSON.stringify({ ...p, layers: [first] })));
   for (const at of [2, 6]) {
     const span = q.layers[0].liveMotionSpans!.find((s) => s.start < at && s.end > at)!;
     q = { ...q, layers: [split(q, q.layers[0], span, at, `part${at}`)] };

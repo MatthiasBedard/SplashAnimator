@@ -10,7 +10,6 @@
   } from '../../../packages/animation/src/layer-scene';
   import { evaluateLayers } from '../../../packages/animation/src';
   import { rootButtons, rootButtonProject } from '../../../packages/animation/src/button-preview';
-  import { createStageOpacityView } from '../../../packages/animation/src/stage-opacity';
   import { admitMaskRaster } from '../../../packages/stage/src/mask-budget';
   import {
     createMaskResourceBank,
@@ -257,9 +256,8 @@
               layerId: layer.layerId,
               shapes: structuredClone([...layer.shapes]),
             }));
-          const opacity = createStageOpacityView(plain)(frame);
           return evaluateLayers(
-            rootButtonProject(opacity, frame, rootButtons(opacity, frame), null, null),
+            rootButtonProject(plain, frame, rootButtons(plain, frame), null, null),
             frame,
           );
         },

@@ -483,8 +483,3 @@ test('mask source nested movie uses exact replay entry clock and disappearance',
     expect(result.same).toBe(true);
   }
 });
-
-test('component replays retain authored opacity outside saved root binding intervals',async({page})=>{
- await setup(page);const p=fixture();p.opacityBindings=[{layerId:'red',shapeId:'red',start:2,end:3,keys:[{frame:2,opacity:.8}]},{layerId:'mask',shapeId:'mask-art',start:2,end:3,keys:[{frame:2,opacity:.8}]}];
- const result=await pixels(page,p,plan,0);[64,0,191,255].forEach((n,i)=>expect(Math.abs(result.points[0][i]-n)).toBeLessThanOrEqual(1));[32,64,159,255].forEach((n,i)=>expect(Math.abs(result.points[1][i]-n)).toBeLessThanOrEqual(1));expect(result.same).toBe(true);expect(result.iframes).toBe(0);
-});

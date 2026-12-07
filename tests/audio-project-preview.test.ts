@@ -27,7 +27,6 @@ it.each(['loop', 'movie'] as const)('uses local layer visibility for %s symbol a
  const p=fixture(), clip=p.audioClips![0];
  const hidden={...p.layers[0], id:'shared', name:'Hidden scene sound', visible:false};
  p.layers.push(hidden);
- p.schemaVersion=77;
  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:16,height:16,
    rotation:0,fill:'#22cc22',stroke:'#000000',strokeWidth:0,points:[]};
  const symbol={id:'sound',name:'Sound',width:16,height:16,shapes:[art],
@@ -57,7 +56,6 @@ it('applies independent channel curves after pan and before mono folding across 
   leftVolumeEnvelope: [{ sample: 0, gain: 1 }, { sample: 79, gain: 0 }],
   rightVolumeEnvelope: [{ sample: 0, gain: .25 }, { sample: 79, gain: .75 }],
  }]);
- expect(project.schemaVersion).toBe(80);
  expect(authoredProjectAudioChannels(project)).toBe(2);
  const stereo = await prepareProjectAudio(project, async () => blob());
  const selected = await prepareProjectAudio(project, async () => blob(), { startFrame: 1, endFrame: 2, channelCount: 1 });
@@ -80,7 +78,6 @@ it('limits a Stream to changing authored layer boundaries without extending or s
   {...sound,layerId:layer.id,startMode:'stream',loopToEnd:true},
   {...sound,id:'start',startFrame:2,startMode:'if-idle',gain:.5},
  ]);
- expect(p.schemaVersion).toBe(79);
  const mixed=await prepareProjectAudio(p,async()=>blob());
  expect(Array.from(mixed.channels[0])).toEqual([...Array(160).fill(.5),...Array(160).fill(.25),...Array(80).fill(0)]);
  layer.keys[1].frame=4;
@@ -92,7 +89,6 @@ it('limits a Stream to changing authored layer boundaries without extending or s
 it('keeps a Stream silent at and beyond its layer end without suppressing a Start of the same sound', async () => {
  const project=fixture(), layer=project.layers[0], sound=project.audioClips![0];
  project.duration=5;
- project.schemaVersion=79;
  layer.keys.push({frame:2,shapes:[],endOfLayer:true});
  const start={...sound,id:'start',startFrame:3,startMode:'if-idle' as const,gain:.5};
  for(const frame of [2,3]){
@@ -109,7 +105,6 @@ it('keeps a Stream silent at and beyond its layer end without suppressing a Star
 
 it.each(['once','movie'] as const)('uses the same Stream cutoff in a placed %s symbol', async mode => {
  const p=fixture(), clip=p.audioClips![0];
- p.schemaVersion=79;
  p.duration=6;
  delete p.audioClips;
  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:16,height:16,
@@ -138,7 +133,6 @@ it('loads only the sources that overlap a selected range and retains the mix clo
  p.assets.push({ ...p.assets[0], id: 'missing', path: 'assets/audio/missing.wav' });
  const clip = p.audioClips![0];
  clip.endSamples = 80;
- p.schemaVersion = 62;
  p.audioClips!.push({ ...clip, id: 'outside', assetId: 'missing', startFrame: 2 });
  const load = vi.fn(async (path: string) => {
   if (path.endsWith('missing.wav')) throw Error('Missing audio source');
@@ -157,7 +151,6 @@ it('loads only the sources that overlap a selected range and retains the mix clo
 
 it('prepares a waveform without loading silent sources and keeps the usual export validation', async () => {
  const p = fixture();
- p.schemaVersion = 71;
  p.assets.push({ ...p.assets[0], id: 'missing', path: 'assets/audio/missing.wav' });
  p.audioClips!.push({ ...p.audioClips![0], id: 'silent', assetId: 'missing', gain: 0 });
  const load = vi.fn(async (path: string) => {
@@ -178,7 +171,7 @@ it('prepares a waveform without loading silent sources and keeps the usual expor
 
 it('prepares only visible placed graphic sources and preserves late repeat phase at fractional fps', async () => {
  const p=fixture(), clip=p.audioClips![0];
- p.schemaVersion=77;p.fps=29.97;p.duration=120;
+ p.fps=29.97;p.duration=120;
  delete p.audioClips;
  p.assets.push({...p.assets[0],id:'offscreen',path:'assets/audio/offscreen.wav'});
  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:16,height:16,
@@ -202,7 +195,7 @@ it('prepares only visible placed graphic sources and preserves late repeat phase
 });
 it('projects nested graphic windows and loads only sources exposed by advancing instances', async () => {
  const p=fixture(), clip=p.audioClips![0];
- p.schemaVersion=77;p.duration=28;
+ p.duration=28;
  delete p.audioClips;
  p.assets.push({...p.assets[0],id:'hidden',path:'assets/audio/hidden.wav'});
  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:16,height:16,
@@ -237,7 +230,7 @@ it('projects nested graphic windows and loads only sources exposed by advancing 
 });
 it('uses an independent nested Movie Clip clock across parent wraps in an exported soundtrack', async () => {
  const p=fixture(), clip=p.audioClips![0];
- p.schemaVersion=77;p.duration=8;
+ p.duration=8;
  delete p.audioClips;
  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:16,height:16,
    rotation:0,fill:'#22cc22',stroke:'#000000',strokeWidth:0,points:[]};
@@ -286,7 +279,7 @@ it('uses an independent nested Movie Clip clock across parent wraps in an export
 });
 it.each(['loop', 'movie', 'graphic inside movie'] as const)('lets a %s symbol Event finish after its placement disappears', async mode => {
  const p=fixture(), clip=p.audioClips![0];
- p.schemaVersion=79; p.duration=6; p.assets[0].audio!.frames=320;
+ p.duration=6; p.assets[0].audio!.frames=320;
  delete p.audioClips;
  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:16,height:16,rotation:0,fill:'#ffffff',stroke:'#000000',strokeWidth:0,points:[]};
  const sound={id:'sound',name:'Sound',width:16,height:16,shapes:[art],
@@ -315,7 +308,6 @@ it.each(['loop', 'movie', 'graphic inside movie'] as const)('lets a %s symbol Ev
 
 it('plays the scene when a placed Movie Clip never reaches its Event key', async () => {
  const p=fixture(), clip=p.audioClips![0];
- p.schemaVersion=77;
  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:16,height:16,rotation:0,fill:'#ffffff',stroke:'#000000',strokeWidth:0,points:[]};
  const symbol={id:'late',name:'Late',width:16,height:16,shapes:[art],timeline:{duration:4,keys:[],
    audioClips:[{...clip,layerId:'@base',startFrame:3,startMode:'event' as const}]}};
@@ -329,7 +321,7 @@ it('plays the scene when a placed Movie Clip never reaches its Event key', async
 
 it('schedules Movie Clip Events on reentry and applies only Stops reached by that instance', async () => {
  const p=fixture(), clip=p.audioClips![0];
- p.schemaVersion=77;p.duration=8;p.assets[0].audio!.frames=320;
+ p.duration=8;p.assets[0].audio!.frames=320;
  delete p.audioClips;
  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:16,height:16,
    rotation:0,fill:'#22cc22',stroke:'#000000',strokeWidth:0,points:[]};
@@ -352,7 +344,7 @@ it('schedules Movie Clip Events on reentry and applies only Stops reached by tha
 });
 it('retains Movie Clip Start for live Event arbitration and blocks it during synchronized sound', async () => {
  const p=fixture(), clip=p.audioClips![0];
- p.schemaVersion=77;p.duration=4;p.assets[0].audio!.frames=320;
+ p.duration=4;p.assets[0].audio!.frames=320;
  delete p.audioClips;
  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:16,height:16,
    rotation:0,fill:'#22cc22',stroke:'#000000',strokeWidth:0,points:[]};
@@ -378,7 +370,7 @@ it('retains Movie Clip Start for live Event arbitration and blocks it during syn
 });
 it('mixes a Graphic with its containing Movie Clip clock through wraps and reentry', async () => {
  const p=fixture(), clip=p.audioClips![0];
- p.schemaVersion=77;p.duration=9;
+ p.duration=9;
  delete p.audioClips;
  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:16,height:16,
    rotation:0,fill:'#22cc22',stroke:'#000000',strokeWidth:0,points:[]};
@@ -412,7 +404,7 @@ it('mixes a Graphic with its containing Movie Clip clock through wraps and reent
 
 it('prepares a Movie Clip Stop beyond the repeat seam while the same instance visits it', async () => {
  const p=fixture(), clip=p.audioClips![0];
- p.schemaVersion=77;p.duration=3;p.assets[0].audio!.frames=320;
+ p.duration=3;p.assets[0].audio!.frames=320;
  delete p.audioClips;
  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:16,height:16,
    rotation:0,fill:'#22cc22',stroke:'#000000',strokeWidth:0,points:[]};
@@ -431,7 +423,7 @@ it('prepares a Movie Clip Stop beyond the repeat seam while the same instance vi
 });
 it('prepares a looping Movie Clip mix through scene wraps and keeps synchronized scene clips in phase', async () => {
  const p=fixture(), clip=p.audioClips![0];
- p.schemaVersion=77;p.duration=3;
+ p.duration=3;
  p.audioClips=[{...clip,id:'scene',startFrame:2,gain:.25,playbackFrames:1}];
  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:16,height:16,
    rotation:0,fill:'#22cc22',stroke:'#000000',strokeWidth:0,points:[]};
@@ -469,7 +461,6 @@ it('prepares a looping Movie Clip mix through scene wraps and keeps synchronized
 
 it('retains the natural Event buffer and moves its authored Stop into live cue metadata', async () => {
  const p=fixture();
- p.schemaVersion=75;
  Object.assign(p.audioClips![0],{startMode:'event',playbackFrames:1});
  const load=async()=>blob();
  const live=await prepareProjectAudio(p,load,{separateEvents:true,dynamicStarts:true});
@@ -479,7 +470,6 @@ it('retains the natural Event buffer and moves its authored Stop into live cue m
 });
 it('defers finite Start decisions for Test Movie and retains timeline and export exclusions', async () => {
  const p=fixture();
- p.schemaVersion=75;
  const base=p.audioClips![0];
  p.audioClips=[{...base,startMode:'event'},{...base,id:'start',startFrame:1,startMode:'if-idle'}];
  const load=async()=>blob();
@@ -496,7 +486,6 @@ it('defers finite Start decisions for Test Movie and retains timeline and export
 });
 it('keeps audible finite Events separate in a full scene preview', async () => {
  const p=fixture();
- p.schemaVersion=75;
  const clip=p.audioClips![0];
  const event={...clip,id:'event',startFrame:1,endSamples:101,startMode:'event' as const};
  p.audioClips=[{...clip,startFrame:1,gain:.5},event];
@@ -526,7 +515,7 @@ it('uses the authored clip layout and ignores unreferenced stereo library assets
  p.audioClips=[{...mono,balanceEnvelope:[{sample:0,balance:-1}]}];expect(authoredProjectAudioChannels(p)).toBe(2);
 });
 it('maps balance points to stereo output and rejects collapsed output-rate points',async()=>{
- const p=fixture();p.schemaVersion=71;p.audioClips![0].balanceEnvelope=[{sample:0,balance:-1},{sample:80,balance:1}];
+ const p=fixture();p.audioClips![0].balanceEnvelope=[{sample:0,balance:-1},{sample:80,balance:1}];
  const before=clone(p),full=await prepareProjectAudio(p,async()=>blob());expect(full.channels).toHaveLength(2);
  for(let i=0;i<160;i++){const b=Math.min(1,-1+i/40);expect(full.channels[0][i]).toBe(Math.fround(.5*(b>0?1-b:1)));expect(full.channels[1][i]).toBe(Math.fround(.5*(b<0?1+b:1)));}
  const mono=await prepareProjectAudio(p,async()=>blob(),{channelCount:1});expect(mono.channels[0]).toEqual(Float32Array.from(full.channels[0],(v,i)=>(v+full.channels[1][i])/2));expect(p).toEqual(before);
@@ -535,23 +524,22 @@ it('maps balance points to stereo output and rejects collapsed output-rate point
  await expect(prepareProjectAudio(p,async()=>new Blob([pcm16WavFixture([Array(160).fill(16384)],48000)]),{sampleRate:8000})).rejects.toThrow(/Balance envelope points/);
 });
 it('prepares looped trimmed sources at fractional FPS without restarting selected ranges',async()=>{
- const p=fixture();p.schemaVersion=70;p.fps=29.97;p.duration=4;p.audioClips![0]={...p.audioClips![0],startFrame:1,offsetSamples:3,endSamples:10,loopToEnd:true,repeatCount:1};
+ const p=fixture();p.fps=29.97;p.duration=4;p.audioClips![0]={...p.audioClips![0],startFrame:1,offsetSamples:3,endSamples:10,loopToEnd:true,repeatCount:1};
  const bytes=pcm16WavFixture([Array.from({length:160},(_,i)=>i*100)]),load=async()=>new Blob([bytes]),before=clone(p);
  const full=await prepareProjectAudio(p,load),selected=await prepareProjectAudio(p,load,{startFrame:2,endFrame:4});
  const start=Math.round(8000/29.97);
  for(let i=0;i<full.channels[0].length;i++)expect(full.channels[0][i]).toBe(i<start?0:Math.fround((((i-start)%7)+3)*100/32768));
  expect(selected.channels[0]).toEqual(full.channels[0].slice(Math.round(2*8000/29.97)));expect(p).toEqual(before);
- p.schemaVersion=69;await expect(prepareProjectAudio(p,load)).rejects.toThrow(/schema 70/);
 });
 it('attenuates the scene mix before clipping and validates master volume before reads',async()=>{
- const p=fixture();p.schemaVersion=69;p.audioMasterGain=.25;p.audioClips![0].gain=2;p.audioClips!.push({...p.audioClips![0],id:'other'});
+ const p=fixture();p.audioMasterGain=.25;p.audioClips![0].gain=2;p.audioClips!.push({...p.audioClips![0],id:'other'});
  const before=clone(p),load=vi.fn(async()=>blob());
  expect((await prepareProjectAudio(p,load)).channels[0]).toEqual(new Float32Array(160).fill(.5));expect(p).toEqual(before);
  p.audioMasterGain=0;expect((await prepareProjectAudio(p,load)).channels[0]).toEqual(new Float32Array(160));
  p.audioMasterGain=NaN;load.mockClear();await expect(prepareProjectAudio(p,load)).rejects.toThrow(/master volume/);expect(load).not.toHaveBeenCalled();
 });
 it('mixes only saved solos, lets mute win, and retains validation and source ownership',async()=>{
- const p=fixture();p.schemaVersion=68;p.audioClips![0].solo=true;
+ const p=fixture();p.audioClips![0].solo=true;
  p.audioClips!.push({...p.audioClips![0],id:'other',solo:false,gain:2});const before=clone(p),load=vi.fn(async()=>blob());
  expect((await prepareProjectAudio(p,load)).channels[0]).toEqual(new Float32Array(160).fill(.5));expect(p).toEqual(before);
  p.audioClips![1].solo=true;expect((await prepareProjectAudio(p,load)).channels[0]).toEqual(new Float32Array(160).fill(1));
@@ -559,32 +547,27 @@ it('mixes only saved solos, lets mute win, and retains validation and source own
  delete p.audioClips![0].solo;p.audioClips![1].gain=.5;expect((await prepareProjectAudio(p,load)).channels[0]).toEqual(new Float32Array(160).fill(.25));
  p.audioClips![0].solo=true;p.audioClips![1].gain=NaN;load.mockClear();await expect(prepareProjectAudio(p,load)).rejects.toThrow(/gain/);expect(load).not.toHaveBeenCalled();
 });
-it('does not activate unversioned PCM envelope metadata in saved projects',async()=>{
+it('applies a saved PCM volume envelope',async()=>{
  const p=fixture();Object.assign(p.audioClips![0],{volumeEnvelope:[{sample:0,gain:0}]});
- await expect(prepareProjectAudio(p,async()=>blob())).rejects.toThrow(/schema 67/);
- p.schemaVersion=67;expect((await prepareProjectAudio(p,async()=>blob())).channels[0]).toEqual(new Float32Array(160));
+ expect((await prepareProjectAudio(p,async()=>blob())).channels[0]).toEqual(new Float32Array(160));
 });
-it('versions balance, selects stereo automatically and honors explicit mono fold-down',async()=>{
+it('applies balance, selects stereo automatically and honors explicit mono fold-down',async()=>{
  const p=fixture();Object.assign(p.audioClips![0],{balance:-1});
- await expect(prepareProjectAudio(p,async()=>blob())).rejects.toThrow(/schema 66/);
- p.schemaVersion=66;
  const result=await prepareProjectAudio(p,async()=>blob());
  expect(result.channels).toEqual([new Float32Array(160).fill(.5),new Float32Array(160)]);
  const mono=await prepareProjectAudio(p,async()=>blob(),{channelCount:1});
  expect(mono.channels).toEqual([new Float32Array(160).fill(.25)]);
 });
-it('rejects unversioned repeats then maps versioned trimmed cycles into selected output',async()=>{
- const p=fixture();p.schemaVersion=62;p.audioClips![0].endSamples=40;
+it('maps trimmed repeat cycles into selected output',async()=>{
+ const p=fixture();p.audioClips![0].endSamples=40;
  Object.assign(p.audioClips![0],{repeatCount:4});
- await expect(prepareProjectAudio(p,async()=>blob())).rejects.toThrow(/schema 65/);
- p.schemaVersion=65;
  const result=await prepareProjectAudio(p,async()=>blob());
  expect(result.channels[0]).toEqual(new Float32Array(160).fill(.5));
  const selected=await prepareProjectAudio(p,async()=>blob(),{startFrame:1,endFrame:2,sampleRate:16000});
  expect(selected.channels[0]).toEqual(new Float32Array(160).fill(.5));
 });
 it('mutes only the selected clip without bypassing validation, source reads or saved gain',async()=>{
- const p=fixture();p.schemaVersion=64;p.audioClips![0].muted=true;p.audioClips![0].gain=-2;
+ const p=fixture();p.audioClips![0].muted=true;p.audioClips![0].gain=-2;
  const before=clone(p),load=vi.fn(async()=>blob());
  expect((await prepareProjectAudio(p,load)).channels[0]).toEqual(new Float32Array(160));
  expect(load).toHaveBeenCalledTimes(1);expect(p).toEqual(before);
@@ -593,10 +576,9 @@ it('mutes only the selected clip without bypassing validation, source reads or s
  await expect(prepareProjectAudio(p,async()=>{throw Error('Missing WAV');})).rejects.toThrow('Missing WAV');
  p.audioClips![0].gain=NaN;load.mockClear();await expect(prepareProjectAudio(p,load)).rejects.toThrow(/gain/);expect(load).not.toHaveBeenCalled();
 });
-it('rejects unversioned out points and maps versioned trims through resampling',async()=>{
+it('maps trims through resampling',async()=>{
  const p=fixture();Object.assign(p.audioClips![0],{endSamples:1});
- await expect(prepareProjectAudio(p,async()=>blob())).rejects.toThrow(/schema 62/);
- p.schemaVersion=62;p.audioClips![0].offsetSamples=1;p.audioClips![0].endSamples=81;p.audioClips![0].fadeOutSamples=80;
+ p.audioClips![0].offsetSamples=1;p.audioClips![0].endSamples=81;p.audioClips![0].fadeOutSamples=80;
  const result=await prepareProjectAudio(p,async()=>blob(),{sampleRate:11025});
  const length=Math.round(81*11025/8000)-Math.round(11025/8000);
  expect(result.channels[0][0]).toBe(.5);
@@ -667,7 +649,7 @@ it('maps fade endpoint boundaries without a one-sample remainder overflow',async
 });
 
 it('maps envelope points relative to rounded trim and rejects collapsed output times',async()=>{
- const p=fixture();p.schemaVersion=67;Object.assign(p.audioClips![0],{offsetSamples:1,endSamples:81,repeatCount:2,volumeEnvelope:[{sample:0,gain:0},{sample:40,gain:1}]});
+ const p=fixture();Object.assign(p.audioClips![0],{offsetSamples:1,endSamples:81,repeatCount:2,volumeEnvelope:[{sample:0,gain:0},{sample:40,gain:1}]});
  const result=await prepareProjectAudio(p,async()=>blob(),{sampleRate:16000});
  expect(result.channels[0][0]).toBe(0);expect(result.channels[0][40]).toBe(.25);expect(result.channels[0][80]).toBe(.5);expect(result.channels[0][160]).toBe(0);
  const selected=await prepareProjectAudio(p,async()=>blob(),{sampleRate:16000,startFrame:1,endFrame:2});

@@ -12,7 +12,6 @@ export function audioClipStopFixture() {
 
 export function savedAudioStopFixture() {
   const { project, bytes } = audioClipStopFixture();
-  project.schemaVersion = 73;
   project.duration = 84;
   project.fps = 29.97;
   project.audioClips![0].playbackFrames = 8;
@@ -62,7 +61,7 @@ export async function stopSoundAcrossLayers(page: Page, project: Project, locked
     expect(await read()).toEqual(assigned);
     return assigned;
   }
-  const expected: Project = { ...project, schemaVersion: 73, audioClips: project.audioClips!.map((clip, index) =>
+  const expected: Project = { ...project, schemaVersion: 82, audioClips: project.audioClips!.map((clip, index) =>
     index < 3 ? { ...clip, playbackFrames: 11 - clip.startFrame } : clip) };
   expect(await read()).toEqual(expected);
   await timeline.press('Control+z');
@@ -77,7 +76,7 @@ export async function stopClipDuringRepeat(page: Page, project: Project) {
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
   await openTimelineAudioMenu(timeline, { x: 11 * 18 + 8, y: 40 });
   await page.getByRole('menuitem', { name: 'Stop audio clip here: Tone', exact: true }).click({ timeout: 5000 });
-  const expected = { ...project, schemaVersion: 73 as const, audioClips: [{ ...project.audioClips![0], playbackFrames: 8 }] };
+  const expected = { ...project, schemaVersion: 82 as const, audioClips: [{ ...project.audioClips![0], playbackFrames: 8 }] };
   expect(await read()).toEqual(expected);
   await timeline.press('Control+z');
   expect(await read()).toEqual(project);

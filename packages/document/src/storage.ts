@@ -1,4 +1,4 @@
-import { id, migrateProject, safePath, type Project, type Layer, type Vector } from './index';
+import { id, openProject, safePath, type Project, type Layer, type Vector } from './index';
 import { EMBEDDED_FONT_PAYLOAD_LIMIT } from './embedded-font';
 import { MAX_BITMAP_DATA_URL_LENGTH } from './bitmap-limits';
 import { projectScenes } from './scenes';
@@ -19,71 +19,10 @@ export interface AudioAssetStore {
 }
 export type Manifest = {
   format: 'splash-directory';
-  schemaVersion:
-    | 1
-    | 2
-    | 3
-    | 4
-    | 5
-    | 6
-    | 7
-    | 8
-    | 9
-    | 10
-    | 11
-    | 12
-    | 13
-    | 14
-    | 15
-    | 16
-    | 17
-    | 18
-    | 19
-    | 20
-    | 21
-    | 22
-    | 23
-    | 24
-    | 25
-    | 26
-    | 27
-    | 28
-    | 29
-    | 30
-    | 31
-    | 32
-    | 33
-    | 34
-    | 35
-    | 36
-    | 37
-    | 38
-    | 39
-    | 40
-    | 41
-    | 42
-    | 43
-    | 44
-    | 45
-    | 46
-    | 47
-    | 48
-    | 49
-    | 50
-    | 51
-    | 52
-    | 53
-    | 54
-    | 55
-    | 56
-    | 57
-    | 58
-    | Project['schemaVersion'];
+  schemaVersion: Project['schemaVersion'];
   revision: string;
   savedAt: string;
-  document: Omit<Project, 'layers' | 'schemaVersion' | 'scenes'> & {
-    schemaVersion: Manifest['schemaVersion'];
-  };
+  document: Omit<Project, 'layers' | 'scenes'>;
   scene: string;
   sceneCatalog?: string;
   timeline: string;
@@ -140,10 +79,8 @@ export async function saveProjectWithReceipt(
   expected: string | null,
   autosave = false,
 ): Promise<{ manifest: string; warning: string | null }> {
-  const valid = migrateProject(project);
+  const valid = openProject(project);
   const revision = id();
-  if (valid.schemaVersion === 61 && !valid.scenes)
-    throw Error('Schema 61 requires a scene catalog.');
   await writeVisualAssets(store, valid.assets);
 
   const { layers, scenes, ...document } = valid;
@@ -194,37 +131,11 @@ export async function saveProjectWithReceipt(
 }
 function validateManifest(raw: string): Manifest {
   const m = JSON.parse(raw) as Manifest;
-  if (
-    m.format !== 'splash-directory' ||
-    !Number.isInteger(m.schemaVersion) ||
-    m.schemaVersion < 1 ||
-    m.schemaVersion > 81 ||
-    !m.document
-  )
+  // Only the current format opens. Files from earlier development builds are not converted.
+  if (m.format !== 'splash-directory' || !m.document || m.schemaVersion !== 82 || m.document.schemaVersion !== 82)
     throw new Error('Unsupported .spl manifest');
-  if (m.schemaVersion < 47 && 'opacityBindings' in m.document)
-    throw new Error('Root opacity bindings require schema 47.');
-  if (m.document.schemaVersion === 59 && m.schemaVersion < 59)
-    throw new Error('Schema 59 documents require a schema 59 manifest.');
-  if (m.document.schemaVersion === 60 && m.schemaVersion !== 60)
-    throw new Error('Schema 60 documents require a schema 60 manifest.');
-  if (
-    'scenes' in m.document ||
-    ((m.schemaVersion>=61||m.document.schemaVersion>=61)&&m.schemaVersion!==m.document.schemaVersion) ||
-    (m.schemaVersion === 61 ? typeof m.sceneCatalog !== 'string' : m.schemaVersion>=62 ? ('sceneCatalog' in m&&typeof m.sceneCatalog!=='string') : 'sceneCatalog' in m)
-  )
+  if ('scenes' in m.document || ('sceneCatalog' in m && typeof m.sceneCatalog !== 'string'))
     throw Error('Invalid scene catalog reference.');
-  // Versions 48–58 allow later manifests, but never an older manifest for the embedded document.
-  const documentVersion = m.document.schemaVersion;
-  if (
-    Number.isInteger(documentVersion) &&
-    documentVersion >= 48 &&
-    documentVersion <= 58 &&
-    m.schemaVersion < documentVersion
-  )
-    throw new Error(
-      `Schema ${documentVersion} documents require a schema ${documentVersion} manifest.`,
-    );
   return m;
 }
 
@@ -256,7 +167,7 @@ export async function loadProject(store: DirectoryStore, autosave = false): Prom
       : {
           scenes: JSON.parse(await store.read(safePath(m.sceneCatalog))),
         };
-  const project = migrateProject({ ...m.document, layers, ...sceneCatalog });
+  const project = openProject({ ...m.document, layers, ...sceneCatalog });
   if (
     project.scenes &&
     (project.scenes.activeId !== scene.id ||
@@ -279,5 +190,5 @@ export async function loadProject(store: DirectoryStore, autosave = false): Prom
       visual.dataUrl = payload.dataUrl;
     }
   }
-  return { project: migrateProject(project), manifest: raw, missingAssets };
+  return { project: openProject(project), manifest: raw, missingAssets };
 }

@@ -2,7 +2,6 @@ import { test, expect, type Page } from '@playwright/test';
 import type { Project } from '../../packages/document/src';
 import { liveTreeFixture, createLiveMovieTrees } from '../live-tree-edit-fixture';
 import { treeSplitFixture } from '../live-tree-split-fixture';
-import { livePresentationFixture } from '../live-motion-presentation-fixture';
 function fixture(mode = 'straight', basis = 'plain', first = 1) {
   const { p, span } = liveTreeFixture(first, basis);
   p.width = 260;
@@ -131,25 +130,6 @@ async function setup(page: Page, p = fixture(), at = 4) {
 async function numeric(page: Page, x = 38, y = 52) {
   await page.getByLabel('Live nested movie waypoint document X', { exact: true }).fill(String(x));
   await page.getByLabel('Live nested movie waypoint document Y', { exact: true }).fill(String(y));
-}
-async function pixel(page: Page, p: Project, x: number, y: number) {
-  return page.getByLabel('Drawing stage', { exact: true }).evaluate(
-    (node, { p, x, y }) => {
-      const c = node as HTMLCanvasElement,
-        d = devicePixelRatio;
-      return Array.from(
-        c
-          .getContext('2d')!
-          .getImageData(
-            c.width / 2 + (x - p.width / 2) * d,
-            c.height / 2 + (y - p.height / 2) * d,
-            1,
-            1,
-          ).data,
-      );
-    },
-    { p, x, y },
-  );
 }
 async function undoRedo(page: Page, f: Awaited<ReturnType<typeof setup>>, expected: Project) {
   await f.canvas.focus();
@@ -584,22 +564,6 @@ for (const phase of ['initial', 'release', 'final'] as const)
       }
       expect(f.errors).toEqual([]);
     });
-test('direct nested waypoint remembered children preserve library/history', async ({ page }) => {
-  const p = fixture();
-  p.symbols = livePresentationFixture('movie').symbols;
-  for (const key of p.layers[0].keys)
-    for (const a of key.shapes)
-      Object.assign(a, { symbolId: 'child', width: 160, height: 20, rotation: 0 });
-  const f = await setup(page, p);
-  await page.getByLabel('Live nested movie waypoint remembered children').check();
-  await enable(page);
-  const g = await begin(page, p);
-  await expect(page.getByLabel('Live nested movie waypoint status')).toContainText('Unapplied');
-  await expect.poll(() => pixel(page, p, 103, 52)).toEqual([0, 0, 255, 255]);
-  await expect.poll(() => pixel(page, p, 83, 52)).toEqual([255, 255, 255, 255]);
-  expect(await f.read()).toEqual(p);
-  await authored(page, f, await g.finish());
-});
 
 test('direct waypoint opt-out retains Use target and fresh numeric Commit', async ({ page }) => {
   const f = await setup(page);
@@ -729,23 +693,6 @@ for (const bridge of ['loop', 'once', 'single'] as const)
     await page.keyboard.press('Control+z');
     expect(await f.read()).toEqual(p);
     expect(f.errors).toEqual([]);
-  });
-
-for (const first of [0, 1, 9998])
-  test(`direct nested waypoint first offset ${first} keeps stopped child pose and exact metadata`, async ({
-    page,
-  }) => {
-    const p = fixture('straight', 'plain', first),
-      leaf = p.symbols![1];
-    for (const key of [{ frame: 0, shapes: leaf.shapes }, ...leaf.timeline!.keys])
-      for (const a of key.shapes) Object.assign(a, { x: key.frame * 10, width: 4, height: 4 });
-    const f = await setup(page, p);
-    await page.getByLabel('Live nested movie waypoint remembered children').check();
-    await enable(page);
-    const g = await begin(page, p);
-    await expect.poll(() => pixel(page, p, 70, 49)).toEqual([255, 0, 0, 255]);
-    expect(await f.read()).toEqual(p);
-    await authored(page, f, await g.finish());
   });
 for (const change of ['clock', 'prototype'] as const)
   test(`direct nested waypoint final actual ${change} corruption after recovery serialization rejects and retries`, async ({

@@ -1,12 +1,5 @@
 import { it, expect } from 'vitest';
-import {
-  newProject,
-  validateProject,
-  migrateProject,
-  newLayer,
-  symbolLayers,
-  type Vector,
-} from '../packages/document/src';
+import { newProject, validateProject, newLayer, symbolLayers, type Vector } from '../packages/document/src';
 import {
   symbolFrame,
   symbolInstance,
@@ -65,7 +58,7 @@ it('base layer metadata exposes the same original layer fields without changing 
   expect(p).toEqual(before);
   delete d.baseLayer;
   expect(symbolLayers(d)[0]).toMatchObject({ name: 'Artwork', visible: true, locked: false });
-  expect(migrateProject({ ...p, schemaVersion: 58 })).toEqual(p);
+  expect(validateProject({ ...p, schemaVersion: 82 })).toEqual(p);
 });
 it('hidden static and animated base tracks keep their source while visible additional tracks remain', () => {
   const p = fixture(),
@@ -102,11 +95,6 @@ for (const patch of [
     Object.assign(p.symbols![0].baseLayer!, patch);
     expect(() => validateProject(p)).toThrow();
   });
-it('rejects unversioned metadata rather than silently downgrading layer behavior', () => {
-  const p = fixture();
-  for (const version of [0, 40, 57, 58])
-    expect(() => migrateProject({ ...p, schemaVersion: version })).toThrow('schema 59');
-});
 it('persists explicit additional-track drawing modes while preserving legacy inference and artwork', () => {
   const p = fixture(), definition = p.symbols![0];
   definition.timeline = { duration: 2, keys: [], layers: [newLayer('Legacy'), { ...newLayer('Change'), drawingMode: 'object' }] };
@@ -133,7 +121,7 @@ it('checks original symbol drawing mode metadata and retains Merge artwork restr
   layer.keys[0].shapes = [{ ...d.shapes[0], groups: ['group'] }];
   expect(() => validateProject(p)).toThrow('groups require object drawing');
 });
-it('schema59 directory save/reopen preserves layer preferences and open tweens and rejects an older manifest wrapper', async () => {
+it('directory save/reopen preserves layer preferences and open tweens', async () => {
   const files = new Map<string, string>();
   const store: DirectoryStore = {
     read: async (p) => files.get(p)!,
@@ -152,13 +140,8 @@ it('schema59 directory save/reopen preserves layer preferences and open tweens a
   p.symbols![0].timeline = {
     duration: 1, keys: [], layers: [{ ...newLayer('Merged paint'), drawingMode: 'merge' }],
   };
-  const raw = await saveProject(store, p, null);
+  await saveProject(store, p, null);
   expect((await loadProject(store)).project).toEqual(p);
-  const manifest = JSON.parse(raw);
-  expect(manifest.schemaVersion).toBe(59);
-  manifest.schemaVersion = 58;
-  files.set('project.json', JSON.stringify(manifest));
-  await expect(loadProject(store)).rejects.toThrow('schema 59 manifest');
 });
 
 it('timeline publication copies edited base metadata into the original library definition', () => {

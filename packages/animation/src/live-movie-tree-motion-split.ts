@@ -4,7 +4,7 @@ import { selectionTrajectoryStamp } from './selection-trajectory';
 import { validateProject, symbolArtworks, type Project, type Layer, type LiveMotionSpan, type Vector } from '../../document/src';
 import { createMotionFrameSampler, motionProgress } from './motion-frames';
 import { keyframeSplitEases } from './motion-keyframe-ease';
-import { splitSymbolPlacementKeys } from './motion-spans';
+import { splitSymbolPlacementKeys } from './motion-split';
 import { splitPreservedMotionPath } from './motion-path';
 import { sameMotionArtwork } from './motion-ownership';
 import { compileMovieClockPlan } from './movie-clock-plan';
@@ -76,8 +76,7 @@ function prepareMovieTreeSplit(
   if (
     !rightId ||
     typeof rightId !== 'string' ||
-    layer.liveMotionSpans?.some((s) => s.id === rightId) ||
-    layer.motionSpans?.some((s) => s.id === rightId)
+    layer.liveMotionSpans?.some((s) => s.id === rightId)
   )
     throw Error('Choose a distinct new live span identity.');
   const first = layer.keys.find((key) => key.frame === span.start)!.shapes,
@@ -128,7 +127,6 @@ function prepareMovieTreeSplit(
           ...(d.timeline ? { timeline: { duration: d.timeline.duration, keys: [] } } : {}),
         })),
       layerMasks: undefined,
-      opacityBindings: undefined,
       frameScripts: undefined,
       frameLabels: undefined,
       frameComments: undefined,
@@ -211,7 +209,6 @@ function prepareMovieTreeSplit(
         {
           ...layer,
           liveMotionSpans: undefined,
-          motionSpans: undefined,
           keys: [{ frame: 0, shapes: [] }],
         },
       ],

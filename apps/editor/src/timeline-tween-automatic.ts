@@ -64,7 +64,7 @@ export function prepareAutomaticTimelineTween(
     const layer = candidate.layers.find((l) => l.id === layerId);
     if (!layer || layer.locked || !layer.visible) throw Error('Choose a visible, unlocked layer.');
     let range = timelineTweenRange(candidate, layerId, at, selected);
-    const existing = [...(layer.liveMotionSpans ?? []), ...(layer.motionSpans ?? [])].find(
+    const existing = (layer.liveMotionSpans ?? []).find(
       (s) => s.start === range.start && s.end === range.end,
     );
     if (!existing && (!selected || selected.end - selected.start < 2)) {

@@ -1,4 +1,3 @@
-import { createBasicMotionSpan } from '../../packages/animation/src/motion-spans';
 import { expect, test, type Page } from './editor-test';
 import { layerFrameCount, newLayer, newProject, setLayerFrameCount, symbolLayers, type Project } from '../../packages/document/src';
 import { pcm16WavFixture } from '../wav-fixture';
@@ -38,7 +37,6 @@ async function openTimeline(page: Page, project: Project, bytes?: Uint8Array) {
 function insertionFixture() {
   const project = newProject();
   project.duration = 12;
-  project.schemaVersion = 72;
   const other = project.layers[0], long = newLayer('Long'), short = newLayer('Short');
   other.keys.push({ frame: 8, shapes: [] });
   long.keys.push({ frame: 7, shapes: [] });
@@ -228,130 +226,6 @@ test('timeline insertion on selected symbol rows preserves the other row after s
     .toEqual([[13, 14, 15], [13, 14, 15]]);
 });
 
-/** Tween ranges of a saved symbol timeline. Reopening turns an older saved tween into a
- * live tween when it draws the same frames, so both kinds count. */
-function tweenRanges(timeline: { motionSpans?: { start: number; end: number }[]; liveMotionSpans?: { start: number; end: number }[] }) {
-  return [...timeline.motionSpans ?? [], ...timeline.liveMotionSpans ?? []].map(span => [span.start, span.end])
-    .sort((a, b) => a[0] - b[0]);
-}
-function editedMovieTweenFixture() {
-  const project = newProject();
-  const layer = newLayer('Artwork');
-  const shape = { id: 'dot', kind: 'rectangle' as const, x: 0, y: 0, width: 30, height: 20,
-    rotation: 0, fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [] };
-  layer.keys = [{ frame: 0, shapes: [shape] }, { frame: 8, shapes: [{...shape, x: 80}] }];
-  createBasicMotionSpan({layers: [layer], duration: 12}, [layer.id], 0, 8, 'linear');
-  layer.motionSpans![0].autoRefresh = true;
-  layer.keys[4].shapes[0].y = 35;
-  project.symbols = [{id: 'clip', name: 'Edited tween', defaultPlayback: 'movie', width: 120,
-    height: 80, shapes: [shape], timeline: {duration: 12, keys: layer.keys.slice(1), motionSpans: layer.motionSpans}}];
-  return {project, layer};
-}
-
-test('dragging a Movie Clip tween endpoint preserves edited in-between artwork after reopening', async ({page}) => {
-  const {project, layer} = editedMovieTweenFixture();
-  const {timeline, read, point, select} = await openTimeline(page, project);
-  const openClip = () => page.getByRole('option', {name: 'Library item Edited tween', exact: true}).dblclick();
-  const save = () => page.getByRole('button', {name: 'Save and return to scene', exact: true}).click();
-  const drag = async (from: number, to: number) => {
-    await select(from, 0);
-    const a = await point(from, 0), b = await point(to, 0);
-    await page.mouse.move(a.x, a.y);
-    await page.mouse.down();
-    await page.mouse.move(b.x, b.y, {steps: 5});
-    await page.mouse.up();
-    await expect(page.getByRole('alert')).toHaveCount(0);
-  };
-  await openClip();
-  await drag(8, 9);
-  await timeline.press('Control+z');
-  await timeline.press('Control+Shift+z');
-  await save();
-  let saved = (await read()).symbols![0].timeline!;
-  expect(tweenRanges(saved)).toEqual([[0, 4], [4, 9]]);
-  expect(saved.keys.find(key => key.frame === 4)?.shapes).toEqual(layer.keys[4].shapes);
-  await openClip();
-  await drag(4, 5);
-  await save();
-  saved = (await read()).symbols![0].timeline!;
-  expect(tweenRanges(saved)).toEqual([[0, 5], [5, 9]]);
-  expect(saved.keys.find(key => key.frame === 5)?.shapes).toEqual(layer.keys[4].shapes);
-  expect(saved.keys.find(key => key.frame === 9)?.shapes).toEqual(layer.keys[8].shapes);
-  await openClip();
-  await select(7, 0);
-  await timeline.press('F6');
-  await drag(5, 7);
-  await timeline.press('Control+z');
-  await timeline.press('Control+Shift+z');
-  await save();
-  saved = (await read()).symbols![0].timeline!;
-  expect(tweenRanges(saved)).toEqual([[0, 7], [7, 9]]);
-  expect(saved.keys.find(key => key.frame === 7)?.shapes).toEqual(layer.keys[4].shapes);
-  expect(saved.keys.find(key => key.frame === 8)?.shapes[0].y).toBeCloseTo(17.5);
-});
-
-test('Insert blank keyframe in a Movie Clip tween holds until the next edited pose', async ({page}) => {
-  const { project, layer } = editedMovieTweenFixture();
-  const { point, read } = await openTimeline(page, project);
-  const item = page.getByRole('option', {name:'Library item Edited tween', exact:true});
-  await item.dblclick();
-  const cell = await point(2, 0);
-  await page.mouse.click(cell.x, cell.y, {button:'right'});
-  await page.getByRole('menuitem', {name:'Insert blank keyframe', exact:true}).click();
-  await expect(page.getByRole('alert')).toHaveCount(0);
-  await page.getByRole('button', {name:'Save and return to scene', exact:true}).click();
-  const saved = await read(), keys = saved.symbols![0].timeline!.keys;
-  expect(keys.find(key => key.frame === 1)).toEqual(layer.keys[1]);
-  expect(keys.find(key => key.frame === 2)?.shapes).toEqual([]);
-  expect(keys.some(key => key.frame === 3)).toBe(false);
-  expect(keys.find(key => key.frame === 4)).toEqual(layer.keys[4]);
-  expect(saved.layers).toEqual(project.layers);
-  await item.dblclick();
-  await expect(page.getByRole('main', {name:'Symbol editing workspace', exact:true})).toBeVisible();
-});
-
-test('range F6 keeps consecutive Movie Clip tween keys through redo and save', async ({page}) => {
-  const { project } = editedMovieTweenFixture();
-  const { timeline, read, select } = await openTimeline(page, project);
-  await page.getByRole('option', {name: 'Library item Edited tween', exact: true}).dblclick();
-  await select(2, 0, 6, 0);
-  await timeline.press('F6');
-  await timeline.press('Control+z');
-  await timeline.press('Control+Shift+z');
-  await expect(page.getByRole('alert')).toHaveCount(0);
-  await page.getByRole('button', {name:'Save and return to scene', exact:true}).click();
-  const saved = (await read()).symbols![0].timeline!;
-  expect(tweenRanges(saved)).toEqual(
-    [[0, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 8]]);
-});
-
-test('F6 and Insert keyframe preserve edited Movie Clip tween poses across reopening', async ({page}) => {
-  const { project, layer } = editedMovieTweenFixture();
-  const { timeline, read, point, select } = await openTimeline(page, project);
-  const open = () => page.getByRole('option', {name: 'Library item Edited tween', exact: true}).dblclick();
-  const save = () => page.getByRole('button', {name: 'Save and return to scene', exact: true}).click();
-  await open();
-  await select(4, 0);
-  await timeline.press('F6');
-  await expect(page.getByRole('alert')).toHaveCount(0);
-  await timeline.press('Control+z');
-  await timeline.press('Control+Shift+z');
-  await save();
-  const first = (await read()).symbols![0].timeline!;
-  expect(tweenRanges(first)).toEqual([[0, 4], [4, 8]]);
-  expect(first.keys[3].shapes).toEqual(layer.keys[4].shapes);
-  await open();
-  const cell = await point(6, 0);
-  await page.mouse.click(cell.x, cell.y, {button:'right'});
-  await page.getByRole('menuitem', {name:'Insert keyframe', exact:true}).click();
-  await expect(page.getByRole('alert')).toHaveCount(0);
-  await save();
-  const saved = await read();
-  expect(tweenRanges(saved.symbols![0].timeline!)).toEqual([[0, 4], [4, 6], [6, 8]]);
-  expect(saved.symbols![0].timeline!.keys).toEqual(first.keys);
-  expect(saved.layers).toEqual(project.layers);
-});
-
 for (const operation of ['insert frames', 'insert beyond the end', 'insert keyframes', 'convert to keyframes', 'insert blank key', 'delete frames',
   'remove keyframes', 'cut and paste into empty time', 'copy and paste into empty time', 'move keyframe', 'move keyframe onto occupied key'] as const) {
   test(`scene and symbol parity for ${operation}`, async ({page}) => {
@@ -446,7 +320,6 @@ test('the waveform on a layer ends at the next key and extends when that key is 
   const project = newProject();
   project.duration = 12;
   project.fps = 10;
-  project.schemaVersion = 75;
   const layer = project.layers[0];
   layer.keys.push({ frame: 3, shapes: [] });
   project.assets = [{ id: 'tone', path: 'assets/audio/tone.wav', audio: {
@@ -477,7 +350,6 @@ test('the waveform on a layer ends at the next key and extends when that key is 
 
 test('an Event stop beyond its key exposure updates a later Start waveform on another row', async ({ page }) => {
   const project = newProject();
-  project.schemaVersion = 75;
   project.fps = 10;
   project.duration = 12;
   const eventLayer = project.layers[0], startLayer = newLayer('Start cue');
@@ -515,4 +387,34 @@ test('an Event stop beyond its key exposure updates a later Start waveform on an
   await expect(samples).toHaveAttribute('d', '');
   await timeline.press('Control+Shift+z');
   await expect(samples).toHaveAttribute('d', expectedWave(5, 12));
+});
+
+function liveMovieTweenFixture() {
+  const project = newProject();
+  const shape = { id: 'dot', kind: 'rectangle' as const, x: 0, y: 0, width: 30, height: 20,
+    rotation: 0, fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [] };
+  project.symbols = [{id: 'clip', name: 'Live tween', defaultPlayback: 'movie', width: 120,
+    // A symbol saves every in-between frame of its live tweens.
+    height: 80, shapes: [shape], timeline: {duration: 12,
+      keys: [1, 2, 3, 4, 5, 6, 7, 8].map(frame => ({frame, shapes: [{...shape, x: frame * 10}]})),
+      liveMotionSpans: [{id: 'move', start: 0, end: 8, ease: 'linear'}]}}];
+  return project;
+}
+function tweenRanges(timeline: { liveMotionSpans?: { start: number; end: number }[] }) {
+  return (timeline.liveMotionSpans ?? []).map(span => [span.start, span.end]).sort((a, b) => a[0] - b[0]);
+}
+
+test('range F6 keeps consecutive Movie Clip tween keys through redo and save', async ({page}) => {
+  const project = liveMovieTweenFixture();
+  const { timeline, read, select } = await openTimeline(page, project);
+  await page.getByRole('option', {name: 'Library item Live tween', exact: true}).dblclick();
+  await select(2, 0, 6, 0);
+  await timeline.press('F6');
+  await timeline.press('Control+z');
+  await timeline.press('Control+Shift+z');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', {name:'Save and return to scene', exact:true}).click();
+  const saved = (await read()).symbols![0].timeline!;
+  expect(tweenRanges(saved)).toEqual(
+    [[0, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 8]]);
 });

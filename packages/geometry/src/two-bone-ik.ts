@@ -107,7 +107,7 @@ function pose(upper: Vector, lower: Vector, target: Point, bend: Bend): [Vector,
 
 function requireEditableRange(layer: Layer, start: number, end: number) {
   if (layer.locked || !layer.visible || layer.drawingMode !== 'object' ||
-      layer.guideLayer || [...(layer.motionSpans ?? []), ...(layer.liveMotionSpans ?? [])]
+      layer.guideLayer || (layer.liveMotionSpans ?? [])
         .some(span => span.start <= end && span.end >= start))
     throw Error('Bone edits require a visible, unlocked object layer outside a tween.');
 }

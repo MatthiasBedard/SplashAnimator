@@ -1,7 +1,7 @@
 import { symbolArtworks, type Layer, type Project, type Vector } from '../../document/src';
 import { exposureFrame, type BakedTweens } from './placement-exposure';
 
-type VisibilitySource = Pick<Project, 'symbols' | 'layerMasks' | 'opacityBindings'>;
+type VisibilitySource = Pick<Project, 'symbols' | 'layerMasks'>;
 
 /** A named Graphic keeps one identity for its whole exposure. As in Flash, a tween
  * continues the exposure of the key that starts it. `baked` names live tweens whose
@@ -14,12 +14,11 @@ export function graphicVisibilityOwner(project: VisibilitySource, allowDirectBut
   ).map(definition => definition.id));
   const buttons = new Set(allowDirectButtons ? project.symbols?.filter(definition=>definition.buttonStates).map(definition=>definition.id) : []);
   const maskLayers = new Set(project.layerMasks?.map(mask => mask.maskLayerId));
-  const bound = new Set(project.opacityBindings?.map(binding => JSON.stringify([binding.layerId,binding.shapeId])));
   return (layer: Layer, frame: number, shape: Vector) => {
     if (shape.kind !== 'symbol' || !shape.instanceName || !definitions.has(shape.symbolId!) ||
         (['movie','button'].includes(shape.symbolPlayback?.mode ?? '') && !buttons.has(shape.symbolId!)) || layer.guideLayer ||
-        (buttons.has(shape.symbolId!) && (layer.liveMotionSpans?.length || layer.motionSpans?.length || baked?.has(layer.id))) ||
-        maskLayers.has(layer.id) || bound.has(JSON.stringify([layer.id,shape.id]))) return undefined;
+        (buttons.has(shape.symbolId!) && (layer.liveMotionSpans?.length || baked?.has(layer.id))) ||
+        maskLayers.has(layer.id)) return undefined;
     return JSON.stringify([layer.id,exposureFrame(layer,frame,baked),shape.id,shape.symbolId,shape.instanceName]);
   };
 }

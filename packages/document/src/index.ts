@@ -1,25 +1,19 @@
-import { preserveGraphicTweenBoundaries } from './graphic-clock';
 import { MAX_AUDIO_FILE_BYTES, MAX_AUDIO_PCM_BYTES } from './audio-limits';
+import { preserveGraphicTweenBoundaries } from './graphic-clock';
 import { appendHistory, HISTORY_BYTE_LIMIT, HistoryCapture, HistoryEntry, historyBytes, moveHistory } from './history-storage';
 import {validateSavedLayerMasks} from './layer-masks';
 import { validateBoneAttachment, validateBoneBinding, type BoneAttachment, type BoneBinding } from './bone-binding';
 import { EMBEDDED_FONT_PROJECT_BYTES, validateEmbeddedFont, type EmbeddedFont } from './embedded-font';
 import { MAX_BITMAP_DATA_URL_LENGTH, MAX_PROJECT_BITMAP_DATA_URL_LENGTH } from './bitmap-limits';
-import { rejectUnversionedRestrictedArcs } from './motion-restricted-arc';
-import { resolveGuideArtwork, validatePositionTiming, validateGradientColorTracks, liveNumericChannels, validateLiveColorKeys, liveColorChannels, type LiveColorKey, validateLiveNumericKeys, type LiveNumericKey, validateLiveMotionData, validateLiveMotionLayer, preflightLiveGraphicSource, type LiveMotionSpan } from './live-motion';
+import { resolveGuideArtwork, type LiveColorKey, type LiveNumericKey, validateLiveMotionData, validateLiveMotionLayer, preflightLiveGraphicSource, type LiveMotionSpan } from './live-motion';
 export type { LiveMotionSpan } from './live-motion';
 import { isPaintColor } from './paint-color';
 export * from './paint-color';
-import {prepareRootOpacityBindings,type RootOpacityBinding} from './opacity-bindings';
-export type {RootOpacityBinding,OpacityKey} from './opacity-bindings';
-import {
-  validateMotionContourCorrespondence,
-  type MotionContourCorrespondence,
-} from './motion-contour';
+import type { MotionContourCorrespondence } from './motion-contour';
 import { validateMotionGradientStops, type MotionGradientStops } from './motion-gradient';
 import { validateMotionEase, type MotionEase } from './motion-ease';
-import { validateMotionRotation, type MotionRotation } from './motion-rotation';
-import { validateMotionPath, type MotionPath } from './motion-path';
+import type { MotionRotation } from './motion-rotation';
+import type { MotionPath } from './motion-path';
 import { validateLibraryOrganization, type LibraryFolder, type LibraryLocation, type LibraryLink } from './library';
 import { canonicalTextRuns, type TextRun } from '../../geometry/src/rich-text';
 import { validateDynamicTextBinding } from './dynamic-text';
@@ -155,7 +149,6 @@ export type Vector = {
 export type OpenMotionTween = { affine: boolean; ease: MotionEase };
 export type Keyframe = { frame: number; shapes: Vector[]; openMotionTween?: OpenMotionTween; endOfLayer?: true };
 export type LayerFolder = { id: string; name: string; parentId?: string; afterLayerId?: string };
-/** Remembered basic motion recipe; generated keys remain editable until explicitly refreshed. */
 export const MOTION_SPAN_OPTIONS = [
   'affine',
   'paint',
@@ -232,11 +225,8 @@ export type BasicMotionSpan = {
   ease: MotionEase;
   opacityEase?: MotionEase;
   paintEase?: MotionEase;
-  autoRefresh?: boolean;
-  baseline: string;
 };
 export type Layer = {
-  motionSpans?: BasicMotionSpan[];
   liveMotionSpans?: LiveMotionSpan[];
   folderId?: string;
   id: string;
@@ -263,9 +253,9 @@ export type ButtonStates = { up: number; over: number; down: number; hit: number
 export const buttonSoundStates = ['up', 'over', 'down'] as const;
 export type ButtonSoundState = typeof buttonSoundStates[number];
 export type ButtonSounds = Partial<Record<ButtonSoundState, string>>;
-export function validateButtonSounds(sounds: ButtonSounds | undefined, states: ButtonStates | undefined, audioIds: ReadonlySet<string>, schemaVersion: number) {
+export function validateButtonSounds(sounds: ButtonSounds | undefined, states: ButtonStates | undefined, audioIds: ReadonlySet<string>) {
   if (sounds === undefined) return;
-  assert(schemaVersion >= 76 && states && sounds && typeof sounds === 'object' && !Array.isArray(sounds), 'button sounds require mapped states and schema 76');
+  assert(states && sounds && typeof sounds === 'object' && !Array.isArray(sounds), 'button sounds require mapped states');
   const entries = Object.entries(sounds);
   assert(entries.length > 0 && entries.every(([state, assetId]) =>
     buttonSoundStates.includes(state as ButtonSoundState) && typeof assetId === 'string' && audioIds.has(assetId)), 'button sound must reference a Library audio asset and a playable state');
@@ -291,7 +281,6 @@ export type SymbolDefinition = {
     audioClips?: SymbolAudioClip[];
     keys: Keyframe[];
     layers?: Layer[];
-    motionSpans?: BasicMotionSpan[];
     /** Live tweens on the base layer. Every in-between frame is also saved in `keys`. */
     liveMotionSpans?: LiveMotionSpan[];
     /** Timeline layer folders, as on the main timeline (schema 81). */
@@ -309,9 +298,6 @@ export function symbolLayers(definition: SymbolDefinition): Layer[] {
     {
       id: '@base',
       name: definition.baseLayer?.name ?? 'Artwork',
-      ...(definition.timeline?.motionSpans !== undefined
-        ? { motionSpans: definition.timeline.motionSpans }
-        : {}),
       visible: definition.baseLayer?.visible ?? true,
       locked: definition.baseLayer?.locked ?? false,
       ...(definition.baseLayer?.outline !== undefined ? {outline:definition.baseLayer.outline}:{}),
@@ -366,17 +352,6 @@ export function hasAudioPlaybackWindow(clip: AudioClip) {
 export function hasAudioChannelEnvelopes(clip: Pick<AudioClip, typeof audioChannelEnvelopeFields[number]>) {
   return clip.leftVolumeEnvelope !== undefined || clip.rightVolumeEnvelope !== undefined;
 }
-export function schemaVersionForSymbols(symbols: readonly SymbolDefinition[], base: Project['schemaVersion'] = 59): Project['schemaVersion'] {
-  if (base < 81 && symbols.some(symbolUsesSceneTimelineFeatures)) return 81;
-  if (base < 80 && symbols.some(symbol => symbol.timeline?.audioClips?.some(hasAudioChannelEnvelopes))) return 80;
-  if (base < 79 && symbols.some(symbol => symbol.timeline?.audioClips?.some(clip => clip.startMode === 'stream'))) return 79;
-  if (base < 78 && symbols.some(symbol => symbol.timeline?.audioClips?.some(hasAudioPlaybackWindow))) return 78;
-  if (base < 77 && symbols.some(symbol => symbol.timeline?.audioClips !== undefined)) return 77;
-  if (base < 76 && symbols.some(symbol => symbol.buttonSounds !== undefined)) return 76;
-  if (base < 72 && symbols.some(symbol => symbolLayers(symbol).some(layer => layer.keys.at(-1)?.endOfLayer))) return 72;
-  if (base === 59 && symbols.some(symbol => symbol.timeline?.layerMasks !== undefined)) return 60;
-  return base;
-}
 export function assertSymbolHasArtwork(layers: readonly Layer[]): void {
   if (!layers.some(layer => layer.keys.some(key => key.shapes.length > 0)))
     throw Error('Keep artwork on at least one frame of the symbol.');
@@ -388,7 +363,6 @@ export type Project = {
   libraryFolders?: LibraryFolder[];
   libraryLinks?: LibraryLink[];
   libraryItems?: LibraryLocation[];
-  opacityBindings?: RootOpacityBinding[];
   /** TypeScript bodies owned by absolute main-timeline frames, independent of artwork keys. */
   frameScripts?: FrameScript[];
   frameLabels?: FrameLabel[];
@@ -400,7 +374,7 @@ export type Project = {
   multiFramePivot?: { x: number; y: number };
   symbols?: SymbolDefinition[];
   folders?: LayerFolder[];
-  schemaVersion: 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71 | 72 | 73 | 74 | 75 | 76 | 77 | 78 | 79 | 80 | 81;
+  schemaVersion: 82;
   scenes?: SceneCatalog;
   id: string;
   name: string;
@@ -441,7 +415,7 @@ export function newLayer(name: string, siblings: readonly Layer[] = []): Layer {
 }
 export function newProject(name = 'Untitled'): Project {
   return {
-    schemaVersion: 59,
+    schemaVersion: 82,
     id: id(),
     name,
     width: 960,
@@ -529,6 +503,11 @@ function validateMultiFramePivot(pivot: Project['multiFramePivot']) {
     'multi-frame pivot',
   );
 }
+/** Validates a saved or recovered project for opening. Graphic tweens saved before
+ * keyframe cuts existed (no schema change marks them) get their one-frame clock back. */
+export function openProject(input: unknown): Project {
+  return preserveGraphicTweenBoundaries(validateProject(input));
+}
 export function validateProject(input: unknown): Project {
   assert(input && typeof input === 'object', 'expected an object');
   const project = input as Project;
@@ -548,7 +527,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
   const p = input as Project;
   validateLibraryOrganization(p);
   preflightLiveGraphicSource(p);
-  assert(Number.isInteger(p.schemaVersion) && p.schemaVersion >= 59 && p.schemaVersion <= 81, 'unsupported schema version');
+  assert(p.schemaVersion === 82, 'unsupported schema version');
   validateSavedLayerMasks(p);
   assert(!('restrictedArc' in p), 'restricted arc timing belongs to independent group bindings');
   assert(!('liveMotionSpans' in p), 'live motion spans belong to root layers');
@@ -611,7 +590,6 @@ function validateDocument(input: unknown, references?: Set<string>): void {
       finite(symbol.width) && finite(symbol.height) && symbol.width >= 0 && symbol.height >= 0,
       'symbol bounds',
     );
-    assert(!('opacityBindings' in symbol), 'opacity bindings belong to the root document');
     validateOpenMotionTween(symbol);
     const baseMetadata=Object.getOwnPropertyDescriptor(symbol,'baseLayer');
     assert((baseMetadata!==undefined||!('baseLayer'in symbol))&&(!baseMetadata||(baseMetadata.enumerable&&'value'in baseMetadata)),'symbol base layer');
@@ -620,13 +598,12 @@ function validateDocument(input: unknown, references?: Set<string>): void {
       assert(b&&typeof b==='object'&&!Array.isArray(b)&&[Object.prototype,null].includes(Object.getPrototypeOf(b)),'symbol base layer');
       assert(Reflect.ownKeys(b).every(k=>typeof k==='string'&&['name','visible','locked','outline','outlineColor','endOfLayer','folderId'].includes(k)&&Object.getOwnPropertyDescriptor(b,k)?.enumerable&&'value'in Object.getOwnPropertyDescriptor(b,k)!),'symbol base layer');
       assert(['name','visible','locked'].every(k=>Object.prototype.hasOwnProperty.call(b,k))&&typeof b.name==='string'&&!!b.name.trim()&&b.name.length<=80&&typeof b.visible==='boolean'&&typeof b.locked==='boolean','symbol base layer');
-      assert(b.folderId===undefined||(typeof b.folderId==='string'&&p.schemaVersion>=81),'symbol base layer folder requires schema 81');
+      assert(b.folderId===undefined||typeof b.folderId==='string','symbol base layer folder');
     }
     validateMultiFramePivot(symbol.multiFramePivot);
     assert(Array.isArray(symbol.shapes), 'symbol artwork');
     if (symbol.timeline !== undefined) {
       assert(symbol.timeline && typeof symbol.timeline === 'object', 'symbol timeline');
-      assert(!('opacityBindings' in symbol.timeline), 'opacity bindings belong to the root document');
       assert(
         Number.isInteger(symbol.timeline.duration) &&
           symbol.timeline.duration >= 1 &&
@@ -645,10 +622,8 @@ function validateDocument(input: unknown, references?: Set<string>): void {
         'symbol layers',
       );
       assert((symbol.timeline.layers??[]).filter(layer=>layer?.collisionLayer).length<=1,'one collision layer per symbol');
-      assert(symbol.timeline.folders === undefined || p.schemaVersion >= 81, 'symbol layer folders require schema 81');
       for (const layer of symbol.timeline.layers ?? []) {
         assert(layer?.collisionLayer===undefined||layer.collisionLayer===true,'collision layer flag');
-        assert(!layer?.guideLayer || p.schemaVersion >= 81, 'symbol guide layers require schema 81');
         assert(
           layer &&
             typeof layer.id === 'string' &&
@@ -657,7 +632,6 @@ function validateDocument(input: unknown, references?: Set<string>): void {
             typeof layer.name === 'string' &&
             !!layer.name.trim() &&
             layer.name.length <= 80 &&
-            (layer.folderId === undefined || p.schemaVersion >= 81) &&
             Array.isArray(layer.keys) &&
             layer.keys.every((k) => Array.isArray(k.shapes)),
           'symbol layer',
@@ -689,7 +663,6 @@ function validateDocument(input: unknown, references?: Set<string>): void {
     assert(!('liveMotionSpans' in symbol), 'symbol live tweens belong to its timeline layers');
     if (symbol.timeline && ('liveMotionSpans' in symbol.timeline ||
         (symbol.timeline.layers ?? []).some(layer => layer && 'liveMotionSpans' in layer))) {
-      assert(p.schemaVersion >= 81, 'symbol live tweens require schema 81');
       const rendered = symbolLayers(symbol), duration = symbol.timeline.duration;
       const authored = symbolAuthoredLayers(symbol);
       authored.forEach((layer, index) => {
@@ -709,14 +682,13 @@ function validateDocument(input: unknown, references?: Set<string>): void {
     assert(!('audioClips' in symbol), 'symbol sounds belong to its timeline');
     const audioClips = symbol.timeline?.audioClips;
     if (audioClips !== undefined) {
-      assert(p.schemaVersion >= 77 && Array.isArray(audioClips) && audioClips.length <= 10000, 'symbol audio requires schema 77 and a bounded clip list');
+      assert(Array.isArray(audioClips) && audioClips.length <= 10000, 'symbol audio requires a bounded clip list');
       symbolAudioClips += audioClips.length;
       assert(symbolAudioClips <= 10000, 'project symbol audio clip budget');
       assert(audioClips.every(clip => clip && typeof clip.layerId === 'string'), 'symbol audio must belong to a layer');
     }
     const tracks = symbolLayers(symbol);
     if (symbol.timeline && 'layerMasks' in symbol.timeline) {
-      assert(p.schemaVersion >= 60, 'symbol timeline masks require schema 60');
       validateSavedLayerMasks(symbol.timeline, tracks);
     }
     assertSymbolHasArtwork(tracks);
@@ -726,7 +698,6 @@ function validateDocument(input: unknown, references?: Set<string>): void {
       {
         ...p,
         layerMasks: undefined,
-        opacityBindings: undefined,
         frameScripts: undefined,
         frameLabels: readFrameLabels(symbol.timeline),
         frameComments: readFrameComments(symbol.timeline),
@@ -820,7 +791,6 @@ function validateDocument(input: unknown, references?: Set<string>): void {
     );
     assert(l.outline === undefined || typeof l.outline === 'boolean', 'layer outline');
     assert(l.outlineColor === undefined || color(l.outlineColor), 'layer outline color');
-    assert(!('opacityBindings' in l), 'opacity bindings belong to the root document');
     layerIds.add(l.id);
     if ('guideLayer' in l) {
       const role = Object.getOwnPropertyDescriptor(l, 'guideLayer');
@@ -828,62 +798,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
       assert(!p.layerMasks?.some(mask => mask.maskLayerId === l.id || mask.layerIds.includes(l.id)), 'guide layers cannot participate in masks');
     }
     assert(!references || !('liveMotionSpans' in l), 'live motion is root-only');
-    assert(l.motionSpans === undefined || Array.isArray(l.motionSpans), 'motion spans');
-    const spanIds = new Set<string>();
-    let spanEnd = -1;
-    for (const span of l.motionSpans ?? []) {
-      assert(!('guide' in span), 'linked guides belong to sparse live tweens');
-      assert(!('groupPaths' in span), 'independent group paths belong to sparse live spans');
-      assert(
-        span &&
-          typeof span.id === 'string' &&
-          !!span.id &&
-          !spanIds.has(span.id) &&
-          Number.isInteger(span.start) &&
-          Number.isInteger(span.end) &&
-          span.start >= 0 &&
-          span.end > span.start &&
-          span.end < 100000 &&
-          span.start >= spanEnd &&
-          typeof span.baseline === 'string',
-        'basic motion span',
-      );
-      assert(
-        span.autoRefresh === undefined || typeof span.autoRefresh === 'boolean',
-        'motion automatic refresh',
-      );
-      validateMotionEase(span.ease);
-      validatePositionTiming(span);
-      if ('gradientColorTracks' in span) {
-        const data=Object.getOwnPropertyDescriptor(span,'gradientColorTracks');
-        assert(data?.enumerable && 'value' in data && span.options?.paint && !span.rotation?.rigidGroups,'gradient keys require individual paint interpolation');
-        validateGradientColorTracks(data!.value,span.end-span.start);
-      }
-      for (const {field,option} of liveColorChannels) if (field in span) {
-        const d=Object.getOwnPropertyDescriptor(span,field);
-        assert(d?.enumerable && 'value' in d && span.options?.[option] && !span.rotation?.rigidGroups,'remembered color keys require explicit interpolation');
-        validateLiveColorKeys(d!.value,span.end-span.start);
-      }
-      for (const {field} of liveNumericChannels) if (field in span) {
-        if (field==='rotationKeys') assert(!span.path?.tangent && !span.rotation?.rigidGroups,'rotation keys require individually owned angles');
-        if (field==='shearKeys' || field==='scaleXKeys' || field==='scaleYKeys') assert(span.options?.affine && !span.rotation?.rigidGroups,'scale keys require individual affine artwork');
-        if (field==='xKeys' || field==='yKeys') assert(!span.path && !span.rotation?.rigidGroups,'position keys require path-free individual artwork');
-        const d=Object.getOwnPropertyDescriptor(span,field);
-        assert(d?.enumerable && 'value' in d,'original remembered opacity keys');
-        validateLiveNumericKeys(d!.value,span.end-span.start,field);
-      }
-      if(span.opacityEase!==undefined)validateMotionEase(span.opacityEase);
-      if(span.paintEase!==undefined){validateMotionEase(span.paintEase);assert(span.options?.paint===true,'independent paint easing requires paint interpolation');}
-      validateMotionSpanOptions(span.options);
-      if (span.path !== undefined) validateMotionPath(span.path);
-      if (span.correspondence !== undefined)
-        validateMotionContourCorrespondence(span.correspondence);
-      if (span.rotation !== undefined) validateMotionRotation(span.rotation);
-      // Stale spans remain loadable after timeline edits; refresh checks their exact generated keys.
-      spanIds.add(span.id);
-      spanEnd = span.end;
-    }
-    validateLiveMotionLayer(l, p.duration, p.opacityBindings);
+    validateLiveMotionLayer(l, p.duration);
     for (const span of l.liveMotionSpans ?? [])
       if (span.guide) resolveGuideArtwork(p.layers, l.id, span.guide);
     assert(
@@ -905,7 +820,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
       );
       previous = k.frame;
       assert(Array.isArray(k.shapes) && k.shapes.length <= 100000, 'shapes');
-      if (k.endOfLayer !== undefined) assert(p.schemaVersion >= 72 && k.endOfLayer === true &&
+      if (k.endOfLayer !== undefined) assert(k.endOfLayer === true &&
         k.shapes.length === 0 && k.openMotionTween === undefined, 'layer end boundary');
       const ids = new Set<string>();
       const groupParents = new Map<string, string>();
@@ -1306,10 +1221,9 @@ function validateDocument(input: unknown, references?: Set<string>): void {
   assert(bitmapBytes <= MAX_PROJECT_BITMAP_DATA_URL_LENGTH, 'bitmap project budget');
   const audioIds = new Set(p.assets.filter(asset => asset.audio).map(asset => asset.id));
   for (const symbol of p.symbols ?? [])
-    validateButtonSounds(symbol.buttonSounds, symbol.buttonStates, audioIds, p.schemaVersion);
-  validateAudioClips(p.audioClips,p.duration,p.assets,p.schemaVersion,p.layers);
+    validateButtonSounds(symbol.buttonSounds, symbol.buttonStates, audioIds);
+  validateAudioClips(p.audioClips,p.duration,p.assets,p.layers);
   if(p.audioMasterGain!==undefined){
-    assert(p.schemaVersion>=69,'audio master volume requires schema 69');
     assert(typeof p.audioMasterGain==='number'&&Number.isFinite(p.audioMasterGain)&&p.audioMasterGain>=0&&p.audioMasterGain<=1,'audio master volume must be from 0 to 1');
   }
   const bitmapReferences = new Set<string>();
@@ -1369,412 +1283,6 @@ function validateDocument(input: unknown, references?: Set<string>): void {
       guideIds.add(g.id);
     });
   }
-  if(p.opacityBindings!==undefined)prepareRootOpacityBindings(p,p.opacityBindings);
-}
-function clearLegacySpanRefresh(project: Project): void {
-  for (const layer of project.layers ?? [])
-    for (const span of layer.motionSpans ?? []) delete span.autoRefresh;
-  for (const symbol of project.symbols ?? [])
-    for (const layer of symbolLayers(symbol))
-      for (const span of layer.motionSpans ?? []) delete span.autoRefresh;
-}
-/** v0 was an internal flat prototype, never a published .spl format. */
-export function migrateProject(value: unknown): Project {
-  return preserveGraphicTweenBoundaries(migrateProjectSchema(value));
-}
-function migrateProjectSchema(value: unknown): Project {
-  if(value&&typeof value==='object'&&'schemaVersion'in value&&typeof value.schemaVersion==='number'&&value.schemaVersion<=58){
-    if('symbols'in value&&Array.isArray(value.symbols)&&value.symbols.some(s=>s&&typeof s==='object'&&'baseLayer'in s))throw Error('Symbol base layer metadata requires schema 59.');
-    if(value.schemaVersion===58)return validateProject({...value,schemaVersion:59});
-  }
-  if(value&&typeof value==='object'&&'schemaVersion'in value&&typeof value.schemaVersion==='number'&&value.schemaVersion<=57){
-    if('layerMasks'in value)throw Error('Saved layer masks require schema 58.');
-    if(value.schemaVersion===57)return validateProject({...value,schemaVersion:59});
-  }
-
-  if(value && typeof value==='object' && 'schemaVersion' in value && typeof value.schemaVersion==='number' && value.schemaVersion<=56){
-    rejectUnversionedRestrictedArcs(value);
-    if(value.schemaVersion===56)return validateProject({...value,schemaVersion:59});
-  }
-
-  if(value && typeof value==='object' && 'schemaVersion' in value && typeof value.schemaVersion==='number' && value.schemaVersion<=55){
-    const layers=Object.getOwnPropertyDescriptor(value,'layers');
-    if(layers && 'value' in layers && Array.isArray(layers.value))for(const layer of layers.value){
-      const spans=layer&&Object.getOwnPropertyDescriptor(layer,'liveMotionSpans');
-      if(spans && 'value' in spans && Array.isArray(spans.value))for(const span of spans.value)if(span&&typeof span==='object'&&'groupPaths' in span)throw Error('Independent group paths require schema 56.');
-    }
-    if(value.schemaVersion===55)return validateProject({...value,schemaVersion: 59});
-  }
-
-  if(value && typeof value==='object' && 'schemaVersion' in value && typeof value.schemaVersion==='number' && value.schemaVersion<=54){
-    const symbols='symbols' in value && Array.isArray(value.symbols)?value.symbols:[];
-    for(const symbol of symbols){
-      if(symbol && typeof symbol==='object' && symbol.timeline && typeof symbol.timeline==='object' && 'frameScripts' in symbol.timeline)
-        throw new Error('Symbol frame scripts require schema 55.');
-    }
-    if(value.schemaVersion===54)return validateProject({...value,schemaVersion: 59});
-  }
-  if(value && typeof value==='object' && 'schemaVersion' in value && typeof value.schemaVersion==='number' && value.schemaVersion<=53) {
-    const record=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'?v as Record<string,unknown>:{};
-    const list=(v:unknown):unknown[]=>Array.isArray(v)?v:[];
-    const root=record(value), owners=[root,...list(root.layers)];
-    for(const symbol of list(root.symbols)){const definition=record(symbol),timeline=record(definition.timeline); owners.push(definition,timeline,...list(timeline.layers));}
-    if(owners.some(owner=>'liveMotionSpans' in record(owner)))throw new Error('Live motion requires schema 54.');
-    if(value.schemaVersion===53)return validateProject({...value,schemaVersion: 59});
-  }
-
-  if(value&&typeof value==='object'&&'schemaVersion' in value&&typeof value.schemaVersion==='number'&&value.schemaVersion<=52){
-    const record=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'?v as Record<string,unknown>:{};
-    const list=(v:unknown):unknown[]=>Array.isArray(v)?v:[];
-    const root=record(value),tracks=[...list(root.layers)];
-    for(const symbol of list(root.symbols)){const timeline=record(record(symbol).timeline);tracks.push(timeline,...list(timeline.layers));}
-    for(const track of tracks)for(const span of list(record(track).motionSpans))
-      if('paintEase' in record(span))throw new Error('Independent paint easing requires schema 53.');
-    if(value.schemaVersion===52)return validateProject({...value,schemaVersion: 59});
-  }
-
-  if(value&&typeof value==='object'&&'schemaVersion' in value&&typeof value.schemaVersion==='number'&&value.schemaVersion<=51){
-    const record=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'?v as Record<string,unknown>:{};
-    const list=(v:unknown):unknown[]=>Array.isArray(v)?v:[];
-    const root=record(value),tracks=[...list(root.layers)];
-    for(const symbol of list(root.symbols)){const timeline=record(record(symbol).timeline);tracks.push(timeline,...list(timeline.layers));}
-    for(const track of tracks)for(const span of list(record(track).motionSpans))
-      if('opacityEase' in record(span))throw new Error('Independent opacity easing requires schema 52.');
-    if(value.schemaVersion===51)return validateProject({...value,schemaVersion: 59});
-  }
-
-  if(value && typeof value==='object' && 'schemaVersion' in value && typeof value.schemaVersion==='number' && value.schemaVersion<=50){
-    const record=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'?v as Record<string,unknown>:{};
-    const list=(v:unknown):unknown[]=>Array.isArray(v)?v:[];
-    const root=record(value),tracks=[...list(root.layers)];
-    for(const symbol of list(root.symbols)){const timeline=record(record(symbol).timeline);tracks.push(timeline,...list(timeline.layers));}
-    for(const track of tracks)for(const span of list(record(track).motionSpans)){
-      const path=record(record(span).path);
-      if(path.curvedWaypoints===true && path.distance===true && ('headingOffset' in path || 'headingOffsetEnd' in path))
-        throw new Error('Distance-timed curved heading correction requires schema 51.');
-    }
-    if(value.schemaVersion===50)return validateProject({...value,schemaVersion: 59});
-  }
-  if(value && typeof value==='object' && 'schemaVersion' in value && typeof value.schemaVersion==='number' && value.schemaVersion<=49){
-    const record=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'?v as Record<string,unknown>:{};
-    const list=(v:unknown):unknown[]=>Array.isArray(v)?v:[];
-    const root=record(value),tracks=[...list(root.layers)];
-    for(const symbol of list(root.symbols)){const timeline=record(record(symbol).timeline);tracks.push(timeline,...list(timeline.layers));}
-    for(const track of tracks)for(const span of list(record(track).motionSpans)){
-      const path=record(record(span).path);
-      if(path.curvedWaypoints===true && ('headingOffset' in path || 'headingOffsetEnd' in path))
-        throw new Error('Curved waypoint heading correction requires schema 50.');
-    }
-    if(value.schemaVersion===49)return validateProject({...value,schemaVersion: 59});
-  }
-  if(value && typeof value==='object' && 'schemaVersion' in value && typeof value.schemaVersion==='number' && value.schemaVersion<=48){
-    const record=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'?v as Record<string,unknown>:{};
-    const list=(v:unknown):unknown[]=>Array.isArray(v)?v:[];
-    const root=record(value), tracks=[...list(root.layers)];
-    for(const symbol of list(root.symbols)){const timeline=record(record(symbol).timeline);tracks.push(timeline,...list(timeline.layers));}
-    for(const track of tracks)for(const span of list(record(track).motionSpans)){
-      const path=record(record(span).path);
-      if(path.waypoints !== undefined && ('headingOffset' in path || 'headingOffsetEnd' in path))throw new Error('Waypoint heading correction requires schema 49.');
-      if(value.schemaVersion<=47 && path.distance === true && ('headingOffset' in path || 'headingOffsetEnd' in path))throw new Error('Distance-timed heading correction requires schema 48.');
-      if(value.schemaVersion<=45 && 'source' in record(record(span).correspondence))throw new Error('Source contour alignment requires schema 46.');
-      if(value.schemaVersion<=44 && 'headingOffsetEnd' in path)throw new Error('Linear tangent heading correction requires schema 45.');
-      if(value.schemaVersion<=43 && 'headingOffset' in path)throw new Error('Tangent heading correction requires schema 44.');
-    }
-    if(value.schemaVersion===48 || value.schemaVersion===47)return validateProject({...value,schemaVersion: 59});
-    if('opacityBindings' in value)throw new Error('Root opacity bindings require schema 47.');
-    if(value.schemaVersion>=43 && Number.isInteger(value.schemaVersion))return validateProject({...value,schemaVersion: 59});
-  }
-  if(value&&typeof value==='object'&&'schemaVersion' in value&&typeof value.schemaVersion==='number'&&value.schemaVersion<=42){
-    if('audioClips' in value&&Array.isArray(value.audioClips)&&value.audioClips.some(c=>c&&typeof c==='object'&&('fadeInSamples' in c||'fadeOutSamples' in c)))throw new Error('Audio fades require schema 43.');
-    if(value.schemaVersion===42)return validateProject({...value,schemaVersion: 59});
-  }
-  if(value&&typeof value==='object'&&'schemaVersion' in value&&typeof value.schemaVersion==='number'&&value.schemaVersion<=41){
-    if('audioClips' in value||('assets' in value&&Array.isArray(value.assets)&&value.assets.some(a=>a&&typeof a==='object'&&'audio' in a)))throw new Error('Audio references require schema 42.');
-    if(value.schemaVersion===41)return validateProject({...value,schemaVersion: 59});
-  }
-
-  if(value && typeof value==='object' && 'schemaVersion' in value &&
-    typeof value.schemaVersion==='number' && value.schemaVersion<=40 && 'frameScripts' in value)
-    throw new Error('Frame scripts require schema 41.');
-  if(value && typeof value==='object' && 'schemaVersion' in value && value.schemaVersion===40)
-    return validateProject({...value,schemaVersion: 59});
-  if (
-    value &&
-    typeof value === 'object' &&
-    'schemaVersion' in value &&
-    value.schemaVersion === 39
-  ) {
-    const legacy = value as Project;
-    const tracks = [...(legacy.layers ?? []), ...(legacy.symbols ?? []).flatMap(symbolLayers)];
-    for (const track of tracks)
-      for (const span of track.motionSpans ?? [])
-        if (
-          span.correspondence &&
-          Object.keys(span.correspondence).some(
-            (key) => !['start', 'reverse', 'order'].includes(key),
-          )
-        )
-          throw new Error('Invalid schema 39 contour correspondence.');
-    return validateProject({ ...legacy, schemaVersion: 59 });
-  }
-  if (
-    value &&
-    typeof value === 'object' &&
-    'schemaVersion' in value &&
-    typeof value.schemaVersion === 'number' &&
-    value.schemaVersion >= 0 &&
-    value.schemaVersion <= 38
-  ) {
-    // Preserve original numeric values while removing formerly ignored recipe data.
-    const clean = structuredClone(value) as Project;
-    for (const layer of clean.layers ?? [])
-      for (const span of layer.motionSpans ?? []) delete span.correspondence;
-    for (const symbol of clean.symbols ?? [])
-      for (const layer of symbolLayers(symbol))
-        for (const span of layer.motionSpans ?? []) delete span.correspondence;
-    if (value.schemaVersion === 38) return validateProject({ ...clean, schemaVersion: 59 });
-    return migrateLegacyProject(clean);
-  }
-  return migrateLegacyProject(value);
-}
-function migrateLegacyProject(value: unknown): Project {
-  if (
-    value &&
-    typeof value === 'object' &&
-    'schemaVersion' in value &&
-    typeof value.schemaVersion === 'number' &&
-    value.schemaVersion >= 31 &&
-    value.schemaVersion <= 37
-  ) {
-    const legacy = value as Project;
-    for (const layer of legacy.layers ?? [])
-      for (const span of layer.motionSpans ?? [])
-        validateMotionSpanOptions(
-          span.options,
-          value.schemaVersion >= 36,
-          value.schemaVersion === 37,
-          false,
-        );
-    for (const symbol of legacy.symbols ?? [])
-      for (const layer of symbolLayers(symbol))
-        for (const span of layer.motionSpans ?? [])
-          validateMotionSpanOptions(
-            span.options,
-            value.schemaVersion >= 36,
-            value.schemaVersion === 37,
-            false,
-          );
-    if (value.schemaVersion >= 35) return validateProject({ ...legacy, schemaVersion: 59 });
-  }
-
-  if (
-    value &&
-    typeof value === 'object' &&
-    'schemaVersion' in value &&
-    value.schemaVersion === 34
-  ) {
-    const upgraded = clone({ ...value, schemaVersion: 59 }) as Project;
-    clearLegacySpanRefresh(upgraded);
-    return validateProject(upgraded);
-  }
-
-  // Older schemas required preset strings; do not reinterpret formerly invalid recipes.
-  if (
-    value &&
-    typeof value === 'object' &&
-    'schemaVersion' in value &&
-    typeof value.schemaVersion === 'number' &&
-    value.schemaVersion >= 29 &&
-    value.schemaVersion <= 33
-  ) {
-    const legacy = value as Project;
-    const layers = [
-      ...(legacy.layers ?? []),
-      ...(legacy.symbols ?? []).flatMap((symbol) =>
-        value.schemaVersion === 29 ? (symbol.timeline?.layers ?? []) : symbolLayers(symbol),
-      ),
-    ];
-    for (const layer of layers)
-      for (const span of layer.motionSpans ?? [])
-        assert(
-          ['linear', 'in', 'out', 'in-out'].includes(span.ease as string),
-          'legacy motion easing',
-        );
-    if (value.schemaVersion === 33) {
-      const upgraded = clone({ ...legacy, schemaVersion: 59 }) as Project;
-      clearLegacySpanRefresh(upgraded);
-      return validateProject(upgraded);
-    }
-  }
-
-  if (
-    value &&
-    typeof value === 'object' &&
-    'schemaVersion' in value &&
-    value.schemaVersion === 32
-  ) {
-    const upgraded = clone({ ...value, schemaVersion: 59 }) as Project;
-    clearLegacySpanRefresh(upgraded);
-    for (const layer of upgraded.layers ?? [])
-      for (const span of layer.motionSpans ?? []) delete span.rotation;
-    for (const symbol of upgraded.symbols ?? [])
-      for (const layer of symbolLayers(symbol))
-        for (const span of layer.motionSpans ?? []) delete span.rotation;
-    return validateProject(upgraded);
-  }
-
-  if (
-    value &&
-    typeof value === 'object' &&
-    'schemaVersion' in value &&
-    value.schemaVersion === 31
-  ) {
-    const upgraded = clone({ ...value, schemaVersion: 59 }) as Project;
-    clearLegacySpanRefresh(upgraded);
-    for (const layer of upgraded.layers ?? [])
-      for (const span of layer.motionSpans ?? []) {
-        delete span.path;
-        delete span.rotation;
-      }
-    for (const symbol of upgraded.symbols ?? [])
-      for (const layer of symbolLayers(symbol))
-        for (const span of layer.motionSpans ?? []) {
-          delete span.path;
-          delete span.rotation;
-        }
-    return validateProject(upgraded);
-  }
-
-  if (
-    value &&
-    typeof value === 'object' &&
-    'schemaVersion' in value &&
-    value.schemaVersion === 30
-  ) {
-    const upgraded = clone({ ...value, schemaVersion: 59 }) as Project;
-    clearLegacySpanRefresh(upgraded);
-    for (const layer of upgraded.layers ?? [])
-      for (const span of layer.motionSpans ?? []) {
-        delete span.options;
-        delete span.path;
-        delete span.rotation;
-      }
-    for (const symbol of upgraded.symbols ?? [])
-      for (const layer of symbolLayers(symbol))
-        for (const span of layer.motionSpans ?? []) {
-          delete span.options;
-          delete span.path;
-          delete span.rotation;
-        }
-    return validateProject(upgraded);
-  }
-
-  if (
-    value &&
-    typeof value === 'object' &&
-    'schemaVersion' in value &&
-    value.schemaVersion === 29
-  ) {
-    const upgraded = clone({ ...value, schemaVersion: 59 }) as Project;
-    clearLegacySpanRefresh(upgraded);
-    for (const layer of upgraded.layers ?? [])
-      for (const span of layer.motionSpans ?? []) {
-        delete span.options;
-        delete span.path;
-        delete span.rotation;
-      }
-    for (const symbol of upgraded.symbols ?? []) {
-      if (symbol.timeline) delete symbol.timeline.motionSpans;
-      for (const layer of symbol.timeline?.layers ?? [])
-        for (const span of layer.motionSpans ?? []) {
-          delete span.options;
-          delete span.path;
-          delete span.rotation;
-        }
-    }
-    return validateProject(upgraded);
-  }
-
-  if (
-    value &&
-    typeof value === 'object' &&
-    'schemaVersion' in value &&
-    value.schemaVersion === 28
-  ) {
-    const upgraded = clone({ ...value, schemaVersion: 59 }) as Project;
-    clearLegacySpanRefresh(upgraded);
-    for (const layer of upgraded.layers ?? []) delete layer.motionSpans;
-    for (const symbol of upgraded.symbols ?? []) {
-      if (symbol.timeline) delete symbol.timeline.motionSpans;
-      for (const layer of symbol.timeline?.layers ?? []) delete layer.motionSpans;
-    }
-    return validateProject(upgraded);
-  }
-  if (
-    value &&
-    typeof value === 'object' &&
-    'schemaVersion' in value &&
-    (value.schemaVersion === 0 ||
-      value.schemaVersion === 1 ||
-      value.schemaVersion === 2 ||
-      value.schemaVersion === 3 ||
-      value.schemaVersion === 4 ||
-      value.schemaVersion === 5 ||
-      value.schemaVersion === 6 ||
-      value.schemaVersion === 7 ||
-      value.schemaVersion === 8 ||
-      value.schemaVersion === 9 ||
-      value.schemaVersion === 10 ||
-      value.schemaVersion === 11 ||
-      value.schemaVersion === 12 ||
-      value.schemaVersion === 13 ||
-      value.schemaVersion === 14 ||
-      value.schemaVersion === 15 ||
-      value.schemaVersion === 16 ||
-      value.schemaVersion === 17 ||
-      value.schemaVersion === 18 ||
-      value.schemaVersion === 19 ||
-      value.schemaVersion === 20 ||
-      value.schemaVersion === 21 ||
-      value.schemaVersion === 22 ||
-      value.schemaVersion === 23 ||
-      value.schemaVersion === 24 ||
-      value.schemaVersion === 25 ||
-      value.schemaVersion === 26 ||
-      value.schemaVersion === 27)
-  ) {
-    const upgraded = clone({
-      ...value,
-      schemaVersion: 59,
-      assets: 'assets' in value ? value.assets : [],
-    }) as Project;
-    for (const layer of upgraded.layers ?? []) delete layer.motionSpans;
-    for (const symbol of upgraded.symbols ?? []) {
-      if (symbol.timeline) delete symbol.timeline.motionSpans;
-      for (const layer of symbol.timeline?.layers ?? []) delete layer.motionSpans;
-    }
-    delete upgraded.multiFramePivot;
-    if (Array.isArray(upgraded.symbols))
-      for (const symbol of upgraded.symbols)
-        if (symbol && typeof symbol === 'object') delete symbol.multiFramePivot;
-    // Legacy contours were straight; never activate formerly ignored handles.
-    if (value.schemaVersion < 19 && Array.isArray(upgraded.layers))
-      for (const layer of upgraded.layers)
-        if (Array.isArray(layer?.keys))
-          for (const key of layer.keys)
-            if (Array.isArray(key?.shapes))
-              for (const shape of key.shapes)
-                if (Array.isArray(shape?.contours))
-                  for (const ring of shape.contours)
-                    if (Array.isArray(ring))
-                      for (const node of ring)
-                        if (node && typeof node === 'object') {
-                          delete node.in;
-                          delete node.out;
-                        }
-    return validateProject(upgraded);
-  }
-  return validateProject(value);
 }
 export class History {
   private revision = 0;
@@ -1902,7 +1410,7 @@ export function setFrameScript(project:Project,frame:number,source:string|null,l
   if(next.length)project.frameScripts=next;else delete project.frameScripts;
 }
 
-function validateAudioClips(clips:unknown,duration:number,assets:Asset[],schemaVersion:number,layers:Layer[]):asserts clips is AudioClip[]|undefined {
+function validateAudioClips(clips:unknown,duration:number,assets:Asset[],layers:Layer[]):asserts clips is AudioClip[]|undefined {
   if(clips===undefined)return;
   assert(Array.isArray(clips)&&clips.length<=10000,'audio clip count');
   const ids=new Set<string>(),audio=new Map(assets.filter(a=>a.audio).map(a=>[a.id,a.audio!]));
@@ -1910,29 +1418,26 @@ function validateAudioClips(clips:unknown,duration:number,assets:Asset[],schemaV
     assert(clip&&typeof clip==='object'&&!Array.isArray(clip)&&typeof clip.id==='string'&&clip.id.length>0&&clip.id.length<=200&&!ids.has(clip.id),'audio clip identity');
     const asset=audio.get(clip.assetId);assert(asset,'audio clip asset reference');ids.add(clip.id);
     if(clip.layerId!==undefined){
-      assert(schemaVersion>=63,'audio layer ownership requires schema 63');
       assert(typeof clip.layerId==='string'&&layers.some(layer=>layer.id===clip.layerId),'audio clip layer reference');
     }
     assert(Number.isSafeInteger(clip.startFrame)&&clip.startFrame>=0&&clip.startFrame<duration&&Number.isSafeInteger(clip.offsetSamples)&&clip.offsetSamples>=0&&clip.offsetSamples<=asset.frames,'audio clip timing');
     assert(typeof clip.gain==='number'&&Number.isFinite(clip.gain)&&Math.abs(clip.gain)<=16,'audio clip gain');
-    if(clip.muted!==undefined){assert(schemaVersion>=64,'audio mute requires schema 64');assert(typeof clip.muted==='boolean','audio clip mute');}
-    if(clip.solo!==undefined){assert(schemaVersion>=68,'audio solo requires schema 68');assert(typeof clip.solo==='boolean','audio clip solo');}
-    if(clip.repeatCount!==undefined){assert(schemaVersion>=65,'audio repeats require schema 65');assert(Number.isSafeInteger(clip.repeatCount)&&clip.repeatCount>=1&&clip.repeatCount<=10000,'audio clip repeat count');}
-    if(clip.balance!==undefined){assert(schemaVersion>=66,'audio balance requires schema 66');assert(typeof clip.balance==='number'&&Number.isFinite(clip.balance)&&Math.abs(clip.balance)<=1,'audio clip balance');}
-    if(clip.loopToEnd!==undefined){assert(schemaVersion>=70,'audio looping requires schema 70');assert(typeof clip.loopToEnd==='boolean','audio clip loop flag');}
-    if(clip.playbackFrames!==undefined){assert(schemaVersion>=73,'audio playback limits require schema 73');assert(Number.isSafeInteger(clip.playbackFrames)&&clip.playbackFrames>=1&&clip.playbackFrames<=100000,'audio clip playback length');}
+    if(clip.muted!==undefined){assert(typeof clip.muted==='boolean','audio clip mute');}
+    if(clip.solo!==undefined){assert(typeof clip.solo==='boolean','audio clip solo');}
+    if(clip.repeatCount!==undefined){assert(Number.isSafeInteger(clip.repeatCount)&&clip.repeatCount>=1&&clip.repeatCount<=10000,'audio clip repeat count');}
+    if(clip.balance!==undefined){assert(typeof clip.balance==='number'&&Number.isFinite(clip.balance)&&Math.abs(clip.balance)<=1,'audio clip balance');}
+    if(clip.loopToEnd!==undefined){assert(typeof clip.loopToEnd==='boolean','audio clip loop flag');}
+    if(clip.playbackFrames!==undefined){assert(Number.isSafeInteger(clip.playbackFrames)&&clip.playbackFrames>=1&&clip.playbackFrames<=100000,'audio clip playback length');}
     if (hasAudioPlaybackWindow(clip)) {
-      assert(schemaVersion >= 78 && (clip.startMode === undefined || clip.startMode === 'stream'), 'audio playback windows require schema 78 and timeline synchronization');
+      assert(clip.startMode === undefined || clip.startMode === 'stream', 'audio playback windows require timeline synchronization');
       for (const frames of [clip.playbackOffsetFrames, clip.playbackWindowFrames])
         assert(frames === undefined || (Number.isSafeInteger(frames) && frames >= 1 && frames <= 100000), 'audio playback window frame count');
     }
-    if(clip.startMode!==undefined){assert(schemaVersion>=74,'audio start modes require schema 74');assert(clip.startMode==='if-idle'||(clip.startMode==='event'&&schemaVersion>=75)||(clip.startMode==='stream'&&schemaVersion>=79),'audio clip start mode');}
-    if(clip.endSamples!==undefined)assert(schemaVersion>=62,'audio out points require schema 62');
+    if(clip.startMode!==undefined){assert(clip.startMode==='if-idle'||clip.startMode==='event'||clip.startMode==='stream','audio clip start mode');}
     const end=clip.endSamples===undefined?asset.frames:clip.endSamples;
     assert(Number.isSafeInteger(end)&&end>=clip.offsetSamples&&end<=asset.frames,'audio clip source out point');
     if(clip.loopToEnd)assert(end>clip.offsetSamples,'audio looping requires a nonempty source span');
     if(clip.balanceEnvelope!==undefined){
-      assert(schemaVersion>=71,'audio balance envelopes require schema 71');
       assert(Array.isArray(clip.balanceEnvelope)&&clip.balanceEnvelope.length>=1&&clip.balanceEnvelope.length<=8,'audio balance envelope point count');
       let previous=-1;
       for(const point of clip.balanceEnvelope){
@@ -1943,8 +1448,6 @@ function validateAudioClips(clips:unknown,duration:number,assets:Asset[],schemaV
     for(const field of ['volumeEnvelope', ...audioChannelEnvelopeFields] as const){
       const points=clip[field];
       if(points===undefined)continue;
-      const minSchema=field==='volumeEnvelope'?67:80;
-      assert(schemaVersion>=minSchema,`audio volume envelopes require schema ${minSchema}`);
       assert(Array.isArray(points)&&points.length>=1&&points.length<=8,'audio volume envelope point count');
       let previous=-1;
       for(const point of points){
@@ -1979,20 +1482,16 @@ export function assertSingleKeyframeSound(previous: readonly AudioClip[], next: 
 export function setAudioClips(project:Project,clips:readonly AudioClip[]):void {
   validateProject(project);
   assertSingleKeyframeSound(project.audioClips ?? [], clips);
-  const required=clips.some(hasAudioChannelEnvelopes)?80:clips.some(clip=>clip.startMode==='stream')?79:clips.some(hasAudioPlaybackWindow)?78:clips.some(clip=>clip.startMode==='event')?75:clips.some(clip=>clip.startMode!==undefined)?74:clips.some(clip=>clip.playbackFrames!==undefined)?73:clips.some(clip=>clip.balanceEnvelope!==undefined)?71:clips.some(clip=>clip.loopToEnd!==undefined)?70:clips.some(clip=>clip.solo!==undefined)?68:clips.some(clip=>clip.volumeEnvelope!==undefined)?67:clips.some(clip=>clip.balance!==undefined)?66:clips.some(clip=>clip.repeatCount!==undefined)?65:clips.some(clip=>clip.muted!==undefined)?64:clips.some(clip=>clip.layerId!==undefined)?63:clips.some(clip=>clip.endSamples!==undefined)?62:project.schemaVersion;
-  const schemaVersion=required>project.schemaVersion?required:project.schemaVersion;
-  const next=validateProject({...project,schemaVersion,audioClips:clips});
+  const next=validateProject({...project,audioClips:clips});
   if(next.audioClips!.length)project.audioClips=next.audioClips;else delete project.audioClips;
-  project.schemaVersion=next.schemaVersion;
 }
 /** Commit detached clip edits and scene attenuation together, only after full validation. */
 export function setAudioMix(project:Project,clips:readonly AudioClip[],masterGain:number):void {
   const candidate=validateProject(project);
   assert(typeof masterGain==='number'&&Number.isFinite(masterGain)&&masterGain>=0&&masterGain<=1,'audio master volume must be from 0 to 1');
   if(masterGain===1)delete candidate.audioMasterGain;
-  else{candidate.audioMasterGain=masterGain;if(candidate.schemaVersion<69)candidate.schemaVersion=69;}
+  else candidate.audioMasterGain=masterGain;
   setAudioClips(candidate,clips);
   if(candidate.audioClips)project.audioClips=candidate.audioClips;else delete project.audioClips;
   if(candidate.audioMasterGain===undefined)delete project.audioMasterGain;else project.audioMasterGain=candidate.audioMasterGain;
-  project.schemaVersion=candidate.schemaVersion;
 }

@@ -34,7 +34,7 @@
   import NumberSlider from './NumberSlider.svelte';
   import GradientRamp from './GradientRamp.svelte';
   import LibraryHeader from './LibraryHeader.svelte';
-  import {prepareAudioCutKeys,prepareTimelineMoveKey,prepareTimelineFrameInsertion,prepareTimelineRowInsertions,type AudioCutAnchor,type TimelineCellCommand} from './timeline-keyframe';
+  import {prepareAudioCutKeys,prepareTimelineFrameInsertion,prepareTimelineRowInsertions,type AudioCutAnchor,type TimelineCellCommand} from './timeline-keyframe';
   import {openMotionAt,timelineHeldKey,timelineTweenCell,tweenCellKind} from './timeline-tween-cell';
   import {prepareTimelineFrameMove} from './timeline-frame-move';
   import {captureAnimatedFrameClipboard,prepareAnimatedFramePaste,type AnimatedFrameClipboard} from '../../../packages/animation/src/animated-frame-clipboard';
@@ -139,7 +139,7 @@
     panelLayout = { ...panelLayout, sizes: { ...panelLayout.sizes, [key]: Math.round(value) } };
   }
   function canResizeWorkspace(key: WorkspaceSizeKey) {
-    return (!workspacePreview || workspacePreview.key === key) && !busy && !gesture && !timelineDrag && !penDraft && !pendingDrawingJobs && !sampledStageDrag && !hierarchyDrag;
+    return (!workspacePreview || workspacePreview.key === key) && !busy && !gesture && !timelineDrag && !penDraft && !pendingDrawingJobs && !hierarchyDrag;
   }
   $effect(()=>{const value=JSON.stringify(panelLayout);try{localStorage.setItem(PANEL_LAYOUT_KEY,value);}catch{/* Workspace preferences are optional when storage is unavailable. */}});
   import FFmpegExport from './FFmpegExport.svelte';
@@ -174,9 +174,8 @@
   import {createLiveMotionSpanSampler,prepareCreateLiveMotionSpans,prepareRemoveLiveMotionSpans,prepareUpdateLiveMotionSpans,type RemoveLiveMotionRequest,type UpdateLiveMotionRequest} from '../../../packages/animation/src/live-motion';
   import {validateLiveMotionData,validateLiveGraphicData} from '../../../packages/document/src/live-motion';
   import {createLatestFrameTask} from './latest-frame-task';
-  import type {EditorAudioPreviewConfig,EditorPenSource,EditorRecovery,EditorHierarchyDrag,EditorScriptProgramSnapshot,EditorRememberedPreview,EditorContextMenu,EditorTimelineDrag,SymbolEditingSession,EditorGesture,PNGSavePicker} from './editor-state-types';
+  import type {EditorAudioPreviewConfig,EditorPenSource,EditorRecovery,EditorHierarchyDrag,EditorScriptProgramSnapshot,EditorContextMenu,EditorTimelineDrag,SymbolEditingSession,EditorGesture,PNGSavePicker} from './editor-state-types';
   import { cacheDocumentRecovery, encodeDocumentRecovery, isDiscardedAutosave, packDocumentRecovery, readCachedDocumentRecovery, rememberDiscardedAutosave } from './document-recovery';
-  import type {SampledStageDrag,SampledStageProposal,SampledNodeSelection,SampledCompoundSelection,SampledCompoundAnchorSelection,SampledPivotSelection,SampledGroupWaypointRoute,SampledRootWaypointRoute,SampledRootTrajectorySelection,SampledGroupTrajectorySelection,SampledGroupWaypointSelection,SampledRootWaypointSelection,SampledTangentSelection} from './sampled-stage-drag';
   import HierarchyPlacement, {type HierarchyTarget} from './HierarchyPlacement.svelte';
   import {hasAudioPlaybackWindow,setAudioClips,setAudioMix,type Asset,type AudioClip,type ButtonSoundState,setFrameScript} from '../../../packages/document/src';
   import { movieButtonSoundDefinitions, prepareButtonSoundPreview } from './button-sound-preview';
@@ -235,7 +234,7 @@
       ? owner.movieSession === previewSession && !!previewRenderer
       : owner.movieSession === undefined;
     return timelineAudio===owner&&project===owner.source&&scopedSymbol===owner.scope&&timelineAudioFolder===owner.folder&&historyTick===owner.revision&&
-      ownedView&&!busy&&!gesture&&!timelineDrag&&!timelineScrub.active&&!timelineEdit.active&&!penDraft&&!modal&&!sampledStageMode&&
+      ownedView&&!busy&&!gesture&&!timelineDrag&&!timelineScrub.active&&!timelineEdit.active&&!penDraft&&!modal&&
       (owner.playback?playing||owner.finishingTail:frame===owner.cursor);
   }
   function reportTimelineAudioFailure(cause: unknown, movieSession?: number) {
@@ -279,11 +278,11 @@
       return;
     }
     const folder=timelineAudioFolder;
-    if(!folder||!(sceneTimelineHasAudio||sceneHasMovieAudio)||sampledStageMode||preview){playing=true;return;}
+    if(!folder||!(sceneTimelineHasAudio||sceneHasMovieAudio)||preview){playing=true;return;}
     startTimelineAudio(folder);
   }
   function canStartTimelineAudio(){
-    return !!(timelineAudioFolder&&(sceneTimelineHasAudio||sceneHasMovieAudio)&&!sampledStageMode&&!preview&&
+    return !!(timelineAudioFolder&&(sceneTimelineHasAudio||sceneHasMovieAudio)&&!preview&&
       !playing&&!timelineAudio&&!busy&&!gesture&&!timelineDrag&&!timelineScrub.active&&!timelineEdit.active&&
       !penDraft&&!modal&&!pendingDrawingJobs&&!futureTimelineBlock);
   }
@@ -409,7 +408,6 @@
     addScopedAssets(candidate, assets);
     if (placement) {
       candidate.layers = placement.layers;
-      if (candidate.schemaVersion < 77) candidate.schemaVersion = 77;
       setAudioClips(candidate, placement.audioClips ?? []);
     }
     const draft = { ...drafts[0], state: { ...drafts[0].state, project: candidate, dirty: true } };
@@ -981,23 +979,6 @@
     }catch(cause){error=String(cause);}
   }
   import ScriptPreview from "./ScriptPreview.svelte";
-  import { preparePickedMotionCandidate } from './picked-motion-candidate';
-  import SampledSelectionEditor from './SampledSelectionEditor.svelte';
-  import {createSampledSelectionTrajectoryContext,admitSampledSelectionTrajectoryPublication,type SampledSelectionTrajectoryEdit} from './sampled-selection-trajectory-editor';
-  import {paintSampledPointHint,paintSampledSelectionOutlines,paintAuthoredSelectionOutlines,paintSampledSelectionRotationHandle,paintSampledSelectionScaleHandles,paintSampledSelectionSkewHandles} from './sampled-overlay-paint';
-  import type {SelectionRotationLayout} from './sampled-selection-rotation-drag';
-  import type {SelectionScaleLayout} from './sampled-selection-scale-drag';
-  import type {SelectionSkewLayout} from './sampled-selection-skew-drag';
-  import {admitSampledSelectionPublication,createSampledSelectionContext,type SampledSelectionEdit,type SampledSelectionPreview} from './sampled-selection-editor';
-  import { captureRememberedAuthoringFrame, type SampledMotionOwner } from '../../../packages/animation/src/motion-owner';
-  import {captureRememberedGroupPivotAuthoringFrame} from '../../../packages/animation/src/group-pivot-motion-owner';
-  import {captureRememberedPivotAuthoringFrame} from '../../../packages/animation/src/pivot-motion-owner';
-  import {captureRememberedTrajectoryAuthoringFrame} from '../../../packages/animation/src/trajectory-motion-owner';
-  import {rememberedAuthoringPivot} from '../../../packages/animation/src/motion-junction';
-  import {captureRememberedNodeAuthoringFrame} from '../../../packages/animation/src/node-motion-owner';
-  import {captureRememberedRootPresentation} from '../../../packages/animation/src/root-motion-presentation';
-  import {captureRememberedGroupAuthoringFrame,type SampledGroupMotionOwner} from '../../../packages/animation/src/group-motion-owner';
-  import RememberedMotionPreview from "./RememberedMotionPreview.svelte";
   import LiveMotionPreview from "./LiveMotionPreview.svelte";
   import LiveMotionSplit from "./LiveMotionSplit.svelte";
   import LiveGroupMotionSplit from './LiveGroupMotionSplit.svelte';
@@ -1010,15 +991,10 @@
   import {captureLiveGroupMotionAuthoringFrame,prepareSplitLiveGroupMotionSpans,prepareRestrictedArcLiveGroupMotionSpans,prepareRecursiveRestrictedArcLiveGroupMotionSpans} from '../../../packages/animation/src/live-group-motion-owner';
   import {createLiveStagePainter,type LiveStageTranslation} from "./live-stage-paint";
   import {captureLiveMotionAuthoringFrame,prepareSplitLiveMotionSpans} from "../../../packages/animation/src/live-motion-owner";
-  import {prepareRememberedGIFProject} from './remembered-gif';
-  import {prepareRememberedVideoProject} from './remembered-video';
-  import {prepareRememberedPNGProject} from './remembered-png';
-  import {exportRememberedWebFolder} from '../../../packages/export-web/src/remembered';
   import type { HTMLSoundtrack } from '../../../packages/export-web/src/html-soundtrack';
   import type { HTMLAudioChannels } from './export-html-audio';
   import { defaultOpusBitrate, opusBitratePresets } from '../../../packages/export-video/src/opus-presets';
   import { defaultMp4AudioBitrate, mp4AudioBitrates } from '../../../packages/export-video/src/aac-presets';
-  import { bakeRememberedTimeline,prepareRememberedTimelineCapture } from "../../../packages/animation/src/motion-capture";
   import ScriptProgramCheck from "./ScriptProgramCheck.svelte";
   import {emptyWorkspace, frameScriptPath, frameScriptStarter, sceneFrameScriptPath, type ScriptWorkspace, type FileOperation, type FrameScriptFile} from './script-workspace';
   import { captureSymbolFrameSources } from '../../../packages/document/src/symbol-frame-sources';
@@ -1030,7 +1006,6 @@
   import ScriptFloatingSurface from './ScriptFloatingSurface.svelte';
 
   let scriptDraft=$state("const count = state.count;\nstate.count = typeof count === \"number\" ? count + 1 : 1;\ntimeline.stop();");
-  import { parseMotionSpanLengths, motionSpanFrameCount } from '../../../packages/animation/src/motion-spans';
   import MotionNodeHints from './MotionNodeHints.svelte';
   import { parseMotionNodeHints } from '../../../packages/animation/src/motion-resample';
   import { parseMotionGradientPairs } from "../../../packages/animation/src/motion-frames";
@@ -1041,16 +1016,7 @@
   import MotionPathPreview from './MotionPathPreview.svelte';
   import type { MotionPath } from '../../../packages/animation/src/motion-path';
   import MotionEasing from './MotionEasing.svelte';
-  import { subdividePreservedMotionSpan } from '../../../packages/animation/src/motion-subdivide';
-  import { sampledSkewHandles, sampledGroupSkewHandles, sampledSkewAngle } from './sampled-skew-handles';
-  import { sampledScaleHandles, sampledGroupScaleHandles, sampledScaleFactors } from './sampled-scale-handles';
-  import { sampledRotationHandle, sampledGroupRotationHandle, rotationLocal, type RotationView } from './sampled-rotation-handle';
-  import { translateRememberedEndpoint, rotateRememberedEndpoint, scaleRememberedEndpoint, skewRememberedEndpoint } from '../../../packages/animation/src/motion-junction';
   import {selectionTrajectoryStamp} from '../../../packages/animation/src/selection-trajectory';
-  import {captureOpacityEase,capturePaintEase} from '../../../packages/document/src/motion-ease';
-  import {watchRememberedCreationInputs,assertRememberedCreation,type RememberedCreationRecipe} from './remembered-creation';
-  import RememberedPositionTiming from './RememberedPositionTiming.svelte';
-  import { setRememberedIntervalTiming, setRememberedRotationOrShearKey, setRememberedScaleKey, setRememberedColorKey, setRememberedPositionKey, setRememberedOpacityKey, setRememberedMotionOpacityEase,setRememberedMotionPaintEase,rememberedPaintSummary, rememberedOpacitySummary, promoteSampledMotionFrame, setRememberedMotionSpin, reverseBasicMotionSpan, splitBasicMotionSpan, moveBasicMotionSpan, setBasicMotionSpanAutoRefresh, createBasicMotionSpan, refreshBasicMotionSpan, detachBasicMotionSpan, retimeBasicMotionSpan, refreshChangedBasicMotionSpans } from '../../../packages/animation/src/motion-spans';
   import { generateMotionFrames, type MotionEase } from '../../../packages/animation/src/motion-frames';
   import { symbolStrokeCandidates } from '../../../packages/geometry/src/connected-strokes';
   import { prepareTwoBoneKey, prepareTwoBoneSpan, type BoneEdit, type BoneSpanEdit } from '../../../packages/geometry/src/two-bone-ik';
@@ -1141,16 +1107,16 @@
     edit('Move library item', () => { moveLibraryItem(project, kind, itemId, folderId || undefined); validateProject(project); }, true);
   }
   function librarySymbolType(symbol:SymbolDefinition) { return symbol.buttonStates?'button':symbol.defaultPlayback==='movie'?'movie':'graphic'; }
-  function libraryActionBlocked(includePendingDrawing = true){return !!((includePendingDrawing ? busy : foregroundBusy)||gesture||penDraft||liveInputBlocked()||sampledStageMode);}
+  function libraryActionBlocked(includePendingDrawing = true){return !!((includePendingDrawing ? busy : foregroundBusy)||gesture||penDraft||liveInputBlocked());}
   function libraryImportBlocked(includePendingDrawing = true, allowScopedSymbol = false, liveArtworkBlocked = liveInputBlocked()) {
     return !!((includePendingDrawing ? busy || pendingDrawingJobs : foregroundBusy) || gesture || penDraft ||
       modal || symbolEditing || (!allowScopedSymbol && scopedSymbol) || libraryProperties || libraryMoving ||
-      liveArtworkBlocked || sampledStageMode);
+      liveArtworkBlocked);
   }
   /** Library management works the same on the main timeline and inside a symbol. */
   function libraryManagementBlocked(fromProperties = false) {
     return !!(busy || pendingDrawingJobs || gesture || penDraft || modal || symbolEditing ||
-      (!fromProperties && libraryProperties) || libraryMoving || liveInputBlocked() || sampledStageMode);
+      (!fromProperties && libraryProperties) || libraryMoving || liveInputBlocked());
   }
   function timelineSoundPlacementBlocked() {
     return scopedSymbol ? scopedLibraryPlacementBlocked() : libraryImportBlocked(true, false, false);
@@ -1284,13 +1250,13 @@
         error = 'Change the registration of an open symbol from the timeline that places it.';
         return;
       }
-      edit('Change symbol registration', () => { project = recordLibraryOp(project, { kind: 'registration', symbolId, index }); }, true, true);
+      edit('Change symbol registration', () => { project = recordLibraryOp(project, { kind: 'registration', symbolId, index }); }, true);
       return;
     }
     edit('Change symbol registration', () => {
       setSymbolRegistration(project, project.symbols!.find(symbol => symbol.id === symbolId)!, index);
       validateProject(project);
-    }, true, true);
+    }, true);
   }
   /** Symbols open in the editor right now, innermost first. */
   function openSymbolIds() {
@@ -1633,7 +1599,7 @@
   function changeLibraryLink(kind:LibraryItemKind,itemId:string,name:string){edit('Set library link name',()=>setLibraryLink(project,kind,itemId,name.trim()),true);}
   function newLibrarySymbol(kind:'graphic'|'movie'|'button'='graphic') {
     const name = symbolName.trim(), symbolId = id();
-    if (busy || gesture || penDraft || modal || symbolEditing || liveInputBlocked() || sampledStageMode) return;
+    if (busy || gesture || penDraft || modal || symbolEditing || liveInputBlocked()) return;
     if (!name || name.length > 200) { error = 'Enter a symbol name from 1 to 200 characters.'; return; }
     if (scopedSymbol) {
       // As in Flash, a new symbol opens for editing; the open symbol is saved first.
@@ -1652,15 +1618,14 @@
   function canEditSymbolInstance(instance: Vector) {
     return inspectorObject === instance && inspectorCount === 1 && instance.kind === 'symbol' &&
       inspectorMembers.includes(instance) && inspectorLayer.visible && !inspectorLocked &&
-      !penDraft && !busy && !pendingDrawingJobs && !playing && (!liveInputBlocked() || !!pickedTweenRoots && rangeStart === rangeEnd) &&
-      !sampledStageMode && !liveCurveConfig;
+      !penDraft && !busy && !pendingDrawingJobs && !playing && (!liveInputBlocked() || !!pickedTweenRoots && rangeStart === rangeEnd) && !liveCurveConfig;
   }
   function editSymbolInstance(instance: Vector, label: string,
-    update: (target: Vector, layer: Project['layers'][number], document: Project) => void, refreshRemembered = false) {
+    update: (target: Vector, layer: Project['layers'][number], document: Project) => void) {
     if (gesture || !canEditSymbolInstance(instance)) return;
     const layer = inspectorLayer, at = frame;
     if (keyAt(layer, at).frame === at) {
-      editInspected(label, () => update(instance, layer, project), true, refreshRemembered);
+      editInspected(label, () => update(instance, layer, project), true);
       return;
     }
     try {
@@ -1676,7 +1641,7 @@
       validateProject(candidate);
       sampleMovedTweenEndpoints(candidate, layer.id, at);
       project = candidate;
-      changed(before, label, undefined, refreshRemembered);
+      changed(before, label);
       if (crossLayerMode) {
         setCrossLayerSelection([multiFrameId(layer.id, at, target.id)]);
         multiSelectionScope = currentMultiSelectionScope();
@@ -1880,7 +1845,7 @@
       const separate=separatePaintFootprints.has(paintRegion);
       const stamp=selectionTrajectoryStamp(source),before=structuredClone($state.snapshot(source)) as Project,ids=[...selected],region=clone(paintCutMask()),eligible=shapes.filter(regionMember).map(s=>s.id);
       if(paintRegion.length&&(!region.length||paintRegionContext!==context))throw Error('Select the paint region again.');
-      const current=()=>{if(scopedSymbol!==scope||project!==source||history!==sourceHistory||historyTick!==revision||frame!==at||layerId!==track||lassoContext()!==context||selectionTrajectoryStamp(selected)!==selection||selectionTrajectoryStamp(paintRegion)!==regionStamp||selectionTrajectoryStamp(source)!==stamp||selectionTrajectoryStamp(before)!==stamp||modal!=='convertSymbol'||liveInputBlocked()||sampledStageMode||liveCurveConfig||multiFrame||
+      const current=()=>{if(scopedSymbol!==scope||project!==source||history!==sourceHistory||historyTick!==revision||frame!==at||layerId!==track||lassoContext()!==context||selectionTrajectoryStamp(selected)!==selection||selectionTrajectoryStamp(paintRegion)!==regionStamp||selectionTrajectoryStamp(source)!==stamp||selectionTrajectoryStamp(before)!==stamp||modal!=='convertSymbol'||liveInputBlocked()||liveCurveConfig||multiFrame||
         (root && selectionTrajectoryStamp(root.source.project) !== root.session.sourceStamp) || stack.slice(1).some(draft => selectionTrajectoryStamp(draft.state.project) !== draft.stamp))throw Error('The original selection changed. Reopen symbol conversion.');};
       let publishing=false,poisoned=false;
       symbolConversion={kind,name:symbolName,cancel(){modal=null;void restoreFileCommandFocus(origin);},async apply(name,mode,createLayer,registration,scriptClass,instanceName,validateInput){
@@ -1924,7 +1889,6 @@
           if(mode==='button')Object.assign(candidate.symbols!.find(s=>s.id===instance.symbolId)!,flashButtonStates());
           if (scopedDraft) ownScopedSymbolCreation(scopedDraft.scope.initial, before, candidate, instance.symbolId!);
           else setLibraryLink(candidate,'symbol',instance.symbolId!,suggestLibraryLink(candidate,name));
-          refreshEndpointEdits(before,candidate);
           if (scopedDraft && root) {
             const drafts = [{ ...scopedDraft, state: { ...scopedDraft.state, project: candidate, dirty: true } }, ...stack.slice(1)];
             composeScopedSymbolProject(root.source.project, [...finishSymbolDraftStack(drafts).values()], symbolDraftAssets(drafts), symbolDraftLibrary(drafts));
@@ -1971,11 +1935,10 @@
       const { project: source, history: owner, historyTick: revision, layerId: track, frame: at } = current.state;
       const scene = stack.at(-1)!.scope.source.project;
       const root = stack.at(-1)!.scope.session;
-      const refresh = autoRefreshRemembered;
       const selection = selectionTrajectoryStamp([selected, paintRegion, multiSelection]);
       const admit = () => {
         if (scopedPlacementReentered || scopedSymbol !== scope || project !== source || history !== owner || historyTick !== revision ||
-            layerId !== track || frame !== at || autoRefreshRemembered !== refresh || scopedLibraryPlacementBlocked(expectedModal, destination) ||
+            layerId !== track || frame !== at || scopedLibraryPlacementBlocked(expectedModal, destination) ||
             selectionTrajectoryStamp([selected,paintRegion,multiSelection]) !== selection || selectionTrajectoryStamp(scene) !== root.sourceStamp ||
             stack.some(draft => selectionTrajectoryStamp(draft.state.project) !== draft.stamp))
           throw Error('The original artwork destination changed. Try the edit again.');
@@ -1984,9 +1947,6 @@
       const candidate = clone(source);
       const layer = candidate.layers.find(item => item.id === track)!;
       const edit = prepare(candidate, layer, at);
-      let warning = '';
-      try { refreshChangedBasicMotionSpans(source, candidate, !refresh, item => $state.snapshot(item)); }
-      catch (cause) { warning = `Endpoint edit kept; automatic motion refresh failed: ${String(cause)}`; }
       const draft = { ...current, state: { ...current.state, project: candidate, dirty: true } };
       const definitions = finishSymbolDraftStack([draft, ...stack.slice(1)]);
       composeScopedSymbolProject(scene, [...definitions.values()], symbolDraftAssets([draft, ...stack.slice(1)]), symbolDraftLibrary([draft, ...stack.slice(1)]));
@@ -2007,7 +1967,7 @@
       if (edit.placed && crossLayerMode) selectPlacedArtwork(edit.selected);
       dirty = true;
       revealActiveLayer();
-      error = warning;
+      error = '';
       status = label;
     } catch (cause) { error = String(cause); }
     finally { placingScopedArtwork = false; }
@@ -2047,7 +2007,7 @@
   }
   function breakApartTarget() {
     if (busy || pendingDrawingJobs || playing || preview || gesture || timelineDrag || penDraft ||
-        stageText || liveInputBlocked() || sampledStageMode || liveCurveConfig || (multiFrame && !crossLayerMode))
+        stageText || liveInputBlocked() || liveCurveConfig || (multiFrame && !crossLayerMode))
       return;
     if (crossLayerMode ? multiSelection?.length !== 1 : selected.length !== 1 || !!paintRegion.length)
       return;
@@ -2068,24 +2028,15 @@
     const { layer, key, instance } = target;
     let ids: string[] = [];
     const before = edit('Break apart symbol', () => {
-      if (key.openMotionTween || [...layer.liveMotionSpans ?? [], ...layer.motionSpans ?? []]
+      if (key.openMotionTween || (layer.liveMotionSpans ?? [])
         .some(span => span.start <= key.frame && key.frame <= span.end))
         throw Error('Remove the tween on this keyframe before breaking apart the symbol.');
-      const end = layer.keys.find(item => item.frame > key.frame)?.frame ?? project.duration;
       const candidate = clone(project);
       const track = candidate.layers.find(item => item.id === layer.id)!;
       const artwork = keyAt(track, frame).shapes;
       const index = artwork.findIndex(item => item.id === instance.id);
-      const channels = candidate.opacityBindings?.filter(binding => binding.layerId === layer.id &&
-        binding.shapeId === instance.id && binding.start < end && binding.end >= key.frame) ?? [];
-      if (channels.some(binding => binding.start < key.frame || binding.end >= end))
-        throw Error('A saved opacity channel needs this symbol across multiple exposures.');
       const detached = breakSymbol(candidate, artwork[index],
         frame - key.frame, shape => authoringMovieFrames?.[layer.id + '/' + shape.id + '/' + shape.symbolId] ?? 0);
-      if (channels.length) {
-        candidate.opacityBindings = candidate.opacityBindings!.filter(binding => !channels.includes(binding));
-        if (!candidate.opacityBindings.length) delete candidate.opacityBindings;
-      }
       artwork.splice(index, 1, ...detached);
       validateProject(candidate);
       project = candidate;
@@ -2103,10 +2054,10 @@
     const owner = inspectorObject, source = project, layer = inspectorLayer, at = frame, revision = historyTick;
     if (!owner?.text || inspectorCount !== 1 || !directMember(owner) || stageText ||
         !layer.visible || layer.locked || playing || preview || busy || gesture || pendingDrawingJobs ||
-        liveInputBlocked() || sampledStageMode || multiFrame && !crossLayerMode || symbolEditing && !scopedSymbol) return;
+        liveInputBlocked() || multiFrame && !crossLayerMode || symbolEditing && !scopedSymbol) return;
     error = '';
     try {
-      if (layer.motionSpans?.length || layer.liveMotionSpans?.length)
+      if (layer.liveMotionSpans?.length)
         throw Error('Move the text to a layer without a tween before outlining it.');
       const signature = projectRenderSignature;
       const candidate = structuredClone($state.snapshot(source));
@@ -2397,7 +2348,7 @@
   import DynamicTextBinding from './DynamicTextBinding.svelte';
   import TextFontControls from './TextFontControls.svelte';
   import {measureTextField,textObjectProperties} from './text-authoring';
-  type StageTextSession={source:Project;revision:number;signature:string;at:number;layer:string;scope:string;owner?:string;shape:Vector;point?:Point;folder:typeof projectFolder;manifest:typeof manifest;refresh:boolean};
+  type StageTextSession={source:Project;revision:number;signature:string;at:number;layer:string;scope:string;owner?:string;shape:Vector;point?:Point;folder:typeof projectFolder;manifest:typeof manifest};
   let stageTextStyle=$state<TextStyle>({});
   let stageText=$state.raw<StageTextSession|null>(null),stageTextPreview=$state<Vector|null>(null),stageTextEditor=$state<CanvasTextEditor>();
   let textPress=$state.raw<{pointer:number;start:Point;last:Point;signature:string;at:number;layer:string}|null>(null);
@@ -2407,7 +2358,7 @@
     try{
       validateLiveGraphicData(project);const original=source?clone(source):{id:id(),kind:'text' as const,x:p!.x,y:p!.y,width:1,height:textDefaults.size*1.2,rotation:0,fill,stroke,strokeWidth:0,points:[],groups:[...groupScope],text:{...clone(textDefaults),content:'',runs:[],wrapWidth:wrapWidth??0,scaleX:1,scaleY:1}};
       const shape=source?original:measureTextField(canvas.getContext('2d')!,original);
-      stageText={source:project,revision:historyTick,signature:selectionTrajectoryStamp(project),at:frame,layer:layerId,scope:JSON.stringify(groupScope),owner:source?.id,shape,folder:projectFolder,manifest,refresh:autoRefreshRemembered,...(p?{point:p}:{})};
+      stageText={source:project,revision:historyTick,signature:selectionTrajectoryStamp(project),at:frame,layer:layerId,scope:JSON.stringify(groupScope),owner:source?.id,shape,folder:projectFolder,manifest,...(p?{point:p}:{})};
       stageTextPreview=shape;selected=[shape.id];paintRegion=[];textSelection=null;error='';
     }catch(cause){error=String(cause);}
   }
@@ -2428,7 +2379,7 @@
     return true;
   }
   function stageTextCurrent(session:StageTextSession){
-    if(stageText!==session||projectFolder!==session.folder||manifest!==session.manifest||autoRefreshRemembered!==session.refresh||JSON.stringify(selected)!==JSON.stringify([session.shape.id])||project!==session.source||historyTick!==session.revision||frame!==session.at||layerId!==session.layer||JSON.stringify(groupScope)!==session.scope||busy||playing||activeLayer.locked||!activeLayer.visible||selectionTrajectoryStamp(project)!==session.signature)throw Error('The original text source or editing context changed. Copy unfinished text before cancelling and reopening.');
+    if(stageText!==session||projectFolder!==session.folder||manifest!==session.manifest||JSON.stringify(selected)!==JSON.stringify([session.shape.id])||project!==session.source||historyTick!==session.revision||frame!==session.at||layerId!==session.layer||JSON.stringify(groupScope)!==session.scope||busy||playing||activeLayer.locked||!activeLayer.visible||selectionTrajectoryStamp(project)!==session.signature)throw Error('The original text source or editing context changed. Copy unfinished text before cancelling and reopening.');
   }
   function finishStageText(shape:Vector,admit:()=>void):string|null{
     try{
@@ -2439,12 +2390,11 @@
       const target=candidate.layers.find(l=>l.id===session.layer)!,key=keyAt(target,session.at);
       if(session.owner){const index=key.shapes.findIndex(v=>v.id===session.owner);if(index<0)throw Error('Original text object disappeared.');if(shape.text!.content)key.shapes[index]=clone(shape);else key.shapes.splice(index,1);}
       else if(shape.text!.content){let at=key.shapes.length;if(groupScope.length){const last=[...key.shapes].reverse().findIndex(v=>inScope(v,groupScope));if(last>=0)at=key.shapes.length-last;}key.shapes.splice(at,0,clone(shape));}
-      let warning='';try{refreshChangedBasicMotionSpans(before,candidate,!autoRefreshRemembered);}catch(cause){warning=`Endpoint edit kept; automatic motion refresh failed: ${String(cause)}`;}
       const prepared=validateProject(candidate),output=selectionTrajectoryStamp(prepared),recovery=JSON.stringify({project:prepared,folder:projectFolder,manifest});
       const changed=JSON.stringify(before)!==JSON.stringify(prepared),commit=changed?history.prepareRecord(before,session.owner?'Edit text':'Create text'):undefined;
       active();if(selectionTrajectoryStamp(prepared)!==output)throw Error('Prepared text changed before publication.');
       if(changed){commit!();project=prepared;historyTick++;dirty=true;status=session.owner?'Edit text':'Create text';try{writeProjectRecovery(recovery);}catch{status='Recovery cache is full; save the project folder.';}}
-      textDefaults={...clone(shape.text!),content:'',runs:[]};delete textDefaults.background;delete textDefaults.border;stageText=null;stageTextPreview=null;selected=shape.text!.content?[shape.id]:[];error=warning;return null;
+      textDefaults={...clone(shape.text!),content:'',runs:[]};delete textDefaults.background;delete textDefaults.border;stageText=null;stageTextPreview=null;selected=shape.text!.content?[shape.id]:[];error='';return null;
     }catch(cause){return String(cause);}
   }
 
@@ -2587,7 +2537,7 @@
     insertKey,
     symbolLayers,
     History,
-    migrateProject,
+    openProject,
     validateProject,
     type Project,
     type SymbolDefinition,
@@ -2643,7 +2593,6 @@
     zoomPan,
     type Tool,
   } from '../../../packages/interaction/src';
-  import { createStageOpacityView } from '../../../packages/animation/src/stage-opacity';
   import { evaluate, frameAtTime } from '../../../packages/animation/src';
   import {
     drawShape,
@@ -2827,7 +2776,7 @@
     cancelFrame:handle=>cancelAnimationFrame(handle),
   });
   function beginOrdinaryNodePreview(){
-    const g=gesture;if(!g||(g.kind!=='node'&&g.kind!=='edge')||multiFrame||project.opacityBindings?.length||project.layers.some(l=>l.liveMotionSpans?.length))return;
+    const g=gesture;if(!g||(g.kind!=='node'&&g.kind!=='edge')||multiFrame||project.layers.some(l=>l.liveMotionSpans?.length))return;
     const ids=new Set([...Object.keys(g.nodeSets??activeAnchorSets()),...(g.attachedFill?.targetIds??[])]);
     const originals=keyAt(g.before.layers.find(l=>l.id===layerId)!,frame).shapes;
     ordinaryNodePreview={gesture:g,source:project,signature:projectRenderSignature,revision:historyTick,context:ordinaryTransformKey(),pick:nodeChoiceStamp,edits:new Map(originals.filter(s=>ids.has(s.id)).map(s=>[s.id,clone(s)]))};
@@ -2872,7 +2821,7 @@
   function ordinaryNodeCurrent(owner:OrdinaryNodePreview){return nodeChoiceStamp===owner.pick&&project===owner.source&&projectRenderSignature===owner.signature&&historyTick===owner.revision&&ordinaryTransformKey()===owner.context;}
   function beginOrdinaryPreview(){
     const g=gesture;
-    if(!g||multiFrame||project.opacityBindings?.length||
+    if(!g||multiFrame||
       liveVisibleInterior||
       !selected.length||(g.kind!=='move'&&(g.kind!=='resize'||!g.transform?.free||g.transform.free.hit.kind==='pivot'||g.transform.free.region)))return;
     const layer = g.before.layers.find(item => item.id === layerId)!;
@@ -2995,8 +2944,7 @@
     return ids ? {inside:originals.filter(s=>ids.has(s.id)),outside:originals.filter(s=>!ids.has(s.id))} : undefined;
   }
   function rememberMovedMask(mask:PaintRegion,pieces:Vector[]) {
-    // Refreshing a remembered tween can replace artwork after the worker's check.
-    if (!activeLayer.motionSpans?.length && !activeLayer.liveMotionSpans?.length)
+    if (!activeLayer.liveMotionSpans?.length)
       regionMasks.set(paintRegion,{source:project,revision:historyTick,signature:projectRenderSignature,context:lassoContext(),mask,pieces:new Set(pieces.map(s=>s.id)),ink:pieces.filter(isEditableInk)});
   }
   function beginRegionFeedback() {
@@ -3245,7 +3193,7 @@
     frameStart = $state(0),
     layerStart = $state(0);
   let menu = $state(''),
-    modal = $state<'closeDocument' | 'save' | 'open' | 'help' | 'scenes' | 'preferences' | 'programCheck' | 'movieClipPreview' | 'rememberedPreview' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'scriptPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | 'symbolButtonPreview' | 'libraryOpus' | 'audioImport' | 'fontImport' | 'ffmpegExport' | 'layerProperties' | 'timelineFolder' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
+    modal = $state<'closeDocument' | 'save' | 'open' | 'help' | 'scenes' | 'preferences' | 'programCheck' | 'movieClipPreview' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'scriptPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | 'symbolButtonPreview' | 'libraryOpus' | 'audioImport' | 'fontImport' | 'ffmpegExport' | 'layerProperties' | 'timelineFolder' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
     saveName = $state('Untitled'),
     folders = $state<string[]>([]);
   type ApplicationMenu = (typeof applicationMenuNames)[number];
@@ -3453,10 +3401,7 @@
     if (activeLayer.drawingMode !== 'merge' || !selected.length) return false;
     const picked = new Set(selected);
     // Moving a whole exposure preserves the existing paint and stroke relationships.
-    if (scopedSymbol && !paintRegion.length && picked.size === shapes.length &&
-        shapes.every(shape => picked.has(shape.id)) && activeLayer.motionSpans?.some(span =>
-          span.autoRefresh && (span.start === frame || span.end === frame))) return true;
-    const ownsEndpoint = [...(activeLayer.liveMotionSpans ?? []), ...(activeLayer.motionSpans ?? [])]
+    const ownsEndpoint = (activeLayer.liveMotionSpans ?? [])
       .some(span => {
         const matching = span.correspondence?.nodes;
         return (span.start === frame || span.end === frame) &&
@@ -3816,7 +3761,7 @@
   }));
   const hierarchyBlocked=$derived.by(()=>inspectorLocked || !inspectorLayer.visible || inspectorLayer.drawingMode==='merge' ||
     !inspectorCount || busy || playing || !!timelineDrag || !!penDraft || !!pendingDrawingJobs ||
-    fitPending || inkNetworkPending || sampledStageMode || !!preview || !!symbolEditing || !!modal);
+    fitPending || inkNetworkPending || !!preview || !!symbolEditing || !!modal);
   let objectHierarchyDrag=$state.raw<EditorHierarchyDrag | null>(null);
   function cancelHierarchyDrag(){objectHierarchyDrag=null;}
   function captureHierarchyDrag(){
@@ -3856,7 +3801,6 @@
     const candidate=structuredClone(job.snapshot),layer=candidate.layers.find(layer=>layer.id===job.layer)!;
     const ids=reparentVectors(keyAt(layer,job.at).shapes,job.ids,job.scope,destination,
       target.anchor?{anchor:target.anchor,side:target.side!}:undefined);
-    refreshChangedBasicMotionSpans(job.snapshot,candidate,!autoRefreshRemembered);
     validateProject(candidate);
     if(!objectHierarchyDragCurrent(job))throw new Error('Hierarchy source changed before placement.');
     cancelHierarchyDrag();
@@ -3885,23 +3829,6 @@
     try{publishHierarchyPlacement(captureHierarchyDrag(),target);}
     catch(cause){error=String(cause);}
     finally{cancelHierarchyDrag();}
-  }
-  let junctionDx=$state(0),junctionDy=$state(0),junctionAngle=$state(0),junctionScaleX=$state(100),junctionScaleY=$state(100);
-  let junctionSkewAxis=$state<'x'|'y'>('x'),junctionSkewAngle=$state(0);
-  const onMotionJunction=$derived(activeLayer.motionSpans?.some(s=>s.end===frame)&&activeLayer.motionSpans?.some(s=>s.start===frame));
-  function editJunction(operation:'move'|'rotate'|'scale'|'skew'='move'){
-    if(!onMotionJunction||!selected.length||!activeLayer.visible||activeLayer.locked||activeLayer.drawingMode==='merge'||busy||playing||gesture||timelineDrag||penDraft||pendingDrawingJobs||preview)return;
-    try {
-      const candidate=$state.snapshot(project);
-      validateProject(candidate);
-      if(operation==='skew')skewRememberedEndpoint(candidate,frame,[{layerId,shapeIds:[...selected]}],junctionSkewAxis,junctionSkewAngle);
-      else if(operation==='scale')scaleRememberedEndpoint(candidate,frame,[{layerId,shapeIds:[...selected]}],junctionScaleX/100,junctionScaleY/100);
-      else if(operation==='rotate')rotateRememberedEndpoint(candidate,frame,[{layerId,shapeIds:[...selected]}],junctionAngle);
-      else translateRememberedEndpoint(candidate,frame,[{layerId,shapeIds:[...selected]}],junctionDx,junctionDy);
-      validateProject(candidate);
-      const before=clone(project);
-      project=candidate;changed(before,operation==='skew'?'Skew shared motion endpoint':operation==='scale'?'Scale shared motion endpoint':operation==='rotate'?'Rotate shared motion endpoint':'Translate shared motion endpoint');error='';
-    }catch(cause){error=String(cause);}
   }
   function moveSelectionToGroup() {
     if (crossInspectorSelection) {
@@ -3963,7 +3890,7 @@
     nodeIndices = [];
   }
   let stageRotation = $state(0);
-  const axisAlignedStageMode = $derived.by(() => !!(sampledStageMode || liveCurveConfig));
+  const axisAlignedStageMode = $derived.by(() => !!(liveCurveConfig));
   const viewRotation = $derived(axisAlignedStageMode ? 0 : stageRotation);
   const viewAspect = $derived.by(() => axisAlignedStageMode ? 1 : (scopedSymbol?.stage?.aspect ?? 1));
   const viewShear = $derived.by(() => axisAlignedStageMode ? 0 : (scopedSymbol?.stage?.shear ?? 0));
@@ -4041,7 +3968,7 @@
     return !!(busy || gesture || pendingDrawingJobs || penDraft || timelineDrag || workspacePreview ||
       hierarchyDrag || stageText || playing || preview || timelineAudio || (modal && !(inScenes && modal === 'scenes')) ||
       (helpDialog && !(inUpdate && helpDialog === 'update')) || workspaceManagerOpen ||
-      scopedSymbol || exportScope || symbolEditing || panelOpen || sampledStageMode || liveCurveConfig ||
+      scopedSymbol || exportScope || symbolEditing || panelOpen || liveCurveConfig ||
       libraryProperties || libraryMoving || systemCopyPending || systemPastePending);
   }
   function updateBlocked() {
@@ -4215,8 +4142,7 @@
   }
   function enterSymbolScene(parentView?: SymbolParentView, entry?: DraftChildEntry, screen = entry?.screen) {
     const session = entry?.session ?? symbolEditing;
-    if (!session || (!entry && (scopedSymbol || (session.stagePath && !matchesStageSymbolGroup(session.stagePath.groups ?? [])))) ||
-        sampledStageMode || liveCurveConfig || multiFrame) return;
+    if (!session || (!entry && (scopedSymbol || (session.stagePath && !matchesStageSymbolGroup(session.stagePath.groups ?? [])))) || liveCurveConfig || multiFrame) return;
     try {
       const prepared = prepareSymbolScene(entry?.referenceProject ?? project, session.definition, session.context);
       if (!prepared) return;
@@ -4272,7 +4198,7 @@
     } catch (cause) { error = String(cause); }
   }
   function canLeaveSymbolScene() {
-    return !busy && !gesture && !pendingDrawingJobs && !penDraft && !timelineDrag && !stageText && !preview && !sampledStageMode && !liveCurveConfig;
+    return !busy && !gesture && !pendingDrawingJobs && !penDraft && !timelineDrag && !stageText && !preview && !liveCurveConfig;
   }
   function captureSymbolDraft(scope: SymbolEditScope): SuspendedSymbolDraft {
     return { scope, state: sceneEditorState(), stamp: selectionTrajectoryStamp(project) };
@@ -4598,13 +4524,12 @@
       status = 'Recovery cache is full; save the project folder.';
     }
   }
-  let autoRefreshRemembered = $state(false);
   let publishingSymbolTimeline=false,publishingSymbolTimelinePoisoned=false;
   function applySymbolTimelineDraft(definition:SymbolDefinition,admit?:()=>void,related:readonly SymbolDefinition[]=[],assets:Project['assets']=[],library:readonly ScopedLibraryChanges[]=[]):string|null {
     if(publishingSymbolTimeline){publishingSymbolTimelinePoisoned=true;return 'Symbol timeline publication cannot reenter.';}
     publishingSymbolTimeline=true;publishingSymbolTimelinePoisoned=false;
     try{
-      const session=symbolEditing,original=project,originalHistory=history,revision=historyTick,at=frame,track=layerId,folder=projectFolder,savedManifest=manifest,refresh=autoRefreshRemembered;
+      const session=symbolEditing,original=project,originalHistory=history,revision=historyTick,at=frame,track=layerId,folder=projectFolder,savedManifest=manifest;
       const definitions = [definition, ...related];
       validateLiveGraphicData(original);validateLiveGraphicData(definitions);
       const symbolId=session?.id;
@@ -4614,7 +4539,7 @@
       const input=selectionTrajectoryStamp(definitions),originalStamp=selectionTrajectoryStamp(original),stageStamp=selectionTrajectoryStamp([session.stagePath,session.context]),signature=JSON.stringify(original);
       const active=()=>{
         admit?.();if(session.context)admitStageSymbolSession();validateLiveGraphicData(original);validateLiveGraphicData(definitions);
-        if(publishingSymbolTimelinePoisoned||symbolEditing!==session||session.id!==symbolId||project!==original||history!==originalHistory||historyTick!==revision||frame!==at||layerId!==track||projectFolder!==folder||manifest!==savedManifest||autoRefreshRemembered!==refresh||busy||gesture||pendingDrawingJobs||selectionTrajectoryStamp(original)!==originalStamp||selectionTrajectoryStamp(definitions)!==input||selectionTrajectoryStamp(assets)!==assetStamp||selectionTrajectoryStamp([session.stagePath,session.context])!==stageStamp)
+        if(publishingSymbolTimelinePoisoned||symbolEditing!==session||session.id!==symbolId||project!==original||history!==originalHistory||historyTick!==revision||frame!==at||layerId!==track||projectFolder!==folder||manifest!==savedManifest||busy||gesture||pendingDrawingJobs||selectionTrajectoryStamp(original)!==originalStamp||selectionTrajectoryStamp(definitions)!==input||selectionTrajectoryStamp(assets)!==assetStamp||selectionTrajectoryStamp([session.stagePath,session.context])!==stageStamp)
           throw Error('Project or symbol source changed during preparation. Cancel and reopen the symbol timeline.');
       };
       active();validateProject(original);
@@ -4636,24 +4561,17 @@
         if (!linked('symbol', added.id)) setLibraryLink(candidate, 'symbol', added.id, suggestLibraryLink(candidate, added.name));
       if (session.newDefinition && session.newLibraryFolder)
         moveLibraryItem(candidate, 'symbol', definition.id, session.newLibraryFolder);
-      let warning='';
-      try{refreshChangedBasicMotionSpans(before,candidate,!refresh);}catch(cause){warning=`Endpoint edit kept; automatic motion refresh failed: ${String(cause)}`;}
       const admitted=validateProject(candidate),output=JSON.stringify(admitted),recovery=JSON.stringify({project:admitted,folder,manifest:savedManifest});
       const label = session.newDefinition ? 'Add library symbol' : 'Edit symbol timeline';
       const unchanged=signature===output,commitHistory=originalHistory.prepareRecord(before,label);
       if(JSON.stringify(admitted)!==output)throw Error('Prepared symbol timeline changed.');
       active();
       if(!unchanged){commitHistory();project=admitted;historyTick++;dirty=true;status=label;try{writeProjectRecovery(recovery);}catch{status='Recovery cache is full; save the project folder.';}}
-      error=warning;symbolEditing=null;return null;
+      error='';symbolEditing=null;return null;
     }catch(cause){return String(cause);}finally{publishingSymbolTimeline=false;}
   }
-  function changed(before: Project | HistoryCapture<Project>, label: string, beforeSignature?: string, refreshRemembered = false) {
-    refreshEndpointEdits(before instanceof HistoryCapture ? before.snapshot : before, project, refreshRemembered);
+  function changed(before: Project | HistoryCapture<Project>, label: string, beforeSignature?: string) {
     recordChange(before, label, beforeSignature);
-  }
-  function refreshEndpointEdits(before: Project, after: Project, refreshRemembered = false) {
-    try { refreshChangedBasicMotionSpans(before, after, !refreshRemembered && !autoRefreshRemembered, layer => $state.snapshot(layer)); }
-    catch (e) { error = `Endpoint edit kept; automatic motion refresh failed: ${String(e)}`; }
   }
   function recordChange(before: Project | HistoryCapture<Project>, label: string,
     beforeSignature = before instanceof HistoryCapture ? before.json : JSON.stringify(before)) {
@@ -4702,48 +4620,6 @@
     validateProgramSnapshot();
     if(modal==='scriptPreview'&&scriptPreviewSource)throw new Error('Return to the scene to edit the main timeline’s frame scripts.');
     openFrameSource(target,location);
-  }
-  let rememberedPreview=$state.raw<EditorRememberedPreview>();
-  let rememberedPreviewOrigin:HTMLElement|undefined;
-  $effect(()=>{if(modal!=='rememberedPreview')rememberedPreview=undefined});
-  let motionBake=$state<AbortController|null>(null);
-  async function bakeRemembered(){
-    if(busy||gesture||timelineDrag)return;
-    playing=false;menu='';busy=true;const job=new AbortController();motionBake=job;
-    try{
-      const original=project,before=structuredClone($state.snapshot(project)),signature=JSON.stringify(before);
-      const validate=()=>{job.signal.throwIfAborted();if(project!==original||JSON.stringify(project)!==signature)throw new Error('Motion source changed. Bake was not applied.')};
-      const candidate=await bakeRememberedTimeline(before,{signal:job.signal,validate,progress:(completed,total)=>{status=`Baking remembered timeline: ${completed} / ${total}`}});
-      validateProject(candidate);validate();
-      if(JSON.stringify(candidate)===signature){status='No visible remembered recipes to bake.';return;}
-      project=candidate;selected=[];changed(before,'Bake remembered timeline to editable keys');
-    }catch(e){if(job.signal.aborted)status='Remembered bake cancelled.';else error=String(e);}
-    finally{motionBake=null;busy=false;}
-  }
-  function openRememberedPreview(timeline=false){
-    if(busy||gesture||timelineDrag)return;
-    try{
-      const original=project,snapshot=structuredClone($state.snapshot(project)),signature=JSON.stringify(snapshot);
-      const validate=()=>{if(modal!=='rememberedPreview'||rememberedPreview?.snapshot!==snapshot||project!==original||JSON.stringify(project)!==signature)
-        throw new Error('Motion source changed. Close and reopen this preview.');};
-      rememberedPreview={timeline,snapshot,ids:rememberedBatch?[...selectedBatchLayers]:[layerId],start:timeline?0:timelineRangeStart,end:timeline?project.duration-1:timelineRangeEnd,validate,
-        promote:timeline?(owner,offset)=>{
-          validate();
-          if(busy||gesture||timelineDrag||penDraft)throw new Error('Finish the current edit before promoting a pose.');
-          const candidate=preparePickedMotionCandidate(snapshot,owner,offset);validate();
-          project=candidate;frame=owner.frame;layerId=owner.layerId;frameAnchor=null;selected=[];groupScope=[];nodeSelection=null;nodeIndices=[];
-          changed(snapshot,offset?'Promote and move picked preview artwork':'Promote picked preview pose');modal=null;
-          void restoreFileCommandFocus(canvas);
-        }:undefined};
-      const active=document.activeElement;
-      rememberedPreviewOrigin=timeline?applicationMenuTrigger('Control')??undefined:active instanceof HTMLElement?active:undefined;
-      playing=false;modal='rememberedPreview';menu='';
-    }catch(e){error=String(e)}
-  }
-  function dismissRememberedPreview(){
-    modal=null;
-    void restoreFileCommandFocus(rememberedPreviewOrigin);
-    rememberedPreviewOrigin=undefined;
   }
   let movieClipPreviewHTML=$state('');
   function closeMovieClipPreview(){movieClipPreviewHTML='';modal=null;}
@@ -5251,7 +5127,7 @@
 
   // Retain the before-image until the edit can be published. Merge artwork
   // changes may need a geometry rebuild before they become one Undo entry.
-  function edit(label: string, apply: () => void, preserveMergeGeometry = false, refreshRemembered = false,
+  function edit(label: string, apply: () => void, preserveMergeGeometry = false,
     crossOwner?: NonNullable<typeof crossInspectorSelection>) {
     if (liveInputBlocked() && !editsAllowedDuringLiveSampling.has(label)) {
       error = 'Live sampled artwork is read-only. Insert a preserved live tween key first.';
@@ -5284,14 +5160,14 @@
       return;
     }
     if (split && JSON.stringify(before) === projectRenderSignature) return before;
-    changed(historyBefore, label, undefined, refreshRemembered);
+    changed(historyBefore, label);
     if (crossPick && crossLayerMode && multiSelection?.length === 1 && multiSelection[0] === crossPick)
       multiSelectionScope = currentMultiSelectionScope();
     return before;
   }
-  function editInspected(label: string, apply: () => void, preserveMergeGeometry = false, refreshRemembered = false) {
+  function editInspected(label: string, apply: () => void, preserveMergeGeometry = false) {
     if (inspectorLocked || !inspectorLayer.visible || crossLayerMode && !crossInspectorSelection) return;
-    return edit(label, apply, preserveMergeGeometry, refreshRemembered, crossInspectorSelection);
+    return edit(label, apply, preserveMergeGeometry, crossInspectorSelection);
   }
   function editInspectorCurve(label: string, apply: () => void) {
     if (!crossLayerMode) return editCurve(label, apply);
@@ -5330,7 +5206,7 @@
       holdNodePaintDrop(keyAt(before.layers.find(layer => layer.id === layerId)!, frame).shapes);
   }
   const bonePair = $derived.by(() => {
-    if (tool !== 'select' || scopedSymbol || sampledStageMode || crossLayerMode || multiFrame ||
+    if (tool !== 'select' || scopedSymbol || crossLayerMode || multiFrame ||
         groupScope.length || paintRegion.length || activeLayer.drawingMode !== 'object' || selected.length < 1 || selected.length > 2)
       return [];
     const pair = selected.map(id => shapes.find(shape => shape.id === id));
@@ -5464,7 +5340,7 @@
     paintDropStillSelected(drop)));
   function canApplyNodePaint() {
     return !!pendingNodePaintDrop && !busy && !gesture && !pendingDrawingJobs &&
-      !playing && !preview && !sampledStageMode && !liveInputBlocked() && !liveCurveConfig &&
+      !playing && !preview && !liveInputBlocked() && !liveCurveConfig &&
       activeLayer.visible && !activeLayer.locked;
   }
   function samePaintIds(a: readonly string[], b: readonly string[]) {
@@ -5609,8 +5485,7 @@
         : inScope(shape, drop.scope) && (shape.groups?.length ?? 0) === drop.scope.length)).map(shape => shape.id);
     if (!queueOwner) busy = true;
     try {
-      const keepFillIds = tweenOwnsPaintKey(layer, key.frame) ||
-        project.opacityBindings?.some(binding => binding.layerId === layer.id);
+      const keepFillIds = tweenOwnsPaintKey(layer, key.frame);
       // All painted pieces may have moved together. With nothing stationary
       // to cut, settle the seam immediately so the next tool can take input.
       const result: Awaited<ReturnType<typeof mergeEditedPiecesInWorker>> = nodeEdit && !eligible.some(id => !movedIds.has(id))
@@ -5634,13 +5509,12 @@
         validateRetainedDrawing(layer, key, artwork);
         if (!current()) return;
         const sameStep = drop.revision === revision || drop.batch?.revision === revision;
-        const before = !sameStep || layer.motionSpans?.length || layer.liveMotionSpans?.length
+        const before = !sameStep || layer.liveMotionSpans?.length
           ? new HistoryCapture<Project>(stamp) : undefined;
         const retainSelection = keepSelection && paintDropStillSelected(drop);
         const sets = nodeEdit && tool === 'subselect' && activeLayer === layer && keyAt(layer, frame) === key
           ? activeAnchorSets() : undefined;
         key.shapes = artwork;
-        if (before) refreshEndpointEdits(before.snapshot, project);
         if (drop.cross && crossLayerMode && multiSelection) {
           const known = new Set(crossLayerIds());
           if (multiSelection.some(id => !known.has(id))) multiSelection = multiSelection.filter(id => known.has(id));
@@ -5688,13 +5562,12 @@
     }
   }
   function tweenOwnsPaintKey(layer: Project['layers'][number], at: number) {
-    return [...(layer.liveMotionSpans ?? []), ...(layer.motionSpans ?? [])].some(span =>
+    return (layer.liveMotionSpans ?? []).some(span =>
       at >= span.start && at <= span.end);
   }
   function joinLayerFills(layer: Project['layers'][number], key: ReturnType<typeof keyAt>,
     artwork: Vector[], ids: string[]) {
-    if (layer.drawingMode !== 'merge' || tweenOwnsPaintKey(layer, key.frame) ||
-        project.opacityBindings?.some(binding => binding.layerId === layer.id)) return;
+    if (layer.drawingMode !== 'merge' || tweenOwnsPaintKey(layer, key.frame)) return;
     // Matching paint the fill touches joins it in one planar map; the older seam join remains
     // for paint the map doesn't take.
     const joined = planarFillJoin(artwork, ids) ?? prepareMatchingFillJoins(artwork, ids);
@@ -6403,7 +6276,7 @@
     const owners = maskAncestors(project.layerMasks ?? [], layer.id);
     const checkScene = hasSceneChain && owners.length > 0;
     return !(checkScene || (symbol && hasLocalMasks)) ||
-      maskedPlacementHit(stagePaintProject(frame), frame, authoringMovieFrames, layer.id, shape.id,
+      maskedPlacementHit(project, frame, authoringMovieFrames, layer.id, shape.id,
         maskAncestors(stageMasks, layer.id), owners.length > 0, checkScene, point, symbol);
   }
   function stagePick(p: Point, editable: boolean, radius: number, direct: boolean) {
@@ -6555,7 +6428,7 @@
         !activeLayer.visible || activeLayer.locked || activeLayer.drawingMode === 'merge' ||
         liveVisibleInterior || pendingDrawingJobs) return;
     const at = keyAt(activeLayer, frame).frame;
-    if ([...(activeLayer.motionSpans ?? []), ...(activeLayer.liveMotionSpans ?? [])]
+    if ((activeLayer.liveMotionSpans ?? [])
       .some(span => span.start <= at && at <= span.end)) return;
     const action = penAnchorAction(primary, pointer, zoom);
     if (!action) return;
@@ -6596,8 +6469,7 @@
   }
 
   const subselectionCursor = $derived.by(() => {
-    if (tool !== 'subselect' || !canvas || busy || playing || preview || modal || canvasResize || liveCurveConfig ||
-        sampledStageMode || liveInputBlocked() || !activeLayer.visible || activeLayer.locked) return;
+    if (tool !== 'subselect' || !canvas || busy || playing || preview || modal || canvasResize || liveCurveConfig || liveInputBlocked() || !activeLayer.visible || activeLayer.locked) return;
     if (subselectionDragCursor) return subselectionDragCursor;
     if (gesture || !hover || !subselectionPointer) return;
     const rect = canvas.getBoundingClientRect(), point = stagePointer(subselectionPointer, rect);
@@ -6813,7 +6685,7 @@
     return shape.kind!=='brush'&&shape.kind!=='text'&&shape.kind!=='symbol'&&!!shape.strokeWidth&&hitPart(shape,p,4/zoom)==='stroke';
   }
   function connectedPickBlocked(e:MouseEvent){
-    return e.button!==0||tool!=='select'||busy||gesture||playing||preview||canvasPanButtons||liveCurveConfig||sampledStageMode||liveInputBlocked();
+    return e.button!==0||tool!=='select'||busy||gesture||playing||preview||canvasPanButtons||liveCurveConfig||liveInputBlocked();
   }
   function pickConnectedPaint(e:MouseEvent){
     if(e.button!==0||busy||gesture||playing||preview||multiFrame||liveInputBlocked())return;
@@ -6910,7 +6782,7 @@
   }
   function convertTimelineTween(kind:TweenKind){
     if(automaticTweenPreparing){automaticTweenPoisoned=true;throw Error('Tween conversion cannot reenter.');}
-    if(modal||busy||gesture||timelineDrag||playing||preview||penDraft||pendingDrawingJobs||sampledStageMode||liveCurveConfig||multiFrameArtworkMode||futureTimelineBlock||futureTimelineCell)return;
+    if(modal||busy||gesture||timelineDrag||playing||preview||penDraft||pendingDrawingJobs||liveCurveConfig||multiFrameArtworkMode||futureTimelineBlock||futureTimelineCell)return;
     automaticTweenPreparing=true;automaticTweenPoisoned=false;menu='';
     try{
       const source=project,sourceHistory=history,revision=historyTick,at=frame,track=layerId,folder=projectFolder,savedManifest=manifest;
@@ -6928,7 +6800,7 @@
             selectionTrajectoryStamp(selected) !== selection || frameAnchor !== anchor ||
             frameAnchorLayer !== anchorLayer || timelineRangeStart !== start || timelineRangeEnd !== end ||
             selectionTrajectoryStamp(automaticTweenLayers()) !== layerSelection || futureTimelineBlock ||
-            futureTimelineCell || modal || sampledStageMode || liveCurveConfig || multiFrameArtworkMode || busy ||
+            futureTimelineCell || modal || liveCurveConfig || multiFrameArtworkMode || busy ||
             gesture || timelineDrag || playing || preview || penDraft || pendingDrawingJobs ||
             selectionTrajectoryStamp(source) !== stamp)
           throw Error('The original frame or timeline changed. Try tween conversion again.');
@@ -6982,7 +6854,7 @@
     void restoreFileCommandFocus(origin);
   }
   function openTimelineTween(kind:TweenKind, timingOnly=false, hintId?:string, origin?:HTMLElement){
-    if(modal||busy||gesture||timelineDrag||playing||preview||penDraft||pendingDrawingJobs||sampledStageMode||liveCurveConfig||multiFrameArtworkMode)return;
+    if(modal||busy||gesture||timelineDrag||playing||preview||penDraft||pendingDrawingJobs||liveCurveConfig||multiFrameArtworkMode)return;
     menu='';
     try{
       const currentTool=tool,scope=JSON.stringify(groupScope),selection=selectionTrajectoryStamp(selected),anchor=frameAnchor,anchorLayer=frameAnchorLayer;
@@ -6994,9 +6866,9 @@
       const hintSpan=hintId ? layer.liveMotionSpans?.find(s=>s.id===hintId) : undefined;
       if(hintId && !hintSpan) return;
       const range=hintSpan ? {start:hintSpan.start,end:hintSpan.end} :timingOnly ? {start:held.frame,end:held.frame} : timelineTweenRange(snapshot,track,at,{start:timelineRangeStart,end:timelineRangeEnd});
-      const existing=[...(layer.liveMotionSpans??[]),...(layer.motionSpans??[])].find(s=>s.start===range.start&&s.end===range.end);
+      const existing=(layer.liveMotionSpans??[]).find(s=>s.start===range.start&&s.end===range.end);
       const open=kind==='motion'?openMotionAt(layer,range.start):undefined;
-      const current=()=>{if(project!==source||history!==sourceHistory||historyTick!==revision||frame!==at||layerId!==track||projectFolder!==folder||manifest!==savedManifest||tool!==currentTool||JSON.stringify(groupScope)!==scope||selectionTrajectoryStamp(selected)!==selection||frameAnchor!==anchor||frameAnchorLayer!==anchorLayer||sampledStageMode||liveCurveConfig||multiFrameArtworkMode||busy||gesture||timelineDrag||playing||preview||selectionTrajectoryStamp(source)!==stamp||selectionTrajectoryStamp(snapshot)!==stamp)throw Error('The original layer or timeline changed. Reopen tween conversion.');};current();
+      const current=()=>{if(project!==source||history!==sourceHistory||historyTick!==revision||frame!==at||layerId!==track||projectFolder!==folder||manifest!==savedManifest||tool!==currentTool||JSON.stringify(groupScope)!==scope||selectionTrajectoryStamp(selected)!==selection||frameAnchor!==anchor||frameAnchorLayer!==anchorLayer||liveCurveConfig||multiFrameArtworkMode||busy||gesture||timelineDrag||playing||preview||selectionTrajectoryStamp(source)!==stamp||selectionTrajectoryStamp(snapshot)!==stamp)throw Error('The original layer or timeline changed. Reopen tween conversion.');};current();
       let publishing=false,poisoned=false;
       timelineTween={...(hintSpan?{hintSource:{project:snapshot,track,spanId:hintSpan.id,validate:current}}:{}),timingOnly,origin,kind,name:layer.name,...range,duration:snapshot.duration,initialEase:clone(existing?.ease??open?.ease??'linear'),initialAffine:existing?.options?.affine??open?.affine??false,apply(input,validateInput){
         if(publishing){poisoned=true;throw Error('Tween conversion cannot reenter.');}publishing=true;poisoned=false;
@@ -7372,13 +7244,13 @@
       const tween = timelineTweenCell(activeLayer, timelineAt);
       const openMotion = openMotionAt(activeLayer, timelineAt);
       const tweenKind = openMotion ? 'motion' : tween && tweenCellKind(tween.span);
-      const tweenBlocked = locked || sampledStageMode || !!liveCurveConfig || multiFrameArtworkMode;
+      const tweenBlocked = locked || !!liveCurveConfig || multiFrameArtworkMode;
       const insertion = timelineInsertionRange(timelineAt);
       const insertionLayers = insertion.layers;
       const insertionBlocked = project.layers.some(layer => layer.locked && insertionLayers.includes(layer.id));
       const insertFrameAtLimit = project.layers.some(layer => insertionLayers.includes(layer.id) &&
         Math.max(layerFrameCount(layer, project.duration), insertion.start) + insertion.end - insertion.start + 1 > 100000);
-      const conversionBlocked = timelineAt >= project.duration || !!futureTimelineBlock || sampledStageMode ||
+      const conversionBlocked = timelineAt >= project.duration || !!futureTimelineBlock ||
         !!liveCurveConfig || multiFrameArtworkMode ||
         (automaticTweenLayers().length === 1 && (locked || !keyAt(activeLayer, frame).shapes.length));
       const removalBlocked = activeLayer.locked || timelineAt >= project.duration || multiFrameArtworkMode ||
@@ -7587,10 +7459,10 @@
   const temporaryHand = $derived.by(() => spaceHand && canUseTemporaryHand());
   const temporarySelectionCursor = $derived(temporarySelectionPointer !== null || (temporarySelectionHeld && canUseTemporarySelection()));
   function canUseTemporarySelection() {
-    return temporarySelectionTool && !penDraft && !busy && !multiFrame && !sampledStageMode &&
+    return temporarySelectionTool && !penDraft && !busy && !multiFrame &&
       !liveInputBlocked() && canUseTemporaryHand();
   }
-  function navigationBlocked(){return !!(gesture||zoomPress||timelineDrag||sampledStageDrag||canvasPanButtons||canvasTouch.active);}
+  function navigationBlocked(){return !!(gesture||zoomPress||timelineDrag||canvasPanButtons||canvasTouch.active);}
   function canUseTemporaryHand() {
     return !navigationBlocked() && !stageText && !textPress && !liveCurveConfig && !modal && !preview && !playing;
   }
@@ -7623,7 +7495,7 @@
     clearFuturePick:()=>{futureTimelinePick=null;},
     panAdmitted:()=>{hover=null;},
     preparePress:prepareStagePress,
-    route:()=>liveCurveConfig?'live-curve':sampledStageMode?'sampled':'authored',
+    route:()=>liveCurveConfig?'live-curve':'authored',
     text:{
       pointer:()=>textPress?.pointer,
       move:event=>{if(textPress)textPress={...textPress,last:point(event)};},
@@ -7635,12 +7507,6 @@
       move:event=>liveCurveHooks?.move(event),
       up:event=>liveCurveHooks?.up(event),
       cancel:()=>liveCurveHooks?.cancel(),
-    },
-    sampled:{
-      pointer:()=>sampledStageDrag?.pointer,
-      down:event=>{if(!sampledSelectionMode)sampleStagePointer(event);},
-      move:moveSampledStage,
-      cancel:cancelSampledStageDrag,
     },
     authored:{
       hasGesture:()=>!!gesture||!!liveTweenMove||!!zoomPress,
@@ -7740,7 +7606,7 @@
           !liveStageReady || tool !== 'select' || busy || playing || preview || modal || gesture ||
           pendingDrawingJobs || timelineDrag || penDraft || (multiFrame && !acrossLayers) ||
           crossLayerMode !== acrossLayers || crossLayerPolicy !== selectionPolicy || rangeStart !== rangeEnd ||
-          groupScope.length || sampledStageMode || liveCurveConfig)
+          groupScope.length || liveCurveConfig)
           throw Error('The tween artwork or stage changed. Try dragging again.');
       };
       const start = ordinaryTransformPoint(e);
@@ -7795,12 +7661,8 @@
   }
 
   function moveNeedsKey(layer: Project['layers'][number], at: number) {
-    // With "edit the keyframe" chosen, a plain held frame edits its keyframe;
-    // tween in-betweens still get their own keyframe.
-    if (heldFrameMove === 'source')
-      return !!layer.motionSpans?.some(span => span.start < at && at < span.end);
-    return timelineHeldKey(layer, at).frame !== at ||
-      !!layer.motionSpans?.some(span => span.autoRefresh && span.start < at && at < span.end);
+    // With "edit the keyframe" chosen, a plain held frame edits its keyframe.
+    return heldFrameMove !== 'source' && timelineHeldKey(layer, at).frame !== at;
   }
 
   function moveHeldSelection(
@@ -7814,11 +7676,9 @@
           frame !== at || layerId !== track || scopedSymbol !== scope || !samePaintIds([...moving], selected))
         throw Error('The original selection or timeline changed. Try moving again.');
     };
-    const candidate = prepareTimelineMoveKey(before, track, at, current, scope?.session.id);
+    const candidate = prepareTimelineFrameInsertion(before, track, at, 'key', current, scope?.session.id);
     const index = candidate.layers.findIndex(layer => layer.id === track);
     const layer = candidate.layers[index];
-    const tweenBaseline = layer.motionSpans?.some(span => span.start === at || span.end === at)
-      ? { layers: [structuredClone(layer)] } : undefined;
     const key = layer.keys.find(key => key.frame === at)!;
     const moved = key.shapes.filter(shape => moving.has(shape.id));
     if (moved.length !== moving.size) throw Error('The inserted key lost selected artwork.');
@@ -7832,7 +7692,6 @@
     // Tween endpoints keep their artwork order and the playback settings from F6.
     if (layer.drawingMode === 'merge' && !key.openMotionTween && !tweenOwnsPaintKey(layer, at))
       key.shapes.sort((a,b) => Number(moving.has(a.id)) - Number(moving.has(b.id)));
-    if (tweenBaseline) refreshChangedBasicMotionSpans({ ...candidate, ...tweenBaseline }, candidate);
     validateLiveGraphicData(candidate);
     validateProject(candidate);
     sampleMovedTweenEndpoints(candidate, track, at);
@@ -8831,7 +8690,7 @@
       let delta={x:p.x-g.start.x,y:p.y-g.start.y};if(e.shiftKey)delta=Math.abs(delta.x)>Math.abs(delta.y)?{x:delta.x,y:0}:{x:0,y:delta.y};
       try{const bent=bendEdge(g.edge.outline,g.edge.index,g.edge.t,delta);
         const attached=g.attachedFill?.prepare([bent])??[];
-        if(activeLayer.liveMotionSpans?.length||project.opacityBindings?.length){const candidate=clone(g.before),layer=candidate.layers.find(l=>l.id===layerId)!,key=keyAt(layer,frame);for(const item of [bent,...attached])key.shapes[key.shapes.findIndex(s=>s.id===item.id)]=item;validateProject(candidate);validateLiveGraphicData(candidate);for(const span of layer.liveMotionSpans??[]){if(span.start!==frame&&span.end!==frame)continue;const plan=createMotionFrameSampler(candidate,layerId,span);try{plan.sample(Math.floor((span.start+span.end)/2));}finally{plan.dispose();}}}
+        if(activeLayer.liveMotionSpans?.length){const candidate=clone(g.before),layer=candidate.layers.find(l=>l.id===layerId)!,key=keyAt(layer,frame);for(const item of [bent,...attached])key.shapes[key.shapes.findIndex(s=>s.id===item.id)]=item;validateProject(candidate);validateLiveGraphicData(candidate);for(const span of layer.liveMotionSpans??[]){if(span.start!==frame&&span.end!==frame)continue;const plan=createMotionFrameSampler(candidate,layerId,span);try{plan.sample(Math.floor((span.start+span.end)/2));}finally{plan.dispose();}}}
         Object.assign(primary,bent);applyAnchorEdits(attached);if(ordinaryNodePreview)ordinaryNodePreview={...ordinaryNodePreview};else error='';
       }catch(cause){cancelGesture();error=String(cause);}return;
     }
@@ -8984,7 +8843,7 @@
             status=f.hit.kind==='rotate'?`Rotate selection · ${(degrees??0).toFixed(1)}°`:f.hit.kind==='skew'?'Skew selection':'Scale selection';
           }
         }
-        if(f.hit.kind==='pivot'||activeLayer.liveMotionSpans?.length||project.opacityBindings){const candidate=clone(g.before),layer=candidate.layers.find(l=>l.id===layerId)!,key=keyAt(layer,frame),replacements=new Map(result.map(s=>[s.id,s]));key.shapes=key.shapes.map(s=>replacements.get(s.id)??s);validateProject(candidate);validateLiveGraphicData(candidate);for(const span of layer.liveMotionSpans??[]){if(span.start!==frame&&span.end!==frame)continue;const plan=createMotionFrameSampler(candidate,layerId,span);try{plan.sample(Math.floor((span.start+span.end)/2));}finally{plan.dispose();}}}
+        if(f.hit.kind==='pivot'||activeLayer.liveMotionSpans?.length){const candidate=clone(g.before),layer=candidate.layers.find(l=>l.id===layerId)!,key=keyAt(layer,frame),replacements=new Map(result.map(s=>[s.id,s]));key.shapes=key.shapes.map(s=>replacements.get(s.id)??s);validateProject(candidate);validateLiveGraphicData(candidate);for(const span of layer.liveMotionSpans??[]){if(span.start!==frame&&span.end!==frame)continue;const plan=createMotionFrameSampler(candidate,layerId,span);try{plan.sample(Math.floor((span.start+span.end)/2));}finally{plan.dispose();}}}
         const targets=result.map(s=>{const target=shapes.find(v=>v.id===s.id);if(!target)throw Error('Original transform selection changed.');return target;});
         result.forEach((s,i)=>{for(const key of Object.keys(targets[i]))if(!Object.hasOwn(s,key))delete (targets[i] as unknown as Record<string,unknown>)[key];Object.assign(targets[i],s);});if(pointer.x!==g.start.x||pointer.y!==g.start.y)error='';
       }catch(cause){cancelGesture();error=String(cause);}
@@ -9570,51 +9429,18 @@
       });
       return;
     }
-    if (activeLayer.drawingMode !== 'merge' && project.opacityBindings !== undefined) {
-      removeBoundProjectSelection(false);
-      return;
-    }
     const picked = new Set(selected);
     if (!picked.size) return;
     edit('Delete selection', () => {
       const key = keyAt(activeLayer, frame);
       const remaining = shapes.filter(s => !picked.has(s.id));
-      const reunited = activeLayer.drawingMode === 'merge' && !tweenOwnsPaintKey(activeLayer, key.frame) &&
-        !project.opacityBindings?.some(binding => binding.layerId === activeLayer.id)
+      const reunited = activeLayer.drawingMode === 'merge' && !tweenOwnsPaintKey(activeLayer, key.frame)
         ? healDeletedInk(remaining, shapes.filter(s => picked.has(s.id))) : remaining;
       if (reunited !== remaining) validateRetainedDrawing(activeLayer, key, reunited);
       key.shapes = reunited;
       selected = [];
       error = '';
     }, true);
-  }
-  function removeBoundProjectSelection(cut: boolean) {
-    if (busy || gesture || timelineDrag || penDraft || playing || !activeLayer.visible ||
-        activeLayer.locked || !selected.length) return;
-    try {
-      // Validate original values before cloning, then operate on the held key in the draft.
-      const candidate = validateProject(project);
-      const layer = candidate.layers.find(item => item.id === layerId);
-      if (!layer) throw new Error('The selected layer is unavailable.');
-      const key = keyAt(layer, frame);
-      const ids = new Set(selected);
-      const removed = key.shapes.filter(shape => ids.has(shape.id));
-      if (removed.length !== ids.size || removed.some(shape => !inScope(shape, groupScope)))
-        throw new Error('The selected artwork changed. Select it again.');
-      key.shapes = key.shapes.filter(shape => !ids.has(shape.id));
-      refreshEndpointEdits(project, candidate);
-      validateProject(candidate);
-      const before = clone(project);
-      project = candidate;
-      selected = [];
-      if (cut) {
-        clearCrossClipboard();clipboard = removed;
-        clipboardDepth = groupScope.length;
-      }
-      recordChange(before, cut ? 'Cut selection' : 'Delete selection');
-    } catch (cause) {
-      error = String(cause);
-    }
   }
   let paintRemovalJob: { action: 'cut' | 'delete'; controller: AbortController } | undefined;
   onDestroy(() => paintRemovalJob?.controller.abort());
@@ -9785,11 +9611,6 @@
     if (busy || gesture || activeLayer.locked || !activeLayer.visible) return;
     if (paintRegion.length) {
       void regionClipboard(cut ? 'cut' : 'copy');
-      return;
-    }
-    if (cut && project.opacityBindings !== undefined && activeLayer.drawingMode !== 'merge' &&
-        !(tool === 'subselect' && primary && nodeSelection)) {
-      removeBoundProjectSelection(true);
       return;
     }
     clipboardDepth = groupScope.length;
@@ -10069,7 +9890,7 @@
   function colorTargets(): ColorTarget[] {
     const targets: ColorTarget[] = [];
     const blocked = !!(busy || pendingDrawingJobs || playing || preview || canvasResize ||
-      stageText || liveInputBlocked() || sampledStageMode || liveCurveConfig);
+      stageText || liveInputBlocked() || liveCurveConfig);
     const artworkBlocked = blocked || inspectorLocked || !inspectorLayer.visible;
     if (inspectorObject?.kind === 'symbol') {
       const instance = inspectorObject;
@@ -10077,7 +9898,7 @@
         apply: !blocked && canEditSymbolInstance(instance) ? color => {
           const tint = instance.instanceTint;
           if (tint && canEditSymbolInstance(instance))
-            editSymbolInstance(instance, 'Change instance tint', target => applySymbolEffectPatch(target, { instanceTint: { ...tint, color } }), true);
+            editSymbolInstance(instance, 'Change instance tint', target => applySymbolEffectPatch(target, { instanceTint: { ...tint, color } }));
         } : undefined });
     } else if (inspectorObject && !inspectorMembers.some(shape => shape.kind === 'symbol')) {
       const object = inspectorObject;
@@ -10416,8 +10237,7 @@
       primary.fillEnabled !== false && !primary.strokeWidth;
     if (!openStroke && !closedFill) return false;
     const at = keyAt(activeLayer, frame).frame;
-    return !activeLayer.motionSpans?.some(span => span.start <= at && at <= span.end) &&
-      !activeLayer.liveMotionSpans?.some(span => span.start <= at && at <= span.end);
+    return !activeLayer.liveMotionSpans?.some(span => span.start <= at && at <= span.end);
   });
   function dissolveSelectedAnchor() {
     if (
@@ -10498,7 +10318,7 @@
   }
   onDestroy(() => smoothArtworkJob?.abort());
   const smoothArtworkEnabled = $derived.by(() =>
-    !foregroundBusy && !playing && !preview && !sampledStageMode && !symbolEditing && !multiFrame &&
+    !foregroundBusy && !playing && !preview && !symbolEditing && !multiFrame &&
     !fitCandidate && !fitPending && !liveCurveConfig && !modal &&
     !liveInputBlocked() && !activeLayer.locked && activeLayer.visible &&
     (paintRegion.length > 0 || shapes.some((s) => selected.includes(s.id) && canSmoothVector(s))),
@@ -10517,7 +10337,7 @@
       validateLiveGraphicData(source);
       if (smoothArtworkJob !== job || job.signal.aborted || project !== source || history !== sourceHistory || historyTick !== revision || frame !== at || layerId !== track ||
           selectionTrajectoryStamp([selected, paintRegion, groupScope, tool, nodeOwner, nodeIndices, nodeSelection]) !== selection ||
-          selectionTrajectoryStamp(source) !== stamp || liveInputBlocked() || sampledStageMode)
+          selectionTrajectoryStamp(source) !== stamp || liveInputBlocked())
         throw Error('The original selection changed before simplification completed.');
     };
     try {
@@ -10543,7 +10363,6 @@
       keyAt(candidate.layers.find((l) => l.id === track)!, at).shapes = result.artwork;
       if (!result.selected.length || new Set(result.selected).size !== result.selected.length || result.selected.some((id) => !result.artwork.some((s) => s.id === id)))
         throw Error('Simplification returned an invalid selection.');
-      refreshChangedBasicMotionSpans(before, candidate, !autoRefreshRemembered);
       validateProject(candidate); validateLiveGraphicData(candidate); current();
       const output = selectionTrajectoryStamp(candidate), commit = sourceHistory.prepareRecord(before, 'Simplify selected artwork');
       const recoveryData = JSON.stringify({ project: candidate, folder: projectFolder, manifest });
@@ -10712,10 +10531,9 @@
   }
   function stageDropBlocked(importing = false) {
     return busy && !importing || pendingDrawingJobs || gesture || penDraft || modal || symbolEditing ||
-      stageText || preview || playing || timelineDrag || liveCurveConfig || sampledStageMode || liveInputBlocked() ||
+      stageText || preview || playing || timelineDrag || liveCurveConfig || liveInputBlocked() ||
       (multiFrame && !crossLayerMode) || groupScope.length || !activeLayer.visible || activeLayer.locked ||
       activeLayer.liveMotionSpans?.some(span => span.start <= frame && frame <= span.end) ||
-      activeLayer.motionSpans?.some(span => span.start <= frame && frame <= span.end) ||
       keyAt(activeLayer, frame).openMotionTween;
   }
   function timelineAudioDropFrame(e: DragEvent) {
@@ -10793,13 +10611,13 @@
     candidate.layers.push(...[...layers].reverse());
     appendTimelineAudio(candidate, assets.map(({ id: assetId }, index) => ({
       id: id(), assetId, layerId: layers[index].id, startFrame: at, offsetSamples: 0, gain: 1,
-    })), scoped);
+    })));
   }
   function placeAudioSelection(candidate: Project, assets: Asset[], at: number, owner: string, scoped: boolean) {
     const [first, ...rest] = assets;
     if (!first) return;
     const next = rest.length ? { ...candidate, layers: [...candidate.layers] } : candidate;
-    appendTimelineAudio(next, [{ id: id(), assetId: first.id, layerId: owner, startFrame: at, offsetSamples: 0, gain: 1 }], scoped);
+    appendTimelineAudio(next, [{ id: id(), assetId: first.id, layerId: owner, startFrame: at, offsetSamples: 0, gain: 1 }]);
     if (rest.length) {
       appendAudioOnNewLayers(next, rest, at, owner, scoped);
       candidate.layers = next.layers;
@@ -10807,10 +10625,9 @@
       candidate.schemaVersion = next.schemaVersion;
     }
   }
-  function appendTimelineAudio(candidate: Project, clips: AudioClip[], scoped: boolean) {
+  function appendTimelineAudio(candidate: Project, clips: AudioClip[]) {
     if (!clips.length) return;
     assertAudioKeyframePlacements(candidate, clips);
-    if (scoped && candidate.schemaVersion < 77) candidate.schemaVersion = 77;
     setAudioClips(candidate, [...(candidate.audioClips ?? []), ...clips]);
   }
   function timelineAudioDragOver(e: DragEvent) {
@@ -10995,7 +10812,7 @@
         editScopedArtwork(scope, label, (candidate, layer, at) => {
           current();
           addScopedAssets(candidate, assets);
-          appendTimelineAudio(candidate, audio, true);
+          appendTimelineAudio(candidate, audio);
           return artwork.length ? placeDroppedArtwork(candidate, layer, at, artwork)
             : { layer: layer.id, selected: [...selected], placed: false };
         });
@@ -11011,7 +10828,7 @@
         validateProject(candidate);
       }
       const placement = placeDroppedArtwork(candidate, candidate.layers.find(layer => layer.id === track)!, at, artwork);
-      appendTimelineAudio(candidate, audio, false);
+      appendTimelineAudio(candidate, audio);
       publishStageDrop(before, candidate, placement, current, label);
     } catch (cause) { error = String(cause); }
     finally { if (importing) busy = false; }
@@ -11085,7 +10902,7 @@
       !helpDialog && !stageText && !groupScope.length && !multiFrame &&
       !crossLayerMode && !playing && !preview && !liveCurveConfig && !paintRegion.length &&
       activeLayer.visible && !activeLayer.locked && (format === 'external' || format === 'text' || activeLayer.drawingMode === 'object') &&
-      !activeLayer.liveMotionSpans?.length && !activeLayer.motionSpans?.length && !maskOwner(layerId);
+      !activeLayer.liveMotionSpans?.length && !maskOwner(layerId);
   }
   function captureScopedTransfer() {
     const scope = scopedSymbol;
@@ -11132,8 +10949,6 @@
       const available = new Set(original.map(shape => shape.id));
       if (selectedIds.some(id => !available.has(id))) throw Error('The original clipboard pick changed.');
       const picks = new Set(expandSelection(original, selectedIds, []));
-      if (snapshot.opacityBindings?.some(binding => binding.layerId === track && picks.has(binding.shapeId)))
-        throw Error('System clipboard copy does not support selected artwork with timeline opacity bindings.');
       const artwork = original.filter(shape => picks.has(shape.id));
       if (format === 'png') {
         const scene = prepareClipboardPng(snapshot, artwork);
@@ -11167,7 +10982,7 @@
         target instanceof HTMLElement && (target.isContentEditable ||
           target.closest('input, textarea, select, [role="textbox"], [aria-label="Timeline frames"]'))) return;
     event.preventDefault();
-    if (busy || pendingDrawingJobs || gesture || penDraft || liveInputBlocked() || sampledStageMode) return;
+    if (busy || pendingDrawingJobs || gesture || penDraft || liveInputBlocked()) return;
     const files = Array.from(data.files);
     if (files.length && files.every(file => audioImportFormat(file.name))) {
       if (canImportAudioFromFile('timeline')) openDroppedAudioImport(files, canvas, frame, layerId);
@@ -11414,9 +11229,7 @@
     const shape = inspectorObject, mapping = shape?.bitmap, layer = inspectorLayer;
     if (!shape || !mapping || !isFullBitmapPlacement(shape) || inspectorCount !== 1 ||
         !directMember(shape) || paintRegion.length || symbolEditing || (multiFrame && !crossLayerMode) ||
-        layer.locked || !layer.visible || layer.motionSpans?.length ||
-        layer.liveMotionSpans?.length || project.opacityBindings?.some(binding =>
-          binding.layerId === layer.id && binding.shapeId === shape.id)) return;
+        layer.locked || !layer.visible || layer.liveMotionSpans?.length) return;
     const asset = project.assets.find(item => item.id === mapping.assetId)?.bitmap;
     if (asset?.dataUrl) return { shape, asset };
   }
@@ -11428,8 +11241,7 @@
   } | null>(null);
   function openBitmapTrace() {
     const picked = traceableBitmap();
-    if (!picked || modal || busy || gesture || penDraft || pendingDrawingJobs || playing || preview ||
-        sampledStageMode || liveCurveConfig || liveInputBlocked() || fitCandidate || fitPending) return;
+    if (!picked || modal || busy || gesture || penDraft || pendingDrawingJobs || playing || preview || liveCurveConfig || liveInputBlocked() || fitCandidate || fitPending) return;
     const origin = document.activeElement instanceof HTMLElement ? document.activeElement : canvas;
     try {
       const source = project, sourceHistory = history, revision = historyTick, at = frame, track = inspectorLayer.id;
@@ -11447,7 +11259,7 @@
             history !== sourceHistory || historyTick !== revision || frame !== at || inspectorLayer.id !== track ||
             lassoContext() !== context || selection?.shape !== picked.shape || selection?.asset !== picked.asset ||
             projectFolder !== folder || manifest !== savedManifest || busy || gesture || pendingDrawingJobs ||
-            playing || preview || sampledStageMode || liveCurveConfig || liveInputBlocked() ||
+            playing || preview || liveCurveConfig || liveInputBlocked() ||
             selectionTrajectoryStamp(source) !== stamp)
           throw Error('The original bitmap selection changed. Reopen Trace bitmap.');
       };
@@ -11531,7 +11343,7 @@
   function assertLiveTimelineUntouched(ids:readonly string[]){if(project.layers.some(layer=>ids.includes(layer.id)&&layer.liveMotionSpans?.length))throw Error('Live timeline range edits require separate sparse ownership. Use Insert live tween key.');}
   function captureTimelineClipboard(ids: string[], cut: boolean, label: string) {
     const start = timelineRangeStart, end = timelineRangeEnd;
-    if (project.layers.some(layer => ids.includes(layer.id) && (layer.liveMotionSpans?.length || layer.motionSpans?.length))) {
+    if (project.layers.some(layer => ids.includes(layer.id) && (layer.liveMotionSpans?.length))) {
       const previous = timelineBlockClipboard, previousBatch = batchClipboard;
       let captured: AnimatedFrameClipboard | undefined;
       if (cut) {
@@ -11654,19 +11466,8 @@
   function editTimelineArtwork(label: string, mutate: () => void, clearSelection = true) {
     if (busy || gesture || timelineDrag || activeLayer.locked) return;
     try{assertLiveTimelineUntouched([layerId]);}catch(cause){error=String(cause);return;}
-    if (project.opacityBindings === undefined) {
-      edit(label, mutate);
-      if (clearSelection) selected = [];
-      return;
-    }
-    try {
-      const before = clone(project);
-      mutate();
-      changed(before, label);
-      if (clearSelection) selected = [];
-    } catch (cause) {
-      error = String(cause);
-    }
+    edit(label, mutate);
+    if (clearSelection) selected = [];
   }
   function pasteTimeline(at = timelineInsertionFrame()) {
     const pick = futureTimelineCell;
@@ -11720,9 +11521,7 @@
       return;
     }
     const insert = () => pasteFrames(project, layerId, at, clipboard.clip, options);
-    if (clipboard.clip.motionSpans?.length || activeLayer.motionSpans?.length)
-      publishFrameEdit('Paste frames', insert);
-    else editTimelineArtwork('Paste frames', insert);
+    editTimelineArtwork('Paste frames', insert);
   }
   type PriorTimelineSelection = {
     frame:number;layer:string;anchor:number|null;anchorLayer:string;batch:string[];block:boolean;
@@ -11809,7 +11608,7 @@
   // The chosen Selection layers mode is remembered. Leaving the Selection tool, isolating a
   // group or editing a symbol suspends Visible unlocked layers mode, and it resumes afterwards.
   let selectionLayers=$state<'active'|'visible'>(initialPreferences.selectionLayers);
-  function crossLayerModeBlocked(){return busy||playing||preview||modal||timelineDrag||penDraft||pendingDrawingJobs||sampledStageMode||liveCurveConfig||symbolEditing||stageText;}
+  function crossLayerModeBlocked(){return busy||playing||preview||modal||timelineDrag||penDraft||pendingDrawingJobs||liveCurveConfig||symbolEditing||stageText;}
   function chooseSelectionLayers(enabled:boolean){
     if(crossLayerModeBlocked())return;
     if(enabled&&groupScope.length){error='Exit group isolation before selecting across layers.';return;}
@@ -12029,7 +11828,7 @@
       const source=project,sourceHistory=history,revision=historyTick,at=frame,track=layerId,policy=crossLayerPolicy,view=crossLayerView(),signature=selectionTrajectoryStamp(source),renderSignature=projectRenderSignature,
         selection=multiSelection===null?crossLayerIds():[...multiSelection],pick=JSON.stringify(multiSelection),mode=multiPickForm,folder=projectFolder,savedManifest=manifest;
       const clipboardCommand=['copy','cut','paste','duplicate'].includes(change.kind),clipOwner=crossClipboard,clipRevision=crossClipboardRevision,clipSignature=clipOwner?selectionTrajectoryStamp(clipOwner):'';
-      const valid=()=>crossGroupDraft===groupOwner&&crossLayerMode&&multiFrame&&project===source&&history===sourceHistory&&historyTick===revision&&frame===at&&layerId===track&&crossLayerPolicy===policy&&multiPickForm===mode&&JSON.stringify(multiSelection)===pick&&crossLayerView()===view&&projectFolder===folder&&manifest===savedManifest&&!groupScope.length&&(!busy||(!!job&&crossLayerJob===job))&&!gesture&&!playing&&!preview&&!modal&&!sampledStageMode&&!liveCurveConfig&&!symbolEditing&&crossContextCurrent(context??null)&&(!clipboardCommand||(crossClipboard===clipOwner&&crossClipboardRevision===clipRevision&&(!clipOwner||selectionTrajectoryStamp(clipOwner)===clipSignature)))&&(!job||(crossLayerJob===job&&!job.controller.signal.aborted));
+      const valid=()=>crossGroupDraft===groupOwner&&crossLayerMode&&multiFrame&&project===source&&history===sourceHistory&&historyTick===revision&&frame===at&&layerId===track&&crossLayerPolicy===policy&&multiPickForm===mode&&JSON.stringify(multiSelection)===pick&&crossLayerView()===view&&projectFolder===folder&&manifest===savedManifest&&!groupScope.length&&(!busy||(!!job&&crossLayerJob===job))&&!gesture&&!playing&&!preview&&!modal&&!liveCurveConfig&&!symbolEditing&&crossContextCurrent(context??null)&&(!clipboardCommand||(crossClipboard===clipOwner&&crossClipboardRevision===clipRevision&&(!clipOwner||selectionTrajectoryStamp(clipOwner)===clipSignature)))&&(!job||(crossLayerJob===job&&!job.controller.signal.aborted));
       let copied:CrossLayerClipboard|null=null,copiedSignature='';
       const current=()=>{admitInput?.();groupOwner?.admit();if(!valid()||selectionTrajectoryStamp(source)!==signature||(copied&&selectionTrajectoryStamp(copied)!==copiedSignature))throw Error('Original cross-layer selection, clipboard or input changed. Pick artwork again.');};
       current();
@@ -12052,13 +11851,13 @@
           if (!moveNeedsKey(layer, at)) continue;
           const picked = key.shapes.filter(shape => requested.has(multiFrameId(layer.id, key.frame, shape.id)));
           if (!picked.length) continue;
-          editSource = prepareTimelineMoveKey(editSource, layer.id, at, current, scopedSymbol?.session.id);
+          editSource = prepareTimelineFrameInsertion(editSource, layer.id, at, 'key', current, scopedSymbol?.session.id);
           for (const shape of picked)
             remap.set(multiFrameId(layer.id, key.frame, shape.id), multiFrameId(layer.id, at, shape.id));
         }
         editSelection = selection.map(id => remap.get(id) ?? id);
       }
-      const requested=new Set(editSelection),merges=currentLayerKeys(editSource,at).some(({layer,keys:[key]})=>crossEditMergesPaint(layer,at,request.kind)&&key.shapes.some(s=>requested.has(multiFrameId(layer.id,key.frame,s.id))));
+      const requested=new Set(editSelection),merges=currentLayerKeys(editSource,at).some(({layer,keys:[key]})=>crossEditMergesPaint(layer)&&key.shapes.some(s=>requested.has(multiFrameId(layer.id,key.frame,s.id))));
       let candidate:Project,retained:string[],deferred:ReturnType<typeof prepareDeferredCurrentLayerChange>=null,heldPaste:{layerId:string;ids:string[];original:Vector[]}[]|undefined;
       if(request.kind==='group'||request.kind==='ungroup'){
         const result=prepareCurrentLayerGroup(snapshot,at,selection,request,current);current();candidate=result.project;retained=result.selected;
@@ -12123,7 +11922,7 @@
   function deleteMultiFrames(...args:Parameters<typeof legacyDeleteMultiFrames>){return crossLayerMode?prepareCurrentLayerChange(args[0],args[2],args[4]??crossLayerIds(args[0]),{kind:'delete'}):legacyDeleteMultiFrames(...args);}
   function translateMultiFrames(...args:Parameters<typeof legacyTranslateMultiFrames>){return crossLayerMode?prepareCurrentLayerChange(args[0],args[2],args[6]??crossLayerIds(args[0]),{kind:'move',x:args[4],y:args[5]}):legacyTranslateMultiFrames(...args);}
   function transformMultiFrames(...args:Parameters<typeof legacyTransformMultiFrames>){return crossLayerMode?prepareCurrentLayerChange(args[0],args[2],args[5]??crossLayerIds(args[0]),{kind:'transform',matrix:args[4]}):legacyTransformMultiFrames(...args);}
-  $effect(()=>{if(crossLayerMode&&(!multiFrame||!['select','hand','zoom'].includes(tool)||!!groupScope.length||sampledStageMode||!!liveCurveConfig||!!symbolEditing||playing||preview)){if(gesture)cancelGesture();crossLayerPolicy++;crossLayerMode=false;multiFrame=false;multiSelection=[];}});
+  $effect(()=>{if(crossLayerMode&&(!multiFrame||!['select','hand','zoom'].includes(tool)||!!groupScope.length||!!liveCurveConfig||!!symbolEditing||playing||preview)){if(gesture)cancelGesture();crossLayerPolicy++;crossLayerMode=false;multiFrame=false;multiSelection=[];}});
   let crossLayerMaskScope: string | undefined;
   $effect(()=>{
     const scope=crossLayerMode?JSON.stringify(project.layerMasks??[]):undefined;
@@ -12460,7 +12259,6 @@
       const keyed = prepareAudioCutKeys(candidate, clips, cuts, scope.session.id);
       if (keyed !== candidate) Object.assign(candidate, keyed);
       assertAudioKeyframePlacements(candidate, clips);
-      if (clips.length && candidate.schemaVersion < 77) candidate.schemaVersion = 77;
       setAudioClips(candidate, clips);
       return { layer: layerId, selected: [...selected], placed: false };
     }, expectedModal, destinationId);
@@ -12528,7 +12326,7 @@
   }
   function publishFrameTransaction(label:string, prepare:(source:Project,current:()=>void)=>Project, validate=()=>{}){
     if(timelineMovePreparing){timelineMoveReentered=true;error='Timeline movement is already preparing.';return false;}
-    if(busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||modal||sampledStageMode||liveCurveConfig)return false;
+    if(busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||modal||liveCurveConfig)return false;
     timelineMovePreparing=true;timelineMoveReentered=false;
     try{
       const original=project,sourceHistory=history,revision=historyTick,folder=projectFolder,savedManifest=manifest;
@@ -12539,7 +12337,7 @@
       const stamp=selectionTrajectoryStamp(snapshot),owned=context(),manifestStamp=selectionTrajectoryStamp(manifest);
       // Preparation is synchronous and never writes to original. Identity checks run at every
       // step; the complete source stamp runs once more before publication (full=true).
-      const current=(full=false)=>{validate();if(timelineMoveReentered||project!==original||history!==sourceHistory||historyTick!==revision||context()!==owned||projectFolder!==folder||manifest!==savedManifest||selectionTrajectoryStamp(manifest)!==manifestStamp||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||modal||sampledStageMode||liveCurveConfig||full&&selectionTrajectoryStamp(original)!==stamp)throw Error('The original timeline edit source or context changed. Try again.');};
+      const current=(full=false)=>{validate();if(timelineMoveReentered||project!==original||history!==sourceHistory||historyTick!==revision||context()!==owned||projectFolder!==folder||manifest!==savedManifest||selectionTrajectoryStamp(manifest)!==manifestStamp||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||modal||liveCurveConfig||full&&selectionTrajectoryStamp(original)!==stamp)throw Error('The original timeline edit source or context changed. Try again.');};
       current();const before=snapshot;current();
       if(selectionTrajectoryStamp(before)!==stamp)throw Error('Timeline movement snapshot changed.');
       const candidate=prepare(before,current),output=selectionTrajectoryStamp(candidate);
@@ -12610,13 +12408,8 @@
       return;
     }
     const insert = () => pasteLayerFrames(project, batchDestination - 1, clipboard);
-    if (clipboard.tracks.some(t => t.clip.motionSpans?.length ||
-        project.layers.find(l => l.id === t.layerId)?.motionSpans?.length)) {
-      publishFrameEdit('Insert multi-layer frames', insert);
-    } else {
-      edit('Insert multi-layer frames', insert);
-      selected = [];
-    }
+    edit('Insert multi-layer frames', insert);
+    selected = [];
   }
   function moveBatch() {
     if (busy || gesture || timelineDrag) return;
@@ -12632,13 +12425,13 @@
     mappingProject = project.id;
     trackDestinations[source] = target;
   }
-  function transferTracks(action: 'copy' | 'copy-with-opacity' | 'move' | 'move-with-opacity' | 'swap') {
+  function transferTracks(action: 'copy' | 'move' | 'swap') {
     if (busy || gesture || timelineDrag) return;
     const mappings = selectedBatchLayers.map((sourceId) => ({
       sourceId,
       targetId: mappingProject === project.id ? (trackDestinations[sourceId] ?? '') : '',
     }));
-    publishFrameEdit(`${action.replace('-with-opacity', ' with opacity')} mapped frame tracks`, () =>
+    publishFrameEdit(`${action} mapped frame tracks`, () =>
       (assertLiveTimelineUntouched(mappings.flatMap(m=>[m.sourceId,m.targetId])),transferFrameTracks(
         project,
         mappings,
@@ -12649,9 +12442,9 @@
       )),
     );
   }
-  function transferRange(action: 'copy' | 'copy-with-opacity' | 'move' | 'move-with-opacity') {
+  function transferRange(action: 'copy' | 'move') {
     if (busy || gesture || timelineDrag) return;
-    publishFrameEdit(`${action.replace('-with-opacity', ' with opacity')} frames to another layer`, () =>
+    publishFrameEdit(`${action} frames to another layer`, () =>
       (assertLiveTimelineUntouched([layerId,transferTarget]),transferLayerFrames(
         project,
         layerId,
@@ -12717,164 +12510,6 @@
   let motionPath = $state<MotionPath | undefined>();
   let editMotionOnStage = $state(false);
   let editNodeHintsOnStage = $state(false);
-  let rememberedEase = $state<MotionEase>('linear');
-  let rememberedOpacityEnabled=$state(false),rememberedOpacityEase=$state<MotionEase>('linear');
-  let rememberedPaintEnabled=$state(false),rememberedPaintEase=$state<MotionEase>('linear'),rememberingPaint=false;
-  let existingOpacityEase=$state<MotionEase>('linear');let existingOpacityRevision=0;
-  let opacityKeyFrame=$state(2), opacityKeyPercent=$state(100);
-  let positionKeyAxis=$state<'x'|'y'>('x'), positionKeyFrame=$state(2), positionKeyValue=$state(0);
-  let scaleKeyAxis=$state<'x'|'y'>('x'), scaleKeyFrame=$state(2), scaleKeyValue=$state(1);
-  let transformProperty=$state<'rotation'|'shear'>('rotation'), transformKeyFrame=$state(2), transformKeyValue=$state(0);
-  function editRememberedChannel(remove=false,channel:'timing'|'transform'|'ease'|'opacity'|'position'|'scale'='ease', timing?:{property:'x'|'y'|'opacity'|'rotation'|'sx'|'sy'|'shear';frame:number;ease:MotionEase}){
-    if(busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||sampledStageMode||sampledStageDrag)return;
-    try{
-      const original=project,revision=historyTick,originalHistory=history,at=frame,track=layerId,start=timelineRangeStart,end=timelineRangeEnd,batch=rememberedBatch,input=existingOpacityRevision;
-      const ids=[...(batch?selectedBatchLayers:[track])],signature=selectionTrajectoryStamp(original),label=channel==='timing'?'Set remembered '+timing?.property+' interval easing':channel==='transform'?(remove?'Remove':'Set')+' remembered '+transformProperty+' key':channel==='scale'?(remove?'Remove':'Set')+' remembered '+scaleKeyAxis.toUpperCase()+' scale key':channel==='position'?(remove?'Remove':'Set')+' remembered '+positionKeyAxis.toUpperCase()+' key':channel==='opacity'?(remove?'Remove remembered opacity key':'Set remembered opacity key'):remove?'Remove remembered opacity override':'Apply remembered opacity easing';
-      const active=()=>{if(project!==original||history!==originalHistory||historyTick!==revision||frame!==at||layerId!==track||timelineRangeStart!==start||timelineRangeEnd!==end||rememberedBatch!==batch||existingOpacityRevision!==input||JSON.stringify(batch?selectedBatchLayers:[layerId])!==JSON.stringify(ids)||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||sampledStageMode||sampledStageDrag||selectionTrajectoryStamp(original)!==signature)throw Error('Remembered opacity source or inputs changed. Try the edit again.');};
-      const target=remove?null:captureOpacityEase(existingOpacityEase)!;active();
-      const candidate=structuredClone($state.snapshot(original));active();
-      if(channel==='timing' && timing) setRememberedIntervalTiming(candidate,ids,start,end,timing.property,timing.frame,timing.ease,{validate:active});
-      else if(channel==='transform')setRememberedRotationOrShearKey(candidate,ids,start,end,transformProperty,transformKeyFrame-1,remove?null:transformKeyValue,{validate:active});
-      else if(channel==='scale')setRememberedScaleKey(candidate,ids,start,end,scaleKeyAxis,scaleKeyFrame-1,remove?null:scaleKeyValue,{validate:active});
-      else if(channel==='position')setRememberedPositionKey(candidate,ids,start,end,positionKeyAxis,positionKeyFrame-1,remove?null:positionKeyValue,{validate:active});
-      else if(channel==='opacity')setRememberedOpacityKey(candidate,ids,start,end,opacityKeyFrame-1,remove?null:opacityKeyPercent/100,{validate:active});
-      else setRememberedMotionOpacityEase(candidate,ids,start,end,target,{validate:active});
-      active();
-      const output=selectionTrajectoryStamp(candidate);validateProject(candidate);const encoded=JSON.stringify(candidate);active();
-      const before=clone(original),commitHistory=history.prepareRecord(before,label);active();
-      const admitted=JSON.parse(encoded) as Project;
-      if(selectionTrajectoryStamp(candidate)!==output||selectionTrajectoryStamp(admitted)!==output)throw Error('Prepared opacity artwork changed.');
-      active();commitHistory();project=admitted;historyTick++;dirty=true;status=label;error='';persistRecovery();
-    }catch(cause){error=String(cause);}
-  }
-
-  let existingPaintEase=$state<MotionEase>('linear');let existingPaintRevision=0,editingSavedPaint=false;
-  let gradientKeyStop=$state(1);
-  let colorKeyProperty=$state<'fill'|'stroke'|'gradient'>('fill'), colorKeyFrame=$state(2), colorKeyValue=$state('#000000');
-  const rememberedColorSpan=$derived(project.layers.find(l=>l.id===layerId)?.motionSpans?.find(s=>s.start===timelineRangeStart && s.end===timelineRangeEnd));
-  const rememberedColorKeys=$derived(colorKeyProperty==='gradient'
-    ? rememberedColorSpan?.gradientColorTracks?.find(row=>row.stop===gradientKeyStop-1)?.keys
-    : rememberedColorSpan?.[colorKeyProperty==='fill'?'fillColorKeys':'strokeColorKeys']);
-  function editRememberedPaint(remove=false,keyEdit=false,timing?:{property:'fill'|'stroke'|number;frame:number;ease:MotionEase}){
-    if(editingSavedPaint||rememberingPaint||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||sampledStageMode||sampledStageDrag)return;
-    editingSavedPaint=true;const inputs=watchRememberedCreationInputs(document);
-    try{
-      const original=project,revision=historyTick,originalHistory=history,at=frame,track=layerId,start=timelineRangeStart,end=timelineRangeEnd,batch=rememberedBatch,input=existingPaintRevision;
-      const ids=[...(batch?selectedBatchLayers:[track])],signature=selectionTrajectoryStamp(original),label=timing?'Set remembered '+timing.property+' interval easing':keyEdit?(remove?'Remove':'Set')+' remembered '+colorKeyProperty+' key':remove?'Remove remembered paint override':'Apply remembered paint easing';
-      const active=()=>{inputs.validate();if(project!==original||history!==originalHistory||historyTick!==revision||frame!==at||layerId!==track||timelineRangeStart!==start||timelineRangeEnd!==end||rememberedBatch!==batch||existingPaintRevision!==input||JSON.stringify(batch?selectedBatchLayers:[layerId])!==JSON.stringify(ids)||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||sampledStageMode||sampledStageDrag||selectionTrajectoryStamp(original)!==signature)throw Error('Remembered paint source or inputs changed. Try the edit again.');};
-      const target=remove||keyEdit||timing?null:capturePaintEase(existingPaintEase,true)!;active();
-      const candidate=structuredClone($state.snapshot(original));active();
-      if(timing)setRememberedIntervalTiming(candidate,ids,start,end,timing.property,timing.frame,timing.ease,{validate:active});
-      else if(keyEdit)setRememberedColorKey(candidate,ids,start,end,colorKeyProperty==='gradient'?gradientKeyStop-1:colorKeyProperty,colorKeyFrame-1,remove?null:colorKeyValue,{validate:active});
-      else setRememberedMotionPaintEase(candidate,ids,start,end,target,{validate:active});
-      active();
-      const output=selectionTrajectoryStamp(candidate);validateProject(candidate);const encoded=JSON.stringify(candidate);active();
-      const before=clone(original),commitHistory=history.prepareRecord(before,label);active();
-      const admitted=JSON.parse(encoded) as Project;
-      if(selectionTrajectoryStamp(candidate)!==output||selectionTrajectoryStamp(admitted)!==output)throw Error('Prepared paint artwork changed.');
-      active();commitHistory();project=admitted;historyTick++;dirty=true;status=label;error='';persistRecovery();
-    }catch(cause){error=String(cause);}finally{inputs.dispose();editingSavedPaint=false;}
-  }
-
-  let rememberedOptions = $state({ affine: false, paint: false, nodes: false, primitives: false, strokeWidth: false, gradientGeometry: false, gradientBasis: false, contourAreas: false, contourEdges: false, contourContacts: false, curveTangents: false, curveSelfContacts: false, gradientStops: false, gradientPremultiplied: false, pivots:false, defaultPivots:false, strokeColor:false });
-  let rememberedLive = $state(false);
-  let rememberedGradientOrder = $state(false);
-  let rememberedGradientPairs = $state('');
-  let rememberedCorrespondence = $state(false);
-  let rememberedRotation = $state(false);
-  let rememberedPath = $state(false);
-  let rememberedBatch = $state(false);
-  const savedOpacitySummary=$derived(rememberedOpacitySummary(project.layers,rememberedBatch?selectedBatchLayers:[layerId],timelineRangeStart,timelineRangeEnd));
-  const savedPaintSummary=$derived(rememberedPaintSummary(project.layers,rememberedBatch?selectedBatchLayers:[layerId],timelineRangeStart,timelineRangeEnd));
-  let rememberedLength = $state(5);
-  let rememberedSpanLengths = $state('');
-  let rememberedSplit = $state(3);
-  let rememberedCuts = $state('');
-  let preserveRememberedSplit = $state(false);
-  let rememberedDestination = $state(1);
-  let rememberedDestinationLayer = $state('');
-  let rememberedRipple = $state(false);
-  const activeSavedPath = $derived(activeLayer.motionSpans?.find(span => span.start === timelineRangeStart && span.end === timelineRangeEnd)?.path);
-
-  function rememberedPaintInputs(){return selectionTrajectoryStamp([rememberedPaintEnabled,rememberedPaintEase,rememberedOpacityEnabled,rememberedOpacityEnabled?rememberedOpacityEase:undefined,rememberedEase,rememberedOptions,rememberedBatch,rememberedGradientPairs,rememberedGradientOrder,rememberedCorrespondence,rememberedCorrespondence?[motionContourOffsets,motionContourStart,motionContourDirections,motionContourReverse,motionContourOrder,motionNodeHints,motionMatchStraightNodes,motionMatchCurvedNodes,motionCurveDistance]:undefined,rememberedPath,rememberedPath?motionPath:undefined,rememberedRotation,rememberedRotation?motionRotation:undefined]);}
-  function rememberedPaintRecipe(ids:string[],start:number,end:number):RememberedCreationRecipe{
-    const paintEase=capturePaintEase(rememberedPaintEase,rememberedOptions.paint),opacityEase=captureOpacityEase(rememberedOpacityEnabled?rememberedOpacityEase:undefined),ease=captureOpacityEase(rememberedEase)!;
-    const {pivots,defaultPivots,strokeColor,...legacyOptions}=$state.snapshot(rememberedOptions);
-    const options={...legacyOptions,...(strokeColor?{strokeColor:true}:{}),...(pivots?{pivots:true}:{}),...(defaultPivots?{defaultPivots:true}:{}),gradientStops:parseMotionGradientPairs(rememberedGradientPairs,rememberedOptions.gradientStops,rememberedGradientOrder)};
-    if(rememberedPath&&!motionPath)throw Error('Enable a motion path before remembering it.');
-    const correspondence=rememberedCorrespondence?{start:parseMotionContourStarts(motionContourOffsets,motionContourStart),reverse:parseMotionContourDirections(motionContourDirections,motionContourReverse),order:parseMotionContourOrder(motionContourOrder),nodes:parseMotionNodeHints(motionNodeHints,motionMatchStraightNodes,motionMatchCurvedNodes,motionCurveDistance)}:undefined;
-    return {ids,start,end,ease,options:clone(options),path:rememberedPath?clone(motionPath):undefined,rotation:rememberedRotation?clone(motionRotation):undefined,correspondence:correspondence?clone(correspondence):undefined,opacityEase,paintEase};
-  }
-
-  function createRememberedPaint(){
-    if(rememberingPaint||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||sampledStageMode||sampledStageDrag)return;
-    rememberingPaint=true;const inputs=watchRememberedCreationInputs(document);
-    try{
-      const original=project,originalHistory=history,revision=historyTick,at=frame,track=layerId,start=timelineRangeStart,end=timelineRangeEnd,batch=rememberedBatch,originalModal=modal,ids=[...(batch?selectedBatchLayers:[track])];
-      const signature=selectionTrajectoryStamp(original),input=rememberedPaintInputs();
-      const active=()=>{inputs.validate();if(project!==original||history!==originalHistory||historyTick!==revision||frame!==at||layerId!==track||timelineRangeStart!==start||timelineRangeEnd!==end||rememberedBatch!==batch||modal!==originalModal||JSON.stringify(batch?selectedBatchLayers:[layerId])!==JSON.stringify(ids)||!rememberedPaintEnabled||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||sampledStageMode||sampledStageDrag||selectionTrajectoryStamp(original)!==signature||rememberedPaintInputs()!==input)throw Error('Remembered paint creation source or inputs changed. Try again.');};
-      active();const recipe=rememberedPaintRecipe(ids,start,end);active();const before=$state.snapshot(original),candidate=structuredClone(before);active();
-      if(selectionTrajectoryStamp(candidate)!==selectionTrajectoryStamp(before))throw Error('Remembered paint creation snapshot changed.');
-      createBasicMotionSpan(candidate,ids,start,end,recipe.ease,recipe.options,recipe.path,recipe.rotation,recipe.correspondence,recipe.opacityEase,recipe.paintEase);active();
-      assertRememberedCreation(before,candidate,recipe);
-      if(JSON.stringify({...candidate,layers:before.layers})!==JSON.stringify(before))throw Error('Remembered creation changed document settings.');
-      validateProject(candidate);const output=JSON.stringify(candidate);active();
-      const commit=history.prepareRecord(before,'Create remembered motion');active();const admitted=JSON.parse(output) as Project;
-      if(JSON.stringify(candidate)!==output||JSON.stringify(admitted)!==output)throw Error('Prepared remembered paint creation changed.');
-      active();commit();project=admitted;historyTick++;dirty=true;status='Create remembered motion';error='';persistRecovery();
-    }catch(cause){error=String(cause);}finally{inputs.dispose();rememberingPaint=false;}
-  }
-  function rememberedMotion(action: 'create' | 'promote' | 'spin' | 'path' | 'clearPath' | 'ease' | 'refresh' | 'detach' | 'retime' | 'live' | 'move' | 'exchange' | 'split' | 'reverse' | 'subdivide') {
-    if(rememberingPaint)return;
-    if(action==='create'&&rememberedPaintEnabled){createRememberedPaint();return;}
-    if (busy || gesture || timelineDrag) return;
-    edit(`${action === 'create' ? 'Create' : action === 'promote' ? 'Refresh and promote pose in' : action === 'spin' ? 'Change rotation for' : action === 'path' ? 'Change path for' : action === 'clearPath' ? 'Remove path from' : action === 'ease' ? 'Change easing for' : action === 'refresh' ? 'Refresh' : action === 'retime' ? 'Retime' : action === 'exchange' ? 'Exchange' : action === 'move' ? 'Move' : action === 'reverse' ? 'Reverse' : action === 'subdivide' ? 'Subdivide' : action === 'split' ? 'Split and regenerate' : action === 'live' ? 'Set endpoint refresh for' : 'Detach'} remembered motion`, () => {
-      const ids = rememberedBatch ? selectedBatchLayers : [layerId];
-      const spanLengths = action === 'retime' ? parseMotionSpanLengths(rememberedSpanLengths) : undefined;
-      const effectiveLength = motionSpanFrameCount(rememberedLength, spanLengths);
-      const correspondence = action === 'create' && rememberedCorrespondence ? { start: parseMotionContourStarts(motionContourOffsets, motionContourStart), reverse: parseMotionContourDirections(motionContourDirections, motionContourReverse), order: parseMotionContourOrder(motionContourOrder), nodes: parseMotionNodeHints(motionNodeHints, motionMatchStraightNodes, motionMatchCurvedNodes, motionCurveDistance) } : undefined;
-      const {pivots,defaultPivots,strokeColor,...legacyOptions}=rememberedOptions;
-      const explicitOptions={...legacyOptions,...(strokeColor?{strokeColor:true}:{}),...(pivots?{pivots:true}:{}),...(defaultPivots?{defaultPivots:true}:{})};
-      const options = action === 'create' ? { ...explicitOptions, gradientStops: parseMotionGradientPairs(rememberedGradientPairs, rememberedOptions.gradientStops, rememberedGradientOrder) } : explicitOptions;
-      if (action === 'create' && rememberedPath && !motionPath) throw new Error('Enable a motion path before remembering it.');
-      if (action === 'create') createBasicMotionSpan(project, ids, timelineRangeStart, timelineRangeEnd, rememberedEase, options, rememberedPath ? motionPath : undefined, rememberedRotation ? motionRotation : undefined, correspondence,rememberedOpacityEnabled?rememberedOpacityEase:undefined);
-      else if (action === 'live') setBasicMotionSpanAutoRefresh(project, ids, timelineRangeStart, timelineRangeEnd, rememberedLive);
-      else if (action === 'reverse') reverseBasicMotionSpan(project, ids, timelineRangeStart, timelineRangeEnd);
-      else if (action === 'promote') promoteSampledMotionFrame(project,ids,timelineRangeStart,timelineRangeEnd,rememberedSplit-1);
-      else if (action === 'split') splitBasicMotionSpan(project, ids, timelineRangeStart, timelineRangeEnd, rememberedSplit - 1, preserveRememberedSplit);
-      else if (action === 'subdivide') {
-        const entries = rememberedCuts.split(',').map(value => value.trim());
-        if (entries.some(value => !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1))
-          throw new Error('Enter increasing whole frame numbers separated by commas.');
-        // Svelte proxies cannot be structured-cloned; snapshot preserves original numeric values.
-        const draft = $state.snapshot(project);
-        subdividePreservedMotionSpan(draft, ids, timelineRangeStart, timelineRangeEnd, entries.map(value => Number(value) - 1));
-        for (const id of new Set(ids)) {
-          const target = project.layers.find(layer => layer.id === id)!;
-          const prepared = draft.layers.find(layer => layer.id === id)!;
-          target.keys = prepared.keys;
-          target.motionSpans = prepared.motionSpans;
-        }
-      }
-      else if (action === 'spin') setRememberedMotionSpin(project,ids,timelineRangeStart,timelineRangeEnd,motionRotation);
-      else if (action === 'path' || action === 'clearPath') {
-        if (action === 'path' && !motionPath) throw new Error('Enable a motion path before applying it.');
-        refreshBasicMotionSpan(project, ids, timelineRangeStart, timelineRangeEnd, undefined, action === 'clearPath' ? null : motionPath);
-      }
-      else if (action === 'refresh' || action === 'ease') refreshBasicMotionSpan(project, ids, timelineRangeStart, timelineRangeEnd, action === 'ease' ? rememberedEase : undefined);
-      else if (action === 'retime') {
-        retimeBasicMotionSpan(project, ids, timelineRangeStart, timelineRangeEnd, effectiveLength, rememberedRipple, spanLengths);
-        frameAnchor = timelineRangeStart; frameAnchorLayer = layerId; frame = timelineRangeStart + effectiveLength - 1;
-      } else if (action === 'move' || action === 'exchange') {
-        const count = timelineRangeEnd - timelineRangeStart;
-        moveBasicMotionSpan(project, ids, timelineRangeStart, timelineRangeEnd, rememberedDestination - 1, rememberedDestinationLayer || undefined, action === 'exchange');
-        if (rememberedDestinationLayer) layerId = rememberedDestinationLayer;
-        frameAnchor = rememberedDestination - 1; frameAnchorLayer = layerId; frame = frameAnchor + count;
-      } else detachBasicMotionSpan(project, ids, timelineRangeStart, timelineRangeEnd);
-      playing = false;
-      selected = [];
-    }, true);
-  }
   function generateMotion(batch = false) {
     if (busy || gesture || timelineDrag) return;
     edit('Generate motion in-betweens', () => {
@@ -12998,8 +12633,8 @@
       case 'lastFrame': target=project.duration-1; break;
       case 'previousFrame': target=frame-1; break;
       case 'nextFrame': target=frame+1; break;
-      case 'previousKey': target=adjacentKey(activeLayer,frame,-1,!!scopedSymbol); break;
-      case 'nextKey': target=adjacentKey(activeLayer,frame,1,!!scopedSymbol); break;
+      case 'previousKey': target=adjacentKey(activeLayer,frame,-1); break;
+      case 'nextKey': target=adjacentKey(activeLayer,frame,1); break;
       default: return false;
     }
     if(!grid && (action==='firstFrame'||action==='lastFrame'))transportTimeline(target);
@@ -13039,7 +12674,7 @@
   function goToKey(direction: -1 | 1) {
     if (busy || gesture || penDraft) return;
     playing = false;
-    const next=adjacentKey(activeLayer,frame,direction,!!scopedSymbol);if(next!==frame)liveStageSerial++;frame=next;
+    const next=adjacentKey(activeLayer,frame,direction);if(next!==frame)liveStageSerial++;frame=next;
     frameAnchor = frame;
     frameAnchorLayer = layerId;
     selected = [];
@@ -13059,7 +12694,7 @@
   function keyframe(blank = false,at=timelineInsertionFrame()) {insertTimelineCell(blank?'blank':'key',at);}
   function insertTimelineCell(action:TimelineCellCommand,at:number,keepFrameSelected=false) {
     if(timelineKeyPreparing){timelineKeyReentered=true;error='Keyframe command is already preparing.';return;}
-    if(busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||modal||sampledStageMode||liveCurveConfig||activeLayer.locked)return;
+    if(busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||modal||liveCurveConfig||activeLayer.locked)return;
       timelineKeyPreparing=true;timelineKeyReentered=false;
       try{
         const original=project,sourceHistory=history,revision=historyTick,sourceFrame=frame,track=layerId,scope=JSON.stringify(groupScope),selection=selectionTrajectoryStamp(selected),folder=projectFolder,savedManifest=manifest,futurePick=futureTimelineCell,futureBlock=futureTimelineBlock;
@@ -13080,7 +12715,7 @@
         const stamp=selectionTrajectoryStamp(snapshot),manifestStamp=selectionTrajectoryStamp(manifest);
         // Preparation is synchronous and never writes to original. Identity checks run at every
         // step; the complete source stamp runs once more before publication (full=true).
-        const current=(full=false)=>{if(timelineKeyReentered||project!==original||history!==sourceHistory||historyTick!==revision||frame!==sourceFrame||layerId!==track||JSON.stringify(groupScope)!==scope||selectionTrajectoryStamp(selected)!==selection||projectFolder!==folder||manifest!==savedManifest||selectionTrajectoryStamp(manifest)!==manifestStamp||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||modal||sampledStageMode||liveCurveConfig||full&&selectionTrajectoryStamp(original)!==stamp)throw Error('The original keyframe source or timeline context changed. Try again.');};
+        const current=(full=false)=>{if(timelineKeyReentered||project!==original||history!==sourceHistory||historyTick!==revision||frame!==sourceFrame||layerId!==track||JSON.stringify(groupScope)!==scope||selectionTrajectoryStamp(selected)!==selection||projectFolder!==folder||manifest!==savedManifest||selectionTrajectoryStamp(manifest)!==manifestStamp||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||modal||liveCurveConfig||full&&selectionTrajectoryStamp(original)!==stamp)throw Error('The original keyframe source or timeline context changed. Try again.');};
         const admit = () => {
           current();
           if (futureTimelineCell !== futurePick || futureTimelineBlock !== futureBlock ||
@@ -13209,21 +12844,6 @@
       error = 'Remove frame comments beyond the new duration first.';
       return;
     }
-    if (field === 'duration' && project.opacityBindings !== undefined) {
-      if (busy || gesture || timelineDrag || n === project.duration) return;
-      try {
-        const before = validateProject(project);
-        if (before.opacityBindings?.some(binding => binding.end >= n))
-          throw new Error('A saved opacity channel extends beyond the new duration.');
-        validateProject({ ...before, duration: n });
-        project.duration = n;
-        frame = Math.min(frame, n - 1);
-        recordChange(before, 'Change duration');
-      } catch (cause) {
-        error = String(cause);
-      }
-      return;
-    }
     edit(`Change ${field}`, () => {
       project[field] = n;
       frame = Math.min(frame, project.duration - 1);
@@ -13233,7 +12853,7 @@
   function canvasResizeBlocked() {
     return !!(!panelLayout.sidebarVisible || inspectorCollapsed || primary || scopedSymbol || symbolEditing || busy ||
       pendingDrawingJobs || gesture || timelineDrag || playing || preview ||
-      timelineAudio || stageText || penDraft || modal || liveCurveConfig || sampledStageMode ||
+      timelineAudio || stageText || penDraft || modal || liveCurveConfig ||
       liveInputBlocked() || editMotionOnStage || editNodeHintsOnStage);
   }
   function ownsCanvasResize(state: NonNullable<typeof canvasResize>) {
@@ -13506,7 +13126,7 @@
         r.folder && (await directory(r.folder).exists('.splash/autosaves/latest.json'))
           ? await directory(r.folder).read('.splash/autosaves/latest.json')
           : null;
-      const restored = migrateProject(r.project);
+      const restored = openProject(r.project);
       if (!r.folder) {
         const draft = draftAudioLocation(restored.id);
         if (await hasTemporaryAudio(draft)) draftAudioProjects.add(draft);
@@ -13534,29 +13154,27 @@
   let pngSheetPadding = $state(0);
   let pngSheetExtrude = $state(false);
   let pngSheetTrim = $state(false);
-  let pngTransparent = $state(false),pngRemembered=$state(false);
+  let pngTransparent = $state(false);
   let pngExport = $state<AbortController | null>(null);
   let pngLiveRevision=0;
   const pngSavePicker = (window as unknown as { showSaveFilePicker?: PNGSavePicker }).showSaveFilePicker;
   function capturePNGOwner(controller:AbortController,sequence:boolean,selectedRange:boolean){
-    const remembered=pngRemembered,original=project,revision=historyTick,originalHistory=history,live=project.layers.some(layer=>layer.liveMotionSpans?.length),inputRevision=pngLiveRevision;
+    const original=project,revision=historyTick,originalHistory=history,live=project.layers.some(layer=>layer.liveMotionSpans?.length),inputRevision=pngLiveRevision;
     const capturedFrame=frame;
-    const settings={remembered,transparent:pngTransparent,scale:pngScale,padding:pngSheetPadding,extrude:pngSheetExtrude,trim:pngSheetTrim};
+    const settings={transparent:pngTransparent,scale:pngScale,padding:pngSheetPadding,extrude:pngSheetExtrude,trim:pngSheetTrim};
     const range=selectedRange?{start:timelineRangeStart,end:timelineRangeEnd}:undefined;
-    const options=()=>JSON.stringify([pngRemembered,pngTransparent,pngScale,pngSheetPadding,pngSheetExtrude,pngSheetTrim,selectedRange?timelineRangeStart:null,selectedRange?timelineRangeEnd:null,sequence?null:frame]);
+    const options=()=>JSON.stringify([pngTransparent,pngScale,pngSheetPadding,pngSheetExtrude,pngSheetTrim,selectedRange?timelineRangeStart:null,selectedRange?timelineRangeEnd:null,sequence?null:frame]);
     const expected=options();
     const raw=live?selectionTrajectoryStamp(original):'';
-    const snapshot=(remembered||live)?structuredClone($state.snapshot(project)):clone(project),signature=remembered?JSON.stringify(snapshot):'';
+    const snapshot=live?structuredClone($state.snapshot(project)):clone(project);
     if(live&&selectionTrajectoryStamp(snapshot)!==raw)throw Error('Live PNG original snapshot changed.');
     const active=()=>{
       license.assertOutputAllowed();
       controller.signal.throwIfAborted();
-      if(remembered&&(pngExport!==controller||project!==original||historyTick!==revision||projectRenderSignature!==signature||options()!==expected))
-        throw new Error('Remembered PNG source or options changed. Export was not published.');
       if(live&&(pngExport!==controller||project!==original||history!==originalHistory||historyTick!==revision||pngLiveRevision!==inputRevision||selectionTrajectoryStamp(original)!==raw||options()!==expected))throw Error('Live PNG source, frame or options changed. Export was not published.');
     };
     if(live)active();
-    return {...settings,live,snapshot,capturedFrame,range,active,suffix:remembered?'-remembered':''};
+    return {...settings,live,snapshot,capturedFrame,range,active};
   }
   let exportFormat=$state('png'),exportWindowOpen=$state(false),exportRangeStart=$state(1),exportRangeEnd=$state(1);
   const desktopProfiles = {
@@ -13861,30 +13479,28 @@
   async function streamPNGSequence(selectedRange = false, sheet = false) {
     if (!canPublishOutput()) return;
     const live=project.layers.some(layer=>layer.liveMotionSpans?.length);
-    if (busy || desktop || !pngSavePicker || ((pngRemembered||live)&&(gesture||timelineDrag||penDraft||pendingDrawingJobs||preview))) return;
+    if (busy || desktop || !pngSavePicker || (live&&(gesture||timelineDrag||penDraft||pendingDrawingJobs||preview))) return;
     menu = ''; busy = true;
     const controller = new AbortController(); pngExport = controller;
     let stream: PNGFileStream | undefined;
     try {
-      if(pngRemembered||live)playing=false;
+      if(live)playing=false;
       const owner=capturePNGOwner(controller,true,selectedRange),{transparent,scale,padding,extrude,trim,range}=owner;
       const snapshot=owner.snapshot;
       // The picker must run in the originating user gesture, before asynchronous preparation.
-      const handle = await pngSavePicker.call(window, { suggestedName: `${snapshot.name.replace(/[^a-zA-Z0-9 _-]/g, '_')}${owner.suffix}-${sheet?'sheet':'frames'}.zip`, types: [{ description: sheet?'PNG sprite sheet ZIP':'PNG sequence ZIP', accept: { 'application/zip': ['.zip'] } }] });
+      const handle = await pngSavePicker.call(window, { suggestedName: `${snapshot.name.replace(/[^a-zA-Z0-9 _-]/g, '_')}-${sheet?'sheet':'frames'}.zip`, types: [{ description: sheet?'PNG sprite sheet ZIP':'PNG sequence ZIP', accept: { 'application/zip': ['.zip'] } }] });
       owner.active();stream = await openPNGWritable(handle, controller.signal);owner.active();
-      if(owner.remembered)status='Preparing remembered PNG artwork…';
-      const capture=owner.remembered?await prepareRememberedPNGProject(snapshot,{frame:'sequence',range,scale,sheet,padding},{signal:controller.signal,validate:owner.active}):snapshot;
       owner.active();
       const write=async(part:Blob)=>{owner.active();await stream!.write(part);owner.active();};
       const progress=(completed:number,total:number)=>{owner.active();status=`Saving PNG sequence: ${completed} / ${total}`;};
       const validate=owner.live?owner.active:undefined;
-      if(sheet)await exportPNGSheetToSink(capture,write,controller.signal,progress,range,transparent,scale,padding,extrude,trim,validate);
-      else await exportPNGSequenceToSink(capture,write,controller.signal,progress,range,transparent,scale,validate);
+      if(sheet)await exportPNGSheetToSink(snapshot,write,controller.signal,progress,range,transparent,scale,padding,extrude,trim,validate);
+      else await exportPNGSequenceToSink(snapshot,write,controller.signal,progress,range,transparent,scale,validate);
       owner.active();
       // Closing publishes the browser's temporary file. Cancellation ends here.
       pngExport = null; status = 'Finishing PNG sequence file…';
       await stream.close(); stream = undefined;
-      status = `Saved ${owner.remembered?'remembered ':''}${range?range.end-range.start+1:snapshot.duration} PNG frames at ${snapshot.fps} fps · buttons in Up state`;
+      status = `Saved ${range?range.end-range.start+1:snapshot.duration} PNG frames at ${snapshot.fps} fps · buttons in Up state`;
     } catch (e) {
       if (controller.signal.aborted || (e instanceof DOMException && e.name === 'AbortError')) status = 'PNG export cancelled';
       else error = String(e);
@@ -13893,43 +13509,41 @@
       pngExport = null; busy = false;
     }
   }
-  let gifExport=$state<AbortController|null>(null),gifTransparent=$state(false),gifLoop=$state(false),gifDither=$state(false),gifCompress=$state(false),gifRemembered=$state(false);
+  let gifExport=$state<AbortController|null>(null),gifTransparent=$state(false),gifLoop=$state(false),gifDither=$state(false),gifCompress=$state(false);
   const gifSavePicker=(window as unknown as {showSaveFilePicker?:(options:{suggestedName:string;types:{description:string;accept:Record<string,string[]>}[]})=>Promise<{createWritable:()=>Promise<WritableStream<Uint8Array>>}>}).showSaveFilePicker;
   function captureGIFOwner(controller:AbortController,selected:boolean){
-    const remembered=gifRemembered,original=project,revision=historyTick;
+    const original=project,revision=historyTick;
     const live=original.layers.some(layer=>layer.liveMotionSpans?.length);
-    const settings={remembered,transparent:gifTransparent,loop:gifLoop,dither:gifDither?'ordered' as const:'none' as const,compression:gifCompress?'dictionary' as const:'literal' as const};
+    const settings={transparent:gifTransparent,loop:gifLoop,dither:gifDither?'ordered' as const:'none' as const,compression:gifCompress?'dictionary' as const:'literal' as const};
     const range=selected?{start:timelineRangeStart,end:timelineRangeEnd}:undefined;
-    const options=()=>JSON.stringify([gifRemembered,gifTransparent,gifLoop,gifDither,gifCompress,selected?timelineRangeStart:null,selected?timelineRangeEnd:null]);
-    const expected=options(),snapshot=remembered||live?structuredClone($state.snapshot(project)):clone(project),signature=remembered||live?JSON.stringify(snapshot):'';
+    const options=()=>JSON.stringify([gifTransparent,gifLoop,gifDither,gifCompress,selected?timelineRangeStart:null,selected?timelineRangeEnd:null]);
+    const expected=options(),snapshot=live?structuredClone($state.snapshot(project)):clone(project),signature=live?JSON.stringify(snapshot):'';
     const active=()=>{
       license.assertOutputAllowed();
       controller.signal.throwIfAborted();
-      if((remembered||live)&&(gifExport!==controller||project!==original||historyTick!==revision||projectRenderSignature!==signature||options()!==expected))
-        throw new Error(`${remembered?'Remembered':'Live-motion'} GIF source or options changed. Export was not published.`);
+      if(live&&(gifExport!==controller||project!==original||historyTick!==revision||projectRenderSignature!==signature||options()!==expected))
+        throw new Error('Live-motion GIF source or options changed. Export was not published.');
     };
-    return {...settings,range,snapshot,active,suffix:remembered?'-remembered':''};
+    return {...settings,range,snapshot,active};
   }
   async function saveGIF(selected=false){
     if (!canPublishOutput()) return;
-    if(busy||desktop||!gifSavePicker||(gifRemembered&&(gesture||timelineDrag||penDraft||pendingDrawingJobs||preview)))return;
+    if(busy||desktop||!gifSavePicker)return;
     menu='';busy=true;const controller=new AbortController();gifExport=controller;
     let destination:ReturnType<typeof import('../../../packages/export-video/src/gif-destination').createGifWritableDestination>|undefined;
     try{
-      if(gifRemembered||project.layers.some(layer=>layer.liveMotionSpans?.length))playing=false;
+      if(project.layers.some(layer=>layer.liveMotionSpans?.length))playing=false;
       const owner=captureGIFOwner(controller,selected),{snapshot,range,transparent,loop,dither,compression}=owner;
-      const handle=await gifSavePicker.call(window,{suggestedName:`${snapshot.name.replace(/[^a-zA-Z0-9 _-]/g,'_')}${owner.suffix}.gif`,types:[{description:'GIF animation',accept:{'image/gif':['.gif']}}]});
+      const handle=await gifSavePicker.call(window,{suggestedName:`${snapshot.name.replace(/[^a-zA-Z0-9 _-]/g,'_')}.gif`,types:[{description:'GIF animation',accept:{'image/gif':['.gif']}}]});
       owner.active();
       const [{exportGIFToSink},{createGifWritableDestination}]=await Promise.all([import('./export-gif'),import('../../../packages/export-video/src/gif-destination')]);
       owner.active();destination=createGifWritableDestination(await handle.createWritable());owner.active();
-      if(owner.remembered)status='Preparing remembered GIF artwork…';
-      const capture=owner.remembered?await prepareRememberedGIFProject(snapshot,{range,dither,compression},{signal:controller.signal,validate:owner.active}):snapshot;
       owner.active();const target=destination;
       const sink={write:async(part:Uint8Array,signal:AbortSignal)=>{owner.active();await target.write(part,signal);owner.active();},abort:(cause:unknown)=>target.abort(cause)};
-      const result=await exportGIFToSink(capture,sink,controller.signal,transparent,range,(done,total)=>{owner.active();status=`Saving GIF: ${done} / ${total}`;},loop,dither,compression);
+      const result=await exportGIFToSink(snapshot,sink,controller.signal,transparent,range,(done,total)=>{owner.active();status=`Saving GIF: ${done} / ${total}`;},loop,dither,compression);
       owner.active();gifExport=null;status='Finishing GIF file...';
       await destination.commit(result,controller.signal);destination=undefined;
-      status=`Saved ${owner.remembered?'remembered ':''}${result.count} GIF frames - ${result.quantized?(dither==='ordered'?'reduced color palette with ordered dithering':'reduced color palette'):'exact palette'} - ${loop?'loops forever':'plays once'} - ${compression==='dictionary'?'dictionary compression':'literal encoding'} - buttons Up`;
+      status=`Saved ${result.count} GIF frames - ${result.quantized?(dither==='ordered'?'reduced color palette with ordered dithering':'reduced color palette'):'exact palette'} - ${loop?'loops forever':'plays once'} - ${compression==='dictionary'?'dictionary compression':'literal encoding'} - buttons Up`;
     }catch(e){if(controller.signal.aborted||(e instanceof DOMException&&e.name==='AbortError'))status='GIF export cancelled';else error=String(e);}
     finally{
       try{await destination?.abort(new Error('GIF export did not commit.'));}catch(e){error=`GIF destination cleanup failed: ${String(e)}`;}
@@ -13961,22 +13575,20 @@
   }
   async function downloadGIF(selected=false){
     if (!canPublishOutput()) return;
-    if(busy||(gifRemembered&&(gesture||timelineDrag||penDraft||pendingDrawingJobs||preview)))return;
+    if(busy)return;
     menu='';busy=true;const controller=new AbortController();gifExport=controller;
     try{
-      if(gifRemembered||project.layers.some(layer=>layer.liveMotionSpans?.length))playing=false;
+      if(project.layers.some(layer=>layer.liveMotionSpans?.length))playing=false;
       const owner=captureGIFOwner(controller,selected),{snapshot,range,transparent,loop,dither,compression}=owner;
       const {exportGIF}=await import('./export-gif');owner.active();
-      if(owner.remembered)status='Preparing remembered GIF artwork…';
-      const capture=owner.remembered?await prepareRememberedGIFProject(snapshot,{range,dither,compression},{signal:controller.signal,validate:owner.active}):snapshot;
       owner.active();
-      const result=await exportGIF(capture,controller.signal,transparent,range,(done,total)=>{owner.active();status=`Rendering GIF: ${done} / ${total}`;},loop,dither,compression);
-      const filename = `${snapshot.name.replace(/[^a-zA-Z0-9 _-]/g,'_').slice(0,180)}${owner.suffix}.gif`;
+      const result=await exportGIF(snapshot,controller.signal,transparent,range,(done,total)=>{owner.active();status=`Rendering GIF: ${done} / ${total}`;},loop,dither,compression);
+      const filename = `${snapshot.name.replace(/[^a-zA-Z0-9 _-]/g,'_').slice(0,180)}.gif`;
       if (!await publishImageExport(result.blob, filename, owner.active, () => { gifExport = null; })) {
         status = 'GIF export cancelled';
         return false;
       }
-      status=`Exported ${owner.remembered?'remembered ':''}${result.count} GIF frames · ${result.quantized?(dither==='ordered'?'reduced color palette with ordered dithering':'reduced color palette'):'exact palette'} · ${loop?'loops forever':'plays once'} · ${compression==='dictionary'?'dictionary compression':'literal encoding'} · buttons Up`;
+      status=`Exported ${result.count} GIF frames · ${result.quantized?(dither==='ordered'?'reduced color palette with ordered dithering':'reduced color palette'):'exact palette'} · ${loop?'loops forever':'plays once'} · ${compression==='dictionary'?'dictionary compression':'literal encoding'} · buttons Up`;
     }catch(e){if(controller.signal.aborted)status='GIF export cancelled';else error=String(e);}
     finally{gifExport=null;busy=false;}
   }
@@ -13991,7 +13603,7 @@
     videoKeyFrameInterval = preset.interval;
     mp4OptionsRevision++;
   }
-  let videoBitrate = $state(4000000), videoKeyFrameInterval = $state(60), videoRemembered = $state(false);
+  let videoBitrate = $state(4000000), videoKeyFrameInterval = $state(60);
   const videoEncodingAvailable = typeof globalThis.VideoEncoder !== 'undefined' && typeof globalThis.VideoFrame !== 'undefined';
   const mp4EncodingAvailable=videoEncodingAvailable&&typeof globalThis.VideoEncoder.isConfigSupported==='function';
   let mp4OptionsRevision=0;
@@ -14041,7 +13653,7 @@
     ['mp4', 'webm'].includes(videoFormat) &&
     (!browserAudioApi || browserAudioCodec === 'unavailable'));
   let videoAudioJob=$state<AbortController|null>(null);
-  let videoAudioOwner:{save:boolean;format:VideoAudioFormat;picker:typeof gifSavePicker;snapshot:Project;range:{start:number;end:number}|undefined;bitrate:number;keyFrameInterval:number;samples:number;audioBitrate:number;audioChannels:1|2|undefined;remembered:boolean;active:(controller?:AbortController)=>void;load?:((path:string,signal:AbortSignal)=>Promise<Blob>)}|undefined;
+  let videoAudioOwner:{save:boolean;format:VideoAudioFormat;picker:typeof gifSavePicker;snapshot:Project;range:{start:number;end:number}|undefined;bitrate:number;keyFrameInterval:number;samples:number;audioBitrate:number;audioChannels:1|2|undefined;active:(controller?:AbortController)=>void;load?:((path:string,signal:AbortSignal)=>Promise<Blob>)}|undefined;
   async function exportBrowserVideo(format: 'mp4' | 'webm' | 'ivf', save = false) {
     if (busy || !canPublishOutput()) return;
     error = '';
@@ -14064,25 +13676,25 @@
   async function exportVideoWithAudio(save: boolean, format: VideoAudioFormat) {
     if (!canPublishOutput()) return;
     if(busy||desktop||!videoAudioAvailable||(save&&!gifSavePicker)||gesture||timelineDrag||penDraft||pendingDrawingJobs||preview)return;
-    if(format==='mp4'&&(!mp4AudioAvailable||symbolEditing||sampledStageMode))return;
+    if(format==='mp4'&&(!mp4AudioAvailable||symbolEditing))return;
     menu='';
     try{
       playing=false;const original=project,folder=projectFolder,savedManifest=manifest,revision=historyTick,range=videoRange();
       const audioSettings=()=>format==='mp4'?[mp4AudioBitrate,mp4AudioChannels] as const:[videoAudioBitrate,videoAudioChannels] as const;
       const [audioBitrate,channelMode]=audioSettings();
-      const bitrate=videoBitrate,keyFrameInterval=videoKeyFrameInterval,remembered=videoRemembered,
+      const bitrate=videoBitrate,keyFrameInterval=videoKeyFrameInterval,
         audioChannels=channelMode==='preserve'?undefined:channelMode==='mono'?1:channelMode==='stereo'?2:0;
       if(!Number.isSafeInteger(keyFrameInterval)||keyFrameInterval<1||keyFrameInterval>300)throw Error('Video keyframe interval must be a whole number from 1 to 300.');
       const allowedBitrates=format==='mp4'?mp4AudioBitrates:opusBitratePresets;
       if(!allowedBitrates.includes(audioBitrate)||audioChannels===0)throw Error('Invalid video audio bitrate or channel choice.');
-      const options = () => JSON.stringify([videoRemembered,videoBitrate,videoSamples,videoKeyFrameInterval,...audioSettings(),
+      const options = () => JSON.stringify([videoBitrate,videoSamples,videoKeyFrameInterval,...audioSettings(),
         videoFormat,includeVideoAudio,videoRejectClipping,exportRangeStart,exportRangeEnd]);
       const expected = options();
       const snapshot=structuredClone($state.snapshot(project)),signature=JSON.stringify(snapshot);
       const assets=offlineWavReferences(snapshot);
       if(!assets.length)throw Error('Project has no audio clips.');
       const store=timelineAudioFolder?audioDirectory(timelineAudioFolder):undefined;
-      const owner:NonNullable<typeof videoAudioOwner>= {save,format,picker:save?gifSavePicker:undefined,snapshot,range,bitrate,keyFrameInterval,samples:videoSamples,audioBitrate,audioChannels,remembered,
+      const owner:NonNullable<typeof videoAudioOwner>= {save,format,picker:save?gifSavePicker:undefined,snapshot,range,bitrate,keyFrameInterval,samples:videoSamples,audioBitrate,audioChannels,
         active:controller=>{license.assertOutputAllowed();controller?.signal.throwIfAborted();if(videoAudioOwner!==owner||modal!=='export'||project!==original||projectFolder!==folder||manifest!==savedManifest||historyTick!==revision||projectRenderSignature!==signature||options()!==expected||(controller&&videoAudioJob!==controller))throw Error('Audio-video source, folder or options changed. Export was not published.');},
         load:store?async(path,signal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}):undefined};
       if (!owner.load && assets.some(asset => !videoAudioFiles[asset.path]))
@@ -14101,7 +13713,7 @@
     videoAudioJob=controller;videoExport=controller;videoExportLabel=`${label} audio`;busy=true;error='';
     let destination:ReturnType<typeof import('../../../packages/export-video/src/media-destination').createMediaWritableDestination>|undefined;
     try{
-      active();const filename=`${owner.snapshot.name.replace(/[^a-zA-Z0-9 _-]/g,'_')}${owner.remembered?'-remembered':''}-audio.${owner.format}`;
+      active();const filename=`${owner.snapshot.name.replace(/[^a-zA-Z0-9 _-]/g,'_')}-audio.${owner.format}`;
       // Preserve transient user activation; picker time is outside encoding/writing.
       const mime=`video/${owner.format}`,description=owner.format==='mp4'?'MP4 video with AAC audio':'WebM video with Opus audio';
       const handle=owner.save?await Promise.race([owner.picker!.call(window,{suggestedName:filename,types:[{description,accept:{[mime]:[`.${owner.format}`]}}]}),stopped]):undefined;
@@ -14110,7 +13722,7 @@
       if(owner.save&&(!handle||typeof openWritable!=='function'))throw Error(`Invalid ${label} audio save destination.`);
       active();begun=performance.now();timer=setTimeout(timeout,60000);status=`Preparing ${label} project audio…`;
       const load=async(path:string,signal:AbortSignal)=>{active();const file=capturedFiles.get(path);if(file)return file;if(!owner.load)throw Error(`Choose the WAV for ${path}.`);const blob=await owner.load(path,signal);active();return blob;};
-      const capture={samples:owner.samples,range:owner.range,bitrate:owner.bitrate,keyFrameInterval:owner.keyFrameInterval,remembered:owner.remembered,timeoutMs:Math.max(1,Math.ceil(60000-(performance.now()-begun))),validate:()=>active(),progress:(done:number,total:number)=>{active();status=`Rendering ${label} audio-video: ${done} / ${total}`;}};
+      const capture={samples:owner.samples,range:owner.range,bitrate:owner.bitrate,keyFrameInterval:owner.keyFrameInterval,timeoutMs:Math.max(1,Math.ceil(60000-(performance.now()-begun))),validate:()=>active(),progress:(done:number,total:number)=>{active();status=`Rendering ${label} audio-video: ${done} / ${total}`;}};
       const download=(bytes:Uint8Array)=>{
         active();
         const url=URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>],{type:mime})),link=document.createElement('a');link.href=url;link.download=filename;
@@ -14163,7 +13775,7 @@
           await output.write(result.bytes,controller.signal);
           await finishFile(result.byteLength);
         }else download(result.bytes);
-        status=`${owner.save?'Saved':'Exported'} ${owner.remembered?'remembered ':''}${result.frameCount} MP4 frames · H.264 video · 48 kHz AAC ${result.audio.channels===1?'mono':'stereo'} at target ${result.audio.bitrate/1000} kbps · ${result.audio.inputSampleCount} samples · ${result.audio.clippedSamples} clipped samples · buttons Up`;
+        status=`${owner.save?'Saved':'Exported'} ${result.frameCount} MP4 frames · H.264 video · 48 kHz AAC ${result.audio.channels===1?'mono':'stereo'} at target ${result.audio.bitrate/1000} kbps · ${result.audio.inputSampleCount} samples · ${result.audio.clippedSamples} clipped samples · buttons Up`;
         return;
       }
       const api=await Promise.race([import('./export-av'),stopped]);active();
@@ -14187,7 +13799,7 @@
         const complete=await api.exportProjectAvWebm(owner.snapshot,load,controller.signal,webmCapture);result=complete;
         download(complete.bytes);
       }
-      status=`${owner.save?'Saved':'Exported'} ${owner.remembered?'remembered ':''}${result.frameCount} WebM frames · VP8 video · ${result.keyFrames} key / ${result.deltaFrames} delta · 48 kHz Opus ${result.audioTrack.channels===1?'mono':'stereo'} at target ${owner.audioBitrate/1000} kbps · ${result.audioInputSampleCount} samples · ${result.resampling.assets} resampled assets · ${result.audioClippedSamples} clipped samples · buttons Up`;
+      status=`${owner.save?'Saved':'Exported'} ${result.frameCount} WebM frames · VP8 video · ${result.keyFrames} key / ${result.deltaFrames} delta · 48 kHz Opus ${result.audioTrack.channels===1?'mono':'stereo'} at target ${owner.audioBitrate/1000} kbps · ${result.audioInputSampleCount} samples · ${result.resampling.assets} resampled assets · ${result.audioClippedSamples} clipped samples · buttons Up`;
     }catch(e){if(videoAudioJob===controller){if((controller.signal.aborted&&!timedOut&&e===controller.signal.reason)||(begun===undefined&&e instanceof DOMException&&e.name==='AbortError'))status=`${label} audio export cancelled`;else error=String(e);}}
     finally{
       try{await destination?.abort(Error(`${label} audio output did not commit.`));}catch(e){if(videoAudioJob===controller){error=`${label} audio destination cleanup failed: ${String(e)}`;}}
@@ -14198,7 +13810,7 @@
 
   async function downloadMp4(save=false){
     if (!canPublishOutput()) return;
-    if(busy||desktop||!mp4EncodingAvailable||(save&&!gifSavePicker)||gesture||timelineDrag||penDraft||pendingDrawingJobs||preview||symbolEditing||sampledStageMode)return;
+    if(busy||desktop||!mp4EncodingAvailable||(save&&!gifSavePicker)||gesture||timelineDrag||penDraft||pendingDrawingJobs||preview||symbolEditing)return;
     menu='';playing=false;busy=true;
     const controller=new AbortController();videoExport=controller;videoExportLabel='MP4';status='Preparing silent MP4 video…';
     let started:number|undefined=save?undefined:performance.now(),timer:ReturnType<typeof setTimeout>|undefined;
@@ -14209,10 +13821,10 @@
     try{
       const original=project,revision=historyTick,folder=projectFolder,savedManifest=manifest;
       const Encoder=globalThis.VideoEncoder,Frame=globalThis.VideoFrame,Support=Encoder?.isConfigSupported;
-      const remembered=videoRemembered,bitrate=videoBitrate,keyFrameInterval=videoKeyFrameInterval,
+      const bitrate=videoBitrate,keyFrameInterval=videoKeyFrameInterval,
         range=videoRange();
-      const context=()=>JSON.stringify([frame,layerId,groupScope,modal,!!preview,!!symbolEditing,sampledStageMode,mp4OptionsRevision,
-        videoRemembered,videoBitrate,videoSamples,videoKeyFrameInterval,exportRangeStart,exportRangeEnd]);
+      const context=()=>JSON.stringify([frame,layerId,groupScope,modal,!!preview,!!symbolEditing,mp4OptionsRevision,
+        videoBitrate,videoSamples,videoKeyFrameInterval,exportRangeStart,exportRangeEnd]);
       const expected=context(),signature=JSON.stringify($state.snapshot(project));
       const snapshot=validateProject($state.snapshot(project));
       const active=()=>{
@@ -14223,7 +13835,7 @@
           throw Error('MP4 source, settings or context changed. Export was not published.');};
         current();if(JSON.stringify($state.snapshot(project))!==signature)throw Error('MP4 source changed. Export was not published.');current();
       };
-      const filename=`${snapshot.name.replace(/[^a-zA-Z0-9 _-]/g,'_')}${remembered?'-remembered':''}.mp4`;
+      const filename=`${snapshot.name.replace(/[^a-zA-Z0-9 _-]/g,'_')}.mp4`;
       // Open the captured picker in the originating gesture; waiting for the
       // user is outside the encoding/write deadline. No writable opens yet.
       const picker=gifSavePicker;active();
@@ -14232,7 +13844,7 @@
       if(save&&(!handle||typeof openWritable!=='function'))throw Error('Invalid MP4 save destination.');
       if(save){started=performance.now();timer=setTimeout(()=>controller.abort(Error('MP4 export timed out.')),60000);}
       active();const api=await Promise.race([import('./export-mp4'),stopped]);active();
-      const result=await Promise.race([api.exportProjectMp4(snapshot,controller.signal,{samples:videoSamples,range,remembered,bitrate,keyFrameInterval,validate:active,
+      const result=await Promise.race([api.exportProjectMp4(snapshot,controller.signal,{samples:videoSamples,range,bitrate,keyFrameInterval,validate:active,
         timeoutMs:Math.max(1,Math.ceil(60000-(performance.now()-started!))),progress:(done,total)=>{active();status=`Encoding silent MP4: ${done} / ${total}`;}}),stopped]);active();
       if(handle){
         const {createMediaWritableDestination}=await Promise.race([import('../../../packages/export-video/src/media-destination'),stopped]);active();
@@ -14254,41 +13866,39 @@
         try{active();const link=document.createElement('a');link.href=url;link.download=filename;active();link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
         catch(cause){URL.revokeObjectURL(url);throw cause;}
       }
-      status=`${save?'Saved':'Exported'} ${remembered?'remembered ':''}${result.frameCount} MP4 frames · Baseline H.264 · target ${bitrate/1000000} Mbps · no audio · buttons Up`;
+      status=`${save?'Saved':'Exported'} ${result.frameCount} MP4 frames · Baseline H.264 · target ${bitrate/1000000} Mbps · no audio · buttons Up`;
     }catch(cause){if(!committing&&((controller.signal.aborted&&controller.signal.reason?.name==='AbortError')||(started===undefined&&cause instanceof DOMException&&cause.name==='AbortError')))status='MP4 export cancelled';else error=String(cause);}
     finally{try{await destination?.abort(Error('MP4 output did not commit.'));}catch(cleanup){error=`MP4 destination cleanup failed: ${String(cleanup)}`;}clearTimeout(timer);controller.signal.removeEventListener('abort',stop);if(videoExport===controller){videoExport=null;mp4Finalizing=false;busy=false;}}
   }
   async function downloadVideo(container: 'ivf' | 'webm', save = false) {
     if (!canPublishOutput()) return;
     const live=project.layers.some(layer=>layer.liveMotionSpans?.length);
-    if (busy || desktop || !videoEncodingAvailable || (save && !gifSavePicker) || ((videoRemembered||live)&&(gesture||timelineDrag||penDraft||pendingDrawingJobs||preview))) return;
+    if (busy || desktop || !videoEncodingAvailable || (save && !gifSavePicker) || (live&&(gesture||timelineDrag||penDraft||pendingDrawingJobs||preview))) return;
     menu = ''; busy = true;
     const controller = new AbortController(); videoExport = controller;
     const label = container === 'webm' ? 'WebM' : 'IVF'; videoExportLabel = label;
     status = `Preparing ${label} video…`;
     let destination:ReturnType<typeof import('../../../packages/export-video/src/media-destination').createMediaWritableDestination>|undefined;
     try {
-      if(videoRemembered||live)playing=false;
-      const remembered=videoRemembered,original=project,revision=historyTick;
+      if(live)playing=false;
+      const original=project,revision=historyTick;
       const range=videoRange(),bitrate=videoBitrate,keyFrameInterval=videoKeyFrameInterval;
-      const options=()=>JSON.stringify([videoRemembered,videoBitrate,videoSamples,videoKeyFrameInterval,exportRangeStart,exportRangeEnd]);
-      const owned=remembered||live;
+      const options=()=>JSON.stringify([videoBitrate,videoSamples,videoKeyFrameInterval,exportRangeStart,exportRangeEnd]);
+      const owned=live;
       const expected=options(),snapshot=owned?structuredClone($state.snapshot(project)):clone(project),signature=owned?JSON.stringify(snapshot):'';
       const active=()=>{
         license.assertOutputAllowed();
         controller.signal.throwIfAborted();
-        if(owned&&(videoExport!==controller||project!==original||historyTick!==revision||projectRenderSignature!==signature||options()!==expected))throw new Error(`${remembered?'Remembered':'Live-motion'} video source or options changed. Export was not published.`);
+        if(owned&&(videoExport!==controller||project!==original||historyTick!==revision||projectRenderSignature!==signature||options()!==expected))throw new Error('Live-motion video source or options changed. Export was not published.');
       };
       active();
       if (!Number.isSafeInteger(keyFrameInterval) || keyFrameInterval < 1 || keyFrameInterval > 300) throw new Error('Video keyframe interval must be a whole number from 1 to 300.');
-      const filename = `${snapshot.name.replace(/[^a-zA-Z0-9 _-]/g, '_')}${remembered?'-remembered':''}.${container}`, mime = container === 'webm' ? 'video/webm' : 'video/x-ivf';
+      const filename = `${snapshot.name.replace(/[^a-zA-Z0-9 _-]/g, '_')}.${container}`, mime = container === 'webm' ? 'video/webm' : 'video/x-ivf';
       const handle = save ? await gifSavePicker!.call(window, {suggestedName:filename,types:[{description:`${label} video`,accept:{[mime]:[`.${container}`]}}]}) : undefined;
       active();
       const exports = await import('./export-ivf'); active();
       const capture = container === 'webm' ? exports.exportWebM : exports.exportIVF;
-      if(remembered)status='Preparing remembered video artwork'+String.fromCharCode(8230);
-      const prepared=remembered?await prepareRememberedVideoProject(snapshot,container,{range,bitrate,keyFrameInterval},{signal:controller.signal,validate:active}):snapshot;active();
-      const result = await capture(prepared, controller.signal, { samples:videoSamples, range, bitrate, keyFrameInterval, validate: owned?active:undefined, progress: (done, total) => { active();status = `Rendering ${label} video: ${done} / ${total}`; } });
+      const result = await capture(snapshot, controller.signal, { samples:videoSamples, range, bitrate, keyFrameInterval, validate: owned?active:undefined, progress: (done, total) => { active();status = `Rendering ${label} video: ${done} / ${total}`; } });
       active();
       if (handle) {
         const {createMediaWritableDestination} = await import('../../../packages/export-video/src/media-destination');
@@ -14304,7 +13914,7 @@
         link.href = url;link.download = filename;
         try {active();link.click();setTimeout(() => URL.revokeObjectURL(url),1000);} catch(cause){URL.revokeObjectURL(url);throw cause;}
       }
-      status = `${save ? 'Saved' : 'Exported'} ${remembered?'remembered ':''}${result.frameCount} ${label} frames · VP8 video · ${result.keyFrames} key / ${result.deltaFrames} delta frames · target ${bitrate / 1000000} Mbps · no audio · buttons Up`;
+      status = `${save ? 'Saved' : 'Exported'} ${result.frameCount} ${label} frames · VP8 video · ${result.keyFrames} key / ${result.deltaFrames} delta frames · target ${bitrate / 1000000} Mbps · no audio · buttons Up`;
     } catch (e) { if (controller.signal.aborted || (e instanceof DOMException && e.name === 'AbortError')) status = `${label} export cancelled`; else error = String(e); }
     finally {
       try {await destination?.abort(new Error('Video export did not commit.'));} catch (e) {error = `Video destination cleanup failed: ${String(e)}`;}
@@ -14314,7 +13924,7 @@
   let ffmpegConfig=$state<{id:number;save:boolean;summary:string;assets:{path:string;name:string}[];automatic:boolean}|null>(null),ffmpegFailure=$state('');
   let ffmpegOptionsRevision=0;
   let ffmpegSerial=0,ffmpegJob=$state<AbortController|null>(null),ffmpegFinalizing=$state(false);
-  let ffmpegOwner:{id:number;save:boolean;picker:typeof gifSavePicker;snapshot:Project;range:{start:number;end:number}|undefined;scale:number;transparent:boolean;remembered:boolean;active:()=>void;load?:((path:string,signal:AbortSignal)=>Promise<Blob>)}|undefined;
+  let ffmpegOwner:{id:number;save:boolean;picker:typeof gifSavePicker;snapshot:Project;range:{start:number;end:number}|undefined;scale:number;transparent:boolean;active:()=>void;load?:((path:string,signal:AbortSignal)=>Promise<Blob>)}|undefined;
   onDestroy(()=>ffmpegJob?.abort());
   function closeFFmpeg(id:number){if(ffmpegOwner?.id!==id)return;if(!ffmpegFinalizing)ffmpegJob?.abort();ffmpegOwner=undefined;ffmpegConfig=null;if(modal==='ffmpegExport')modal=exportWindowOpen?'export':null;}
   function ffmpegCloseFor(id:number){return()=>closeFFmpeg(id);}
@@ -14323,18 +13933,18 @@
     if(busy||desktop||(save&&!gifSavePicker)||gesture||timelineDrag||penDraft||pendingDrawingJobs||preview)return;menu='';
     try{
       playing=false;const original=project,revision=historyTick,folder=projectFolder,savedManifest=manifest,capturedFrame=frame,optionRevision=ffmpegOptionsRevision;
-      const scale=pngScale,transparent=pngTransparent,remembered=pngRemembered,range=selected?{start:timelineRangeStart,end:timelineRangeEnd}:undefined;
-      if(![0.5,1,2,4].includes(scale)||typeof transparent!=='boolean'||typeof remembered!=='boolean')throw Error('Invalid FFmpeg PNG settings.');
-      const options=()=>JSON.stringify([pngScale,pngTransparent,pngRemembered,selected?timelineRangeStart:null,selected?timelineRangeEnd:null,frame]);const expected=options();
+      const scale=pngScale,transparent=pngTransparent,range=selected?{start:timelineRangeStart,end:timelineRangeEnd}:undefined;
+      if(![0.5,1,2,4].includes(scale)||typeof transparent!=='boolean')throw Error('Invalid FFmpeg PNG settings.');
+      const options=()=>JSON.stringify([pngScale,pngTransparent,selected?timelineRangeStart:null,selected?timelineRangeEnd:null,frame]);const expected=options();
       const snapshot=structuredClone($state.snapshot(project)),signature=JSON.stringify(snapshot);
       let assets:NonNullable<typeof ffmpegConfig>['assets']=[],audioError='';
       try { assets=offlineWavReferences(snapshot); }
       catch(cause){audioError=String(cause);}
       const store=timelineAudioFolder?audioDirectory(timelineAudioFolder):undefined;
-      const owner:NonNullable<typeof ffmpegOwner>={id:++ffmpegSerial,save,picker:gifSavePicker,snapshot,range,scale,transparent,remembered,
+      const owner:NonNullable<typeof ffmpegOwner>={id:++ffmpegSerial,save,picker:gifSavePicker,snapshot,range,scale,transparent,
         active:()=>{license.assertOutputAllowed();if(ffmpegOwner!==owner||modal!=='ffmpegExport'||project!==original||historyTick!==revision||projectFolder!==folder||manifest!==savedManifest||frame!==capturedFrame||ffmpegOptionsRevision!==optionRevision||projectRenderSignature!==signature||options()!==expected)throw Error('FFmpeg bundle source or options changed. Output was not published.');},
         load:store?async(path,signal)=>new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'}):undefined};
-      ffmpegOwner=owner;ffmpegFailure=audioError;ffmpegConfig={id:owner.id,save,summary:`${selected?`Frames ${range!.start+1}-${range!.end+1}`:'Full timeline'} · ${snapshot.fps} fps · ${scale}× PNG · ${transparent?'transparent':'document background'}${remembered?' · remembered motion':''} · buttons Up`,assets,automatic:!!owner.load};modal='ffmpegExport';owner.active();status='Choose FFmpeg input bundle options.';
+      ffmpegOwner=owner;ffmpegFailure=audioError;ffmpegConfig={id:owner.id,save,summary:`${selected?`Frames ${range!.start+1}-${range!.end+1}`:'Full timeline'} · ${snapshot.fps} fps · ${scale}× PNG · ${transparent?'transparent':'document background'} · buttons Up`,assets,automatic:!!owner.load};modal='ffmpegExport';owner.active();status='Choose FFmpeg input bundle options.';
     }catch(e){error=String(e);}
   }
   async function downloadFFmpeg(files:Map<string,File>,includeAudio:boolean,rejectClipping:boolean,audioChannels:1|2|undefined,validateControls:()=>void){
@@ -14357,7 +13967,7 @@
       if(owner.save){begun=performance.now();timer=setTimeout(()=>job.abort(Error('FFmpeg file save timed out.')),60000);}
       const api=await Promise.race([import('./export-ffmpeg'),stopped]);active();
       const load=async(path:string,signal:AbortSignal)=>{active();const file=selected.get(path);if(file)return file;if(!owner.load)throw Error(`Choose the WAV for ${path}.`);const result=await owner.load(path,signal);active();return result;};
-      const settings={range:owner.range,scale:owner.scale,transparent:owner.transparent,remembered:owner.remembered,includeAudio,rejectClipping,audioChannels,timeoutMs:begun===undefined?60000:Math.max(1,Math.ceil(60000-(performance.now()-begun))),validate:active,progress:(done:number,total:number)=>{active();status=`Capturing FFmpeg inputs: ${done} / ${total}`;}};
+      const settings={range:owner.range,scale:owner.scale,transparent:owner.transparent,includeAudio,rejectClipping,audioChannels,timeoutMs:begun===undefined?60000:Math.max(1,Math.ceil(60000-(performance.now()-begun))),validate:active,progress:(done:number,total:number)=>{active();status=`Capturing FFmpeg inputs: ${done} / ${total}`;}};
       let manifest:Awaited<ReturnType<typeof api.exportFFmpegBundle>>['manifest'];
       if(handle){
         let closed=false,reason:unknown;
@@ -14462,28 +14072,26 @@
   async function downloadPNG(sequence = false, selectedRange = false, sheet = false) {
     if (!canPublishOutput()) return;
     const live=project.layers.some(layer=>layer.liveMotionSpans?.length);
-    if (busy || ((pngRemembered||live)&&(gesture||timelineDrag||penDraft||pendingDrawingJobs||preview))) return;
+    if (busy || (live&&(gesture||timelineDrag||penDraft||pendingDrawingJobs||preview))) return;
     menu = '';busy = true;
     const controller = new AbortController();pngExport = controller;
     try {
-      if(pngRemembered||live)playing=false;
+      if(live)playing=false;
       const owner=capturePNGOwner(controller,sequence,selectedRange),{transparent,scale,padding,extrude,trim,range,snapshot,capturedFrame}=owner;
-      if(owner.remembered)status='Preparing remembered PNG artwork…';
-      const capture=owner.remembered?await prepareRememberedPNGProject(snapshot,{frame:sequence?'sequence':capturedFrame,range,scale,sheet,padding},{signal:controller.signal,validate:owner.active}):snapshot;
       owner.active();
       const progress=(completed:number,total:number)=>{owner.active();status=`Exporting PNG sequence: ${completed} / ${total}`;};
       const validate=owner.live?owner.active:undefined;
       const blob = !sequence
-        ? await exportPNGFrame(capture,capturedFrame,controller.signal,transparent,scale,validate)
+        ? await exportPNGFrame(snapshot,capturedFrame,controller.signal,transparent,scale,validate)
         : sheet
-          ? await exportPNGSheet(capture,controller.signal,progress,range,transparent,scale,padding,extrude,trim,validate)
-          : await exportPNGSequence(capture,controller.signal,progress,range,transparent,scale,validate);
-      const filename = `${snapshot.name.replace(/[^a-zA-Z0-9 _-]/g,'_').slice(0,180)}${owner.suffix}-${sequence ? (sheet ? 'sheet.zip' : 'frames.zip') : `frame-${capturedFrame+1}.png`}`;
+          ? await exportPNGSheet(snapshot,controller.signal,progress,range,transparent,scale,padding,extrude,trim,validate)
+          : await exportPNGSequence(snapshot,controller.signal,progress,range,transparent,scale,validate);
+      const filename = `${snapshot.name.replace(/[^a-zA-Z0-9 _-]/g,'_').slice(0,180)}-${sequence ? (sheet ? 'sheet.zip' : 'frames.zip') : `frame-${capturedFrame+1}.png`}`;
       if (!await publishImageExport(blob, filename, owner.active, () => { pngExport = null; })) {
         status = 'PNG export cancelled';
         return false;
       }
-      status = sequence ? `Exported ${owner.remembered?'remembered ':''}${range?range.end-range.start+1:snapshot.duration} PNG frames at ${snapshot.fps} fps · buttons in Up state` : `Exported ${owner.remembered?'remembered ':''}PNG frame ${capturedFrame + 1} at ${scale}× resolution · buttons in Up state`;
+      status = sequence ? `Exported ${range?range.end-range.start+1:snapshot.duration} PNG frames at ${snapshot.fps} fps · buttons in Up state` : `Exported PNG frame ${capturedFrame + 1} at ${scale}× resolution · buttons in Up state`;
     } catch (e) {
       if (controller.signal.aborted) status = 'PNG export cancelled';
       else error = String(e);
@@ -14540,9 +14148,9 @@
     } catch (cause) { if(job.signal.aborted)status='App export cancelled.';else error = String(cause);return false; }
     finally { if(appAudioExport===job)appAudioExport=null;busy = false; }
   }
-  // Hold the original document and settings through soundtrack preparation,
-  // remembered-motion evaluation, and the final publication check.
-  async function downloadConfiguredHTML(remembered: boolean) {
+  // Hold the original document and settings through soundtrack preparation
+  // and the final publication check.
+  async function downloadConfiguredHTML() {
     const format = htmlAudioFormat, sizing = htmlCanvasSizing;
     const includeButtonSounds = htmlIncludeButtonSounds && htmlButtonAssets.length > 0;
     const loopMovieAudio = format === 'wav-loop';
@@ -14591,10 +14199,8 @@
       active();
       const moviePlayer=usesMovieClipScripts(snapshot) ? await (await import('./standalone-script-export')).buildMovieClipPlayer(snapshot,job.signal,active) : undefined;
       active();
-      const webFiles = remembered
-        ? await exportRememberedWebFolder(snapshot, { signal: job.signal, validate: active, soundtrack, sizing, buttonSounds, moviePlayer })
-        : exportWebFolder(snapshot, soundtrack, sizing, buttonSounds, moviePlayer);
-      const name = snapshot.name.replace(/[^a-zA-Z0-9 _-]/g, '_') + (remembered ? '-remembered' : '');
+      const webFiles = exportWebFolder(snapshot, soundtrack, sizing, buttonSounds, moviePlayer);
+      const name = snapshot.name.replace(/[^a-zA-Z0-9 _-]/g, '_');
       const published = await publishWebFolder(name, webFiles, () => {
         active();
         if (desktop) htmlAudioExport = null;
@@ -14885,62 +14491,37 @@
     }
   }
   let previewSession = 0;
-  let previewRemembered=$state(false),previewPreparing=$state(false),previewFailure=$state('');
+  let previewPreparing=$state(false);
   let previewAudioReady = $state(false), previewAudioFailure = $state('');
   let loopMovieAudio = $state(true);
-  let previewCapture:Project|undefined,previewOpacity:ReturnType<typeof createStageOpacityView>|undefined;
-  let previewJob:AbortController|undefined,previewValidate:(()=>void)|undefined;
+  let previewCapture:Project|undefined;
+  let previewJob:AbortController|undefined;
   onDestroy(() => { previewJob?.abort(); stopMovieButtonAudio(); });
-  function failRememberedMovie(cause:unknown){
-    stopMovieButtonAudio();
-    resetTestButtonPress();testButtons=[];testFocused=null;previewJob?.abort();previewJob=undefined;previewValidate=undefined;
-    previewCapture=undefined;previewOpacity=undefined;previewRenderer?.destroy();previewRenderer=undefined;
-    playing=false;previewPreparing=false;previewFailure=String(cause);previewEngine='Remembered preview unavailable';
-  }
   function testMovieInputReady(){
-    if(!preview||!previewRenderer)return false;
-    if(previewRemembered){
-      if(previewPreparing||previewFailure||!previewCapture)return false;
-      try{previewValidate!();}catch(cause){failRememberedMovie(cause);return false;}
-    }
-    return true;
+    return !!preview&&!!previewRenderer;
   }
   let moviePreviewOrigin:HTMLElement|undefined;
-  async function testMovie(remembered=false,origin?:HTMLElement) {
+  async function testMovie(origin?:HTMLElement) {
     if (preview || pendingDrawingJobs) return;
-    if(!remembered&&usesMovieClipScripts(project)){await previewMovieClipScripts();return;}
-    const live = !remembered && project.layers.some(layer => layer.liveMotionSpans?.length);
+    if(usesMovieClipScripts(project)){await previewMovieClipScripts();return;}
+    const live = project.layers.some(layer => layer.liveMotionSpans?.length);
     const fontSignature = embeddedFontSignature, hasFonts = fontSignature !== '[]';
     if(live&&!hasFonts){playing=false;openLiveMovie(origin);return;}
-    if(remembered&&(busy||gesture||timelineDrag||penDraft||pendingDrawingJobs))return;
     if (timelineAudio) { stopTimelineAudio(); playing = false; }
     const session=++previewSession, original=project, revision=historyTick, initialFrame=frame;
     const job = new AbortController();
     previewJob = job;
     menu='';testActivations=0;testFocused=null;testButtons=[];resetTestButtonPress();
-    previewRemembered=remembered;previewFailure='';previewPreparing=remembered||hasFonts;previewCapture=undefined;previewOpacity=undefined;
+    previewPreparing=hasFonts;previewCapture=undefined;
     previewAudioReady=false;previewAudioFailure='';loopMovieAudio=true;
     movieButtonAudioError='';
     moviePreviewOrigin=origin;
-    preview=true;previewEngine=remembered?'Preparing remembered motion':hasFonts?'Waiting for project fonts':'Loading';
+    preview=true;previewEngine=hasFonts?'Waiting for project fonts':'Loading';
     if(hasFonts)playing=false;
     let renderer:StageRenderer|undefined,engine='Loading';
     let validateFonts: (() => void) | undefined;
     try{
-      let source=project,opacity:ReturnType<typeof createStageOpacityView>|undefined;
-      if(remembered){
-        playing=false;
-        const snapshot=structuredClone($state.snapshot(project)),signature=JSON.stringify(snapshot);
-        const validate=()=>{
-          job.signal.throwIfAborted();
-          if(!preview||!previewRemembered||previewSession!==session||previewJob!==job||project!==original||historyTick!==revision||projectRenderSignature!==signature||
-            (previewPreparing&&frame!==initialFrame))throw new Error('Remembered Test Movie source changed. Close and reopen the preview.');
-        };
-        previewValidate=validate;validateProject(snapshot);validate();
-        source=await prepareRememberedTimelineCapture(snapshot,{signal:job.signal,validate});
-        validateProject(source);validate();
-        opacity=source.opacityBindings?.length?createStageOpacityView(source):undefined;validate();
-      }
+      const source=project;
       if (hasFonts) {
         const fonts = projectFontReadiness;
         if (!fonts || fonts.signature !== fontSignature || projectFontSignature(source.assets) !== fontSignature)
@@ -14956,8 +14537,8 @@
         };
         await waitForProjectFonts(fonts.ready, job.signal);
         validateFonts();
-        previewEngine = remembered ? 'Preparing remembered motion' : 'Loading';
-        if (!remembered) previewPreparing = false;
+        previewEngine = 'Loading';
+        previewPreparing = false;
       }
       if (live) {
         closePreview(false);
@@ -14965,34 +14546,28 @@
         return;
       }
       await new Promise(resolve=>setTimeout(resolve,0));
-      if(session!==previewSession||(remembered&&previewFailure))return;
-      if(remembered)previewValidate!();
+      if(session!==previewSession)return;
       const target=previewCanvas;
       try{
         if(hasInstanceBlur(source) || source.layerMasks?.length || source.symbols?.some(d=>d.timeline?.layerMasks?.length))throw Error('Layer masks use Canvas compositing.');
         const hasDrawingEffect=(layer:Project['layers'][number])=>layer.keys.some(key=>key.shapes.some(s=>s.blurRadius||s.blendMode||s.tint?.amount));
         if(source.layers.some(hasDrawingEffect)||source.symbols?.some(def=>symbolLayers(def).some(hasDrawingEffect)))throw Error('Drawing effects use Canvas compositing.');
         const {createPixiStage}=await import('../../../packages/stage/src/pixi');
-        if(session!==previewSession||(remembered&&previewFailure))return;
-        if(remembered)previewValidate!();
+        if(session!==previewSession)return;
         renderer=await createPixiStage(target,source.width,source.height);engine='WebGL · PixiJS';
       }catch{
-        if(session!==previewSession||(remembered&&previewFailure))return;
-        if(remembered)previewValidate!();
+        if(session!==previewSession)return;
         target.width=source.width;target.height=source.height;renderer=new CanvasStage(target);engine='Canvas2D fallback';
       }
-      if(session!==previewSession||(remembered&&previewFailure)){renderer.destroy();return;}
-      if(remembered)previewValidate!();
+      if(session!==previewSession){renderer.destroy();return;}
       validateFonts?.();
       const movieView=movieLayerView(source);
-      previewCapture=remembered||movieView!==source?movieView:undefined;
-      previewOpacity=movieView!==source && movieView.opacityBindings?.length ? createStageOpacityView(movieView) : opacity;
+      previewCapture=movieView!==source?movieView:undefined;
       previewRenderer=renderer;previewEngine=engine;renderer=undefined;previewPreparing=false;previewAudioReady=true;playing=true;
     }catch(cause){
       renderer?.destroy();
-      if(session!==previewSession||(remembered&&previewFailure))return;
-      if(remembered)failRememberedMovie(cause);
-      else{closePreview();status=String(cause);}
+      if(session!==previewSession)return;
+      closePreview();status=String(cause);
     }
   }
   function closePreview(restoreFocus=true) {
@@ -15007,7 +14582,7 @@
     previewAudioReady = false;
     previewAudioFailure = '';
     previewSession++;
-    previewJob?.abort();previewJob=undefined;previewValidate=undefined;previewCapture=undefined;previewOpacity=undefined;previewPreparing=false;previewFailure='';
+    previewJob?.abort();previewJob=undefined;previewCapture=undefined;previewPreparing=false;
     preview = false;
     playing = false;
     previewRenderer?.destroy();
@@ -15031,7 +14606,7 @@
     else playing = !playing;
   }
   function movieDialogKeys(event:KeyboardEvent){
-    if(!previewRemembered&&event.target===previewCanvas&&event.key==='Enter'&&!event.defaultPrevented){
+    if(event.target===previewCanvas&&event.key==='Enter'&&!event.defaultPrevented){
       event.preventDefault();
       toggleMoviePlayback();
     }
@@ -15091,19 +14666,6 @@
         snapLines = {};
         selectionTransformHover = null;
       }
-      return;
-    }
-    if(preview&&previewRemembered){
-      if(e.key==='Escape'){e.preventDefault();closePreview();}
-      else if(e.target===previewCanvas)e.preventDefault();
-      return;
-    }
-    if (e.key === 'Escape' && sampledSelectionMode && sampledSelectionProposed) {e.preventDefault();sampledSelectionProposed.discard();return;}
-    if (e.key === 'Escape' && !sampledSelectionMode && sampledStageProposed) {e.preventDefault();sampledStageProposal=null;return;}
-    if (e.key === 'Escape' && sampledStageDrag) {e.preventDefault();cancelSampledStageDrag();return;}
-    if (sampledStageMode && e.target === canvas && shortcut!=='save' && shortcut!=='saveAs' && shortcut!=='open') {
-      e.preventDefault();
-      if (e.key === 'Escape') toggleSampledStage();
       return;
     }
     hoverAlt = e.altKey;
@@ -15428,7 +14990,7 @@
       if (moveRange) {
         try {
           if (!layers.some(id => project.layers.find(layer => layer.id === id)?.liveMotionSpans?.length))
-            copyLayerFrames(project, layers, timelineRangeStart, timelineRangeEnd, false);
+            copyLayerFrames(project, layers, timelineRangeStart, timelineRangeEnd);
         } catch (cause) {
           error = String(cause);
           return;
@@ -15452,17 +15014,6 @@
     timelineEdit.start({ kind: 'select', block: {
       anchor, row: anchorRow, origin: cell, originRow: hit.id, prior, priorFrame: prior.frame,
     } }, e, performance.now());
-  }
-  const stageOpacity = $derived.by(() => {
-    try {
-      const at = project.opacityBindings?.length ? createStageOpacityView(project) : undefined;
-      return { at, error: '' };
-    } catch (cause) {
-      return { at: undefined, error: String(cause) };
-    }
-  });
-  function stagePaintProject(at: number) {
-    return stageOpacity.at?.(at) ?? project;
   }
   const stageMasks = $derived(authoringLayerMasks(project.layers, project.layerMasks));
   class BrushRootJson {
@@ -15506,7 +15057,7 @@
     void painter.prepare(at,()=>{if(frame!==at||authoringMovieFrames!==clocks||liveStageSerial!==owned||liveStagePainter!==painter)throw Error('Live stage frame changed.');},clocks).then(()=>{if(liveStageSerial===owned){liveStageReady=true;liveStageMessage='Click a tween symbol to select it. Its sampled pose stays read-only until you edit or move it.';liveStageRevision=++liveStagePaintSerial;}},cause=>{if(liveStageSerial===owned){liveStageMessage=String(cause);liveStageRevision=++liveStagePaintSerial;}});
     return()=>{liveStageSerial++;painter.cancel();};
   });
-  $effect(()=>{if(liveInputBlocked()){selected=[];paintRegion=[];nodeSelection=null;nodeIndices=[];groupScope=[];}if(liveVisibleInterior&&sampledStageMode){cancelSampledStageDrag();sampledStageMode=false;}});
+  $effect(()=>{if(liveInputBlocked()){selected=[];paintRegion=[];nodeSelection=null;nodeIndices=[];groupScope=[];}});
   let livePreviewConfig=$state.raw<{id:number;snapshot:Project;at:number;validate:()=>void}>();
   let livePreviewSerial=$state(0);
   function openLivePreview(){
@@ -15970,7 +15521,7 @@
   });
   let maskPreviewConfig=$state.raw<{id:number;snapshot:Project;at:number;validate:()=>void}>();
   let maskPreviewSerial=0;
-  function maskPreviewBlocked(){return !!(busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||sampledStageMode||symbolEditing||multiFrame||fitCandidate);}
+  function maskPreviewBlocked(){return !!(busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||symbolEditing||multiFrame||fitCandidate);}
   function openMaskPreview(){
     if(modal||maskPreviewBlocked())return;
     try{
@@ -15994,1414 +15545,10 @@
     try{maskPreviewConfig?.validate();}catch(cause){dismissMaskPreview();error=String(cause);}
   });
 
-  let sampledStageMode = $state(false);
   const previewCanUseSavedAudio = $derived(!!(timelineAudioFolder &&
-    !previewRemembered && !scopedSymbol && !sampledStageMode));
+    !scopedSymbol));
   const previewAudioAvailable = $derived(previewCanUseSavedAudio && sceneTimelineHasAudio);
   const previewMovieClipAudio = $derived(previewCanUseSavedAudio && preview && playbackHasMovieAudio);
-  let sampledSelectionMode=$state(false),sampledSelectionRevision=$state(0);
-  let sampledSelectionPreview=$state.raw<SampledSelectionPreview|null>(null);
-  let sampledSelectionOwner=$state.raw<SampledSelectionPreview['owner']|null>(null);
-  let sampledSelectionTrajectoryHint=$state.raw<Parameters<typeof paintSampledPointHint>[1]>(null);
-  let sampledSelectionSkewHint=$state.raw<SelectionSkewLayout|null>(null);
-  let sampledSelectionScaleHint=$state.raw<SelectionScaleLayout|null>(null);
-  let sampledSelectionRotationHint=$state.raw<SelectionRotationLayout|null>(null);
-  let sampledAuthoredSelectionRevision=$state<number|null>(null);
-  let sampledAuthoredSelectionSkew=$state<{axis:'x'|'y';degrees:number;pivot:Point}|null>(null);
-  let sampledAuthoredSelectionScale=$state<{x:number;y:number;pivot:Point}|null>(null);
-  let sampledAuthoredSelectionRotation=$state<{degrees:number;pivot:Point}|null>(null);
-  const sampledSelectionProposed=$derived.by(()=>{try{if(!sampledSelectionMode||!sampledSelectionPreview)return null;sampledSelectionPreview.validate();return sampledSelectionPreview;}catch{return null;}});
-  let sampledStageAuthoring = $state(false);
-  let sampledStageGroups=$state(false),sampledStageGroupDrag=$state(false),sampledStageGroupAuthoring=$state(false),sampledStageGroupPolicyRevision=$state(0);
-  let sampledStagePick = $state<{stamp:string; layerId:string; shapeId:string;groupId?:string;shapeIds?:string[]} | null>(null);
-  let sampledStageChildren=$state(false);
-  const sampledStageStamp=$derived(projectRenderSignature+':'+frame+':'+sampledStageGroups+':'+sampledStageChildren);
-  let sampledStagePreparation=$state.raw<{stamp:string;pending:boolean;symbols:NonNullable<Project['symbols']>;error:string}|null>(null);
-  $effect(()=>{
-    const enabled=sampledStageMode&&sampledStageChildren,source=project,revision=historyTick,at=frame,groups=sampledStageGroups,signature=projectRenderSignature,stamp=sampledStageStamp;
-    if(!enabled){sampledStagePreparation=null;return;}
-    const job=new AbortController();
-    let capture:ReturnType<typeof captureRememberedRootPresentation>|undefined;
-    const validate=()=>{
-      job.signal.throwIfAborted();
-      if(!sampledStageMode||!sampledStageChildren||project!==source||historyTick!==revision||frame!==at||sampledStageGroups!==groups||JSON.stringify(project)!==signature)
-        throw new Error('Sampled child presentation source changed.');
-    };
-    sampledStagePreparation={stamp,pending:true,symbols:[],error:''};
-    try{
-      const snapshot=JSON.parse(signature) as Project;
-      capture=captureRememberedRootPresentation(()=>{validate();return {project:snapshot,revision,frame:at};},groups);
-      void capture.preparePresentation({signal:job.signal,validate}).then(prepared=>{
-        validate();sampledStagePreparation={stamp,pending:false,symbols:prepared.symbols,error:''};
-      }).catch(cause=>{if(!job.signal.aborted)sampledStagePreparation={stamp,pending:false,symbols:[],error:String(cause)};});
-    }catch(cause){sampledStagePreparation={stamp,pending:false,symbols:[],error:String(cause)};}
-    return ()=>{job.abort();capture?.dispose();};
-  });
-  function sampleStageProject(snapshot:Project,at:number,groups=false) {
-    if(sampledStageChildren&&(sampledStagePreparation?.stamp!==sampledStageStamp||sampledStagePreparation.pending||sampledStagePreparation.error))
-      throw new Error('Wait for remembered child preparation before editing.');
-    const capture=groups?captureRememberedGroupAuthoringFrame(()=>({project:snapshot,revision:0,frame:at})):captureRememberedAuthoringFrame(()=>({project:snapshot,revision:0}),at);
-    try {
-      const byId=new Map(capture.scene.map(track=>[track.layerId,track.key]));
-      const view={...snapshot,symbols:sampledStageChildren?sampledStagePreparation!.symbols:snapshot.symbols,layers:snapshot.layers.filter(l=>l.visible).map(layer=>({
-        ...layer,keys:[byId.get(layer.id)!],
-      }))};
-      return {scene:capture.scene,choices:capture.choices,rendered:evaluate(view,at)};
-    } finally {capture.dispose();}
-  }
-  const sampledSelectionSource=()=>({project,signature:projectRenderSignature,frame,revision:historyTick,policy:sampledSelectionRevision,groups:sampledStageGroups,pick:sampledStagePick,children:sampledStageChildren,prepared:sampledStagePreparation,stamp:sampledStageStamp,
-    blocked:!sampledStageMode||!sampledSelectionMode||busy||playing||!!preview||!!gesture||!!timelineDrag||!!penDraft||!!pendingDrawingJobs||!!sampledStageDrag||!!(sampledStageChildren&&(!sampledStagePreparation||sampledStagePreparation.stamp!==sampledStageStamp||sampledStagePreparation.pending||sampledStagePreparation.error)),
-  });
-  const sampledSelectionContext=$derived(createSampledSelectionContext(sampledSelectionSource,source=>structuredClone($state.snapshot(source)),(candidate,at)=>sampleStageProject(candidate,at)));
-  function createSelectionTrajectoryContext(){return createSampledSelectionTrajectoryContext(sampledSelectionSource,source=>structuredClone($state.snapshot(source)),(candidate,at)=>sampleStageProject(candidate,at));}
-  let sampledTrajectorySelection=$state<{revision:number;units:number;tracks:number;members:number}|null>(null);
-  function publishSelectionTrajectories(edit:SampledSelectionTrajectoryEdit,finalAdmission?:()=>void){
-    admitSampledSelectionTrajectoryPublication(edit);
-    const source=project,signature=projectRenderSignature,revision=historyTick,policy=sampledSelectionRevision,groups=sampledStageGroups,children=sampledStageChildren,prepared=sampledStagePreparation,pick=sampledStagePick;
-    const at=edit.owner.frame,tracks=edit.owner.tracks.map(track=>({layerId:track.layerId,shapeIds:[...track.shapeIds]})),units=edit.owner.units.length;
-    const before=clone(project);admitSampledSelectionTrajectoryPublication(edit);
-    const currentSignature=projectRenderSignature;
-    finalAdmission?.();
-    if(currentSignature!==signature||project!==source||historyTick!==revision||sampledSelectionRevision!==policy||frame!==at||sampledStageGroups!==groups||sampledStageChildren!==children||sampledStagePreparation!==prepared||sampledStagePick!==pick||!sampledStageMode||!sampledSelectionMode||busy||playing||preview||gesture||timelineDrag||penDraft||pendingDrawingJobs||sampledStageDrag)throw Error('The complete trajectory publication context changed.');
-    project=edit.candidate;frame=at;layerId=tracks[0].layerId;frameAnchor=frame;frameAnchorLayer=layerId;groupScope=[];nodeSelection=null;nodeIndices=[];selected=[];
-    sampledStageMode=false;sampledSelectionMode=false;sampledSelectionRevision++;sampledStagePick=null;sampledStageProposal=null;sampledSelectionPreview=null;sampledSelectionOwner=null;
-    sampledAuthoredSelectionRevision=null;sampledAuthoredSelectionRotation=null;sampledAuthoredSelectionScale=null;sampledAuthoredSelectionSkew=null;
-    selectBatchLayers(tracks.map(track=>track.layerId));multiFrame=true;multiPick=true;tool='select';
-    recordChange(before,'Edit sampled selection trajectories');
-    multiSelectionScope=JSON.stringify([project.id,multiLayers,rangeStart,rangeEnd,historyTick]);
-    multiSelection=tracks.flatMap(track=>track.shapeIds.map(id=>multiFrameId(track.layerId,frame,id)));
-    sampledTrajectorySelection={revision:historyTick,units,tracks:tracks.length,members:tracks.reduce((n,track)=>n+track.shapeIds.length,0)};error='';
-  }
-  function changeSampledSelectionMode(enabled:boolean){cancelSampledStageDrag();sampledSelectionRevision++;sampledSelectionPreview=null;sampledSelectionOwner=null;sampledSelectionMode=enabled;}
-  function publishSampledSelection(edit:SampledSelectionEdit){
-    admitSampledSelectionPublication(edit);const rotation=edit.rotation?{degrees:edit.rotation.degrees,pivot:{...edit.rotation.pivot}}:null;const scaling=edit.scaling?{x:edit.scaling.x,y:edit.scaling.y,pivot:{...edit.scaling.pivot}}:null;const shearing=edit.shearing?{axis:edit.shearing.axis,degrees:edit.shearing.degrees,pivot:{...edit.shearing.pivot}}:null;const before=clone(project);edit.validate();
-    project=edit.candidate;frame=edit.owner.frame;layerId=edit.owner.tracks[0].layerId;frameAnchor=frame;frameAnchorLayer=layerId;groupScope=[];nodeSelection=null;nodeIndices=[];selected=[];
-    sampledStageMode=false;sampledSelectionMode=false;sampledSelectionRevision++;sampledStagePick=null;sampledStageProposal=null;sampledSelectionPreview=null;sampledSelectionOwner=null;
-    selectBatchLayers(edit.owner.tracks.map(t=>t.layerId));multiFrame=true;multiPick=true;tool='select';
-    recordChange(before,shearing?'Promote and skew sampled selection':scaling?'Promote and scale sampled selection':rotation?'Promote and rotate sampled selection':'Promote and translate sampled selection');
-    multiSelectionScope=JSON.stringify([project.id,multiLayers,rangeStart,rangeEnd,historyTick]);
-    multiSelection=edit.owner.tracks.flatMap(t=>t.shapeIds.map(id=>multiFrameId(t.layerId,frame,id)));error='';
-    sampledAuthoredSelectionRevision=historyTick;
-    sampledAuthoredSelectionRotation=rotation;
-    sampledAuthoredSelectionScale=scaling;
-    sampledAuthoredSelectionSkew=shearing;
-  }
-  const sampledStage = $derived.by(() => {
-    if (!sampledStageMode) return null;
-    const stamp=sampledStageStamp;
-    if(sampledStageChildren&&(sampledStagePreparation?.stamp!==stamp||sampledStagePreparation.pending||sampledStagePreparation.error))return {stamp,scene:[],choices:[],rendered:[],pending:sampledStagePreparation?.stamp!==stamp||sampledStagePreparation.pending,error:sampledStagePreparation?.stamp===stamp?sampledStagePreparation.error:''};
-    try {
-      return {stamp,...sampleStageProject(JSON.parse(projectRenderSignature) as Project,frame,sampledStageGroups),pending:false,error:''};
-    } catch (cause) {
-      return {stamp,scene:[],choices:[],rendered:[],pending:false,error:String(cause)};
-    }
-  });
-  let sampledTranslationInputRevision=0,sampledTranslationPolicy=0;const sampledTranslationInputAxes={x:0,y:0};
-  let sampledStageOffsetX = $state<number | undefined>(0);
-  let sampledStageOffsetY = $state<number | undefined>(0);
-  let sampledStageRotate=$state(false),sampledStageScaling=$state(false),sampledStageShearing=$state(false);
-  let sampledStageScaleX=$state<number|undefined>(100),sampledStageScaleY=$state<number|undefined>(100);
-  const sampledStageScaleValid=$derived(Number.isFinite(sampledStageScaleX)&&Number.isFinite(sampledStageScaleY)&&!!sampledStageScaleX&&!!sampledStageScaleY&&(sampledStageScaleX!==100||sampledStageScaleY!==100));
-  let sampledStageSkewAxis=$state<'x'|'y'>('x'),sampledStageSkewAngle=$state<number|undefined>(0);
-  const sampledStageSkewValid=$derived(Number.isFinite(sampledStageSkewAngle)&&!!sampledStageSkewAngle&&sampledStageSkewAngle%180!==0);
-  let sampledSkewInputRevision=0,sampledSkewPolicy=0;const sampledSkewInputAxes={axis:0,angle:0};
-  let sampledScaleInputRevision=0,sampledScalePolicy=0;const sampledScaleInputAxes={x:0,y:0};
-  let sampledRotationInputRevision=0,sampledRotationPolicy=0;
-  let sampledStageAngle = $state<number | undefined>(0);
-  const sampledStageChoice = $derived(!sampledStage?.pending&&!sampledStage?.error&&sampledStagePick?.stamp === sampledStage?.stamp ? sampledStagePick : null);
-  $effect(() => {
-    if (sampledStagePick && sampledStagePick.stamp !== sampledStage?.stamp) sampledStagePick = null;
-  });
-  const sampledStageMovable = $derived(!!sampledStageChoice &&
-    project.layers.find(layer=>layer.id===sampledStageChoice.layerId)?.drawingMode !== 'merge');
-  $effect(()=>{if(!sampledStageMode || !sampledStageMovable){sampledStageAuthoring=false;sampledStageRotate=false;sampledStageScaling=false;sampledStageShearing=false;}});
-  function changeSampledStageAuthoring(enabled:boolean){sampledTranslationPolicy++;if(enabled){sampledRootTrajectory=null;sampledRootWaypoints=null;}
-    if(enabled){sampledPivotCanvas=false;sampledCompoundNodeCanvas=false;sampledStageNodeCanvas=false;sampledStageTangentCanvas=false;sampledCompoundCanvas=false;}
-    cancelSampledStageDrag();sampledStageProposal=null;sampledStageSkewAxis='x';sampledStageSkewAngle=0;sampledStageScaleX=100;sampledStageScaleY=100;
-    sampledStageOffsetX=0;sampledStageOffsetY=0;sampledStageAngle=0;sampledStageRotate=false;sampledStageScaling=false;sampledStageShearing=false;sampledStageAuthoring=enabled;
-  }
-  function changeSampledStageRotation(enabled:boolean){sampledRotationPolicy++;if(enabled){sampledRootTrajectory=null;sampledRootWaypoints=null;}
-    if(enabled){sampledGroupPivot=null;sampledGroupTrajectory=null;sampledGroupWaypoints=null;}
-    if(enabled){sampledPivotCanvas=false;sampledCompoundNodeCanvas=false;sampledStageNodeCanvas=false;sampledStageTangentCanvas=false;sampledCompoundCanvas=false;}
-    if(sampledStageGroups){sampledStageGroupPolicyRevision++;if(enabled)sampledStageGroupDrag=false;}
-    cancelSampledStageDrag();sampledStageProposal=null;sampledStageSkewAxis='x';sampledStageSkewAngle=0;sampledStageScaleX=100;sampledStageScaleY=100;sampledStageAngle=0;
-    sampledStageOffsetX=0;sampledStageOffsetY=0;sampledStageAuthoring=false;sampledStageScaling=false;sampledStageShearing=false;sampledStageRotate=enabled;
-  }
-  function changeSampledStageScaling(enabled:boolean){sampledScalePolicy++;if(enabled){sampledRootTrajectory=null;sampledRootWaypoints=null;}
-    if(enabled){sampledGroupPivot=null;sampledGroupTrajectory=null;sampledGroupWaypoints=null;}
-    if(enabled){sampledPivotCanvas=false;sampledCompoundNodeCanvas=false;sampledStageNodeCanvas=false;sampledStageTangentCanvas=false;sampledCompoundCanvas=false;}
-    if(sampledStageGroups){sampledStageGroupPolicyRevision++;if(enabled)sampledStageGroupDrag=false;}
-    cancelSampledStageDrag();sampledStageProposal=null;sampledStageSkewAxis='x';sampledStageSkewAngle=0;sampledStageScaleX=100;sampledStageScaleY=100;
-    sampledStageOffsetX=0;sampledStageOffsetY=0;sampledStageAngle=0;sampledStageAuthoring=false;sampledStageRotate=false;sampledStageShearing=false;sampledStageScaling=enabled;
-  }
-  function changeSampledStageShearing(enabled:boolean){sampledSkewPolicy++;if(enabled){sampledRootTrajectory=null;sampledRootWaypoints=null;}
-    if(enabled){sampledGroupPivot=null;sampledGroupTrajectory=null;sampledGroupWaypoints=null;}
-    if(enabled){sampledPivotCanvas=false;sampledCompoundNodeCanvas=false;sampledStageNodeCanvas=false;sampledStageTangentCanvas=false;sampledCompoundCanvas=false;}
-    if(sampledStageGroups){sampledStageGroupPolicyRevision++;if(enabled)sampledStageGroupDrag=false;}
-    cancelSampledStageDrag();sampledStageProposal=null;sampledStageSkewAxis='x';sampledStageSkewAngle=0;
-    sampledStageScaleX=100;sampledStageScaleY=100;sampledStageOffsetX=0;sampledStageOffsetY=0;sampledStageAngle=0;
-    sampledStageAuthoring=false;sampledStageRotate=false;sampledStageScaling=false;sampledStageShearing=enabled;
-  }
-  $effect(() => {
-    void sampledStageChoice;
-    sampledStageOffsetX = 0;
-    sampledStageOffsetY = 0;
-    sampledStageAngle = 0;sampledStageSkewAxis='x';sampledStageSkewAngle=0;
-    sampledStageScaleX=100;sampledStageScaleY=100;
-  });
-  let sampledStageNode=$state.raw<SampledNodeSelection<NonNullable<typeof sampledStageChoice>>|null>(null);
-  let sampledStageNodeX=$state<number|undefined>(),sampledStageNodeY=$state<number|undefined>();
-  let sampledStageNodeInputRevision=0;const sampledStageNodeInputAxes={x:0,y:0};
-  const sampledStageNodeShape=$derived(!sampledStageGroups&&sampledStageMovable?sampledStage?.scene.find(t=>t.layerId===sampledStageChoice?.layerId)?.key.shapes.find(s=>s.id===sampledStageChoice?.shapeId&&s.kind==='bezier'):undefined);
-  const sampledStageNodeValid=$derived(!!sampledStageNode&&Number.isFinite(sampledStageNodeX)&&Number.isFinite(sampledStageNodeY)&&(sampledStageNodeX!==sampledStageNode.point.x||sampledStageNodeY!==sampledStageNode.point.y));
-  $effect(()=>{if(sampledStageNode&&(!sampledStageNodeShape||sampledStageNode.pick!==sampledStageChoice)){sampledStageNode=null;sampledStageNodeX=undefined;sampledStageNodeY=undefined;}});
-  let sampledStageNodeCanvas=$state(false),sampledStageNodePolicy=$state(0),sampledStageNodeAuthoring=$state(false);
-  function changeSampledNodeCanvas(enabled:boolean){if(enabled){sampledRootTrajectory=null;sampledRootWaypoints=null;}
-    cancelSampledStageDrag();sampledStageNodePolicy++;sampledStageNodeCanvas=enabled;
-    if(enabled){sampledPivotCanvas=false;sampledCompoundNodeCanvas=false;sampledCompoundCanvas=false;sampledStageTangentCanvas=false;sampledStageAuthoring=false;sampledStageRotate=false;sampledStageScaling=false;sampledStageShearing=false;}
-  }
-  $effect(()=>{if(!sampledStageNodeShape)sampledStageNodeCanvas=false;});
-  function editSampledNodeTarget(axis:'x'|'y',value:string){
-    sampledStageNodeInputRevision++;sampledStageNodeInputAxes[axis]++;
-    if(!sampledStageDrag?.node)return;
-    cancelSampledStageDrag();if(axis==='x')sampledStageNodeX=value===''?undefined:Number(value);else sampledStageNodeY=value===''?undefined:Number(value);
-  }
-  function chooseSampledStageNode(value:string){sampledRootTrajectory=null;sampledRootWaypoints=null;
-    if(sampledStageDrag?.node||sampledStageDrag?.tangent||sampledStageDrag?.compound||sampledStageDrag?.compoundNode||sampledStageDrag?.pivot)cancelSampledStageDrag();
-    sampledStageNode=null;sampledStageProposal=null;sampledStageNodeX=undefined;sampledStageNodeY=undefined;
-    if(!value||!sampledStageNodeShape||sampledStageDrag||!sampledStageChoice)return;
-    try{
-      const pick=sampledStageChoice,index=Number(value)-1,source=project,at=frame,signature=projectRenderSignature;
-      const snapshot=JSON.parse(signature) as Project;
-      const validate=()=>{if(project!==source||frame!==at||sampledStageChoice!==pick||sampledStageGroups||JSON.stringify(project)!==signature)throw new Error('The sampled node selection changed.');};
-      const capture=captureRememberedNodeAuthoringFrame(()=>{validate();return {project:snapshot,revision:0,frame:at};});
-      try{const owner=capture.resolveNode(pick.layerId,pick.shapeId,index),shape=capture.scene.find(t=>t.layerId===pick.layerId)!.key.shapes.find(s=>s.id===pick.shapeId)!,point=worldPoint(shape,shape.nodes![index]);validate();sampledStageNode={pick,index,count:owner.nodeCount,point};sampledStageNodeX=point.x;sampledStageNodeY=point.y;error='';}finally{capture.dispose();}
-    }catch(cause){error=String(cause);}
-  }
-  function prepareSampledGroupRouteSource(activeDrag?:NonNullable<typeof sampledStageDrag>){
-    if(busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||(sampledStageDrag&&(sampledStageDrag!==activeDrag||(!activeDrag.waypoint&&!activeDrag.groupCurve)||!sampledStageDragCurrent(activeDrag))))throw Error('Finish the current edit before preparing a sampled group route.');
-    const pick=sampledStageChoice;if(!sampledStageMode||!sampledStageGroups||!pick)throw Error('Choose a complete original sampled group.');
-    const source=project,at=frame,signature=projectRenderSignature,revision=historyTick;
-    const validate=()=>{if(!sampledStageMode||!sampledStageGroups||project!==source||frame!==at||sampledStageChoice!==pick||historyTick!==revision||sampledStageDrag!==(activeDrag??null)||(activeDrag&&!sampledStageDragCurrent(activeDrag))||JSON.stringify(project)!==signature)throw Error('The original sampled group route source changed.');};validate();
-    const snapshot=structuredClone($state.snapshot(source));validateProject(snapshot);validate();const capture=captureRememberedGroupAuthoringFrame(()=>{validate();return {project:snapshot,revision:0,frame:at};});
-    try{const owner=capture.resolveGroup(pick.layerId,pick.shapeId);if(owner.groupId!==pick.groupId||JSON.stringify(owner.shapeIds)!==JSON.stringify(pick.shapeIds))throw Error('The complete sampled group changed. Pick it again.');validate();return {snapshot,owner,pick,validate};}finally{capture.dispose();}
-  }
-  let sampledGroupWaypointCanvas=$state(false),sampledGroupWaypointPolicy=$state(0),sampledGroupWaypointAuthoring=$state(false),sampledGroupWaypointReleasePolicy=$state(0);
-  function changeSampledGroupWaypointAuthoring(enabled:boolean){cancelSampledStageDrag();sampledGroupWaypointReleasePolicy++;sampledGroupWaypointAuthoring=enabled;}
-  function changeSampledGroupWaypointCanvas(enabled:boolean){cancelSampledStageDrag();sampledGroupWaypointPolicy++;sampledGroupWaypointCanvas=enabled;if(sampledStageProposal?.waypoint?.policy!==undefined)sampledStageProposal=null;}
-  let sampledGroupWaypoints=$state.raw<SampledGroupWaypointRoute<NonNullable<typeof sampledStageChoice>,MotionPath>|null>(null);
-  let sampledGroupWaypoint=$state.raw<SampledGroupWaypointSelection<NonNullable<typeof sampledGroupWaypoints>>|null>(null),sampledGroupWaypointNumber=$state<number|undefined>(),sampledGroupWaypointX=$state<number|undefined>(),sampledGroupWaypointY=$state<number|undefined>(),sampledGroupWaypointRevision=0;
-  const sampledGroupWaypointValid=$derived(!!sampledGroupWaypoint&&sampledStageGroups&&sampledGroupWaypoints===sampledGroupWaypoint.route&&sampledStageChoice===sampledGroupWaypoint.route.pick&&sampledGroupWaypointNumber===sampledGroupWaypoint.index+1&&Number.isFinite(sampledGroupWaypointX)&&Number.isFinite(sampledGroupWaypointY)&&(sampledGroupWaypointX!==sampledGroupWaypoint.point.x||sampledGroupWaypointY!==sampledGroupWaypoint.point.y));
-  $effect(()=>{if(sampledGroupWaypoints&&(!sampledStageGroups||sampledGroupWaypoints.pick!==sampledStageChoice)){sampledGroupWaypoints=null;sampledGroupWaypoint=null;sampledGroupWaypointNumber=undefined;sampledGroupWaypointX=undefined;sampledGroupWaypointY=undefined;sampledGroupWaypointCanvas=false;}});
-  function chooseSampledGroupWaypoints(){
-    cancelSampledStageDrag();sampledGroupWaypointCanvas=false;sampledGroupWaypointPolicy++;sampledStageProposal=null;sampledGroupWaypoints=null;sampledGroupWaypoint=null;sampledGroupWaypointNumber=undefined;sampledGroupWaypointX=undefined;sampledGroupWaypointY=undefined;sampledGroupWaypointRevision++;
-    sampledGroupTrajectory=null;sampledGroupPivot=null;sampledGroupPivotCanvas=false;sampledPivotCanvas=false;sampledStageNodeCanvas=false;sampledStageTangentCanvas=false;sampledCompoundCanvas=false;sampledCompoundNodeCanvas=false;sampledStageAuthoring=false;sampledStageGroupDrag=false;sampledStageRotate=false;sampledStageScaling=false;sampledStageShearing=false;
-    try{if(!sampledStageGroups)throw Error('Choose a complete original sampled group.');const admission=prepareSampledGroupRouteSource(),pick=admission.pick,capture=captureRememberedGroupAuthoringFrame(()=>{admission.validate();return {project:admission.snapshot,revision:0,frame:admission.owner.frame};});
-      try{const owner=capture.resolveGroup(pick.layerId,pick.shapeId),span=admission.snapshot.layers.find(l=>l.id===owner.layerId)!.motionSpans!.find(s=>s.id===owner.spanId)!,path=structuredClone(span.path);
-        if(!path?.waypoints?.length)throw Error('Choose an original saved waypoint path. Cubic routes are not converted.');
-        if(path.tangent||span.rotation?.savedGroupPivots||span.rotation?.rigidPivot)throw Error('Group tangent or custom-pivot trajectories require separate orbit admission.');
-        const leader=admission.snapshot.layers.find(l=>l.id===owner.layerId)!.keys.find(k=>k.frame===owner.start)!.shapes[0],origin={x:leader.x,y:leader.y};admission.validate();sampledGroupWaypoints={pick,owner,origin,path:path as MotionPath&{waypoints:readonly Point[]}};error='';
-      }finally{capture.dispose();}
-    }catch(cause){error=String(cause);}
-  }
-  function chooseSampledGroupWaypoint(value:string){cancelSampledStageDrag();sampledStageProposal=null;sampledGroupWaypointRevision++;sampledGroupWaypoint=null;sampledGroupWaypointX=undefined;sampledGroupWaypointY=undefined;const number=value===''?undefined:Number(value);sampledGroupWaypointNumber=number;
-    const route=sampledGroupWaypoints;if(!route||!sampledStageGroups||route.pick!==sampledStageChoice||number===undefined||!Number.isSafeInteger(number)||number<1||number>route.path.waypoints.length){if(value!=='')error='Choose an original saved waypoint number.';return;}
-    const index=number-1,point={...route.path.waypoints[index]};sampledGroupWaypoint={route,index,point};sampledGroupWaypointX=point.x;sampledGroupWaypointY=point.y;error='';
-  }
-  function editSampledGroupWaypoint(axis:'x'|'y',value:string){cancelSampledStageDrag();sampledStageProposal=null;sampledGroupWaypointRevision++;if(axis==='x')sampledGroupWaypointX=value===''?undefined:Number(value);else sampledGroupWaypointY=value===''?undefined:Number(value);}
-  function prepareSampledGroupWaypointEdit(dragOwner?:NonNullable<typeof sampledStageDrag>){
-    const selection=sampledGroupWaypoint,x=sampledGroupWaypointX,y=sampledGroupWaypointY,inputRevision=sampledGroupWaypointRevision,revision=historyTick;
-    if(!selection||!sampledGroupWaypointValid)throw Error('Choose an original waypoint and finite changed offsets.');
-    const check=()=>{if(sampledGroupWaypoint!==selection||sampledGroupWaypoints!==selection.route||sampledStageChoice!==selection.route.pick||!sampledStageGroups||sampledGroupWaypointNumber!==selection.index+1||sampledGroupWaypointX!==x||sampledGroupWaypointY!==y||sampledGroupWaypointRevision!==inputRevision||historyTick!==revision||(dragOwner?.waypoint&&(!sampledGroupWaypointCanvas||sampledGroupWaypointPolicy!==dragOwner.waypoint.policy)))throw Error('The original group waypoint or target changed.');};check();
-    const admission=prepareSampledGroupRouteSource(dragOwner),validate=()=>{admission.validate();check();};validate();const capture=captureRememberedGroupAuthoringFrame(()=>{validate();return {project:admission.snapshot,revision:0,frame:admission.owner.frame};});
-    try{const route=selection.route,owner=capture.resolveGroup(route.pick.layerId,route.pick.shapeId);if(JSON.stringify(owner)!==JSON.stringify(route.owner))throw Error('The original waypoint group changed.');const path={...route.path,waypoints:route.path.waypoints.map((point,index)=>index===selection.index?{x:x??NaN,y:y??NaN}:point)},candidate=capture.prepareGroupTrajectory(owner.layerId,owner.shapeId,path,{validate});validate();return {...admission,candidate,validate};}finally{capture.dispose();}
-  }
-  function createSampledGroupWaypointProposal(dragOwner?:NonNullable<typeof sampledStageDrag>,extra?:()=>void,policy?:number):NonNullable<typeof sampledStageProposal>{extra?.();const edit=prepareSampledGroupWaypointEdit(dragOwner),pose=sampleStageProject(edit.candidate,edit.owner.frame,true);edit.validate();extra?.();return {pick:edit.pick,stamp:sampledStage!.stamp,x:sampledStageOffsetX,y:sampledStageOffsetY,angle:sampledStageAngle,sx:sampledStageScaleX,sy:sampledStageScaleY,skewAxis:sampledStageSkewAxis,skewAngle:sampledStageSkewAngle,kind:'group-waypoint',waypoint:{selection:sampledGroupWaypoint!,x:sampledGroupWaypointX,y:sampledGroupWaypointY,...(policy!==undefined?{policy}:dragOwner?.waypoint?{policy:dragOwner.waypoint.policy}:{})},pose};}
-  function previewSampledGroupWaypoint(){try{sampledStageProposal=createSampledGroupWaypointProposal();error='';}catch(cause){sampledStageProposal=null;error=String(cause);}}
-  function commitSampledGroupWaypoint(){try{publishSampledStageEdit(prepareSampledGroupWaypointEdit(),'Edit sampled group waypoint position');tool='select';}catch(cause){error=String(cause);}}
-  let sampledRootWaypointCanvas=$state(false),sampledRootWaypointPolicy=$state(0),sampledRootWaypointAuthoring=$state(false),sampledRootWaypointReleasePolicy=$state(0);
-  function changeSampledRootWaypointAuthoring(enabled:boolean){cancelSampledStageDrag();sampledRootWaypointReleasePolicy++;sampledRootWaypointAuthoring=enabled;}
-  function changeSampledRootWaypointCanvas(enabled:boolean){cancelSampledStageDrag();sampledRootWaypointPolicy++;sampledRootWaypointCanvas=enabled;if(sampledStageProposal?.rootWaypoint?.policy!==undefined)sampledStageProposal=null;}
-  let sampledRootWaypoints=$state.raw<SampledRootWaypointRoute<NonNullable<typeof sampledStageChoice>,MotionPath>|null>(null);
-  let sampledRootWaypoint=$state.raw<SampledRootWaypointSelection<NonNullable<typeof sampledRootWaypoints>>|null>(null),sampledRootWaypointNumber=$state<number|undefined>(),sampledRootWaypointX=$state<number|undefined>(),sampledRootWaypointY=$state<number|undefined>(),sampledRootWaypointRevision=0;
-  const sampledRootWaypointValid=$derived(!!sampledRootWaypoint&&!sampledStageGroups&&sampledRootWaypoints===sampledRootWaypoint.route&&sampledStageChoice===sampledRootWaypoint.route.pick&&sampledRootWaypointNumber===sampledRootWaypoint.index+1&&Number.isFinite(sampledRootWaypointX)&&Number.isFinite(sampledRootWaypointY)&&(sampledRootWaypointX!==sampledRootWaypoint.point.x||sampledRootWaypointY!==sampledRootWaypoint.point.y));
-  $effect(()=>{if(sampledRootWaypoints&&(sampledStageGroups||sampledRootWaypoints.pick!==sampledStageChoice)){sampledRootWaypoints=null;sampledRootWaypoint=null;sampledRootWaypointNumber=undefined;sampledRootWaypointX=undefined;sampledRootWaypointY=undefined;sampledRootWaypointCanvas=false;}});
-  function chooseSampledRootWaypoints(){
-    cancelSampledStageDrag();sampledRootWaypointCanvas=false;sampledRootWaypointPolicy++;sampledStageProposal=null;sampledRootWaypoints=null;sampledRootWaypoint=null;sampledRootWaypointNumber=undefined;sampledRootWaypointX=undefined;sampledRootWaypointY=undefined;sampledRootWaypointRevision++;
-    sampledRootTrajectory=null;sampledGroupPivotCanvas=false;sampledPivotCanvas=false;sampledStageNodeCanvas=false;sampledStageTangentCanvas=false;sampledCompoundCanvas=false;sampledCompoundNodeCanvas=false;sampledStageAuthoring=false;sampledStageGroupDrag=false;sampledStageRotate=false;sampledStageScaling=false;sampledStageShearing=false;
-    try{if(sampledStageGroups)throw Error('Choose one original sampled root.');const admission=prepareSampledRootRouteSource(),pick=admission.pick,capture=captureRememberedTrajectoryAuthoringFrame(()=>{admission.validate();return {project:admission.snapshot,revision:0,frame:admission.owner.frame};});
-      try{const owner=capture.resolve(pick.layerId,pick.shapeId),span=admission.snapshot.layers.find(l=>l.id===owner.layerId)!.motionSpans!.find(s=>s.id===owner.spanId)!,path=structuredClone(span.path);
-        if(!path?.waypoints?.length)throw Error('Choose an original saved waypoint path. Cubic routes are not converted.');
-        if(path.tangent||span.rotation?.savedGroupPivots||span.rotation?.rigidPivot)throw Error('Root tangent or custom-pivot trajectories require separate orbit admission.');
-        const leader=admission.snapshot.layers.find(l=>l.id===owner.layerId)!.keys.find(k=>k.frame===owner.start)!.shapes[0],origin={x:leader.x,y:leader.y};admission.validate();sampledRootWaypoints={pick,owner,origin,path:path as MotionPath&{waypoints:readonly Point[]}};error='';
-      }finally{capture.dispose();}
-    }catch(cause){error=String(cause);}
-  }
-  function chooseSampledRootWaypoint(value:string){cancelSampledStageDrag();sampledStageProposal=null;sampledRootWaypointRevision++;sampledRootWaypoint=null;sampledRootWaypointX=undefined;sampledRootWaypointY=undefined;const number=value===''?undefined:Number(value);sampledRootWaypointNumber=number;
-    const route=sampledRootWaypoints;if(!route||sampledStageGroups||route.pick!==sampledStageChoice||number===undefined||!Number.isSafeInteger(number)||number<1||number>route.path.waypoints.length){if(value!=='')error='Choose an original saved waypoint number.';return;}
-    const index=number-1,point={...route.path.waypoints[index]};sampledRootWaypoint={route,index,point};sampledRootWaypointX=point.x;sampledRootWaypointY=point.y;error='';
-  }
-  function editSampledRootWaypoint(axis:'x'|'y',value:string){cancelSampledStageDrag();sampledStageProposal=null;sampledRootWaypointRevision++;if(axis==='x')sampledRootWaypointX=value===''?undefined:Number(value);else sampledRootWaypointY=value===''?undefined:Number(value);}
-  function prepareSampledRootWaypointEdit(dragOwner?:NonNullable<typeof sampledStageDrag>){
-    const selection=sampledRootWaypoint,x=sampledRootWaypointX,y=sampledRootWaypointY,inputRevision=sampledRootWaypointRevision,revision=historyTick;
-    if(!selection||!sampledRootWaypointValid)throw Error('Choose an original waypoint and finite changed offsets.');
-    const check=()=>{if(sampledRootWaypoint!==selection||sampledRootWaypoints!==selection.route||sampledStageChoice!==selection.route.pick||sampledStageGroups||sampledRootWaypointNumber!==selection.index+1||sampledRootWaypointX!==x||sampledRootWaypointY!==y||sampledRootWaypointRevision!==inputRevision||historyTick!==revision||(dragOwner?.rootWaypoint&&(!sampledRootWaypointCanvas||sampledRootWaypointPolicy!==dragOwner.rootWaypoint.policy)))throw Error('The original root waypoint or target changed.');};check();
-    const admission=prepareSampledRootRouteSource(dragOwner),validate=()=>{admission.validate();check();};validate();const capture=captureRememberedTrajectoryAuthoringFrame(()=>{validate();return {project:admission.snapshot,revision:0,frame:admission.owner.frame};});
-    try{const route=selection.route,owner=capture.resolve(route.pick.layerId,route.pick.shapeId);if(JSON.stringify(owner)!==JSON.stringify(route.owner))throw Error('The original waypoint root changed.');const path={...route.path,waypoints:route.path.waypoints.map((point,index)=>index===selection.index?{x:x??NaN,y:y??NaN}:point)},candidate=capture.prepareTrajectory(owner.layerId,owner.shapeId,path,{validate});validate();return {...admission,candidate,validate};}finally{capture.dispose();}
-  }
-  function createSampledRootWaypointProposal(dragOwner?:NonNullable<typeof sampledStageDrag>,extra?:()=>void,policy?:number):NonNullable<typeof sampledStageProposal>{extra?.();const edit=prepareSampledRootWaypointEdit(dragOwner),pose=sampleStageProject(edit.candidate,edit.owner.frame,true);edit.validate();extra?.();return {pick:edit.pick,stamp:sampledStage!.stamp,x:sampledStageOffsetX,y:sampledStageOffsetY,angle:sampledStageAngle,sx:sampledStageScaleX,sy:sampledStageScaleY,skewAxis:sampledStageSkewAxis,skewAngle:sampledStageSkewAngle,kind:'root-waypoint',rootWaypoint:{selection:sampledRootWaypoint!,x:sampledRootWaypointX,y:sampledRootWaypointY,...(policy!==undefined?{policy}:dragOwner?.rootWaypoint?{policy:dragOwner.rootWaypoint.policy}:{})},pose};}
-  function previewSampledRootWaypoint(){try{sampledStageProposal=createSampledRootWaypointProposal();error='';}catch(cause){sampledStageProposal=null;error=String(cause);}}
-  function commitSampledRootWaypoint(){try{publishSampledStageEdit(prepareSampledRootWaypointEdit(),'Edit sampled root waypoint position');tool='select';}catch(cause){error=String(cause);}}
-  type GroupTrajectoryControls={startX:number|undefined;startY:number|undefined;endX:number|undefined;endY:number|undefined};
-  function prepareSampledRootRouteSource(activeDrag?:NonNullable<typeof sampledStageDrag>){
-    if(busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||(sampledStageDrag&&(sampledStageDrag!==activeDrag||(!activeDrag.rootWaypoint&&!activeDrag.rootCurve)||!sampledStageDragCurrent(activeDrag))))throw Error('Finish the current edit before preparing a sampled root route.');
-    const pick=sampledStageChoice;if(!sampledStageMode||sampledStageGroups||!pick)throw Error('Choose one original sampled root.');
-    const source=project,at=frame,signature=projectRenderSignature,revision=historyTick;
-    const validate=()=>{if(!sampledStageMode||sampledStageGroups||project!==source||frame!==at||sampledStageChoice!==pick||historyTick!==revision||sampledStageDrag!==(activeDrag??null)||(activeDrag&&!sampledStageDragCurrent(activeDrag))||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||JSON.stringify(project)!==signature)throw Error('The original sampled root route source changed.');};validate();
-    const snapshot=structuredClone($state.snapshot(source));validateProject(snapshot);validate();const capture=captureRememberedTrajectoryAuthoringFrame(()=>{validate();return {project:snapshot,revision:0,frame:at};});
-    try{const owner=capture.resolve(pick.layerId,pick.shapeId);validate();return {snapshot,owner,pick,validate};}finally{capture.dispose();}
-  }
-  let sampledRootCurveCanvas=$state(false),sampledRootCurvePolicy=$state(0),sampledRootCurvePart=$state<'start'|'end'>('start'),sampledRootCurveAuthoring=$state(false),sampledRootCurveReleasePolicy=$state(0);
-  function changeSampledRootCurveAuthoring(enabled:boolean){cancelSampledStageDrag();sampledRootCurveReleasePolicy++;sampledRootCurveAuthoring=enabled;}
-  function changeSampledRootCurveCanvas(enabled:boolean){cancelSampledStageDrag();sampledRootCurvePolicy++;sampledRootCurveCanvas=enabled;if(sampledStageProposal?.rootTrajectory?.policy!==undefined)sampledStageProposal=null;}
-  function changeSampledRootCurvePart(value:string){cancelSampledStageDrag();sampledRootTrajectoryRevision++;sampledRootCurvePart=value==='end'?'end':'start';sampledStageProposal=null;}
-  let sampledRootTrajectory=$state.raw<SampledRootTrajectorySelection<NonNullable<typeof sampledStageChoice>,MotionPath>|null>(null);
-  let sampledRootTrajectoryControls=$state.raw<GroupTrajectoryControls>({startX:undefined,startY:undefined,endX:undefined,endY:undefined}),sampledRootTrajectoryRevision=0;
-  const sampledRootTrajectoryValid=$derived(!!sampledRootTrajectory&&!sampledStageGroups&&sampledRootTrajectory.pick===sampledStageChoice&&Object.values(sampledRootTrajectoryControls).every(Number.isFinite)&&JSON.stringify({...sampledRootTrajectory.path,...sampledRootTrajectoryControls})!==JSON.stringify(sampledRootTrajectory.path));
-  $effect(()=>{if(sampledRootTrajectory&&(sampledStageGroups||sampledRootTrajectory.pick!==sampledStageChoice)){sampledRootTrajectory=null;sampledRootWaypoints=null;sampledRootTrajectoryControls={startX:undefined,startY:undefined,endX:undefined,endY:undefined};}});
-  function chooseSampledRootTrajectory(){sampledRootWaypoints=null;
-    cancelSampledStageDrag();sampledRootCurveCanvas=false;sampledRootCurvePolicy++;sampledStageProposal=null;sampledRootTrajectory=null;sampledRootTrajectoryRevision++;
-    sampledGroupPivotCanvas=false;sampledPivotCanvas=false;sampledStageNodeCanvas=false;sampledStageTangentCanvas=false;sampledCompoundCanvas=false;sampledCompoundNodeCanvas=false;sampledStageAuthoring=false;sampledStageGroupDrag=false;sampledStageRotate=false;sampledStageScaling=false;sampledStageShearing=false;
-    try{if(sampledStageGroups)throw Error('Choose one original sampled root.');const admission=prepareSampledRootRouteSource(),pick=admission.pick;
-      const capture=captureRememberedTrajectoryAuthoringFrame(()=>{admission.validate();return {project:admission.snapshot,revision:0,frame:admission.owner.frame};});
-      try{const owner=capture.resolve(pick.layerId,pick.shapeId),span=admission.snapshot.layers.find(l=>l.id===owner.layerId)!.motionSpans!.find(s=>s.id===owner.spanId)!,path=structuredClone(span.path??{startX:0,startY:0,endX:0,endY:0});
-        if(path.waypoints!==undefined||path.waypointTangents!==undefined||path.waypointIncoming!==undefined||path.curvedWaypoints===true)throw Error('Use a waypoint editor for this saved trajectory. Cubic controls cannot replace its waypoint data.');
-        if(path.tangent||span.rotation?.savedGroupPivots||span.rotation?.rigidPivot)throw Error('Root tangent or custom-pivot trajectories require separate orbit admission.');
-        admission.validate();const track=admission.snapshot.layers.find(l=>l.id===owner.layerId)!,a=track.keys.find(k=>k.frame===owner.start)!.shapes.find(s=>s.id===owner.shapeId)!,b=track.keys.find(k=>k.frame===owner.end)!.shapes.find(s=>s.id===owner.shapeId)!;sampledRootTrajectory={pick,owner,path,start:{x:a.x,y:a.y},end:{x:b.x,y:b.y}};sampledRootTrajectoryControls={startX:path.startX,startY:path.startY,endX:path.endX,endY:path.endY};error='';
-      }finally{capture.dispose();}
-    }catch(cause){error=String(cause);}
-  }
-  function editSampledRootTrajectoryControl(field:keyof GroupTrajectoryControls,value:string){cancelSampledStageDrag();sampledStageProposal=null;sampledRootTrajectoryRevision++;sampledRootTrajectoryControls={...sampledRootTrajectoryControls,[field]:value===''?undefined:Number(value)};}
-  function prepareSampledRootTrajectoryEdit(dragOwner?:NonNullable<typeof sampledStageDrag>){
-    const selection=sampledRootTrajectory,controls=sampledRootTrajectoryControls,inputRevision=sampledRootTrajectoryRevision,revision=historyTick;
-    if(!selection||!sampledRootTrajectoryValid)throw Error('Enter finite changed cubic root trajectory controls.');
-    const check=()=>{if(sampledRootTrajectory!==selection||sampledStageChoice!==selection.pick||sampledStageGroups||sampledRootTrajectoryControls!==controls||sampledRootTrajectoryRevision!==inputRevision||historyTick!==revision||(dragOwner?.rootCurve&&(!sampledRootCurveCanvas||sampledRootCurvePolicy!==dragOwner.rootCurve.policy||sampledRootCurvePart!==dragOwner.rootCurve.part)))throw Error('The original root trajectory or controls changed.');};check();
-    const admission=prepareSampledRootRouteSource(dragOwner),validate=()=>{admission.validate();check();};validate();
-    const capture=captureRememberedTrajectoryAuthoringFrame(()=>{validate();return {project:admission.snapshot,revision:0,frame:admission.owner.frame};});
-    try{const owner=capture.resolve(selection.pick.layerId,selection.pick.shapeId);if(JSON.stringify(owner)!==JSON.stringify(selection.owner))throw Error('The original trajectory root changed.');const path={...selection.path,...controls} as MotionPath,candidate=capture.prepareTrajectory(owner.layerId,owner.shapeId,path,{validate});validate();return {...admission,candidate,validate};}finally{capture.dispose();}
-  }
-  function createSampledRootCurveProposal(dragOwner?:NonNullable<typeof sampledStageDrag>,extra?:()=>void,policy?:number):NonNullable<typeof sampledStageProposal>{extra?.();const edit=prepareSampledRootTrajectoryEdit(dragOwner),pose=sampleStageProject(edit.candidate,edit.owner.frame,true);edit.validate();extra?.();return {pick:edit.pick,stamp:sampledStage!.stamp,x:sampledStageOffsetX,y:sampledStageOffsetY,angle:sampledStageAngle,sx:sampledStageScaleX,sy:sampledStageScaleY,skewAxis:sampledStageSkewAxis,skewAngle:sampledStageSkewAngle,kind:'root-trajectory',rootTrajectory:{selection:sampledRootTrajectory!,controls:sampledRootTrajectoryControls,...(policy!==undefined?{policy,part:sampledRootCurvePart}:dragOwner?.rootCurve?{policy:dragOwner.rootCurve.policy,part:dragOwner.rootCurve.part}:{})},pose};}
-  function previewSampledRootTrajectory(){try{sampledStageProposal=createSampledRootCurveProposal();error='';}catch(cause){sampledStageProposal=null;error=String(cause);}}
-  function commitSampledRootTrajectory(){try{publishSampledStageEdit(prepareSampledRootTrajectoryEdit(),'Edit sampled root translation trajectory');tool='select';}catch(cause){error=String(cause);}}
-  let sampledGroupCurveCanvas=$state(false),sampledGroupCurvePolicy=$state(0),sampledGroupCurvePart=$state<'start'|'end'>('start'),sampledGroupCurveAuthoring=$state(false),sampledGroupCurveReleasePolicy=$state(0);
-  function changeSampledGroupCurveAuthoring(enabled:boolean){cancelSampledStageDrag();sampledGroupCurveReleasePolicy++;sampledGroupCurveAuthoring=enabled;}
-  function changeSampledGroupCurveCanvas(enabled:boolean){cancelSampledStageDrag();sampledGroupCurvePolicy++;sampledGroupCurveCanvas=enabled;if(sampledStageProposal?.trajectory?.policy!==undefined)sampledStageProposal=null;}
-  function changeSampledGroupCurvePart(value:string){cancelSampledStageDrag();sampledGroupTrajectoryRevision++;sampledGroupCurvePart=value==='end'?'end':'start';sampledStageProposal=null;}
-  let sampledGroupTrajectory=$state.raw<SampledGroupTrajectorySelection<NonNullable<typeof sampledStageChoice>,MotionPath>|null>(null);
-  let sampledGroupTrajectoryControls=$state.raw<GroupTrajectoryControls>({startX:undefined,startY:undefined,endX:undefined,endY:undefined}),sampledGroupTrajectoryRevision=0;
-  const sampledGroupTrajectoryValid=$derived(!!sampledGroupTrajectory&&sampledStageGroups&&sampledGroupTrajectory.pick===sampledStageChoice&&Object.values(sampledGroupTrajectoryControls).every(Number.isFinite)&&JSON.stringify({...sampledGroupTrajectory.path,...sampledGroupTrajectoryControls})!==JSON.stringify(sampledGroupTrajectory.path));
-  $effect(()=>{if(sampledGroupTrajectory&&(!sampledStageGroups||sampledGroupTrajectory.pick!==sampledStageChoice)){sampledGroupTrajectory=null;sampledGroupTrajectoryControls={startX:undefined,startY:undefined,endX:undefined,endY:undefined};}});
-  function chooseSampledGroupTrajectory(){
-    sampledGroupWaypoints=null;cancelSampledStageDrag();sampledGroupCurveCanvas=false;sampledGroupCurvePolicy++;sampledStageProposal=null;sampledGroupTrajectory=null;sampledGroupTrajectoryRevision++;
-    sampledGroupPivot=null;sampledGroupPivotCanvas=false;sampledPivotCanvas=false;sampledStageNodeCanvas=false;sampledStageTangentCanvas=false;sampledCompoundCanvas=false;sampledCompoundNodeCanvas=false;sampledStageAuthoring=false;sampledStageGroupDrag=false;sampledStageRotate=false;sampledStageScaling=false;sampledStageShearing=false;
-    try{if(!sampledStageGroups)throw Error('Choose a complete original sampled group.');const admission=prepareSampledGroupRouteSource(),pick=admission.pick;
-      const capture=captureRememberedGroupAuthoringFrame(()=>{admission.validate();return {project:admission.snapshot,revision:0,frame:admission.owner.frame};});
-      try{const owner=capture.resolveGroup(pick.layerId,pick.shapeId),span=admission.snapshot.layers.find(l=>l.id===owner.layerId)!.motionSpans!.find(s=>s.id===owner.spanId)!,path=structuredClone(span.path??{startX:0,startY:0,endX:0,endY:0});
-        if(path.waypoints!==undefined||path.waypointTangents!==undefined||path.waypointIncoming!==undefined||path.curvedWaypoints!==undefined)throw Error('Use a waypoint editor for this saved trajectory. Cubic controls cannot replace its waypoint data.');
-        if(path.tangent||span.rotation?.savedGroupPivots||span.rotation?.rigidPivot)throw Error('Group tangent or custom-pivot trajectories require separate orbit admission.');
-        admission.validate();const track=admission.snapshot.layers.find(l=>l.id===owner.layerId)!,a=track.keys.find(k=>k.frame===owner.start)!.shapes[0],b=track.keys.find(k=>k.frame===owner.end)!.shapes[0];sampledGroupTrajectory={pick,owner,path,leaderId:a.id,start:{x:a.x,y:a.y},end:{x:b.x,y:b.y}};sampledGroupTrajectoryControls={startX:path.startX,startY:path.startY,endX:path.endX,endY:path.endY};error='';
-      }finally{capture.dispose();}
-    }catch(cause){error=String(cause);}
-  }
-  function editSampledGroupTrajectoryControl(field:keyof GroupTrajectoryControls,value:string){cancelSampledStageDrag();sampledStageProposal=null;sampledGroupTrajectoryRevision++;sampledGroupTrajectoryControls={...sampledGroupTrajectoryControls,[field]:value===''?undefined:Number(value)};}
-  function prepareSampledGroupTrajectoryEdit(dragOwner?:NonNullable<typeof sampledStageDrag>){
-    const selection=sampledGroupTrajectory,controls=sampledGroupTrajectoryControls,inputRevision=sampledGroupTrajectoryRevision,revision=historyTick;
-    if(!selection||!sampledGroupTrajectoryValid)throw Error('Enter finite changed cubic group trajectory controls.');
-    const check=()=>{if(sampledGroupTrajectory!==selection||sampledStageChoice!==selection.pick||!sampledStageGroups||sampledGroupTrajectoryControls!==controls||sampledGroupTrajectoryRevision!==inputRevision||historyTick!==revision||(dragOwner?.groupCurve&&(!sampledGroupCurveCanvas||sampledGroupCurvePolicy!==dragOwner.groupCurve.policy||sampledGroupCurvePart!==dragOwner.groupCurve.part)))throw Error('The original group trajectory or controls changed.');};check();
-    const admission=prepareSampledGroupRouteSource(dragOwner),validate=()=>{admission.validate();check();};validate();
-    const capture=captureRememberedGroupAuthoringFrame(()=>{validate();return {project:admission.snapshot,revision:0,frame:admission.owner.frame};});
-    try{const owner=capture.resolveGroup(selection.pick.layerId,selection.pick.shapeId);if(JSON.stringify(owner)!==JSON.stringify(selection.owner))throw Error('The original trajectory group changed.');const path={...selection.path,...controls} as MotionPath,candidate=capture.prepareGroupTrajectory(owner.layerId,owner.shapeId,path,{validate});validate();return {...admission,candidate,validate};}finally{capture.dispose();}
-  }
-  function createSampledGroupCurveProposal(dragOwner?:NonNullable<typeof sampledStageDrag>,extra?:()=>void,policy?:number):NonNullable<typeof sampledStageProposal>{extra?.();const edit=prepareSampledGroupTrajectoryEdit(dragOwner),pose=sampleStageProject(edit.candidate,edit.owner.frame,true);edit.validate();extra?.();return {pick:edit.pick,stamp:sampledStage!.stamp,x:sampledStageOffsetX,y:sampledStageOffsetY,angle:sampledStageAngle,sx:sampledStageScaleX,sy:sampledStageScaleY,skewAxis:sampledStageSkewAxis,skewAngle:sampledStageSkewAngle,kind:'group-trajectory',trajectory:{selection:sampledGroupTrajectory!,controls:sampledGroupTrajectoryControls,...(policy!==undefined?{policy,part:sampledGroupCurvePart}:dragOwner?.groupCurve?{policy:dragOwner.groupCurve.policy,part:dragOwner.groupCurve.part}:{})},pose};}
-  function previewSampledGroupTrajectory(){try{sampledStageProposal=createSampledGroupCurveProposal();error='';}catch(cause){sampledStageProposal=null;error=String(cause);}}
-  function commitSampledGroupTrajectory(){try{publishSampledStageEdit(prepareSampledGroupTrajectoryEdit(),'Edit sampled group translation trajectory');tool='select';}catch(cause){error=String(cause);}}
-  let sampledGroupPivot=$state.raw<{pick:NonNullable<typeof sampledStageChoice>;owner:ReturnType<ReturnType<typeof captureRememberedGroupPivotAuthoringFrame>['resolveGroup']>;point:Point;shared:boolean}|null>(null);
-  let sampledGroupPivotCanvas=$state(false),sampledGroupPivotPolicy=$state(0),sampledGroupPivotAuthoring=$state(false),sampledGroupPivotReleasePolicy=$state(0);
-  function changeSampledGroupPivotAuthoring(enabled:boolean){cancelSampledStageDrag();sampledGroupPivotReleasePolicy++;sampledGroupPivotAuthoring=enabled;}
-  function changeSampledGroupPivotCanvas(enabled:boolean){cancelSampledStageDrag();sampledGroupPivotPolicy++;sampledGroupPivotCanvas=enabled;if(sampledStageProposal?.groupPivot?.policy!==undefined)sampledStageProposal=null;}
-  let sampledGroupPivotX=$state<number|undefined>(),sampledGroupPivotY=$state<number|undefined>();
-  const sampledGroupPivotValid=$derived(!!sampledGroupPivot&&sampledStageGroups&&sampledGroupPivot.pick===sampledStageChoice&&Number.isFinite(sampledGroupPivotX)&&Number.isFinite(sampledGroupPivotY)&&(!sampledGroupPivot.shared||sampledGroupPivotX!==sampledGroupPivot.point.x||sampledGroupPivotY!==sampledGroupPivot.point.y));
-  $effect(()=>{if(sampledGroupPivot&&(!sampledStageGroups||sampledGroupPivot.pick!==sampledStageChoice)){sampledGroupPivot=null;sampledGroupPivotX=undefined;sampledGroupPivotY=undefined;sampledGroupPivotCanvas=false;}});
-  function chooseSampledGroupPivot(){
-    sampledGroupWaypoints=null;sampledGroupTrajectory=null;cancelSampledStageDrag();sampledGroupPivotCanvas=false;sampledStageProposal=null;sampledGroupPivot=null;sampledGroupPivotX=undefined;sampledGroupPivotY=undefined;
-    sampledPivotCanvas=false;sampledStageNodeCanvas=false;sampledStageTangentCanvas=false;sampledCompoundCanvas=false;sampledCompoundNodeCanvas=false;sampledStageAuthoring=false;sampledStageGroupDrag=false;sampledStageRotate=false;sampledStageScaling=false;sampledStageShearing=false;
-    try{if(!sampledStageGroups)throw Error('Choose an original complete sampled group.');const admission=prepareSampledStageEdit(),pick=admission.pick;
-      const capture=captureRememberedGroupPivotAuthoringFrame(()=>{admission.validate();return {project:admission.snapshot,revision:0,frame:admission.owner.frame};});
-      try{const owner=capture.resolveGroup(pick.layerId,pick.shapeId),members=capture.scene.find(t=>t.layerId===pick.layerId)!.key.shapes.filter(s=>owner.shapeIds.includes(s.id)),point=rememberedAuthoringPivot(members),shared=members.every(s=>{const pivot=rememberedAuthoringPivot([s]);return pivot.x===point.x&&pivot.y===point.y;});admission.validate();sampledGroupPivot={pick,owner,point,shared};sampledGroupPivotX=point.x;sampledGroupPivotY=point.y;error='';}finally{capture.dispose();}
-    }catch(cause){error=String(cause);}
-  }
-  function editSampledGroupPivotTarget(axis:'x'|'y',value:string){cancelSampledStageDrag();sampledStageProposal=null;if(axis==='x')sampledGroupPivotX=value===''?undefined:Number(value);else sampledGroupPivotY=value===''?undefined:Number(value);}
-  function prepareSampledGroupPivotEdit(dragOwner?:NonNullable<typeof sampledStageDrag>){
-    const selection=sampledGroupPivot,x=sampledGroupPivotX,y=sampledGroupPivotY,revision=historyTick;
-    if(!selection||!sampledGroupPivotValid)throw Error('Choose a complete original group and finite changed pivot.');
-    const check=()=>{if(sampledGroupPivot!==selection||sampledStageChoice!==selection.pick||!sampledStageGroups||sampledGroupPivotX!==x||sampledGroupPivotY!==y||historyTick!==revision||(dragOwner?.groupPivot&&(!sampledGroupPivotCanvas||sampledGroupPivotPolicy!==dragOwner.groupPivot.policy)))throw Error('The original sampled group pivot or target changed.');};check();
-    const admission=prepareSampledStageEdit(undefined,dragOwner),validate=()=>{admission.validate();check();};validate();
-    const capture=captureRememberedGroupPivotAuthoringFrame(()=>{validate();return {project:admission.snapshot,revision:0,frame:admission.owner.frame};});
-    try{const owner=capture.resolveGroup(selection.pick.layerId,selection.pick.shapeId);if(JSON.stringify(owner)!==JSON.stringify(selection.owner))throw Error('The original complete pivot group changed.');const candidate=capture.prepareGroupPivotPosition(owner.layerId,owner.shapeId,{x:x??NaN,y:y??NaN},{validate});validate();return {...admission,candidate,validate};}finally{capture.dispose();}
-  }
-  function createSampledGroupPivotProposal(dragOwner?:NonNullable<typeof sampledStageDrag>,extra?:()=>void,policy?:number):NonNullable<typeof sampledStageProposal>{extra?.();const edit=prepareSampledGroupPivotEdit(dragOwner),pose=sampleStageProject(edit.candidate,edit.owner.frame);edit.validate();extra?.();return {pick:edit.pick,stamp:sampledStage!.stamp,x:sampledStageOffsetX,y:sampledStageOffsetY,angle:sampledStageAngle,sx:sampledStageScaleX,sy:sampledStageScaleY,skewAxis:sampledStageSkewAxis,skewAngle:sampledStageSkewAngle,kind:'group-pivot',groupPivot:{selection:sampledGroupPivot!,x:sampledGroupPivotX,y:sampledGroupPivotY,...(policy!==undefined?{policy}:dragOwner?.groupPivot?{policy:dragOwner.groupPivot.policy}:{})},pose};}
-  function previewSampledGroupPivot(){try{sampledStageProposal=createSampledGroupPivotProposal();error='';}catch(cause){sampledStageProposal=null;error=String(cause);}}
-  function promoteSampledGroupPivot(){try{publishSampledStageEdit(prepareSampledGroupPivotEdit(),'Promote and position sampled group pivot');tool='select';}catch(cause){error=String(cause);}}
-  let sampledPivot=$state.raw<SampledPivotSelection<NonNullable<typeof sampledStageChoice>>|null>(null);
-  let sampledPivotCanvas=$state(false),sampledPivotPolicy=$state(0),sampledPivotAuthoring=$state(false),sampledPivotReleasePolicy=$state(0);
-  let sampledPivotX=$state<number|undefined>(),sampledPivotY=$state<number|undefined>();
-  const sampledPivotValid=$derived(!!sampledPivot&&sampledPivot.pick===sampledStageChoice&&!sampledStageGroups&&Number.isFinite(sampledPivotX)&&Number.isFinite(sampledPivotY)&&(sampledPivotX!==sampledPivot.point.x||sampledPivotY!==sampledPivot.point.y));
-  $effect(()=>{if(sampledPivot&&(sampledPivot.pick!==sampledStageChoice||sampledStageGroups)){sampledPivot=null;sampledPivotX=undefined;sampledPivotY=undefined;sampledPivotCanvas=false;}});
-  function chooseSampledPivot(){sampledRootTrajectory=null;sampledRootWaypoints=null;
-    cancelSampledStageDrag();sampledStageProposal=null;sampledPivot=null;sampledPivotX=undefined;sampledPivotY=undefined;
-    sampledStageNodeCanvas=false;sampledStageTangentCanvas=false;sampledCompoundCanvas=false;sampledCompoundNodeCanvas=false;sampledStageAuthoring=false;sampledStageRotate=false;sampledStageScaling=false;sampledStageShearing=false;
-    try{if(sampledStageGroups)throw Error('Choose one original sampled root pivot.');const admission=prepareSampledStageEdit(),pick=admission.pick;
-      const capture=captureRememberedPivotAuthoringFrame(()=>{admission.validate();return {project:admission.snapshot,revision:0,frame:admission.owner.frame};});
-      try{capture.resolve(pick.layerId,pick.shapeId);const shape=capture.scene.find(t=>t.layerId===pick.layerId)!.key.shapes.find(s=>s.id===pick.shapeId)!,point=rememberedAuthoringPivot([shape]);admission.validate();sampledPivot={pick,point};sampledPivotX=point.x;sampledPivotY=point.y;error='';}finally{capture.dispose();}
-    }catch(cause){error=String(cause);}
-  }
-  function editSampledPivotTarget(axis:'x'|'y',value:string){cancelSampledStageDrag();sampledStageProposal=null;if(axis==='x')sampledPivotX=value===''?undefined:Number(value);else sampledPivotY=value===''?undefined:Number(value);}
-  function prepareSampledPivotEdit(dragOwner?:NonNullable<typeof sampledStageDrag>){
-    const selection=sampledPivot,x=sampledPivotX,y=sampledPivotY,revision=historyTick;
-    if(!selection||!sampledPivotValid)throw Error('Choose an original pivot and changed finite document coordinates.');
-    const check=()=>{if(sampledPivot!==selection||sampledStageChoice!==selection.pick||sampledStageGroups||sampledPivotX!==x||sampledPivotY!==y||historyTick!==revision||(dragOwner?.pivot&&(!sampledPivotCanvas||sampledPivotPolicy!==dragOwner.pivot.policy)))throw Error('The original sampled pivot or target changed.');};check();
-    const admission=prepareSampledStageEdit(undefined,dragOwner),validate=()=>{admission.validate();check();};validate();
-    const capture=captureRememberedPivotAuthoringFrame(()=>{validate();return {project:admission.snapshot,revision:0,frame:admission.owner.frame};});
-    try{const owner=capture.resolve(selection.pick.layerId,selection.pick.shapeId);if(owner.spanId!==admission.owner.spanId||owner.start!==admission.owner.start||owner.end!==admission.owner.end)throw Error('The original pivot recipe changed.');const candidate=capture.preparePivotPosition(selection.pick.layerId,selection.pick.shapeId,{x:x??NaN,y:y??NaN});validate();return {...admission,candidate,validate};}finally{capture.dispose();}
-  }
-  function createSampledPivotProposal(dragOwner?:NonNullable<typeof sampledStageDrag>):NonNullable<typeof sampledStageProposal>{const edit=prepareSampledPivotEdit(dragOwner),pose=sampleStageProject(edit.candidate,edit.owner.frame);edit.validate();return {pick:edit.pick,stamp:sampledStage!.stamp,x:sampledStageOffsetX,y:sampledStageOffsetY,angle:sampledStageAngle,sx:sampledStageScaleX,sy:sampledStageScaleY,skewAxis:sampledStageSkewAxis,skewAngle:sampledStageSkewAngle,kind:'pivot',pivot:{selection:sampledPivot!,x:sampledPivotX,y:sampledPivotY,...(dragOwner?.pivot?{policy:dragOwner.pivot.policy}:{})},pose};}
-  function previewSampledPivot(){try{sampledStageProposal=createSampledPivotProposal();error='';}catch(cause){sampledStageProposal=null;error=String(cause);}}
-  function changeSampledPivotAuthoring(enabled:boolean){cancelSampledStageDrag();sampledPivotReleasePolicy++;sampledPivotAuthoring=enabled;}
-  function changeSampledPivotCanvas(enabled:boolean){if(enabled){sampledRootTrajectory=null;sampledRootWaypoints=null;}cancelSampledStageDrag();sampledPivotPolicy++;sampledPivotCanvas=enabled;if(sampledStageProposal?.kind==='pivot'&&sampledStageProposal.pivot?.policy!==undefined)sampledStageProposal=null;if(enabled){sampledStageNodeCanvas=false;sampledStageTangentCanvas=false;sampledCompoundCanvas=false;sampledCompoundNodeCanvas=false;sampledStageAuthoring=false;sampledStageRotate=false;sampledStageScaling=false;sampledStageShearing=false;}}
-  function promoteSampledPivot(){try{const edit=prepareSampledPivotEdit();publishSampledStageEdit(edit,'Promote and position sampled pivot');tool='select';}catch(cause){error=String(cause);}}
-  function prepareSampledStageNodeEdit(dragOwner?:NonNullable<typeof sampledStageDrag>){
-    const node=sampledStageNode,x=sampledStageNodeX,y=sampledStageNodeY,revision=historyTick,inputRevision=sampledStageNodeInputRevision;
-    if(!node||!sampledStageNodeValid||sampledStageGroups)throw new Error('Choose an original sampled node and a changed finite position.');
-    const check=()=>{if(sampledStageNode!==node||sampledStageChoice!==node.pick||sampledStageGroups||sampledStageNodeX!==x||sampledStageNodeY!==y||historyTick!==revision||sampledStageNodeInputRevision!==inputRevision)throw new Error('The sampled node or target changed.');};
-    check();const admission=prepareSampledStageEdit(undefined,dragOwner);
-    const validate=()=>{admission.validate();check();};validate();
-    const capture=captureRememberedNodeAuthoringFrame(()=>{validate();return {project:admission.snapshot,revision:0,frame:admission.owner.frame};});
-    try{
-      const owner=capture.resolveNode(node.pick.layerId,node.pick.shapeId,node.index);
-      if(owner.nodeCount!==node.count||owner.spanId!==admission.owner.spanId||owner.start!==admission.owner.start||owner.end!==admission.owner.end)throw new Error('The original sampled node topology changed.');
-      const candidate=capture.prepareNodePosition(node.pick.layerId,node.pick.shapeId,node.index,{x:x??NaN,y:y??NaN});validate();return {...admission,candidate,validate};
-    }finally{capture.dispose();}
-  }
-  function createSampledNodeProposal(dragOwner?:NonNullable<typeof sampledStageDrag>):NonNullable<typeof sampledStageProposal>{
-    const edit=prepareSampledStageNodeEdit(dragOwner),node=sampledStageNode!,pose=sampleStageProject(edit.candidate,edit.owner.frame);edit.validate();
-    return {pick:edit.pick,stamp:sampledStage!.stamp,x:sampledStageOffsetX,y:sampledStageOffsetY,angle:sampledStageAngle,sx:sampledStageScaleX,sy:sampledStageScaleY,skewAxis:sampledStageSkewAxis,skewAngle:sampledStageSkewAngle,kind:'node',node:{index:node.index,count:node.count,x:sampledStageNodeX,y:sampledStageNodeY},pose};
-  }
-  function previewSampledStageNode(){
-    try{sampledStageProposal=createSampledNodeProposal();error='';}catch(cause){sampledStageProposal=null;error=String(cause);}
-  }
-  function selectAuthoredAnchor(shape:string,index:number,part:'anchor'|'in'|'out'){
-    tool='subselect';
-    setAnchorSets({[shape]:[index]},shape,{index,part});
-  }
-  function publishSampledNodeEdit(edit:ReturnType<typeof prepareSampledStageNodeEdit>,index:number,label:string){
-    publishSampledStageEdit(edit,label);selectAuthoredAnchor(edit.owner.shapeId,index,'anchor');
-  }
-  function promoteSampledStageNode(){
-    try{const edit=prepareSampledStageNodeEdit();publishSampledNodeEdit(edit,sampledStageNode!.index,'Promote and position sampled Bezier node');}catch(cause){error=String(cause);}
-  }
-  const sampledCompoundShape=$derived(!sampledStageGroups&&sampledStageMovable?sampledStage?.scene.find(t=>t.layerId===sampledStageChoice?.layerId)?.key.shapes.find(s=>s.id===sampledStageChoice?.shapeId&&s.kind==='polygon'&&s.fillRule==='evenodd'&&s.contours?.length):undefined);
-  let sampledCompoundPick=$state.raw<typeof sampledStageChoice>(null),sampledCompoundContour=$state<number|undefined>(),sampledCompoundNode=$state<number|undefined>();
-  let sampledCompound=$state.raw<SampledCompoundSelection<NonNullable<typeof sampledStageChoice>>|null>(null),sampledCompoundX=$state<number|undefined>(),sampledCompoundY=$state<number|undefined>();
-  let sampledCompoundCoupled=$state(false),sampledCompoundRevision=$state(0);
-  let sampledCompoundInputRevision=0;const sampledCompoundInputAxes={x:0,y:0};
-  const sampledCompoundRing=$derived(sampledCompoundContour===undefined?undefined:sampledCompoundShape?.contours?.[sampledCompoundContour-1]);
-  const sampledCompoundAnchor=$derived(sampledCompoundNode===undefined?undefined:sampledCompoundRing?.[sampledCompoundNode-1]);
-  const sampledCompoundParts=$derived((['in','out']as const).filter(part=>!!sampledCompoundAnchor?.[part]));
-  const sampledCompoundValid=$derived(!!sampledCompound&&(!sampledCompoundCoupled||sampledCompoundParts.length===2)&&Number.isFinite(sampledCompoundX)&&Number.isFinite(sampledCompoundY)&&(sampledCompoundX!==sampledCompound.point.x||sampledCompoundY!==sampledCompound.point.y));
-  $effect(()=>{if(!sampledCompoundShape||sampledCompoundPick!==sampledStageChoice){sampledCompoundPick=sampledStageChoice;sampledCompoundContour=undefined;sampledCompoundNode=undefined;sampledCompound=null;sampledCompoundX=undefined;sampledCompoundY=undefined;sampledCompoundCoupled=false;sampledCompoundRevision=0;}});
-  function changeSampledCompoundIndex(axis:'contour'|'node',value:string){sampledRootTrajectory=null;sampledRootWaypoints=null;cancelSampledStageDrag();sampledStageProposal=null;sampledCompound=null;sampledCompoundX=undefined;sampledCompoundY=undefined;const n=value===''?undefined:Number(value);if(axis==='contour'){sampledCompoundContour=n;sampledCompoundNode=undefined;}else sampledCompoundNode=n;if(n!==undefined&&(!Number.isSafeInteger(n)||n<1||(axis==='contour'?!sampledCompoundShape?.contours?.[n-1]:!sampledCompoundRing?.[n-1])))error='Choose an original compound contour and node.';else error='';}
-  function chooseSampledCompoundPart(part:string){sampledRootTrajectory=null;sampledRootWaypoints=null;
-    cancelSampledStageDrag();sampledStageProposal=null;sampledCompound=null;sampledCompoundX=undefined;sampledCompoundY=undefined;
-    const pick=sampledStageChoice,contour=(sampledCompoundContour??NaN)-1,index=(sampledCompoundNode??NaN)-1;if(!pick||sampledStageGroups||!sampledCompoundParts.includes(part as 'in'|'out'))return;
-    try{const admission=prepareSampledStageEdit(),check=()=>{admission.validate();if(sampledStageChoice!==pick||sampledStageGroups||sampledCompoundContour!==contour+1||sampledCompoundNode!==index+1)throw Error('The compound tangent selection changed.');};const capture=captureRememberedNodeAuthoringFrame(()=>{check();return {project:admission.snapshot,revision:0,frame:admission.owner.frame};});
-      try{const owner=capture.resolveCompoundTangent(pick.layerId,pick.shapeId,contour,index,part as 'in'|'out'),shape=capture.scene.find(t=>t.layerId===pick.layerId)!.key.shapes.find(s=>s.id===pick.shapeId)!,point=worldPoint(shape,shape.contours![contour][index][owner.part]!);check();sampledCompound={pick,contour,index,count:owner.nodeCount,rings:owner.contourCount,part:owner.part,point};sampledCompoundX=point.x;sampledCompoundY=point.y;error='';}finally{capture.dispose();}
-    }catch(cause){error=String(cause);}
-  }
-  function prepareSampledCompoundEdit(dragOwner?:NonNullable<typeof sampledStageDrag>){
-    const selection=sampledCompound,x=sampledCompoundX,y=sampledCompoundY,coupled=sampledCompoundCoupled,modeRevision=sampledCompoundRevision,revision=historyTick,inputRevision=sampledCompoundInputRevision;
-    if(!selection||!sampledCompoundValid||sampledStageGroups)throw Error('Choose an existing compound tangent and a changed finite position.');
-    const check=()=>{if(sampledCompound!==selection||sampledStageChoice!==selection.pick||sampledStageGroups||sampledCompoundContour!==selection.contour+1||sampledCompoundNode!==selection.index+1||sampledCompoundX!==x||sampledCompoundY!==y||sampledCompoundCoupled!==coupled||sampledCompoundRevision!==modeRevision||historyTick!==revision||sampledCompoundInputRevision!==inputRevision)throw Error('The compound tangent or target changed.');};check();
-    const admission=prepareSampledStageEdit(undefined,dragOwner),validate=()=>{admission.validate();check();};validate();const capture=captureRememberedNodeAuthoringFrame(()=>{validate();return {project:admission.snapshot,revision:0,frame:admission.owner.frame};});
-    try{const owner=capture.resolveCompoundTangent(selection.pick.layerId,selection.pick.shapeId,selection.contour,selection.index,selection.part);if(owner.nodeCount!==selection.count||owner.contourCount!==selection.rings||owner.spanId!==admission.owner.spanId||owner.start!==admission.owner.start||owner.end!==admission.owner.end)throw Error('The original compound topology changed.');const candidate=capture.prepareCompoundTangentPosition(selection.pick.layerId,selection.pick.shapeId,selection.contour,selection.index,selection.part,{x:x??NaN,y:y??NaN},{coupled,validate});validate();return {...admission,candidate,validate,selection};}finally{capture.dispose();}
-  }
-  function createSampledCompoundProposal(dragOwner?:NonNullable<typeof sampledStageDrag>):NonNullable<typeof sampledStageProposal>{const edit=prepareSampledCompoundEdit(dragOwner),pose=sampleStageProject(edit.candidate,edit.owner.frame);edit.validate();return {pick:edit.pick,stamp:sampledStage!.stamp,x:sampledStageOffsetX,y:sampledStageOffsetY,angle:sampledStageAngle,sx:sampledStageScaleX,sy:sampledStageScaleY,skewAxis:sampledStageSkewAxis,skewAngle:sampledStageSkewAngle,kind:'compound',compound:{selection:edit.selection,x:sampledCompoundX,y:sampledCompoundY,coupled:sampledCompoundCoupled,revision:sampledCompoundRevision},pose};}
-  function previewSampledCompound(){try{sampledStageProposal=createSampledCompoundProposal();error='';}catch(cause){sampledStageProposal=null;error=String(cause);}}
-  function publishSampledCompoundEdit(edit:ReturnType<typeof prepareSampledCompoundEdit>,label:string){const shape=edit.candidate.layers.find(l=>l.id===edit.owner.layerId)!.keys.find(k=>k.frame===edit.owner.frame)!.shapes.find(s=>s.id===edit.owner.shapeId)!,index=shape.contours!.slice(0,edit.selection.contour).reduce((n,r)=>n+r.length,0)+edit.selection.index;publishSampledStageEdit(edit,label);selectAuthoredAnchor(edit.owner.shapeId,index,edit.selection.part);}
-  function promoteSampledCompound(){try{publishSampledCompoundEdit(prepareSampledCompoundEdit(),'Promote and position sampled compound tangent');}catch(cause){error=String(cause);}}
-  function changeSampledCompoundCoupling(enabled:boolean){cancelSampledStageDrag();sampledCompoundRevision++;sampledCompoundCoupled=enabled;if(sampledStageProposal?.kind==='compound')sampledStageProposal=null;}
-  let sampledCompoundCanvas=$state(false),sampledCompoundPolicy=0,sampledCompoundAuthoring=$state(false),sampledCompoundReleasePolicy=0;
-  function changeCompoundAuthoring(enabled:boolean){cancelSampledStageDrag();sampledCompoundReleasePolicy++;sampledCompoundAuthoring=enabled;}
-  function changeSampledCompoundCanvas(enabled:boolean){if(enabled){sampledRootTrajectory=null;sampledRootWaypoints=null;}cancelSampledStageDrag();sampledCompoundPolicy++;sampledCompoundCanvas=enabled;if(enabled){sampledPivotCanvas=false;sampledCompoundNodeCanvas=false;sampledStageTangentCanvas=false;sampledStageNodeCanvas=false;sampledStageAuthoring=false;sampledStageRotate=false;sampledStageScaling=false;sampledStageShearing=false;}}
-  $effect(()=>{if(!sampledCompoundShape)sampledCompoundCanvas=false;});
-  function editSampledCompoundTarget(axis:'x'|'y',value:string){sampledCompoundInputRevision++;sampledCompoundInputAxes[axis]++;if(!sampledStageDrag?.compound||sampledStageDrag?.compoundNode)return;cancelSampledStageDrag();if(axis==='x')sampledCompoundX=value===''?undefined:Number(value);else sampledCompoundY=value===''?undefined:Number(value);}
-  let sampledCompoundNodeCanvas=$state(false),sampledCompoundNodePolicy=0,sampledCompoundNodeAuthoring=$state(false),sampledCompoundNodeReleasePolicy=0;
-  function changeCompoundNodeAuthoring(enabled:boolean){cancelSampledStageDrag();sampledCompoundNodeReleasePolicy++;sampledCompoundNodeAuthoring=enabled;}
-  function changeSampledCompoundNodeCanvas(enabled:boolean){if(enabled){sampledRootTrajectory=null;sampledRootWaypoints=null;}cancelSampledStageDrag();sampledCompoundNodePolicy++;sampledCompoundNodeCanvas=enabled;if(enabled){sampledPivotCanvas=false;sampledCompoundCanvas=false;sampledStageNodeCanvas=false;sampledStageTangentCanvas=false;sampledStageAuthoring=false;sampledStageRotate=false;sampledStageScaling=false;sampledStageShearing=false;}}
-  $effect(()=>{if(!sampledCompoundShape)sampledCompoundNodeCanvas=false;});
-  let sampledCompoundAnchorPick=$state.raw<typeof sampledStageChoice>(null),sampledCompoundAnchorContour=$state<number|undefined>(),sampledCompoundAnchorIndex=$state<number|undefined>();
-  let sampledCompoundNodeSelection=$state.raw<SampledCompoundAnchorSelection<NonNullable<typeof sampledStageChoice>>|null>(null),sampledCompoundNodeX=$state<number|undefined>(),sampledCompoundNodeY=$state<number|undefined>();
-  const sampledCompoundNodeRing=$derived(sampledCompoundAnchorContour===undefined?undefined:sampledCompoundShape?.contours?.[sampledCompoundAnchorContour-1]);
-  let sampledCompoundNodeInputRevision=0;const sampledCompoundNodeInputAxes={x:0,y:0};
-  const sampledCompoundNodeValid=$derived(!!sampledCompoundNodeSelection&&Number.isFinite(sampledCompoundNodeX)&&Number.isFinite(sampledCompoundNodeY)&&(sampledCompoundNodeX!==sampledCompoundNodeSelection.point.x||sampledCompoundNodeY!==sampledCompoundNodeSelection.point.y));
-  $effect(()=>{if(!sampledCompoundShape||sampledCompoundAnchorPick!==sampledStageChoice){sampledCompoundAnchorPick=sampledStageChoice;sampledCompoundAnchorContour=undefined;sampledCompoundAnchorIndex=undefined;sampledCompoundNodeSelection=null;sampledCompoundNodeX=undefined;sampledCompoundNodeY=undefined;}});
-  function changeSampledCompoundAnchorIndex(axis:'contour'|'node',value:string){sampledRootTrajectory=null;sampledRootWaypoints=null;
-    cancelSampledStageDrag();sampledCompoundCanvas=false;sampledStageProposal=null;sampledCompoundNodeSelection=null;sampledCompoundNodeX=undefined;sampledCompoundNodeY=undefined;
-    const n=value===''?undefined:Number(value);if(axis==='contour'){sampledCompoundAnchorContour=n;sampledCompoundAnchorIndex=undefined;}else sampledCompoundAnchorIndex=n;
-    const pick=sampledStageChoice,ci=(sampledCompoundAnchorContour??NaN)-1,ni=(sampledCompoundAnchorIndex??NaN)-1;if(!pick||sampledStageGroups)return;
-    if(n!==undefined&&(!Number.isSafeInteger(n)||n<1||(axis==='contour'?!sampledCompoundShape?.contours?.[n-1]:!sampledCompoundNodeRing?.[n-1]))){error='Choose an original compound contour and anchor.';return;}
-    error='';if(sampledCompoundAnchorContour===undefined||sampledCompoundAnchorIndex===undefined)return;
-    try{const admission=prepareSampledStageEdit(),validate=()=>{admission.validate();if(sampledStageChoice!==pick||sampledStageGroups||sampledCompoundAnchorContour!==ci+1||sampledCompoundAnchorIndex!==ni+1)throw Error('The compound anchor selection changed.');};const capture=captureRememberedNodeAuthoringFrame(()=>{validate();return {project:admission.snapshot,revision:0,frame:admission.owner.frame};});
-      try{const owner=capture.resolveCompoundNode(pick.layerId,pick.shapeId,ci,ni),shape=capture.scene.find(t=>t.layerId===pick.layerId)!.key.shapes.find(s=>s.id===pick.shapeId)!,point=worldPoint(shape,shape.contours![ci][ni]);validate();sampledCompoundNodeSelection={pick,contour:ci,index:ni,count:owner.nodeCount,rings:owner.contourCount,point};sampledCompoundNodeX=point.x;sampledCompoundNodeY=point.y;}finally{capture.dispose();}
-    }catch(cause){error=String(cause);}
-  }
-  function editSampledCompoundAnchorTarget(axis:'x'|'y',value:string){sampledCompoundNodeInputRevision++;sampledCompoundNodeInputAxes[axis]++;cancelSampledStageDrag();sampledStageProposal=null;if(axis==='x')sampledCompoundNodeX=value===''?undefined:Number(value);else sampledCompoundNodeY=value===''?undefined:Number(value);}
-  function prepareSampledCompoundNodeEdit(dragOwner?:NonNullable<typeof sampledStageDrag>){
-    const selection=sampledCompoundNodeSelection,x=sampledCompoundNodeX,y=sampledCompoundNodeY,revision=historyTick,inputRevision=sampledCompoundNodeInputRevision;if(!selection||!sampledCompoundNodeValid||sampledStageGroups)throw Error('Choose an original compound anchor and changed finite position.');
-    const check=()=>{if(sampledCompoundNodeSelection!==selection||sampledStageChoice!==selection.pick||sampledStageGroups||sampledCompoundAnchorContour!==selection.contour+1||sampledCompoundAnchorIndex!==selection.index+1||sampledCompoundNodeX!==x||sampledCompoundNodeY!==y||historyTick!==revision||sampledCompoundNodeInputRevision!==inputRevision)throw Error('The compound anchor or target changed.');};check();
-    const admission=prepareSampledStageEdit(undefined,dragOwner),validate=()=>{admission.validate();check();};validate();const capture=captureRememberedNodeAuthoringFrame(()=>{validate();return {project:admission.snapshot,revision:0,frame:admission.owner.frame};});
-    try{const owner=capture.resolveCompoundNode(selection.pick.layerId,selection.pick.shapeId,selection.contour,selection.index);if(owner.nodeCount!==selection.count||owner.contourCount!==selection.rings||owner.spanId!==admission.owner.spanId||owner.start!==admission.owner.start||owner.end!==admission.owner.end)throw Error('The original compound anchor topology changed.');const candidate=capture.prepareCompoundNodePosition(selection.pick.layerId,selection.pick.shapeId,selection.contour,selection.index,{x:x??NaN,y:y??NaN},{validate});validate();return {...admission,candidate,validate,selection};}finally{capture.dispose();}
-  }
-  function createSampledCompoundNodeProposal(dragOwner?:NonNullable<typeof sampledStageDrag>):NonNullable<typeof sampledStageProposal>{const edit=prepareSampledCompoundNodeEdit(dragOwner),pose=sampleStageProject(edit.candidate,edit.owner.frame);edit.validate();return {pick:edit.pick,stamp:sampledStage!.stamp,x:sampledStageOffsetX,y:sampledStageOffsetY,angle:sampledStageAngle,sx:sampledStageScaleX,sy:sampledStageScaleY,skewAxis:sampledStageSkewAxis,skewAngle:sampledStageSkewAngle,kind:'compound-anchor',anchor:{selection:edit.selection,x:sampledCompoundNodeX,y:sampledCompoundNodeY},pose};}
-  function previewSampledCompoundNode(){try{sampledStageProposal=createSampledCompoundNodeProposal();error='';}catch(cause){sampledStageProposal=null;error=String(cause);}}
-  function publishSampledCompoundNodeEdit(edit:ReturnType<typeof prepareSampledCompoundNodeEdit>,label:string){const shape=edit.candidate.layers.find(l=>l.id===edit.owner.layerId)!.keys.find(k=>k.frame===edit.owner.frame)!.shapes.find(s=>s.id===edit.owner.shapeId)!,index=shape.contours!.slice(0,edit.selection.contour).reduce((n,r)=>n+r.length,0)+edit.selection.index;publishSampledStageEdit(edit,label);selectAuthoredAnchor(edit.owner.shapeId,index,'anchor');}
-  function promoteSampledCompoundNode(){try{publishSampledCompoundNodeEdit(prepareSampledCompoundNodeEdit(),'Promote and position sampled compound anchor');}catch(cause){error=String(cause);}}
-  let sampledStageTangent=$state.raw<SampledTangentSelection<NonNullable<typeof sampledStageNode>>|null>(null);
-  let sampledStageTangentX=$state<number|undefined>(),sampledStageTangentY=$state<number|undefined>();
-  let sampledStageTangentInputRevision=0;const sampledStageTangentInputAxes={x:0,y:0};
-  let sampledStageTangentCoupled=$state(false),sampledStageTangentCouplingRevision=$state(0);
-  function changeSampledTangentCoupling(enabled:boolean){cancelSampledStageDrag();sampledStageTangentCouplingRevision++;sampledStageTangentCoupled=enabled;sampledStageTangentCanvas=false;sampledStageTangentPolicy++;if(sampledStageProposal?.kind==='tangent')sampledStageProposal=null;}
-  const sampledStageTangentParts=$derived(sampledStageNode&&!sampledStageNodeShape?.contours?.length?(['in','out']as const).filter(part=>!!sampledStageNodeShape?.nodes?.[sampledStageNode!.index]?.[part]):[]);
-  const sampledStageTangentValid=$derived(!!sampledStageTangent&&(!sampledStageTangentCoupled||sampledStageTangentParts.length===2)&&sampledStageTangent.selection===sampledStageNode&&Number.isFinite(sampledStageTangentX)&&Number.isFinite(sampledStageTangentY)&&(sampledStageTangentX!==sampledStageTangent.point.x||sampledStageTangentY!==sampledStageTangent.point.y));
-  $effect(()=>{if(sampledStageTangent&&sampledStageTangent.selection!==sampledStageNode){sampledStageTangent=null;sampledStageTangentX=undefined;sampledStageTangentY=undefined;}});
-  function chooseSampledStageTangent(part:string){sampledRootTrajectory=null;sampledRootWaypoints=null;
-    cancelSampledStageDrag();sampledStageTangent=null;sampledStageProposal=null;sampledStageTangentX=undefined;sampledStageTangentY=undefined;
-    const node=sampledStageNode;if(!node||!sampledStageTangentParts.includes(part as 'in'|'out')||sampledStageGroups)return;
-    try{
-      const source=project,at=frame,signature=projectRenderSignature,snapshot=JSON.parse(signature)as Project;
-      const validate=()=>{if(project!==source||frame!==at||sampledStageNode!==node||sampledStageChoice!==node.pick||sampledStageGroups||JSON.stringify(project)!==signature)throw Error('The sampled tangent selection changed.');};
-      const capture=captureRememberedNodeAuthoringFrame(()=>{validate();return {project:snapshot,revision:0,frame:at};});
-      try{const owner=capture.resolveTangent(node.pick.layerId,node.pick.shapeId,node.index,part as 'in'|'out'),shape=capture.scene.find(t=>t.layerId===node.pick.layerId)!.key.shapes.find(s=>s.id===node.pick.shapeId)!,point=worldPoint(shape,shape.nodes![node.index][owner.part]!);validate();sampledStageTangent={selection:node,part:owner.part,point};sampledStageTangentX=point.x;sampledStageTangentY=point.y;error='';}finally{capture.dispose();}
-    }catch(cause){error=String(cause);}
-  }
-  function prepareSampledStageTangentEdit(dragOwner?:NonNullable<typeof sampledStageDrag>){
-    const tangent=sampledStageTangent,x=sampledStageTangentX,y=sampledStageTangentY,revision=historyTick,inputRevision=sampledStageTangentInputRevision,coupled=sampledStageTangentCoupled,couplingRevision=sampledStageTangentCouplingRevision;
-    if(!tangent||!sampledStageTangentValid||sampledStageGroups)throw Error('Choose an existing original tangent and a changed finite position.');
-    const node=tangent.selection,check=()=>{if(sampledStageTangent!==tangent||sampledStageNode!==node||sampledStageChoice!==node.pick||sampledStageGroups||sampledStageTangentX!==x||sampledStageTangentY!==y||historyTick!==revision||sampledStageTangentCoupled!==coupled||sampledStageTangentCouplingRevision!==couplingRevision||sampledStageTangentInputRevision!==inputRevision)throw Error('The sampled tangent or target changed.');};
-    check();const admission=prepareSampledStageEdit(undefined,dragOwner),validate=()=>{admission.validate();check();};validate();
-    const capture=captureRememberedNodeAuthoringFrame(()=>{validate();return {project:admission.snapshot,revision:0,frame:admission.owner.frame};});
-    try{const owner=capture.resolveTangent(node.pick.layerId,node.pick.shapeId,node.index,tangent.part);if(owner.nodeCount!==node.count||owner.spanId!==admission.owner.spanId||owner.start!==admission.owner.start||owner.end!==admission.owner.end)throw Error('The original sampled tangent topology changed.');const candidate=capture.prepareTangentPosition(node.pick.layerId,node.pick.shapeId,node.index,tangent.part,{x:x??NaN,y:y??NaN},{validate,coupled});validate();return {...admission,candidate,validate};}finally{capture.dispose();}
-  }
-  function createSampledTangentProposal(dragOwner?:NonNullable<typeof sampledStageDrag>):NonNullable<typeof sampledStageProposal>{
-    const edit=prepareSampledStageTangentEdit(dragOwner),tangent=sampledStageTangent!,pose=sampleStageProject(edit.candidate,edit.owner.frame);edit.validate();return {pick:edit.pick,stamp:sampledStage!.stamp,x:sampledStageOffsetX,y:sampledStageOffsetY,angle:sampledStageAngle,sx:sampledStageScaleX,sy:sampledStageScaleY,skewAxis:sampledStageSkewAxis,skewAngle:sampledStageSkewAngle,kind:'tangent',tangent:{coupled:sampledStageTangentCoupled,revision:sampledStageTangentCouplingRevision,index:tangent.selection.index,count:tangent.selection.count,part:tangent.part,x:sampledStageTangentX,y:sampledStageTangentY},pose};
-  }
-  function previewSampledStageTangent(){try{sampledStageProposal=createSampledTangentProposal();error='';}catch(cause){sampledStageProposal=null;error=String(cause);}}
-  let sampledStageTangentCanvas=$state(false),sampledStageTangentPolicy=0,sampledStageTangentAuthoring=$state(false);
-  let sampledStagePairedTangentAuthoring=$state(false),sampledStagePairedTangentPolicy=0;
-  function changePairedTangentAuthoring(enabled:boolean){cancelSampledStageDrag();sampledStagePairedTangentPolicy++;sampledStagePairedTangentAuthoring=enabled;}
-  function changeSampledTangentCanvas(enabled:boolean){if(enabled){sampledRootTrajectory=null;sampledRootWaypoints=null;}if(enabled&&sampledStageTangentCoupled&&sampledStageTangentParts.length!==2)return;cancelSampledStageDrag();sampledStageTangentPolicy++;sampledStageTangentCanvas=enabled;if(enabled){sampledPivotCanvas=false;sampledCompoundNodeCanvas=false;sampledCompoundCanvas=false;sampledStageNodeCanvas=false;sampledStageAuthoring=false;sampledStageRotate=false;sampledStageScaling=false;sampledStageShearing=false;}}
-  $effect(()=>{if(!sampledStageNodeShape||!sampledStageNode)sampledStageTangentCanvas=false;});
-  function editSampledTangentTarget(axis:'x'|'y',value:string){sampledStageTangentInputRevision++;sampledStageTangentInputAxes[axis]++;if(!sampledStageDrag?.tangent)return;cancelSampledStageDrag();if(axis==='x')sampledStageTangentX=value===''?undefined:Number(value);else sampledStageTangentY=value===''?undefined:Number(value);}
-  function publishSampledTangentEdit(edit:ReturnType<typeof prepareSampledStageTangentEdit>,tangent:NonNullable<typeof sampledStageTangent>,label:string){publishSampledStageEdit(edit,label);selectAuthoredAnchor(edit.owner.shapeId,tangent.selection.index,tangent.part);}
-  function promoteSampledStageTangent(){try{const edit=prepareSampledStageTangentEdit();publishSampledTangentEdit(edit,sampledStageTangent!,'Promote and position sampled Bezier tangent');}catch(cause){error=String(cause);}}
-  function authorSampledGroupCurveRelease(drag:NonNullable<typeof sampledStageDrag>){
-    const job=drag.groupCurve!;sampledStageDrag=null;job.observer.disconnect();if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);
-    const active=()=>{assertSampledGroupCurveDrag(drag,false);if(!job.authoring||!sampledGroupCurveAuthoring||sampledGroupCurveReleasePolicy!==job.releasePolicy||gesture||timelineDrag||penDraft||pendingDrawingJobs)throw Error('The cubic control authoring release changed. Pick it again before authoring.');};
-    try{active();const edit=prepareSampledGroupTrajectoryEdit(),validate=()=>{edit.validate();active();};publishSampledStageEdit({...edit,validate},'Edit sampled group cubic control on release');tool='select';}
-    catch(cause){sampledStageDrag=drag;cancelSampledStageDrag();error=String(cause);}
-  }
-  function authorSampledRootCurveRelease(drag:NonNullable<typeof sampledStageDrag>){
-    const job=drag.rootCurve!;sampledStageDrag=null;job.observer.disconnect();if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);
-    const active=()=>{assertSampledRootCurveDrag(drag,false);if(!job.authoring||!sampledRootCurveAuthoring||sampledRootCurveReleasePolicy!==job.releasePolicy||gesture||timelineDrag||penDraft||pendingDrawingJobs)throw Error('The cubic control authoring release changed. Pick it again before authoring.');};
-    try{active();const edit=prepareSampledRootTrajectoryEdit(),validate=()=>{edit.validate();active();};publishSampledStageEdit({...edit,validate},'Edit sampled root cubic control on release');tool='select';}
-    catch(cause){sampledStageDrag=drag;cancelSampledStageDrag();error=String(cause);}
-  }
-  function authorSampledRootWaypointRelease(drag:NonNullable<typeof sampledStageDrag>){
-    const job=drag.rootWaypoint!;sampledStageDrag=null;job.observer.disconnect();if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);
-    const active=()=>{assertSampledRootWaypointDrag(drag,false);if(!job.authoring||!sampledRootWaypointAuthoring||sampledRootWaypointReleasePolicy!==job.releasePolicy||gesture||timelineDrag||penDraft||pendingDrawingJobs)throw Error('The waypoint authoring release changed. Pick it again before authoring.');};
-    try{active();const edit=prepareSampledRootWaypointEdit(),validate=()=>{edit.validate();active();};publishSampledStageEdit({...edit,validate},'Edit sampled root waypoint on release');tool='select';}
-    catch(cause){sampledStageDrag=drag;cancelSampledStageDrag();error=String(cause);}
-  }
-  function authorSampledGroupWaypointRelease(drag:NonNullable<typeof sampledStageDrag>){
-    const job=drag.waypoint!;sampledStageDrag=null;job.observer.disconnect();if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);
-    const active=()=>{assertSampledGroupWaypointDrag(drag,false);if(!job.authoring||!sampledGroupWaypointAuthoring||sampledGroupWaypointReleasePolicy!==job.releasePolicy||gesture||timelineDrag||penDraft||pendingDrawingJobs)throw Error('The waypoint authoring release changed. Pick it again before authoring.');};
-    try{active();const edit=prepareSampledGroupWaypointEdit(),validate=()=>{edit.validate();active();};publishSampledStageEdit({...edit,validate},'Edit sampled group waypoint on release');tool='select';}
-    catch(cause){sampledStageDrag=drag;cancelSampledStageDrag();error=String(cause);}
-  }
-  function authorSampledGroupPivotRelease(drag:NonNullable<typeof sampledStageDrag>){
-    const job=drag.groupPivot!;sampledStageDrag=null;job.observer.disconnect();if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);
-    const active=()=>{assertSampledGroupPivotDrag(drag,false);if(!job.authoring||!sampledGroupPivotAuthoring||sampledGroupPivotReleasePolicy!==job.releasePolicy||gesture||timelineDrag||penDraft||pendingDrawingJobs)throw Error('The sampled group pivot release changed. Pick it again before authoring.');};
-    try{active();const edit=prepareSampledGroupPivotEdit(),validate=()=>{edit.validate();active();};publishSampledStageEdit({...edit,validate},'Promote and position sampled group pivot on release');tool='select';}
-    catch(cause){sampledStageDrag=drag;cancelSampledStageDrag();error=String(cause);}
-  }
-  function authorSampledPivotRelease(drag:NonNullable<typeof sampledStageDrag>,x:number,y:number){
-    const job=drag.pivot!;sampledStageDrag=null;job.observer.disconnect();if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);
-    const active=()=>{const signature=JSON.stringify(project),rect=canvas.getBoundingClientRect();if(!sampledStageMode||!sampledPivotCanvas||!job.authoring||!sampledPivotAuthoring||sampledPivotReleasePolicy!==job.releasePolicy||sampledPivotPolicy!==job.policy||sampledStageGroups||sampledPivot!==job.selection||sampledStageChoice!==drag.pick||project!==drag.source||signature!==drag.signature||historyTick!==drag.revision||frame!==job.frame||sampledStageView!==drag.view||sampledPivotX!==x||sampledPivotY!==y||busy||playing||preview||gesture||timelineDrag||penDraft||pendingDrawingJobs||![rect.left,rect.top,rect.width,rect.height].every((n,i)=>n===[drag.rect.left,drag.rect.top,drag.rect.width,drag.rect.height][i]))throw Error('The sampled pivot release changed. Pick it again before authoring.');};
-    try{active();const edit=prepareSampledPivotEdit(),validate=()=>{edit.validate();active();};publishSampledStageEdit({...edit,validate},'Promote and position sampled pivot on release');tool='select';}
-    catch(cause){if(sampledPivot===job.selection&&sampledStageChoice===drag.pick){const liveX=sampledPivotX,liveY=sampledPivotY;sampledPivotX=liveX!==x?liveX:job.beforeX;sampledPivotY=liveY!==y?liveY:job.beforeY;sampledStageProposal=liveX===x&&liveY===y?drag.proposal??null:null;}error=String(cause);}
-  }
-  function authorSampledCompoundNodeRelease(drag:NonNullable<typeof sampledStageDrag>,x:number,y:number){
-    const job=drag.compoundNode!;sampledStageDrag=null;job.observer.disconnect();if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);
-    const active=()=>{const rect=canvas.getBoundingClientRect();if(!sampledStageMode||!sampledCompoundNodeCanvas||!job.authoring||!sampledCompoundNodeAuthoring||sampledCompoundNodeReleasePolicy!==job.releasePolicy||sampledCompoundNodeInputRevision!==job.inputRevision||sampledCompoundNodePolicy!==job.policy||sampledStageGroups||sampledCompoundNodeSelection!==job.selection||sampledCompoundAnchorContour!==job.selection.contour+1||sampledCompoundAnchorIndex!==job.selection.index+1||sampledStageChoice!==drag.pick||project!==drag.source||projectRenderSignature!==drag.signature||historyTick!==drag.revision||frame!==job.frame||sampledStageView!==drag.view||sampledCompoundNodeX!==x||sampledCompoundNodeY!==y||busy||playing||preview||gesture||timelineDrag||penDraft||pendingDrawingJobs||![rect.left,rect.top,rect.width,rect.height].every((n,i)=>n===[drag.rect.left,drag.rect.top,drag.rect.width,drag.rect.height][i]))throw Error('The sampled compound anchor release changed. Pick it again before authoring.');};
-    try{active();const edit=prepareSampledCompoundNodeEdit(),validate=()=>{edit.validate();active();};publishSampledCompoundNodeEdit({...edit,validate},'Promote and position sampled compound anchor on release');}
-    catch(cause){restoreSampledCompoundNodeDraft(drag);error=String(cause);}
-  }
-  function authorSampledCompoundRelease(drag:NonNullable<typeof sampledStageDrag>,x:number,y:number){
-    const job=drag.compound!;sampledStageDrag=null;job.observer.disconnect();if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);
-    const active=()=>{const rect=canvas.getBoundingClientRect();if(!sampledStageMode||!sampledCompoundCanvas||!job.authoring||!sampledCompoundAuthoring||sampledCompoundReleasePolicy!==job.releasePolicy||sampledCompoundInputRevision!==job.inputRevision||sampledCompoundPolicy!==job.policy||sampledCompoundCoupled!==job.coupled||sampledCompoundRevision!==job.couplingRevision||sampledStageGroups||sampledCompound!==job.selection||sampledCompoundContour!==job.selection.contour+1||sampledCompoundNode!==job.selection.index+1||sampledStageChoice!==drag.pick||project!==drag.source||projectRenderSignature!==drag.signature||historyTick!==drag.revision||frame!==job.frame||sampledStageView!==drag.view||sampledCompoundX!==x||sampledCompoundY!==y||busy||playing||preview||gesture||timelineDrag||penDraft||pendingDrawingJobs||![rect.left,rect.top,rect.width,rect.height].every((n,i)=>n===[drag.rect.left,drag.rect.top,drag.rect.width,drag.rect.height][i]))throw Error('The sampled compound tangent release changed. Pick it again before authoring.');};
-    try{active();const edit=prepareSampledCompoundEdit(),validate=()=>{edit.validate();active();};publishSampledCompoundEdit({...edit,validate},'Promote and position sampled compound tangent on release');}
-    catch(cause){restoreSampledCompoundDraft(drag);error=String(cause);}
-  }
-  function authorSampledTangentRelease(drag:NonNullable<typeof sampledStageDrag>,x:number,y:number){
-    const job=drag.tangent!;sampledStageDrag=null;job.observer.disconnect();if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);
-    const active=()=>{const rect=canvas.getBoundingClientRect();if(!sampledStageMode||sampledStageTangentCoupled!==job.coupled||sampledStageTangentCouplingRevision!==job.couplingRevision||!sampledStageTangentCanvas||(job.coupled?(!job.pairedAuthoring||!sampledStagePairedTangentAuthoring||sampledStagePairedTangentPolicy!==job.pairedPolicy):(!sampledStageTangentAuthoring||!job.authoring))||sampledStageGroups||sampledStageTangentPolicy!==job.policy||sampledStageTangentInputRevision!==job.inputRevision||sampledStageTangent!==job.selection||sampledStageNode!==job.selection.selection||sampledStageChoice!==drag.pick||project!==drag.source||projectRenderSignature!==drag.signature||historyTick!==drag.revision||frame!==job.frame||sampledStageView!==drag.view||sampledStageTangentX!==x||sampledStageTangentY!==y||busy||playing||preview||gesture||timelineDrag||penDraft||pendingDrawingJobs||![rect.left,rect.top,rect.width,rect.height].every((n,i)=>n===[drag.rect.left,drag.rect.top,drag.rect.width,drag.rect.height][i]))throw Error('The sampled tangent release changed. Pick it again before authoring.');};
-    try{active();const edit=prepareSampledStageTangentEdit(),validate=()=>{edit.validate();active();};publishSampledTangentEdit({...edit,validate},job.selection,job.coupled?'Promote and position paired sampled tangent on release':'Promote and position sampled tangent on release');}
-    catch(cause){if(sampledStageTangent===job.selection&&sampledStageChoice===drag.pick)restoreSampledTangentDraft(drag);error=String(cause);}
-  }
-  function authorSampledNodeRelease(drag:NonNullable<typeof sampledStageDrag>,x:number,y:number){
-    const job=drag.node!;sampledStageDrag=null;job.observer.disconnect();if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);
-    const active=()=>{
-      const rect=canvas.getBoundingClientRect();
-      if(!sampledStageMode||!sampledStageNodeCanvas||!sampledStageNodeAuthoring||!job.authoring||sampledStageGroups||sampledStageNodePolicy!==job.policy||sampledStageNodeInputRevision!==job.inputRevision||sampledStageNode!==job.selection||sampledStageChoice!==drag.pick||project!==drag.source||projectRenderSignature!==drag.signature||historyTick!==drag.revision||frame!==job.frame||sampledStageView!==drag.view||sampledStageNodeX!==x||sampledStageNodeY!==y||busy||playing||preview||gesture||timelineDrag||penDraft||pendingDrawingJobs||![rect.left,rect.top,rect.width,rect.height].every((n,i)=>n===[drag.rect.left,drag.rect.top,drag.rect.width,drag.rect.height][i]))throw new Error('The sampled node release changed. Pick it again before authoring.');
-    };
-    try{
-      active();const edit=prepareSampledStageNodeEdit();const validate=()=>{edit.validate();active();};
-      publishSampledNodeEdit({...edit,validate},job.selection.index,'Promote and position sampled node on release');
-    }catch(cause){
-      if(sampledStageNode===job.selection&&sampledStageChoice===drag.pick)restoreSampledNodeDraft(drag);
-      error=String(cause);
-    }
-  }
-  let sampledStageProposal=$state.raw<SampledStageProposal<{pick:NonNullable<typeof sampledStageChoice>;waypoint:NonNullable<typeof sampledGroupWaypoint>;groupCurve:NonNullable<typeof sampledGroupTrajectory>;rootCurve:NonNullable<typeof sampledRootTrajectory>;rootWaypoint:NonNullable<typeof sampledRootWaypoint>;groupPivot:NonNullable<typeof sampledGroupPivot>;pivot:NonNullable<typeof sampledPivot>;compoundNode:NonNullable<typeof sampledCompoundNodeSelection>;compound:NonNullable<typeof sampledCompound>;controls:GroupTrajectoryControls;pose:ReturnType<typeof sampleStageProject>}> | null>(null);
-  const sampledStageProposed=$derived(sampledStageMode && !playing && sampledStageProposal &&
-    sampledStageChoice===sampledStageProposal.pick && sampledStage?.stamp===sampledStageProposal.stamp &&
-    sampledStageOffsetX===sampledStageProposal.x && sampledStageOffsetY===sampledStageProposal.y && sampledStageAngle===sampledStageProposal.angle && sampledStageScaleX===sampledStageProposal.sx && sampledStageScaleY===sampledStageProposal.sy && sampledStageSkewAxis===sampledStageProposal.skewAxis && sampledStageSkewAngle===sampledStageProposal.skewAngle && (sampledStageProposal.kind!=='node'||(sampledStageNode?.index===sampledStageProposal.node?.index&&sampledStageNode?.count===sampledStageProposal.node?.count&&sampledStageNodeX===sampledStageProposal.node?.x&&sampledStageNodeY===sampledStageProposal.node?.y)) && (sampledStageProposal.kind!=='tangent'||(sampledStageTangent?.selection===sampledStageNode&&sampledStageNode?.index===sampledStageProposal.tangent?.index&&sampledStageNode?.count===sampledStageProposal.tangent?.count&&sampledStageTangent?.part===sampledStageProposal.tangent?.part&&sampledStageTangentCoupled===sampledStageProposal.tangent?.coupled&&sampledStageTangentCouplingRevision===sampledStageProposal.tangent?.revision&&sampledStageTangentX===sampledStageProposal.tangent?.x&&sampledStageTangentY===sampledStageProposal.tangent?.y))
-      && (sampledStageProposal.kind!=='group-waypoint'||(sampledGroupWaypoint===sampledStageProposal.waypoint?.selection&&sampledGroupWaypoints===sampledStageProposal.waypoint.selection.route&&sampledStageGroups&&sampledGroupWaypointNumber===sampledStageProposal.waypoint.selection.index+1&&sampledGroupWaypointX===sampledStageProposal.waypoint.x&&sampledGroupWaypointY===sampledStageProposal.waypoint.y&&(sampledStageProposal.waypoint.policy===undefined||(sampledGroupWaypointCanvas&&sampledGroupWaypointPolicy===sampledStageProposal.waypoint.policy))))
-      && (sampledStageProposal.kind!=='root-waypoint'||(sampledRootWaypoint===sampledStageProposal.rootWaypoint?.selection&&sampledRootWaypoints===sampledStageProposal.rootWaypoint?.selection.route&&!sampledStageGroups&&sampledRootWaypointNumber===sampledStageProposal.rootWaypoint!.selection.index+1&&sampledRootWaypointX===sampledStageProposal.rootWaypoint!.x&&sampledRootWaypointY===sampledStageProposal.rootWaypoint!.y&&(sampledStageProposal.rootWaypoint!.policy===undefined||(sampledRootWaypointCanvas&&sampledRootWaypointPolicy===sampledStageProposal.rootWaypoint!.policy))))
-      && (sampledStageProposal.kind!=='root-trajectory'||(sampledRootTrajectory===sampledStageProposal.rootTrajectory?.selection&&!sampledStageGroups&&sampledRootTrajectoryControls===sampledStageProposal.rootTrajectory.controls&&(sampledStageProposal.rootTrajectory.policy===undefined||(sampledRootCurveCanvas&&sampledRootCurvePolicy===sampledStageProposal.rootTrajectory.policy&&sampledRootCurvePart===sampledStageProposal.rootTrajectory.part))))
-      && (sampledStageProposal.kind!=='group-trajectory'||(sampledGroupTrajectory===sampledStageProposal.trajectory?.selection&&sampledStageGroups&&sampledGroupTrajectoryControls===sampledStageProposal.trajectory.controls&&(sampledStageProposal.trajectory.policy===undefined||(sampledGroupCurveCanvas&&sampledGroupCurvePolicy===sampledStageProposal.trajectory.policy&&sampledGroupCurvePart===sampledStageProposal.trajectory.part))))
-      && (sampledStageProposal.kind!=='group-pivot'||(sampledGroupPivot===sampledStageProposal.groupPivot?.selection&&sampledStageGroups&&sampledGroupPivotX===sampledStageProposal.groupPivot.x&&sampledGroupPivotY===sampledStageProposal.groupPivot.y&&(sampledStageProposal.groupPivot.policy===undefined||(sampledGroupPivotCanvas&&sampledGroupPivotPolicy===sampledStageProposal.groupPivot.policy))))
-      && (sampledStageProposal.kind!=='pivot'||(sampledPivot===sampledStageProposal.pivot?.selection&&!sampledStageGroups&&sampledPivotX===sampledStageProposal.pivot.x&&sampledPivotY===sampledStageProposal.pivot.y&&(sampledStageProposal.pivot.policy===undefined||sampledPivotPolicy===sampledStageProposal.pivot.policy)))
-      && (sampledStageProposal.kind!=='compound-anchor'||(sampledCompoundNodeSelection===sampledStageProposal.anchor?.selection&&sampledCompoundNodeX===sampledStageProposal.anchor.x&&sampledCompoundNodeY===sampledStageProposal.anchor.y))
-      && (sampledStageProposal.kind!=='compound'||(sampledCompound===sampledStageProposal.compound?.selection&&sampledCompoundX===sampledStageProposal.compound.x&&sampledCompoundY===sampledStageProposal.compound.y&&sampledCompoundCoupled===sampledStageProposal.compound.coupled&&sampledCompoundRevision===sampledStageProposal.compound.revision))
-      ? sampledStageProposal : null);
-  $effect(()=>{
-    if(sampledStageProposal && !sampledStageProposed)sampledStageProposal=null;
-  });
-  const sampledStageView = $derived(JSON.stringify([zoom,origin.x,origin.y,viewWidth,viewHeight]));
-  let sampledStageDrag = $state.raw<SampledStageDrag<{
-    pick:NonNullable<typeof sampledStageChoice>;
-    proposal:typeof sampledStageProposal;
-    compoundNode:NonNullable<typeof sampledCompoundNodeSelection>;
-    compound:NonNullable<typeof sampledCompound>;
-    tangent:NonNullable<typeof sampledStageTangent>;
-    groupCurve:NonNullable<typeof sampledGroupTrajectory>;
-    rootCurve:NonNullable<typeof sampledRootTrajectory>;
-    rootWaypoint:NonNullable<typeof sampledRootWaypoint>;
-    waypoint:NonNullable<typeof sampledGroupWaypoint>;
-    groupPivot:NonNullable<typeof sampledGroupPivot>;
-    pivot:NonNullable<typeof sampledPivot>;
-    node:NonNullable<typeof sampledStageNode>;
-    controls:GroupTrajectoryControls;
-    pose:ReturnType<typeof sampleStageProject>;
-  }> | null>(null);
-  function sampledStageRotationHandle(){
-    if(!sampledStageRotate||!sampledStageMovable||(!sampledStageGroups&&sampledStageProposed)||busy||playing||preview)return null;
-    const track=sampledStage?.scene.find(t=>t.layerId===sampledStageChoice?.layerId),shape=track?.key.shapes.find(s=>s.id===sampledStageChoice?.shapeId);
-    if(!shape)return null;
-    const rect=canvas.getBoundingClientRect(),view:RotationView={origin:{...origin},zoom,width:viewWidth,height:viewHeight,cssWidth:rect.width,cssHeight:rect.height};
-    try{
-      if(sampledStageGroups){const ids=sampledStageChoice!.shapeIds??[],members=track!.key.shapes.filter(s=>ids.includes(s.id));if(!ids.length||members.length!==ids.length)return null;return {...sampledGroupRotationHandle(members,view,sampledStageDrag?.rotation?.poseDegrees??0),view};}
-      return {...sampledRotationHandle(shape,view,sampledStageDrag?.rotation?.poseDegrees??0),view};
-    }catch{return null;}
-  }
-  function sampledStageScaleHandles(){
-    if(!sampledStageScaling||!sampledStageMovable||(!sampledStageGroups&&sampledStageProposed)||busy||playing||preview)return null;
-    const shape=sampledStage?.scene.find(t=>t.layerId===sampledStageChoice?.layerId)?.key.shapes.find(s=>s.id===sampledStageChoice?.shapeId);
-    if(!shape)return null;
-    const rect=canvas.getBoundingClientRect(),view:RotationView={origin:{...origin},zoom,width:viewWidth,height:viewHeight,cssWidth:rect.width,cssHeight:rect.height};
-    try{
-      if(sampledStageGroups){
-        const ids=sampledStageChoice!.shapeIds??[],members=sampledStage!.scene.find(t=>t.layerId===sampledStageChoice!.layerId)!.key.shapes.filter(s=>ids.includes(s.id));
-        if(!ids.length||members.length!==ids.length)return null;
-        const layout=sampledGroupScaleHandles(members,view,sampledStageDrag?.scaling?.poseFactors);
-        return {...layout,view};
-      }
-      return {...sampledScaleHandles(shape,view,sampledStageDrag?.scaling?.poseFactors),view};
-    }catch{return null;}
-  }
-  function sampledStageSkewHandles(){
-    if(!sampledStageShearing||!sampledStageMovable||(!sampledStageGroups&&sampledStageProposed)||busy||playing||preview)return null;
-    const shape=sampledStage?.scene.find(t=>t.layerId===sampledStageChoice?.layerId)?.key.shapes.find(s=>s.id===sampledStageChoice?.shapeId);
-    if(!shape)return null;
-    const rect=canvas.getBoundingClientRect(),view:RotationView={origin:{...origin},zoom,width:viewWidth,height:viewHeight,cssWidth:rect.width,cssHeight:rect.height};
-    try{
-      if(sampledStageGroups){const ids=sampledStageChoice!.shapeIds??[],members=sampledStage!.scene.find(t=>t.layerId===sampledStageChoice!.layerId)!.key.shapes.filter(s=>ids.includes(s.id));if(!ids.length||members.length!==ids.length)return null;return {...sampledGroupSkewHandles(members,view,sampledStageDrag?.skewing?.poseSkew?.axis??'x',sampledStageDrag?.skewing?.poseSkew?.degrees??0),view};}
-      return {...sampledSkewHandles(shape,view,sampledStageDrag?.skewing?.poseSkew?.axis??'x',sampledStageDrag?.skewing?.poseSkew?.degrees??0),view};
-    }catch{return null;}
-  }
-  const sampledStageDisplay=$derived(sampledSelectionMode?(sampledSelectionProposed?.pose??sampledStage):(sampledStageDrag?.authoring||sampledStageDrag?.groupCurve||sampledStageDrag?.rootCurve||sampledStageDrag?.rootWaypoint||sampledStageDrag?.group||sampledStageDrag?.node||sampledStageDrag?.tangent||sampledStageDrag?.compound||sampledStageDrag?.compoundNode||sampledStageDrag?.pivot) && sampledStageDrag.pose
-    ? sampledStageDrag.pose : sampledStageProposed?.pose ?? sampledStage);
-  function assertSampledTranslation(drag:NonNullable<typeof sampledStageDrag>,active=true){
-    const job=drag.translation!;
-    const current=()=>{const r=canvas.getBoundingClientRect();if(!job||!sampledStageMode||(active&&sampledStageDrag!==drag)||sampledStageChoice!==drag.pick||sampledStageGroups!==!!drag.group||project!==drag.source||historyTick!==drag.revision||frame!==job.frame||sampledStageView!==drag.view||sampledTranslationPolicy!==job.policy||sampledTranslationInputRevision!==job.inputRevision||sampledStageOffsetX!==job.x||sampledStageOffsetY!==job.y||sampledStageRotate||sampledStageScaling||sampledStageShearing||(drag.group?(!sampledStageGroupDrag||sampledStageGroupAuthoring!==drag.groupAuthoring||sampledStageGroupPolicyRevision!==drag.groupPolicyRevision):!drag.authoring||!sampledStageAuthoring)||busy||playing||preview||gesture||timelineDrag||penDraft||pendingDrawingJobs||(active&&!canvas.hasPointerCapture(drag.pointer))||![r.left,r.top,r.width,r.height].every((n,i)=>n===[drag.rect.left,drag.rect.top,drag.rect.width,drag.rect.height][i]))throw Error('The original sampled translation changed. Pick it again.');};current();if(JSON.stringify(project)!==drag.signature)throw Error('The sampled translation source changed.');current();
-  }
-  function prepareSampledTranslation(drag:NonNullable<typeof sampledStageDrag>,active=true){
-    assertSampledTranslation(drag,active);const job=drag.translation!,edit=prepareSampledStageEdit({x:job.x,y:job.y},active?drag:undefined);
-    const validate=()=>{edit.validate();if(JSON.stringify(edit.owner)!==JSON.stringify(job.owner))throw Error('The original sampled translation membership changed.');assertSampledTranslation(drag,active);};validate();return {...edit,validate};
-  }
-  function restoreSampledTranslation(drag:NonNullable<typeof sampledStageDrag>){
-    const job=drag.translation!;if(sampledStageChoice!==drag.pick)return;const ownX=sampledTranslationInputAxes.x===job.inputAxes.x&&sampledStageOffsetX===job.x,ownY=sampledTranslationInputAxes.y===job.inputAxes.y&&sampledStageOffsetY===job.y;if(ownX)sampledStageOffsetX=drag.offsetDrafts?drag.offsetDrafts.x:drag.offsetX;if(ownY)sampledStageOffsetY=drag.offsetDrafts?drag.offsetDrafts.y:drag.offsetY;sampledStageProposal=ownX&&ownY&&sampledTranslationInputRevision===job.inputRevision?drag.proposal??null:null;
-  }
-  const sampledTranslationPreview=createLatestFrameTask<NonNullable<typeof sampledStageDrag>>({
-    admit(drag){if(sampledStageDrag!==drag||!drag.translation||![drag.translation.x,drag.translation.y].every(Number.isFinite))throw Error('Invalid translation preview request.');return drag;},
-    run(drag,current){if(!current()||sampledStageDrag!==drag)return;const edit=prepareSampledTranslation(drag),pose=sampleStageProject(edit.candidate,edit.owner.frame);edit.validate();if(current()&&sampledStageDrag===drag)sampledStageDrag={...drag,translation:{...drag.translation!,poseOffset:{x:drag.translation!.x,y:drag.translation!.y}},pose};},
-    onError(cause,drag,current){if(current()&&sampledStageDrag===drag){cancelSampledStageDrag();error=String(cause);}},
-    requestFrame:callback=>requestAnimationFrame(callback),cancelFrame:handle=>cancelAnimationFrame(handle),
-  });
-  function authorSampledTranslationRelease(drag:NonNullable<typeof sampledStageDrag>){
-    sampledStageDrag=null;if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);
-    try{const edit=prepareSampledTranslation(drag,false);publishSampledStageEdit(edit,drag.group?'Promote and move sampled group on release':'Promote and move sampled stage pose');}catch(cause){restoreSampledTranslation(drag);error=String(cause);}
-  }
-  function assertSampledRotation(drag:NonNullable<typeof sampledStageDrag>,active=true){
-    const job=drag.rotation!;const current=()=>{const r=canvas.getBoundingClientRect();if(!job||!sampledStageMode||(active&&sampledStageDrag!==drag)||sampledStageChoice!==drag.pick||sampledStageGroups!==!!drag.group||project!==drag.source||historyTick!==drag.revision||frame!==job.frame||sampledStageView!==drag.view||!sampledStageRotate||sampledStageAuthoring||sampledStageScaling||sampledStageShearing||sampledRotationPolicy!==job.policy||sampledRotationInputRevision!==job.inputRevision||sampledStageAngle!==job.degrees||(drag.group&&sampledStageGroupPolicyRevision!==drag.groupPolicyRevision)||busy||playing||preview||gesture||timelineDrag||penDraft||pendingDrawingJobs||(active&&!canvas.hasPointerCapture(drag.pointer))||![r.left,r.top,r.width,r.height].every((n,i)=>n===[drag.rect.left,drag.rect.top,drag.rect.width,drag.rect.height][i]))throw Error('The original sampled rotation changed. Pick it again.');};current();if(JSON.stringify(project)!==drag.signature)throw Error('The sampled rotation source changed.');current();
-  }
-  function restoreSampledRotation(drag:NonNullable<typeof sampledStageDrag>){const job=drag.rotation!;if(sampledStageChoice!==drag.pick)return;const owned=sampledRotationInputRevision===job.inputRevision&&sampledStageAngle===job.degrees;if(owned)sampledStageAngle=job.original;sampledStageProposal=owned?drag.proposal??null:null;}
-  function prepareSampledRotation(drag:NonNullable<typeof sampledStageDrag>,active=true){assertSampledRotation(drag,active);const edit=prepareSampledStageEdit(undefined,active?drag:undefined,drag.rotation!.degrees);const validate=()=>{edit.validate();if(JSON.stringify(edit.owner)!==JSON.stringify(drag.rotation!.owner))throw Error('The original rotation membership changed.');assertSampledRotation(drag,active);};validate();return {...edit,validate};}
-  const sampledRotationPreview=createLatestFrameTask<NonNullable<typeof sampledStageDrag>>({
-    admit(drag){if(sampledStageDrag!==drag||!drag.rotation||!Number.isFinite(drag.rotation.degrees))throw Error('Invalid sampled rotation preview.');return drag;},
-    run(drag,current){if(!current()||sampledStageDrag!==drag)return;const edit=prepareSampledRotation(drag),pose=sampleStageProject(edit.candidate,edit.owner.frame);edit.validate();if(current()&&sampledStageDrag===drag)sampledStageDrag={...drag,rotation:{...drag.rotation!,poseDegrees:drag.rotation!.degrees},pose};},
-    onError(cause,drag,current){if(current()&&sampledStageDrag===drag){cancelSampledStageDrag();error=String(cause);}},
-    requestFrame:callback=>requestAnimationFrame(callback),cancelFrame:handle=>cancelAnimationFrame(handle),
-  });
-  function authorSampledRotationRelease(drag:NonNullable<typeof sampledStageDrag>){sampledStageDrag=null;if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);try{const edit=prepareSampledRotation(drag,false);publishSampledStageEdit(edit,drag.group?'Promote and rotate sampled group on release':'Promote and rotate sampled stage pose');}catch(cause){restoreSampledRotation(drag);error=String(cause);}}
-  function assertSampledScale(drag:NonNullable<typeof sampledStageDrag>,active=true){const job=drag.scaling!;const current=()=>{const r=canvas.getBoundingClientRect();if(!job||!sampledStageMode||(active&&sampledStageDrag!==drag)||sampledStageChoice!==drag.pick||sampledStageGroups!==!!drag.group||project!==drag.source||historyTick!==drag.revision||frame!==job.frame||sampledStageView!==drag.view||!sampledStageScaling||sampledStageAuthoring||sampledStageRotate||sampledStageShearing||sampledScalePolicy!==job.policy||sampledScaleInputRevision!==job.inputRevision||sampledStageScaleX!==job.factors.x*100||sampledStageScaleY!==job.factors.y*100||(drag.group&&sampledStageGroupPolicyRevision!==drag.groupPolicyRevision)||busy||playing||preview||gesture||timelineDrag||penDraft||pendingDrawingJobs||(active&&!canvas.hasPointerCapture(drag.pointer))||![r.left,r.top,r.width,r.height].every((n,i)=>n===[drag.rect.left,drag.rect.top,drag.rect.width,drag.rect.height][i]))throw Error('The original sampled scale changed. Pick it again.');};current();if(JSON.stringify(project)!==drag.signature)throw Error('The sampled scale source changed.');current();}
-  function restoreSampledScale(drag:NonNullable<typeof sampledStageDrag>){const job=drag.scaling!;if(sampledStageChoice!==drag.pick)return;const ownX=sampledScaleInputAxes.x===job.inputAxes.x&&sampledStageScaleX===job.factors.x*100,ownY=sampledScaleInputAxes.y===job.inputAxes.y&&sampledStageScaleY===job.factors.y*100;if(ownX)sampledStageScaleX=job.originalX;if(ownY)sampledStageScaleY=job.originalY;sampledStageProposal=ownX&&ownY&&sampledScaleInputRevision===job.inputRevision?drag.proposal??null:null;}
-  function prepareSampledScale(drag:NonNullable<typeof sampledStageDrag>,active=true){assertSampledScale(drag,active);const edit=prepareSampledStageEdit(undefined,active?drag:undefined,undefined,{x:sampledStageScaleX!/100,y:sampledStageScaleY!/100});const validate=()=>{edit.validate();if(JSON.stringify(edit.owner)!==JSON.stringify(drag.scaling!.owner))throw Error('The original scale membership changed.');assertSampledScale(drag,active);};validate();return {...edit,validate};}
-  const sampledScalePreview=createLatestFrameTask<NonNullable<typeof sampledStageDrag>>({
-    admit(drag){if(sampledStageDrag!==drag||!drag.scaling||![drag.scaling.factors.x,drag.scaling.factors.y].every(Number.isFinite))throw Error('Invalid sampled scale preview.');return drag;},
-    run(drag,current){if(!current()||sampledStageDrag!==drag)return;const edit=prepareSampledScale(drag),pose=sampleStageProject(edit.candidate,edit.owner.frame);edit.validate();if(current()&&sampledStageDrag===drag)sampledStageDrag={...drag,scaling:{...drag.scaling!,poseFactors:{...drag.scaling!.factors}},pose};},
-    onError(cause,drag,current){if(current()&&sampledStageDrag===drag){cancelSampledStageDrag();error=String(cause);}},
-    requestFrame:callback=>requestAnimationFrame(callback),cancelFrame:handle=>cancelAnimationFrame(handle),
-  });
-  function authorSampledScaleRelease(drag:NonNullable<typeof sampledStageDrag>){sampledStageDrag=null;if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);try{const edit=prepareSampledScale(drag,false);publishSampledStageEdit(edit,drag.group?'Promote and scale sampled group on release':'Promote and scale sampled stage pose');}catch(cause){restoreSampledScale(drag);error=String(cause);}}
-  function assertSampledSkew(drag:NonNullable<typeof sampledStageDrag>,active=true){const job=drag.skewing!;const current=()=>{const r=canvas.getBoundingClientRect();if(!job||!sampledStageMode||(active&&sampledStageDrag!==drag)||sampledStageChoice!==drag.pick||sampledStageGroups!==!!drag.group||project!==drag.source||historyTick!==drag.revision||frame!==job.frame||sampledStageView!==drag.view||!sampledStageShearing||sampledStageAuthoring||sampledStageRotate||sampledStageScaling||sampledSkewPolicy!==job.policy||sampledSkewInputRevision!==job.inputRevision||sampledStageSkewAxis!==job.axis||sampledStageSkewAngle!==job.angle||(drag.group&&sampledStageGroupPolicyRevision!==drag.groupPolicyRevision)||busy||playing||preview||gesture||timelineDrag||penDraft||pendingDrawingJobs||(active&&!canvas.hasPointerCapture(drag.pointer))||![r.left,r.top,r.width,r.height].every((n,i)=>n===[drag.rect.left,drag.rect.top,drag.rect.width,drag.rect.height][i]))throw Error('The original sampled skew changed. Pick it again.');};current();if(JSON.stringify(project)!==drag.signature)throw Error('The sampled skew source changed.');current();}
-  function restoreSampledSkew(drag:NonNullable<typeof sampledStageDrag>){const job=drag.skewing!;if(sampledStageChoice!==drag.pick)return;const ownAxis=sampledSkewInputAxes.axis===job.inputAxes.axis&&sampledStageSkewAxis===job.axis,ownAngle=sampledSkewInputAxes.angle===job.inputAxes.angle&&sampledStageSkewAngle===job.angle;if(ownAxis)sampledStageSkewAxis=job.originalAxis;if(ownAngle)sampledStageSkewAngle=job.originalAngle;sampledStageProposal=ownAxis&&ownAngle&&sampledSkewInputRevision===job.inputRevision?drag.proposal??null:null;}
-  function prepareSampledSkew(drag:NonNullable<typeof sampledStageDrag>,active=true){assertSampledSkew(drag,active);const job=drag.skewing!,edit=prepareSampledStageEdit(undefined,active?drag:undefined,undefined,undefined,{axis:job.axis,degrees:job.angle});const validate=()=>{edit.validate();if(JSON.stringify(edit.owner)!==JSON.stringify(job.owner))throw Error('The original skew membership changed.');assertSampledSkew(drag,active);};validate();return {...edit,validate};}
-  const sampledSkewPreview=createLatestFrameTask<NonNullable<typeof sampledStageDrag>>({
-    admit(drag){if(sampledStageDrag!==drag||!drag.skewing||!Number.isFinite(drag.skewing.angle))throw Error('Invalid sampled skew preview.');return drag;},
-    run(drag,current){if(!current()||sampledStageDrag!==drag)return;const edit=prepareSampledSkew(drag),pose=sampleStageProject(edit.candidate,edit.owner.frame);edit.validate();if(current()&&sampledStageDrag===drag)sampledStageDrag={...drag,skewing:{...drag.skewing!,poseSkew:{axis:drag.skewing!.axis,degrees:drag.skewing!.angle}},pose};},
-    onError(cause,drag,current){if(current()&&sampledStageDrag===drag){cancelSampledStageDrag();error=String(cause);}},
-    requestFrame:callback=>requestAnimationFrame(callback),cancelFrame:handle=>cancelAnimationFrame(handle),
-  });
-  function authorSampledSkewRelease(drag:NonNullable<typeof sampledStageDrag>){sampledStageDrag=null;if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);try{const edit=prepareSampledSkew(drag,false);publishSampledStageEdit(edit,drag.group?'Promote and skew sampled group on release':'Promote and skew sampled stage pose');}catch(cause){restoreSampledSkew(drag);error=String(cause);}}
-  const sampledCubicPreview=createLatestFrameTask<NonNullable<typeof sampledStageDrag>>({
-    admit(drag){const controls=drag.groupCurve?.controls??drag.rootCurve?.controls;if(sampledStageDrag!==drag||!!drag.groupCurve===!!drag.rootCurve||!controls||!Object.values(controls).every(Number.isFinite))throw Error('Invalid cubic preview request.');return drag;},
-    run(drag,current){
-      if(!current()||sampledStageDrag!==drag)return;
-      const verify=()=>{if(drag.groupCurve)assertSampledGroupCurveDrag(drag);else assertSampledRootCurveDrag(drag);};verify();
-      const proposal=drag.groupCurve?createSampledGroupCurveProposal(drag):createSampledRootCurveProposal(drag);verify();
-      if(current()&&sampledStageDrag===drag)sampledStageDrag={...drag,poseControls:{...(drag.groupCurve?.controls??drag.rootCurve!.controls)},pose:proposal.pose};
-    },
-    onError(cause,drag,current){if(current()&&sampledStageDrag===drag){cancelSampledStageDrag();error=String(cause);}},
-    requestFrame:callback=>requestAnimationFrame(callback),cancelFrame:handle=>cancelAnimationFrame(handle),
-  });
-  const sampledWaypointPreview=createLatestFrameTask<NonNullable<typeof sampledStageDrag>>({
-    admit(drag){const target=drag.waypoint??drag.rootWaypoint;if(sampledStageDrag!==drag||!!drag.waypoint===!!drag.rootWaypoint||!target||![target.x,target.y].every(Number.isFinite))throw Error('Invalid waypoint preview request.');return drag;},
-    run(drag,current){
-      if(!current()||sampledStageDrag!==drag)return;
-      const verify=()=>{if(drag.waypoint)assertSampledGroupWaypointDrag(drag);else assertSampledRootWaypointDrag(drag);};verify();
-      const proposal=drag.waypoint?createSampledGroupWaypointProposal(drag):createSampledRootWaypointProposal(drag);verify();
-      if(current()&&sampledStageDrag===drag){const point=drag.waypoint??drag.rootWaypoint!;sampledStageDrag={...drag,posePoint:{x:point.x,y:point.y},pose:proposal.pose};}
-    },
-    onError(cause,drag,current){if(current()&&sampledStageDrag===drag){cancelSampledStageDrag();error=String(cause);}},
-    requestFrame:callback=>requestAnimationFrame(callback),cancelFrame:handle=>cancelAnimationFrame(handle),
-  });
-  const sampledPivotPreview=createLatestFrameTask<NonNullable<typeof sampledStageDrag>>({
-    admit(drag){const target=drag.groupPivot??drag.pivot;if(sampledStageDrag!==drag||!!drag.groupPivot===!!drag.pivot||!target||![target.x,target.y].every(Number.isFinite))throw Error('Invalid pivot preview request.');return drag;},
-    run(drag,current){
-      if(!current()||sampledStageDrag!==drag)return;
-      const verify=()=>{if(drag.groupPivot)assertSampledGroupPivotDrag(drag);else if(!sampledStageDragCurrent(drag)||JSON.stringify(project)!==drag.signature||!sampledStageDragCurrent(drag))throw Error('The original pivot gesture changed.');};verify();
-      const proposal=drag.groupPivot?createSampledGroupPivotProposal(drag):createSampledPivotProposal(drag);verify();
-      if(current()&&sampledStageDrag===drag)sampledStageDrag={...drag,pose:proposal.pose};
-    },
-    onError(cause,drag,current){if(current()&&sampledStageDrag===drag){cancelSampledStageDrag();error=String(cause);}},
-    requestFrame:callback=>requestAnimationFrame(callback),cancelFrame:handle=>cancelAnimationFrame(handle),
-  });
-  const sampledNodePreview=createLatestFrameTask<NonNullable<typeof sampledStageDrag>>({
-    admit(drag){if(sampledStageDrag!==drag||!drag.node||![drag.node.x,drag.node.y].every(Number.isFinite))throw Error('Invalid anchor preview request.');return drag;},
-    run(drag,current){
-      if(!current()||sampledStageDrag!==drag)return;
-      const verify=()=>{if(!sampledStageDragCurrent(drag)||JSON.stringify(project)!==drag.signature||!sampledStageDragCurrent(drag))throw Error('The original anchor gesture changed.');};verify();
-      const proposal=createSampledNodeProposal(drag);verify();
-      if(current()&&sampledStageDrag===drag)sampledStageDrag={...drag,node:{...drag.node!,poseTarget:{x:drag.node!.x,y:drag.node!.y}},pose:proposal.pose};
-    },
-    onError(cause,drag,current){if(current()&&sampledStageDrag===drag){cancelSampledStageDrag();error=String(cause);}},
-    requestFrame:callback=>requestAnimationFrame(callback),cancelFrame:handle=>cancelAnimationFrame(handle),
-  });
-  function restoreSampledNodeDraft(drag:NonNullable<typeof sampledStageDrag>){const job=drag.node!;if(sampledStageNode!==job.selection||sampledStageChoice!==drag.pick)return;const ownX=sampledStageNodeInputAxes.x===job.inputAxes.x&&sampledStageNodeX===job.x,ownY=sampledStageNodeInputAxes.y===job.inputAxes.y&&sampledStageNodeY===job.y;if(ownX)sampledStageNodeX=job.beforeX;if(ownY)sampledStageNodeY=job.beforeY;sampledStageProposal=ownX&&ownY&&sampledStageNodeInputRevision===job.inputRevision?drag.proposal??null:null;}
-  const sampledCompoundNodePreview=createLatestFrameTask<NonNullable<typeof sampledStageDrag>>({
-    admit(drag){if(sampledStageDrag!==drag||!drag.compoundNode||![drag.compoundNode.x,drag.compoundNode.y].every(Number.isFinite))throw Error('Invalid compound anchor preview request.');return drag;},
-    run(drag,current){
-      if(!current()||sampledStageDrag!==drag)return;
-      const verify=()=>{if(!sampledStageDragCurrent(drag)||JSON.stringify(project)!==drag.signature||!sampledStageDragCurrent(drag))throw Error('The original compound anchor gesture changed.');};verify();
-      const proposal=createSampledCompoundNodeProposal(drag);verify();
-      if(current()&&sampledStageDrag===drag)sampledStageDrag={...drag,compoundNode:{...drag.compoundNode!,poseTarget:{x:drag.compoundNode!.x,y:drag.compoundNode!.y}},pose:proposal.pose};
-    },
-    onError(cause,drag,current){if(current()&&sampledStageDrag===drag){cancelSampledStageDrag();error=String(cause);}},
-    requestFrame:callback=>requestAnimationFrame(callback),cancelFrame:handle=>cancelAnimationFrame(handle),
-  });
-  function restoreSampledCompoundNodeDraft(drag:NonNullable<typeof sampledStageDrag>){const job=drag.compoundNode!;if(sampledCompoundNodeSelection!==job.selection||sampledStageChoice!==drag.pick)return;const ownX=sampledCompoundNodeInputAxes.x===job.inputAxes.x&&sampledCompoundNodeX===job.x,ownY=sampledCompoundNodeInputAxes.y===job.inputAxes.y&&sampledCompoundNodeY===job.y;if(ownX)sampledCompoundNodeX=job.beforeX;if(ownY)sampledCompoundNodeY=job.beforeY;sampledStageProposal=ownX&&ownY&&sampledCompoundNodeInputRevision===job.inputRevision?drag.proposal??null:null;}
-  const sampledCompoundPreview=createLatestFrameTask<NonNullable<typeof sampledStageDrag>>({
-    admit(drag){if(sampledStageDrag!==drag||!drag.compound||![drag.compound.x,drag.compound.y].every(Number.isFinite))throw Error('Invalid compound tangent preview request.');return drag;},
-    run(drag,current){
-      if(!current()||sampledStageDrag!==drag)return;
-      const verify=()=>{if(!sampledStageDragCurrent(drag)||JSON.stringify(project)!==drag.signature||!sampledStageDragCurrent(drag))throw Error('The original compound tangent gesture changed.');};verify();
-      const proposal=createSampledCompoundProposal(drag);verify();
-      if(current()&&sampledStageDrag===drag)sampledStageDrag={...drag,compound:{...drag.compound!,poseTarget:{x:drag.compound!.x,y:drag.compound!.y}},pose:proposal.pose};
-    },
-    onError(cause,drag,current){if(current()&&sampledStageDrag===drag){cancelSampledStageDrag();error=String(cause);}},
-    requestFrame:callback=>requestAnimationFrame(callback),cancelFrame:handle=>cancelAnimationFrame(handle),
-  });
-  function restoreSampledCompoundDraft(drag:NonNullable<typeof sampledStageDrag>){const job=drag.compound!;if(sampledCompound!==job.selection||sampledStageChoice!==drag.pick)return;const ownX=sampledCompoundInputAxes.x===job.inputAxes.x&&sampledCompoundX===job.x,ownY=sampledCompoundInputAxes.y===job.inputAxes.y&&sampledCompoundY===job.y;if(ownX)sampledCompoundX=job.beforeX;if(ownY)sampledCompoundY=job.beforeY;sampledStageProposal=ownX&&ownY&&sampledCompoundInputRevision===job.inputRevision&&sampledCompoundCoupled===job.coupled&&sampledCompoundRevision===job.couplingRevision?drag.proposal??null:null;}
-  const sampledTangentPreview=createLatestFrameTask<NonNullable<typeof sampledStageDrag>>({
-    admit(drag){if(sampledStageDrag!==drag||!drag.tangent||![drag.tangent.x,drag.tangent.y].every(Number.isFinite))throw Error('Invalid tangent preview request.');return drag;},
-    run(drag,current){
-      if(!current()||sampledStageDrag!==drag)return;
-      const verify=()=>{if(!sampledStageDragCurrent(drag)||JSON.stringify(project)!==drag.signature||!sampledStageDragCurrent(drag))throw Error('The original tangent gesture changed.');};verify();
-      const proposal=createSampledTangentProposal(drag);verify();
-      if(current()&&sampledStageDrag===drag)sampledStageDrag={...drag,tangent:{...drag.tangent!,poseTarget:{x:drag.tangent!.x,y:drag.tangent!.y}},pose:proposal.pose};
-    },
-    onError(cause,drag,current){if(current()&&sampledStageDrag===drag){cancelSampledStageDrag();error=String(cause);}},
-    requestFrame:callback=>requestAnimationFrame(callback),cancelFrame:handle=>cancelAnimationFrame(handle),
-  });
-  function restoreSampledTangentDraft(drag:NonNullable<typeof sampledStageDrag>){const job=drag.tangent!;if(sampledStageTangent!==job.selection||sampledStageChoice!==drag.pick)return;const ownX=sampledStageTangentInputAxes.x===job.inputAxes.x&&sampledStageTangentX===job.x,ownY=sampledStageTangentInputAxes.y===job.inputAxes.y&&sampledStageTangentY===job.y;if(ownX)sampledStageTangentX=job.beforeX;if(ownY)sampledStageTangentY=job.beforeY;sampledStageProposal=ownX&&ownY&&sampledStageTangentInputRevision===job.inputRevision&&sampledStageTangentCoupled===job.coupled&&sampledStageTangentCouplingRevision===job.couplingRevision?drag.proposal??null:null;}
-  onDestroy(()=>{sampledCubicPreview.dispose();sampledWaypointPreview.dispose();sampledPivotPreview.dispose();sampledNodePreview.dispose();sampledTangentPreview.dispose();sampledCompoundNodePreview.dispose();sampledCompoundPreview.dispose();sampledTranslationPreview.dispose();sampledRotationPreview.dispose();sampledScalePreview.dispose();sampledSkewPreview.dispose();});
-  function cancelSampledStageDrag() {
-    const drag=sampledStageDrag;sampledCubicPreview.cancel();sampledWaypointPreview.cancel();sampledPivotPreview.cancel();sampledNodePreview.cancel();sampledTangentPreview.cancel();sampledCompoundNodePreview.cancel();sampledCompoundPreview.cancel();sampledTranslationPreview.cancel();sampledRotationPreview.cancel();sampledScalePreview.cancel();sampledSkewPreview.cancel();
-    if (!drag||sampledStageDrag!==drag) return;
-    sampledStageDrag=null;drag.groupCurve?.observer.disconnect();drag.rootCurve?.observer.disconnect();drag.rootWaypoint?.observer.disconnect();drag.waypoint?.observer.disconnect();drag.groupPivot?.observer.disconnect();drag.pivot?.observer.disconnect();drag.compoundNode?.observer.disconnect();drag.node?.observer.disconnect();drag.tangent?.observer.disconnect();drag.compound?.observer.disconnect();
-    if (sampledStageChoice===drag.pick) {
-      if(drag.translation)restoreSampledTranslation(drag);else{sampledStageOffsetX=drag.offsetDrafts?drag.offsetDrafts.x:drag.offsetX;sampledStageOffsetY=drag.offsetDrafts?drag.offsetDrafts.y:drag.offsetY;
-      if(drag.group||drag.node||drag.tangent)sampledStageProposal=drag.proposal??null;}
-      if(drag.groupCurve&&sampledGroupTrajectory===drag.groupCurve.selection){const job=drag.groupCurve,prior=drag.proposal;if(sampledGroupTrajectoryRevision===job.inputRevision&&sampledGroupTrajectoryControls===job.controls){sampledGroupTrajectoryControls=job.before;sampledStageProposal=prior?.trajectory?.policy===undefined||(sampledGroupCurveCanvas&&prior.trajectory.policy===sampledGroupCurvePolicy&&prior.trajectory.part===sampledGroupCurvePart)?prior??null:null;}else sampledStageProposal=null;}
-      if(drag.rootCurve&&sampledRootTrajectory===drag.rootCurve.selection){const job=drag.rootCurve,prior=drag.proposal;if(sampledRootTrajectoryRevision===job.inputRevision&&sampledRootTrajectoryControls===job.controls){sampledRootTrajectoryControls=job.before;sampledStageProposal=prior?.rootTrajectory?.policy===undefined||(sampledRootCurveCanvas&&prior.rootTrajectory.policy===sampledRootCurvePolicy&&prior.rootTrajectory.part===sampledRootCurvePart)?prior??null:null;}else sampledStageProposal=null;}
-      if(drag.rootWaypoint&&sampledRootWaypoint===drag.rootWaypoint.selection){const job=drag.rootWaypoint;if(sampledRootWaypointRevision!==job.inputRevision){sampledStageProposal=null;}else{const x=sampledRootWaypointX,y=sampledRootWaypointY;sampledRootWaypointX=x===job.x?job.beforeX:x;sampledRootWaypointY=y===job.y?job.beforeY:y;const prior=drag.proposal;sampledStageProposal=x===job.x&&y===job.y&&(prior?.rootWaypoint?.policy===undefined||(sampledRootWaypointCanvas&&prior.rootWaypoint.policy===sampledRootWaypointPolicy))?prior??null:null;}}
-      if(drag.waypoint&&sampledGroupWaypoint===drag.waypoint.selection){const job=drag.waypoint;if(sampledGroupWaypointRevision!==job.inputRevision){sampledStageProposal=null;}else{const x=sampledGroupWaypointX,y=sampledGroupWaypointY;sampledGroupWaypointX=x===job.x?job.beforeX:x;sampledGroupWaypointY=y===job.y?job.beforeY:y;const prior=drag.proposal;sampledStageProposal=x===job.x&&y===job.y&&(prior?.waypoint?.policy===undefined||(sampledGroupWaypointCanvas&&prior.waypoint.policy===sampledGroupWaypointPolicy))?prior??null:null;}}
-      if(drag.groupPivot&&sampledGroupPivot===drag.groupPivot.selection){const job=drag.groupPivot,x=sampledGroupPivotX,y=sampledGroupPivotY;sampledGroupPivotX=x===job.x?job.beforeX:x;sampledGroupPivotY=y===job.y?job.beforeY:y;const prior=drag.proposal;sampledStageProposal=x===job.x&&y===job.y&&(prior?.groupPivot?.policy===undefined||(sampledGroupPivotCanvas&&prior.groupPivot.policy===sampledGroupPivotPolicy))?prior??null:null;}
-      if(drag.pivot&&sampledPivot===drag.pivot.selection){sampledPivotX=drag.pivot.beforeX;sampledPivotY=drag.pivot.beforeY;sampledStageProposal=drag.proposal??null;}
-      if(drag.compoundNode)restoreSampledCompoundNodeDraft(drag);
-      if(drag.compound)restoreSampledCompoundDraft(drag);
-      if(drag.tangent)restoreSampledTangentDraft(drag);
-      if(drag.node)restoreSampledNodeDraft(drag);
-      if(drag.rotation)restoreSampledRotation(drag);
-      if(drag.skewing)restoreSampledSkew(drag);
-      if(drag.scaling)restoreSampledScale(drag);
-    }
-    if (canvas.hasPointerCapture(drag.pointer)) canvas.releasePointerCapture(drag.pointer);
-  }
-  function sampledStageDragCurrent(drag:NonNullable<typeof sampledStageDrag>) {
-    if(drag.rotation){try{assertSampledRotation(drag);return true;}catch{return false;}}
-    if(drag.skewing){try{assertSampledSkew(drag);return true;}catch{return false;}}
-    if(drag.scaling){try{assertSampledScale(drag);return true;}catch{return false;}}
-    if(drag.groupCurve){try{assertSampledGroupCurveDrag(drag);return true;}catch{return false;}}
-    if(drag.rootCurve){try{assertSampledRootCurveDrag(drag);return true;}catch{return false;}}
-    if(drag.rootWaypoint){try{assertSampledRootWaypointDrag(drag);return true;}catch{return false;}}
-    if(drag.waypoint){try{assertSampledGroupWaypointDrag(drag);return true;}catch{return false;}}
-    if(drag.groupPivot){try{assertSampledGroupPivotDrag(drag);return true;}catch{return false;}}
-    const r=canvas.getBoundingClientRect();
-    return (!drag.translation||(sampledTranslationInputRevision===drag.translation.inputRevision&&sampledTranslationPolicy===drag.translation.policy&&historyTick===drag.revision&&frame===drag.translation.frame&&sampledStageOffsetX===drag.translation.x&&sampledStageOffsetY===drag.translation.y)) && (!drag.pivot||(sampledPivotCanvas&&!sampledStageGroups&&sampledPivot===drag.pivot.selection&&sampledPivotPolicy===drag.pivot.policy&&sampledPivotAuthoring===drag.pivot.authoring&&sampledPivotReleasePolicy===drag.pivot.releasePolicy&&historyTick===drag.revision&&frame===drag.pivot.frame&&sampledPivotX===drag.pivot.x&&sampledPivotY===drag.pivot.y)) && (!drag.compoundNode||(sampledCompoundNodeCanvas&&!sampledStageGroups&&sampledCompoundNodeSelection===drag.compoundNode.selection&&sampledCompoundAnchorContour===drag.compoundNode.selection.contour+1&&sampledCompoundAnchorIndex===drag.compoundNode.selection.index+1&&sampledCompoundNodeInputRevision===drag.compoundNode.inputRevision&&sampledCompoundNodePolicy===drag.compoundNode.policy&&sampledCompoundNodeAuthoring===drag.compoundNode.authoring&&sampledCompoundNodeReleasePolicy===drag.compoundNode.releasePolicy&&historyTick===drag.revision&&frame===drag.compoundNode.frame&&sampledCompoundNodeX===drag.compoundNode.x&&sampledCompoundNodeY===drag.compoundNode.y)) && (!drag.compound||(sampledCompoundCanvas&&!sampledStageGroups&&sampledCompound===drag.compound.selection&&sampledCompoundContour===drag.compound.selection.contour+1&&sampledCompoundNode===drag.compound.selection.index+1&&sampledCompoundCoupled===drag.compound.coupled&&sampledCompoundRevision===drag.compound.couplingRevision&&sampledCompoundInputRevision===drag.compound.inputRevision&&sampledCompoundPolicy===drag.compound.policy&&sampledCompoundAuthoring===drag.compound.authoring&&sampledCompoundReleasePolicy===drag.compound.releasePolicy&&historyTick===drag.revision&&frame===drag.compound.frame&&sampledCompoundX===drag.compound.x&&sampledCompoundY===drag.compound.y)) && (!drag.tangent||(sampledStageTangentCanvas&&!sampledStageGroups&&sampledStageTangent===drag.tangent.selection&&sampledStageNode===drag.tangent.selection.selection&&historyTick===drag.revision&&sampledStageTangentPolicy===drag.tangent.policy&&sampledStageTangentInputRevision===drag.tangent.inputRevision&&sampledStageTangentCoupled===drag.tangent.coupled&&sampledStageTangentCouplingRevision===drag.tangent.couplingRevision&&(!drag.tangent.coupled||(sampledStagePairedTangentAuthoring===drag.tangent.pairedAuthoring&&sampledStagePairedTangentPolicy===drag.tangent.pairedPolicy))&&sampledStageTangentAuthoring===drag.tangent.authoring&&frame===drag.tangent.frame&&sampledStageTangentX===drag.tangent.x&&sampledStageTangentY===drag.tangent.y)) && (!drag.node||(sampledStageNodeCanvas&&!sampledStageGroups&&sampledStageNode===drag.node.selection&&historyTick===drag.revision&&sampledStageNodePolicy===drag.node.policy&&sampledStageNodeInputRevision===drag.node.inputRevision&&sampledStageNodeAuthoring===drag.node.authoring&&frame===drag.node.frame&&sampledStageNodeX===drag.node.x&&sampledStageNodeY===drag.node.y)) && canvas.hasPointerCapture(drag.pointer) && sampledStageMode && sampledStageGroups===!!drag.group && (!drag.group||(sampledStageGroupPolicyRevision===drag.groupPolicyRevision&&historyTick===drag.revision&&(drag.rotation?sampledStageRotate:drag.scaling?sampledStageScaling:drag.skewing?sampledStageShearing:sampledStageGroupDrag&&sampledStageGroupAuthoring===drag.groupAuthoring))) && (sampledStageAuthoring||sampledStageRotate||sampledStageScaling||sampledStageShearing)===drag.authoring && sampledStageRotate===!!drag.rotation && sampledStageScaling===!!drag.scaling && sampledStageShearing===!!drag.skewing &&
-      sampledStageChoice===drag.pick && project===drag.source &&
-      projectRenderSignature===drag.signature && sampledStageView===drag.view &&
-      !playing && !busy && !preview && [r.left,r.top,r.width,r.height].every((n,i)=>
-        n===[drag.rect.left,drag.rect.top,drag.rect.width,drag.rect.height][i]);
-  }
-  $effect(()=>{
-    const drag=sampledStageDrag;
-    if (drag && !sampledStageDragCurrent(drag)) cancelSampledStageDrag();
-  });
-  function moveSampledStage(e:PointerEvent,finish=false) {
-    const drag=sampledStageDrag;
-    if (!drag || drag.pointer!==e.pointerId) return;
-    const currentDrag=sampledStageDragCurrent(drag);
-    // A pivot, anchor or tangent validation read may admit a newer raw pointer target synchronously.
-    if((drag.pivot||drag.groupPivot||drag.node||drag.tangent||drag.compoundNode||drag.compound||drag.translation||drag.rotation||drag.scaling||drag.skewing)&&sampledStageDrag!==drag)return;
-    if (!currentDrag) {cancelSampledStageDrag();return;}
-    if(drag.groupCurve){const job=drag.groupCurve;
-      try{if(finish){sampledCubicPreview.cancel();if(sampledStageDrag!==drag)return;}const point=rotationLocal({x:e.clientX-drag.rect.left,y:e.clientY-drag.rect.top},job.view);let dx=point.x-job.start.x,dy=point.y-job.start.y;if(e.shiftKey){if(Math.abs(dx)>=Math.abs(dy))dy=0;else dx=0;}if(![dx,dy].every(Number.isFinite))throw Error('Invalid cubic control pointer.');e.preventDefault();
-        const controls={...job.before,[job.part+'X']:job.selection.path[job.part==='start'?'startX':'endX']+dx,[job.part+'Y']:job.selection.path[job.part==='start'?'startY':'endY']+dy};sampledGroupTrajectoryControls=controls;const next={...drag,groupCurve:{...job,controls}};sampledStageDrag=next;
-        if(!dx&&!dy){sampledCubicPreview.cancel();if(sampledStageDrag!==next)return;if(finish)cancelSampledStageDrag();else sampledStageDrag={...next,pose:undefined};return;}
-        if(finish&&job.authoring){authorSampledGroupCurveRelease(next);return;}
-        if(finish){assertSampledGroupCurveDrag(next);sampledStageDrag=null;job.observer.disconnect();if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);const active=()=>assertSampledGroupCurveDrag(next,false);try{const proposal=createSampledGroupCurveProposal(undefined,active,job.policy);active();sampledStageProposal=proposal;error='';}catch(cause){sampledStageDrag=next;cancelSampledStageDrag();throw cause;}}
-        else sampledCubicPreview.request(next);
-      }catch(cause){cancelSampledStageDrag();error=String(cause);}return;
-    }
-    if(drag.rootCurve){const job=drag.rootCurve;
-      try{if(finish){sampledCubicPreview.cancel();if(sampledStageDrag!==drag)return;}const point=rotationLocal({x:e.clientX-drag.rect.left,y:e.clientY-drag.rect.top},job.view);let dx=point.x-job.start.x,dy=point.y-job.start.y;if(e.shiftKey){if(Math.abs(dx)>=Math.abs(dy))dy=0;else dx=0;}if(![dx,dy].every(Number.isFinite))throw Error('Invalid cubic control pointer.');e.preventDefault();
-        const controls={...job.before,[job.part+'X']:job.selection.path[job.part==='start'?'startX':'endX']+dx,[job.part+'Y']:job.selection.path[job.part==='start'?'startY':'endY']+dy};sampledRootTrajectoryControls=controls;const next={...drag,rootCurve:{...job,controls}};sampledStageDrag=next;
-        if(!dx&&!dy){sampledCubicPreview.cancel();if(sampledStageDrag!==next)return;if(finish)cancelSampledStageDrag();else sampledStageDrag={...next,pose:undefined};return;}
-        if(finish&&job.authoring){authorSampledRootCurveRelease(next);return;}
-        if(finish){assertSampledRootCurveDrag(next);sampledStageDrag=null;job.observer.disconnect();if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);const active=()=>assertSampledRootCurveDrag(next,false);try{const proposal=createSampledRootCurveProposal(undefined,active,job.policy);active();sampledStageProposal=proposal;error='';}catch(cause){sampledStageDrag=next;cancelSampledStageDrag();throw cause;}}
-        else sampledCubicPreview.request(next);
-      }catch(cause){cancelSampledStageDrag();error=String(cause);}return;
-    }
-    if(drag.rootWaypoint){const job=drag.rootWaypoint;
-      try{if(finish){sampledWaypointPreview.cancel();if(sampledStageDrag!==drag)return;}const point=rotationLocal({x:e.clientX-drag.rect.left,y:e.clientY-drag.rect.top},job.view);let dx=point.x-job.start.x,dy=point.y-job.start.y;if(e.shiftKey){if(Math.abs(dx)>=Math.abs(dy))dy=0;else dx=0;}if(![dx,dy].every(Number.isFinite))throw Error('Invalid waypoint pointer coordinates.');
-        const x=job.selection.point.x+dx,y=job.selection.point.y+dy;e.preventDefault();sampledRootWaypointX=x;sampledRootWaypointY=y;const next={...drag,rootWaypoint:{...job,x,y}};sampledStageDrag=next;
-        if(!dx&&!dy){sampledWaypointPreview.cancel();if(sampledStageDrag!==next)return;if(finish)cancelSampledStageDrag();else sampledStageDrag={...next,pose:undefined};return;}
-        if(finish&&job.authoring){authorSampledRootWaypointRelease(next);return;}
-        if(finish){assertSampledRootWaypointDrag(next);sampledStageDrag=null;job.observer.disconnect();if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);const active=()=>assertSampledRootWaypointDrag(next,false);try{const proposal=createSampledRootWaypointProposal(undefined,active,job.policy);active();sampledStageProposal=proposal;error='';}catch(cause){sampledStageDrag=next;cancelSampledStageDrag();throw cause;}}
-        else sampledWaypointPreview.request(next);
-      }catch(cause){cancelSampledStageDrag();error=String(cause);}return;
-    }
-    if(drag.waypoint){const job=drag.waypoint;
-      try{if(finish){sampledWaypointPreview.cancel();if(sampledStageDrag!==drag)return;}const point=rotationLocal({x:e.clientX-drag.rect.left,y:e.clientY-drag.rect.top},job.view);let dx=point.x-job.start.x,dy=point.y-job.start.y;if(e.shiftKey){if(Math.abs(dx)>=Math.abs(dy))dy=0;else dx=0;}if(![dx,dy].every(Number.isFinite))throw Error('Invalid waypoint pointer coordinates.');
-        const x=job.selection.point.x+dx,y=job.selection.point.y+dy;e.preventDefault();sampledGroupWaypointX=x;sampledGroupWaypointY=y;const next={...drag,waypoint:{...job,x,y}};sampledStageDrag=next;
-        if(!dx&&!dy){sampledWaypointPreview.cancel();if(sampledStageDrag!==next)return;if(finish)cancelSampledStageDrag();else sampledStageDrag={...next,pose:undefined};return;}
-        if(finish&&job.authoring){authorSampledGroupWaypointRelease(next);return;}
-        if(finish){assertSampledGroupWaypointDrag(next);sampledStageDrag=null;job.observer.disconnect();if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);const active=()=>assertSampledGroupWaypointDrag(next,false);try{const proposal=createSampledGroupWaypointProposal(undefined,active,job.policy);active();sampledStageProposal=proposal;error='';}catch(cause){sampledStageDrag=next;cancelSampledStageDrag();throw cause;}}
-        else sampledWaypointPreview.request(next);
-      }catch(cause){cancelSampledStageDrag();error=String(cause);}return;
-    }
-    if(drag.groupPivot){
-      const job=drag.groupPivot;
-      try{if(finish){sampledPivotPreview.cancel();if(sampledStageDrag!==drag)return;}const point=rotationLocal({x:e.clientX-drag.rect.left,y:e.clientY-drag.rect.top},job.view);let dx=point.x-job.start.x,dy=point.y-job.start.y;if(e.shiftKey){if(Math.abs(dx)>=Math.abs(dy))dy=0;else dx=0;}if(![dx,dy].every(Number.isFinite))throw Error('Invalid group pivot pointer coordinates.');
-        const x=job.selection.point.x+dx,y=job.selection.point.y+dy;e.preventDefault();sampledGroupPivotX=x;sampledGroupPivotY=y;const next={...drag,groupPivot:{...job,x,y}};sampledStageDrag=next;
-        if(!dx&&!dy){sampledPivotPreview.cancel();if(sampledStageDrag!==next)return;if(finish)cancelSampledStageDrag();else sampledStageDrag={...next,pose:undefined};return;}
-        if(finish&&job.authoring){authorSampledGroupPivotRelease(next);return;}
-        if(finish){assertSampledGroupPivotDrag(next);sampledStageDrag=null;job.observer.disconnect();if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);const active=()=>assertSampledGroupPivotDrag(next,false);try{const proposal=createSampledGroupPivotProposal(undefined,active,job.policy);active();sampledStageProposal=proposal;error='';}catch(cause){sampledStageDrag=next;cancelSampledStageDrag();throw cause;}}
-        else sampledPivotPreview.request(next);
-      }catch(cause){cancelSampledStageDrag();error=String(cause);}return;
-    }
-    if(drag.pivot){
-      const job=drag.pivot;
-      try{if(finish){sampledPivotPreview.cancel();if(sampledStageDrag!==drag)return;}const point=rotationLocal({x:e.clientX-drag.rect.left,y:e.clientY-drag.rect.top},job.view);let dx=point.x-job.start.x,dy=point.y-job.start.y;if(e.shiftKey){if(Math.abs(dx)>=Math.abs(dy))dy=0;else dx=0;}
-        if(![dx,dy].every(Number.isFinite))throw Error('Invalid pivot pointer coordinates.');const x=job.selection.point.x+dx,y=job.selection.point.y+dy;e.preventDefault();sampledPivotX=x;sampledPivotY=y;const next={...drag,pivot:{...job,x,y}};sampledStageDrag=next;
-        if(x===job.selection.point.x&&y===job.selection.point.y){sampledPivotPreview.cancel();if(sampledStageDrag!==next)return;if(finish)cancelSampledStageDrag();else sampledStageDrag={...next,pose:undefined};return;}
-        if(finish&&job.authoring){authorSampledPivotRelease(next,x,y);return;}
-        if(finish){const proposal=createSampledPivotProposal(next);sampledStageDrag=null;job.observer.disconnect();if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);sampledStageProposal=proposal;error='';}else sampledPivotPreview.request(next);
-      }catch(cause){cancelSampledStageDrag();error=String(cause);}return;
-    }
-    if(drag.compoundNode){
-      const job=drag.compoundNode;
-      try{if(finish){sampledCompoundNodePreview.cancel();if(sampledStageDrag!==drag)return;}const point=rotationLocal({x:e.clientX-drag.rect.left,y:e.clientY-drag.rect.top},job.view);let dx=point.x-job.start.x,dy=point.y-job.start.y;if(e.shiftKey){if(Math.abs(dx)>=Math.abs(dy))dy=0;else dx=0;}
-        const x=job.selection.point.x+dx,y=job.selection.point.y+dy;if(![x,y].every(Number.isFinite))throw Error('Invalid compound anchor pointer coordinates.');e.preventDefault();sampledCompoundNodeX=x;sampledCompoundNodeY=y;const next={...drag,compoundNode:{...job,x,y}};sampledStageDrag=next;
-        if(x===job.selection.point.x&&y===job.selection.point.y){sampledCompoundNodePreview.cancel();if(sampledStageDrag!==next)return;if(finish)cancelSampledStageDrag();else sampledStageDrag={...next,pose:undefined};return;}
-        if(finish&&job.authoring){authorSampledCompoundNodeRelease(next,x,y);return;}
-        if(finish){const proposal=createSampledCompoundNodeProposal(next);sampledStageDrag=null;job.observer.disconnect();if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);sampledStageProposal=proposal;error='';}
-        else sampledCompoundNodePreview.request(next);
-      }catch(cause){cancelSampledStageDrag();error=String(cause);}return;
-    }
-    if(drag.compound){
-      const job=drag.compound;
-      try{if(finish){sampledCompoundPreview.cancel();if(sampledStageDrag!==drag)return;}const point=rotationLocal({x:e.clientX-drag.rect.left,y:e.clientY-drag.rect.top},job.view);let dx=point.x-job.start.x,dy=point.y-job.start.y;if(e.shiftKey){if(Math.abs(dx)>=Math.abs(dy))dy=0;else dx=0;}
-        const x=job.selection.point.x+dx,y=job.selection.point.y+dy;if(![x,y].every(Number.isFinite))throw Error('Invalid compound tangent pointer coordinates.');e.preventDefault();sampledCompoundX=x;sampledCompoundY=y;const next={...drag,compound:{...job,x,y}};sampledStageDrag=next;
-        if(x===job.selection.point.x&&y===job.selection.point.y){sampledCompoundPreview.cancel();if(sampledStageDrag!==next)return;if(finish)cancelSampledStageDrag();else sampledStageDrag={...next,pose:undefined};return;}
-        if(finish&&job.authoring){authorSampledCompoundRelease(next,x,y);return;}
-        if(finish){const proposal=createSampledCompoundProposal(next);sampledStageDrag=null;job.observer.disconnect();if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);sampledStageProposal=proposal;error='';}
-        else sampledCompoundPreview.request(next);
-      }catch(cause){cancelSampledStageDrag();error=String(cause);}return;
-    }
-    if(drag.tangent){
-      const job=drag.tangent;
-      try{if(finish){sampledTangentPreview.cancel();if(sampledStageDrag!==drag)return;}const point=rotationLocal({x:e.clientX-drag.rect.left,y:e.clientY-drag.rect.top},job.view);let dx=point.x-job.start.x,dy=point.y-job.start.y;if(e.shiftKey){if(Math.abs(dx)>=Math.abs(dy))dy=0;else dx=0;}
-        const x=job.selection.point.x+dx,y=job.selection.point.y+dy;if(![x,y].every(Number.isFinite))throw Error('Invalid tangent pointer coordinates.');e.preventDefault();sampledStageTangentX=x;sampledStageTangentY=y;const next={...drag,tangent:{...job,x,y}};sampledStageDrag=next;
-        if(x===job.selection.point.x&&y===job.selection.point.y){sampledTangentPreview.cancel();if(sampledStageDrag!==next)return;if(finish)cancelSampledStageDrag();else sampledStageDrag={...next,pose:undefined};return;}
-        if(finish&&(job.coupled?job.pairedAuthoring:job.authoring)){authorSampledTangentRelease(next,x,y);return;}
-        if(finish){const proposal=createSampledTangentProposal(next);sampledStageDrag=null;job.observer.disconnect();if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);sampledStageProposal=proposal;error='';}
-        else sampledTangentPreview.request(next);
-      }catch(cause){cancelSampledStageDrag();error=String(cause);}return;
-    }
-    if(drag.node){
-      const job=drag.node;
-      try{
-        if(finish){sampledNodePreview.cancel();if(sampledStageDrag!==drag)return;}
-        const point=rotationLocal({x:e.clientX-drag.rect.left,y:e.clientY-drag.rect.top},job.view);
-        let dx=point.x-job.start.x,dy=point.y-job.start.y;
-        if(e.shiftKey){if(Math.abs(dx)>=Math.abs(dy))dy=0;else dx=0;}
-        const x=job.selection.point.x+dx,y=job.selection.point.y+dy;
-        if(![x,y].every(Number.isFinite))throw Error('Invalid anchor pointer coordinates.');
-        e.preventDefault();sampledStageNodeX=x;sampledStageNodeY=y;
-        const next={...drag,node:{...job,x,y}};sampledStageDrag=next;
-        if(x===job.selection.point.x&&y===job.selection.point.y){sampledNodePreview.cancel();if(sampledStageDrag!==next)return;if(finish)cancelSampledStageDrag();else sampledStageDrag={...next,pose:undefined};return;}
-        if(finish&&job.authoring){authorSampledNodeRelease(next,x,y);return;}
-        if(finish){const proposal=createSampledNodeProposal(next);sampledStageDrag=null;job.observer.disconnect();if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);sampledStageProposal=proposal;error='';}
-        else sampledNodePreview.request(next);
-      }catch(cause){cancelSampledStageDrag();error=String(cause);}
-      return;
-    }
-    if(drag.skewing){
-      const job=drag.skewing;
-      try{if(finish){sampledSkewPreview.cancel();if(sampledStageDrag!==drag)return;}
-        const end=rotationLocal({x:e.clientX-drag.rect.left,y:e.clientY-drag.rect.top},job.view),skew=sampledSkewAngle(job.edge,job.box,job.pivot,job.start,end,e.shiftKey);
-        e.preventDefault();sampledStageSkewAxis=skew.axis;sampledStageSkewAngle=skew.degrees;
-        const next={...drag,skewing:{...job,axis:skew.axis,angle:skew.degrees}};sampledStageDrag=next;
-        if(finish){if(skew.degrees!==0)authorSampledSkewRelease(next);else if(drag.group)cancelSampledStageDrag();else{sampledStageDrag=null;if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);}return;}
-        if(skew.degrees!==0)sampledSkewPreview.request(next);else{sampledSkewPreview.cancel();if(sampledStageDrag===next)sampledStageDrag={...next,skewing:{...next.skewing,poseSkew:undefined},pose:undefined};}
-      }catch(cause){if(sampledStageDrag===drag||sampledStageDrag?.skewing===job){cancelSampledStageDrag();error=String(cause);}}
-      return;
-    }
-    if(drag.scaling){
-      const job=drag.scaling;
-      try{if(finish){sampledScalePreview.cancel();if(sampledStageDrag!==drag)return;}
-        const end=rotationLocal({x:e.clientX-drag.rect.left,y:e.clientY-drag.rect.top},job.view);
-        const factors=sampledScaleFactors(job.box,job.pivot,job.start,end,e.shiftKey,job.handle);
-        e.preventDefault();sampledStageScaleX=factors.x*100;sampledStageScaleY=factors.y*100;
-        const next={...drag,scaling:{...job,factors}};sampledStageDrag=next;
-        if(finish){if(factors.x!==1||factors.y!==1)authorSampledScaleRelease(next);else if(drag.group)cancelSampledStageDrag();else{sampledStageDrag=null;if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);}return;}
-        if(factors.x!==1||factors.y!==1)sampledScalePreview.request(next);else{sampledScalePreview.cancel();if(sampledStageDrag===next)sampledStageDrag={...next,scaling:{...next.scaling,poseFactors:undefined},pose:undefined};}
-      }catch(cause){cancelSampledStageDrag();error=String(cause);}return;
-    }
-    if(drag.rotation){
-      if(finish){sampledRotationPreview.cancel();if(sampledStageDrag!==drag)return;}
-      const job=drag.rotation,p=rotationLocal({x:e.clientX-drag.rect.left,y:e.clientY-drag.rect.top},job.view);
-      if(Math.hypot(p.x-job.pivot.x,p.y-job.pivot.y)<1e-6){cancelSampledStageDrag();return;}
-      const last=Math.atan2(p.y-job.pivot.y,p.x-job.pivot.x),delta=last-job.last;
-      const total=job.total+Math.atan2(Math.sin(delta),Math.cos(delta));
-      const degrees=(e.shiftKey?snapAngle(total,angleIncrement||15):total)*180/Math.PI;
-      if(![last,total,degrees].every(Number.isFinite)){cancelSampledStageDrag();return;}
-      e.preventDefault();sampledStageAngle=degrees;const next={...drag,rotation:{...job,last,total,degrees}};sampledStageDrag=next;
-      if(finish){if(degrees%360!==0)authorSampledRotationRelease(next);else if(drag.group)cancelSampledStageDrag();else{sampledStageDrag=null;if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);}return;}
-      if(degrees%360!==0)sampledRotationPreview.request(next);else{sampledRotationPreview.cancel();if(sampledStageDrag===next)sampledStageDrag={...next,rotation:{...next.rotation,poseDegrees:undefined},pose:undefined};}return;
-    }
-    if(finish&&drag.translation){sampledTranslationPreview.cancel();if(sampledStageDrag!==drag)return;}
-    let dx=drag.group?(e.clientX-drag.x)*drag.unitsX!:(e.clientX-drag.x)/drag.scale,dy=drag.group?(e.clientY-drag.y)*drag.unitsY!:(e.clientY-drag.y)/drag.scale;
-    if(drag.group&&e.shiftKey){if(Math.abs(dx)>=Math.abs(dy))dy=0;else dx=0;}
-    const x=drag.offsetX+dx,y=drag.offsetY+dy;
-    if (![x,y].every(Number.isFinite)) {cancelSampledStageDrag();return;}
-    e.preventDefault();
-    sampledStageOffsetX=x;sampledStageOffsetY=y;
-    if(drag.translation){
-      const next={...drag,translation:{...drag.translation,x,y}};sampledStageDrag=next;
-      if(!dx&&!dy){sampledTranslationPreview.cancel();if(sampledStageDrag!==next)return;if(finish)cancelSampledStageDrag();else sampledStageDrag={...next,translation:{...next.translation,poseOffset:drag.proposal?{x:drag.offsetX,y:drag.offsetY}:undefined},pose:drag.proposal?.pose};return;}
-      if(finish){
-        if((drag.group?drag.groupAuthoring:drag.authoring)&&(x||y)){authorSampledTranslationRelease(next);return;}
-        try{const edit=x||y?prepareSampledTranslation(next):undefined,pose=edit?sampleStageProject(edit.candidate,edit.owner.frame):undefined;edit?.validate();sampledStageDrag=null;if(canvas.hasPointerCapture(drag.pointer))canvas.releasePointerCapture(drag.pointer);sampledStageProposal=pose?{pick:drag.pick,stamp:sampledStage!.stamp,x,y,angle:sampledStageAngle,sx:sampledStageScaleX,sy:sampledStageScaleY,skewAxis:sampledStageSkewAxis,skewAngle:sampledStageSkewAngle,kind:'move',pose}:null;error='';}catch(cause){cancelSampledStageDrag();error=String(cause);}return;
-      }
-      if(x||y)sampledTranslationPreview.request(next);else{sampledTranslationPreview.cancel();if(sampledStageDrag===next)sampledStageDrag={...next,pose:undefined};}return;
-    }
-    if (finish) {
-      sampledStageDrag=null;
-      if (canvas.hasPointerCapture(drag.pointer)) canvas.releasePointerCapture(drag.pointer);
-    }
-  }
-  function toggleSampledStage() {
-    if(liveVisibleInterior&&!sampledStageMode){error='Live stage artwork uses its own read-only presentation.';return;}
-    if(modal==='liveSplit'||modal==='liveMovie'||modal==='liveCreate'||modal==='liveRemove'||modal==='liveEdit'||!!liveCurveConfig)livePreviewSerial++;
-    if (!sampledStageMode && (gesture || busy || playing || preview)) return;
-    if (sampledStageMode) playing = false;
-    cancelSampledStageDrag();
-    sampledSelectionRevision++;sampledSelectionMode=false;sampledSelectionPreview=null;sampledSelectionOwner=null;
-    sampledStageMode = !sampledStageMode;
-    sampledStagePick = null;
-    selected = [];
-    contextMenu = null;
-    menu = '';
-  }
-  function changeSampledGroupSkew(axis:'x'|'y'|undefined,value:string){
-    sampledSkewInputRevision++;sampledSkewInputAxes[axis?'axis':'angle']++;if(!sampledStageDrag?.skewing)return;
-    cancelSampledStageDrag();
-    if(axis)sampledStageSkewAxis=axis;else sampledStageSkewAngle=value===''?undefined:Number(value);
-  }
-  function changeSampledGroupScale(axis:'x'|'y',value:string){
-    sampledScaleInputRevision++;sampledScaleInputAxes[axis]++;if(!sampledStageDrag?.scaling)return;
-    cancelSampledStageDrag();
-    if(axis==='x')sampledStageScaleX=value===''?undefined:Number(value);else sampledStageScaleY=value===''?undefined:Number(value);
-  }
-  function changeSampledGroupAngle(value:string){
-    sampledRotationInputRevision++;if(!sampledStageDrag?.rotation)return;
-    cancelSampledStageDrag();sampledStageAngle=value===''?undefined:Number(value);
-  }
-  function changeSampledGroupOffset(axis:'x'|'y',value:string){
-    sampledTranslationInputRevision++;sampledTranslationInputAxes[axis]++;
-    if(!sampledStageDrag?.group&&!sampledStageDrag?.translation)return;
-    cancelSampledStageDrag();
-    if(axis==='x')sampledStageOffsetX=value===''?undefined:Number(value);else sampledStageOffsetY=value===''?undefined:Number(value);
-  }
-  function changeSampledStageGroups(enabled:boolean){
-    sampledSelectionRevision++;
-    cancelSampledStageDrag();sampledStageProposal=null;sampledStagePick=null;sampledStageGroups=enabled;sampledStageGroupDrag=false;sampledStageGroupAuthoring=false;sampledStageGroupPolicyRevision++;
-    sampledStageAuthoring=false;sampledStageRotate=false;sampledStageScaling=false;sampledStageShearing=false;
-    sampledStageOffsetX=0;sampledStageOffsetY=0;sampledStageAngle=0;sampledStageScaleX=100;sampledStageScaleY=100;sampledStageSkewAxis='x';sampledStageSkewAngle=0;
-  }
-  function pickSampledStage(layerId:string, shapeId:string) {
-    const view = sampledStage;
-    if (!view || view.error) return;
-    const snapshot = JSON.parse(projectRenderSignature) as Project;
-    const capture = sampledStageGroups?captureRememberedGroupAuthoringFrame(()=>({project:snapshot,revision:0,frame})):captureRememberedAuthoringFrame(() => ({project:snapshot,revision:0}),frame);
-    try {
-      const owner:SampledMotionOwner & {groupId?:string;shapeIds?:string[]}='resolveGroup' in capture?capture.resolveGroup(layerId,shapeId):capture.resolve(layerId,shapeId);
-      sampledStagePick = {stamp:view.stamp,layerId,shapeId,...(owner.shapeIds?{groupId:owner.groupId,shapeIds:[...owner.shapeIds]}:{})};
-    } catch (cause) {sampledStagePick=null;error=String(cause);}
-    finally {capture.dispose();}
-  }
-  function prepareSampledStageEdit(offset?:Point,dragOwner?:NonNullable<typeof sampledStageDrag>,degrees?:number,scale?:Point,skew?:{axis:'x'|'y';degrees:number}) {
-    if (sampledSelectionMode || busy || gesture || timelineDrag || penDraft || pendingDrawingJobs || playing || preview ||
-        (sampledStageDrag && (!dragOwner || sampledStageDrag!==dragOwner || (!dragOwner.authoring&&!dragOwner.group&&!dragOwner.node&&!dragOwner.tangent&&!dragOwner.compound&&!dragOwner.compoundNode&&!dragOwner.pivot) || !sampledStageDragCurrent(dragOwner))))
-      throw new Error('Finish the current edit before preparing a sampled pose.');
-    const pick=sampledStageChoice;
-    if (!sampledStageMode || !pick) throw new Error('Choose a sampled stage pose.');
-    const source=project,at=frame,skewRevision=sampledSkewInputRevision,scaleRevision=sampledScaleInputRevision,angleRevision=sampledRotationInputRevision,offsetRevision=sampledTranslationInputRevision,signature=projectRenderSignature,groups=sampledStageGroups;
-    if(groups&&dragOwner&&!dragOwner.group)throw new Error('Choose the original complete sampled group.');
-    const validate=()=>{
-      if (!sampledStageMode || sampledStageGroups!==groups || project!==source || frame!==at || sampledStageChoice!==pick ||
-          (dragOwner && (sampledStageDrag!==dragOwner || !sampledStageDragCurrent(dragOwner))) ||
-          JSON.stringify(project)!==signature ||
-          (offset && (sampledTranslationInputRevision!==offsetRevision || sampledStageOffsetX!==offset.x || sampledStageOffsetY!==offset.y)) ||
-          (degrees!==undefined && (sampledRotationInputRevision!==angleRevision||sampledStageAngle!==degrees)) ||
-          (scale && (sampledScaleInputRevision!==scaleRevision||sampledStageScaleX===undefined || sampledStageScaleY===undefined || sampledStageScaleX/100!==scale.x || sampledStageScaleY/100!==scale.y)) ||
-          (skew && (sampledSkewInputRevision!==skewRevision||sampledStageSkewAxis!==skew.axis || sampledStageSkewAngle!==skew.degrees)))
-        throw new Error('The sampled stage pose changed. Select it again before promoting.');
-    };
-    validate();
-    const snapshot=structuredClone($state.snapshot(source));
-    validateProject(snapshot);
-    const read=()=>{validate();return {project:snapshot,revision:0,frame:at};};
-    const capture=groups?captureRememberedGroupAuthoringFrame(read):captureRememberedAuthoringFrame(read,at);
-    try {
-      const owner:SampledMotionOwner & {groupId?:string;shapeIds?:string[]}='resolveGroup' in capture?capture.resolveGroup(pick.layerId,pick.shapeId):capture.resolve(pick.layerId,pick.shapeId);
-      if(owner.shapeIds&&(owner.groupId!==pick.groupId||JSON.stringify(owner.shapeIds)!==JSON.stringify(pick.shapeIds)))throw new Error('The complete sampled group changed. Pick it again.');
-      if(dragOwner?.group&&(owner.spanId!==dragOwner.group.spanId||owner.start!==dragOwner.group.start||owner.end!==dragOwner.group.end||owner.frame!==dragOwner.group.frame))throw new Error('The dragged sampled group changed.');
-      const candidate='prepareGroupPromotion' in capture?capture.prepareGroupPromotion(pick.layerId,pick.shapeId,offset,degrees,scale,skew):preparePickedMotionCandidate(snapshot,owner,offset,degrees,scale,skew);
-      validate();
-      return {snapshot,candidate,owner,pick,validate};
-    } finally {capture.dispose();}
-  }
-  function previewSampledStageMove(operation:'move'|'rotation'|'scale'|'skew'='move') {
-    try {
-      const x=sampledStageOffsetX,y=sampledStageOffsetY;
-      const edit=prepareSampledStageEdit(operation==='move'?{x:x ?? NaN,y:y ?? NaN}:undefined,undefined,operation==='rotation'?(sampledStageAngle ?? NaN):undefined,operation==='scale'?{x:(sampledStageScaleX??NaN)/100,y:(sampledStageScaleY??NaN)/100}:undefined,operation==='skew'?{axis:sampledStageSkewAxis,degrees:sampledStageSkewAngle??NaN}:undefined);
-      const pose=sampleStageProject(edit.candidate,edit.owner.frame);
-      edit.validate();
-      sampledStageProposal={pick:edit.pick,stamp:sampledStage!.stamp,x,y,angle:sampledStageAngle,sx:sampledStageScaleX,sy:sampledStageScaleY,skewAxis:sampledStageSkewAxis,skewAngle:sampledStageSkewAngle,kind:operation,pose};
-      error='';
-    } catch(cause) {sampledStageProposal=null;error=String(cause);}
-  }
-  function publishSampledStageEdit(edit:ReturnType<typeof prepareSampledStageEdit>,label:string){
-    if(sampledSelectionMode)throw Error('Close the sampled selection set before editing an individual pose.');
-    edit.validate();
-    project=edit.candidate;layerId=edit.owner.layerId;frameAnchor=null;groupScope=[];nodeSelection=null;nodeIndices=[];
-    selected=edit.owner.shapeIds?[...edit.owner.shapeIds]:[edit.owner.shapeId];
-    sampledStageMode=false;sampledStagePick=null;sampledStageProposal=null;
-    recordChange(edit.snapshot,label);error='';
-  }
-  function promoteSampledStage(move = false,rotate=false,scale=false,skew=false) {
-    if (busy || gesture || timelineDrag || penDraft || pendingDrawingJobs || playing || preview || sampledStageDrag) return false;
-    if (!sampledStageMode || !sampledStageChoice) return false;
-    try {
-      const offset=move?{x:sampledStageOffsetX ?? NaN,y:sampledStageOffsetY ?? NaN}:undefined;
-      const edit=prepareSampledStageEdit(offset,undefined,rotate?(sampledStageAngle ?? NaN):undefined,scale?{x:(sampledStageScaleX??NaN)/100,y:(sampledStageScaleY??NaN)/100}:undefined,skew?{axis:sampledStageSkewAxis,degrees:sampledStageSkewAngle??NaN}:undefined);
-      publishSampledStageEdit(edit,skew?'Promote and skew sampled stage pose':scale?'Promote and scale sampled stage pose':rotate?'Promote and rotate sampled stage pose':move?'Promote and move sampled stage pose':'Promote sampled stage pose');
-      error='';return true;
-    } catch(cause) {error=String(cause);return false;}
-  }
-  function sampledNodeHandles(){
-    if(!sampledStageNodeCanvas||!sampledStageNodeShape||busy||playing||preview)return null;
-    const rect=canvas.getBoundingClientRect(),view:RotationView={origin:{...origin},zoom,width:viewWidth,height:viewHeight,cssWidth:rect.width,cssHeight:rect.height};
-    return {rect,view,handles:(sampledStageNodeShape.nodes??[]).map((node,index)=>{const p=worldPoint(sampledStageNodeShape,node);return {index,point:{x:(p.x*zoom+origin.x)*rect.width/viewWidth,y:(p.y*zoom+origin.y)*rect.height/viewHeight}};})};
-  }
-  function beginSampledNode(e:PointerEvent){
-    const layout=sampledNodeHandles();if(!layout)return false;
-    const near=layout.handles.map(h=>({...h,distance:Math.hypot(e.clientX-layout.rect.left-h.point.x,e.clientY-layout.rect.top-h.point.y)})).filter(h=>h.distance<=9).sort((a,b)=>a.distance-b.distance||a.index-b.index)[0];
-    if(!near)return false;
-    if(sampledStageNode?.index!==near.index||sampledStageNode.pick!==sampledStageChoice){chooseSampledStageNode(String(near.index+1));return true;}
-    const node=sampledStageNode,pick=sampledStageChoice!;
-    try{
-      const source=project,signature=projectRenderSignature,at=frame,view=sampledStageView,revision=historyTick,policy=sampledStageNodePolicy,authoring=sampledStageNodeAuthoring,inputRevision=sampledStageNodeInputRevision,inputAxes={...sampledStageNodeInputAxes};
-      const snapshot=JSON.parse(signature)as Project;
-      const validate=()=>{if(project!==source||JSON.stringify(project)!==signature||frame!==at||historyTick!==revision||sampledStageChoice!==pick||sampledStageNode!==node||!sampledStageNodeCanvas||sampledStageGroups||sampledStageNodePolicy!==policy||sampledStageNodeAuthoring!==authoring||sampledStageNodeInputRevision!==inputRevision||sampledStageView!==view)throw new Error('The sampled node capture changed.');};
-      const capture=captureRememberedNodeAuthoringFrame(()=>{validate();return {project:snapshot,revision:0,frame:at};});
-      try{const owner=capture.resolveNode(pick.layerId,pick.shapeId,node.index);if(owner.nodeCount!==node.count)throw new Error('The original node topology changed.');validate();}finally{capture.dispose();}
-      const rect=canvas.getBoundingClientRect();if(![rect.left,rect.top,rect.width,rect.height].every((n,i)=>n===[layout.rect.left,layout.rect.top,layout.rect.width,layout.rect.height][i]))throw new Error('The sampled node view changed.');
-      const observer=new ResizeObserver(()=>{const drag=sampledStageDrag;if(drag?.node&&!sampledStageDragCurrent(drag))cancelSampledStageDrag();});
-      sampledStageDrag={pointer:e.pointerId,pick,source,signature,view,rect,x:e.clientX,y:e.clientY,scale:zoom,offsetX:sampledStageOffsetX??0,offsetY:sampledStageOffsetY??0,offsetDrafts:{x:sampledStageOffsetX,y:sampledStageOffsetY},authoring:false,revision,proposal:sampledStageProposed,node:{inputRevision,inputAxes,selection:node,start:rotationLocal({x:e.clientX-rect.left,y:e.clientY-rect.top},layout.view),view:layout.view,beforeX:sampledStageNodeX,beforeY:sampledStageNodeY,x:node.point.x,y:node.point.y,policy,authoring,frame:at,observer}};
-      sampledStageNodeX=node.point.x;sampledStageNodeY=node.point.y;canvas.setPointerCapture(e.pointerId);observer.observe(canvas);
-    }catch(cause){cancelSampledStageDrag();error=String(cause);}
-    return true;
-  }
-  function sampledTangentHandles(){
-    if((sampledStageTangentCoupled&&sampledStageTangentParts.length!==2)||!sampledStageTangentCanvas||!sampledStageNodeShape||!sampledStageNode||sampledStageNodeShape.contours?.length||busy||playing||preview)return null;
-    const rect=canvas.getBoundingClientRect(),view:RotationView={origin:{...origin},zoom,width:viewWidth,height:viewHeight,cssWidth:rect.width,cssHeight:rect.height},node=sampledStageNodeShape.nodes?.[sampledStageNode.index];if(!node)return null;
-    const screen=(p:Point)=>({x:(p.x*zoom+origin.x)*rect.width/viewWidth,y:(p.y*zoom+origin.y)*rect.height/viewHeight});
-    return {rect,view,anchor:screen(worldPoint(sampledStageNodeShape,node)),handles:sampledStageTangentParts.map(part=>({part,point:screen(worldPoint(sampledStageNodeShape,node[part]!))}))};
-  }
-  function beginSampledTangent(e:PointerEvent){
-    const layout=sampledTangentHandles();if(!layout)return false;const near=layout.handles.map(h=>({...h,distance:Math.hypot(e.clientX-layout.rect.left-h.point.x,e.clientY-layout.rect.top-h.point.y)})).filter(h=>h.distance<=9).sort((a,b)=>a.distance-b.distance||a.part.localeCompare(b.part))[0];if(!near)return false;
-    const pointer=rotationLocal({x:e.clientX-layout.rect.left,y:e.clientY-layout.rect.top},layout.view),pick=sampledStageChoice!;
-    const foreground=[...(sampledStage?.scene??[])].reverse().flatMap(track=>[...track.key.shapes].reverse().map(shape=>({track,shape}))).find(({shape})=>shape.opacity!==0&&hit(shape,pointer,0));
-    if(foreground&&(foreground.track.layerId!==pick.layerId||foreground.shape.id!==pick.shapeId)){error='Foreground artwork owns this tangent position.';return true;}
-    if(sampledStageTangent?.part!==near.part||sampledStageTangent.selection!==sampledStageNode){chooseSampledStageTangent(near.part);return true;}
-    const tangent=sampledStageTangent;
-    try{const source=project,signature=projectRenderSignature,at=frame,view=sampledStageView,revision=historyTick,policy=sampledStageTangentPolicy,coupled=sampledStageTangentCoupled,couplingRevision=sampledStageTangentCouplingRevision,pairedAuthoring=sampledStagePairedTangentAuthoring,pairedPolicy=sampledStagePairedTangentPolicy,authoring=sampledStageTangentAuthoring,inputRevision=sampledStageTangentInputRevision,inputAxes={...sampledStageTangentInputAxes},snapshot=JSON.parse(signature)as Project;
-      const validate=()=>{if(project!==source||JSON.stringify(project)!==signature||frame!==at||historyTick!==revision||sampledStageChoice!==pick||sampledStageTangent!==tangent||sampledStageNode!==tangent.selection||!sampledStageTangentCanvas||sampledStageGroups||sampledStageTangentPolicy!==policy||sampledStageTangentAuthoring!==authoring||sampledStageTangentInputRevision!==inputRevision||sampledStageTangentCoupled!==coupled||sampledStageTangentCouplingRevision!==couplingRevision||(coupled&&(sampledStagePairedTangentAuthoring!==pairedAuthoring||sampledStagePairedTangentPolicy!==pairedPolicy))||sampledStageView!==view)throw Error('The sampled tangent capture changed.');};
-      const capture=captureRememberedNodeAuthoringFrame(()=>{validate();return {project:snapshot,revision:0,frame:at};});try{const owner=capture.resolveTangent(pick.layerId,pick.shapeId,tangent.selection.index,tangent.part);if(owner.nodeCount!==tangent.selection.count)throw Error('The original tangent topology changed.');validate();}finally{capture.dispose();}
-      const rect=canvas.getBoundingClientRect();if(![rect.left,rect.top,rect.width,rect.height].every((n,i)=>n===[layout.rect.left,layout.rect.top,layout.rect.width,layout.rect.height][i]))throw Error('The sampled tangent view changed.');
-      const observer=new ResizeObserver(()=>{const drag=sampledStageDrag;if(drag?.tangent&&!sampledStageDragCurrent(drag))cancelSampledStageDrag();});sampledStageDrag={pointer:e.pointerId,pick,source,signature,view,rect,x:e.clientX,y:e.clientY,scale:zoom,offsetX:sampledStageOffsetX??0,offsetY:sampledStageOffsetY??0,offsetDrafts:{x:sampledStageOffsetX,y:sampledStageOffsetY},authoring:false,revision,proposal:sampledStageProposed,tangent:{inputRevision,inputAxes,pairedAuthoring,pairedPolicy,coupled,couplingRevision,selection:tangent,start:pointer,view:layout.view,beforeX:sampledStageTangentX,beforeY:sampledStageTangentY,x:tangent.point.x,y:tangent.point.y,policy,authoring,frame:at,observer}};sampledStageTangentX=tangent.point.x;sampledStageTangentY=tangent.point.y;canvas.setPointerCapture(e.pointerId);observer.observe(canvas);
-    }catch(cause){cancelSampledStageDrag();error=String(cause);}return true;
-  }
-  function sampledGroupCurveLayout(){
-    const selection=sampledGroupTrajectory,part=sampledGroupCurvePart;if(!sampledGroupCurveCanvas||!selection||selection.pick!==sampledStageChoice||!sampledStageGroups||busy||playing||preview)return null;const rect=canvas.getBoundingClientRect();if(rect.width<=0||rect.height<=0)return null;
-    const view:RotationView={origin:{...origin},zoom,width:viewWidth,height:viewHeight,cssWidth:rect.width,cssHeight:rect.height},anchor=selection[part],screen=(point:Point)=>({x:(point.x*zoom+origin.x)*rect.width/viewWidth,y:(point.y*zoom+origin.y)*rect.height/viewHeight}),fieldX=part==='start'?'startX':'endX',fieldY=part==='start'?'startY':'endY',proposed=sampledStageDrag?.groupCurve?.controls??(sampledStageProposed?.kind==='group-trajectory'?sampledStageProposed.trajectory?.controls:undefined),original=screen({x:anchor.x+selection.path[fieldX],y:anchor.y+selection.path[fieldY]}),next=screen({x:anchor.x+(proposed?.[fieldX]??selection.path[fieldX]),y:anchor.y+(proposed?.[fieldY]??selection.path[fieldY])});if(![original.x,original.y,next.x,next.y].every(Number.isFinite))return null;return {rect,view,anchor:screen(anchor),original,proposed:next};
-  }
-  function assertSampledGroupCurveDrag(drag:NonNullable<typeof sampledStageDrag>,active=true){const job=drag.groupCurve!;const current=()=>{const r=canvas.getBoundingClientRect();if(!sampledGroupCurveCanvas||sampledGroupCurvePolicy!==job.policy||sampledGroupCurveAuthoring!==job.authoring||sampledGroupCurveReleasePolicy!==job.releasePolicy||sampledGroupCurvePart!==job.part||!sampledStageMode||!sampledStageGroups||sampledGroupTrajectory!==job.selection||sampledStageChoice!==drag.pick||project!==drag.source||historyTick!==drag.revision||frame!==job.frame||sampledStageView!==drag.view||sampledGroupTrajectoryControls!==job.controls||sampledGroupTrajectoryRevision!==job.inputRevision||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||(active&&(sampledStageDrag!==drag||!canvas.hasPointerCapture(drag.pointer)))||![r.left,r.top,r.width,r.height].every((n,i)=>n===[drag.rect.left,drag.rect.top,drag.rect.width,drag.rect.height][i]))throw Error('The original cubic control gesture changed.');};current();if(JSON.stringify(project)!==drag.signature)throw Error('The original cubic control source changed.');current();}
-  function beginSampledGroupCurve(e:PointerEvent){
-    const authoring=sampledGroupCurveAuthoring,releasePolicy=sampledGroupCurveReleasePolicy,policy=sampledGroupCurvePolicy,part=sampledGroupCurvePart,selection=sampledGroupTrajectory,inputRevision=sampledGroupTrajectoryRevision,controls=sampledGroupTrajectoryControls,source=project,signature=projectRenderSignature,at=frame,revision=historyTick,view=sampledStageView,layout=sampledGroupCurveLayout();if(!layout||!selection||Math.hypot(e.clientX-layout.rect.left-layout.original.x,e.clientY-layout.rect.top-layout.original.y)>9)return false;const pick=selection.pick,pointer=rotationLocal({x:e.clientX-layout.rect.left,y:e.clientY-layout.rect.top},layout.view);
-    try{const current=()=>{const r=canvas.getBoundingClientRect();if(!sampledStageMode||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||sampledStageDrag||!sampledGroupCurveCanvas||sampledGroupCurvePolicy!==policy||sampledGroupCurveAuthoring!==authoring||sampledGroupCurveReleasePolicy!==releasePolicy||sampledGroupCurvePart!==part||sampledGroupTrajectory!==selection||sampledStageChoice!==pick||!sampledStageGroups||sampledGroupTrajectoryRevision!==inputRevision||sampledGroupTrajectoryControls!==controls||project!==source||frame!==at||historyTick!==revision||sampledStageView!==view||![r.left,r.top,r.width,r.height].every((n,i)=>n===[layout.rect.left,layout.rect.top,layout.rect.width,layout.rect.height][i]))throw Error('The original cubic control capture changed.');};const validate=()=>{current();if(JSON.stringify(project)!==signature)throw Error('The original cubic control source changed.');current();};validate();
-      const snapshot=structuredClone($state.snapshot(source));validateProject(snapshot);validate();const capture=captureRememberedGroupAuthoringFrame(()=>{validate();return {project:snapshot,revision:0,frame:at};});try{const owner=capture.resolveGroup(pick.layerId,pick.shapeId);if(JSON.stringify(owner)!==JSON.stringify(selection.owner))throw Error('The original cubic root changed.');const foreground=[...capture.scene].reverse().flatMap(track=>[...track.key.shapes].reverse().map(shape=>({track,shape}))).find(({shape})=>shape.opacity!==0&&hit(shape,pointer,0));validate();if(foreground&&(foreground.track.layerId!==pick.layerId||!owner.shapeIds.includes(foreground.shape.id))){error='Foreground artwork owns this cubic control position.';return true;}}finally{capture.dispose();}
-      validate();const observer=new ResizeObserver(()=>{const drag=sampledStageDrag;if(drag?.groupCurve&&!sampledStageDragCurrent(drag))cancelSampledStageDrag();});canvas.focus({preventScroll:true});const original={...controls,[part+'X']:selection.path[part==='start'?'startX':'endX'],[part+'Y']:selection.path[part==='start'?'startY':'endY']};sampledStageDrag={pointer:e.pointerId,pick,source,signature,view,rect:layout.rect,x:e.clientX,y:e.clientY,scale:zoom,offsetX:sampledStageOffsetX??0,offsetY:sampledStageOffsetY??0,offsetDrafts:{x:sampledStageOffsetX,y:sampledStageOffsetY},authoring:false,revision,proposal:sampledStageProposed,groupCurve:{authoring,releasePolicy,selection,part,policy,inputRevision,start:pointer,view:layout.view,before:controls,controls:original,frame:at,observer}};sampledGroupTrajectoryControls=original;canvas.setPointerCapture(e.pointerId);observer.observe(canvas);return true;
-    }catch(cause){cancelSampledStageDrag();error=String(cause);return true;}
-  }
-  function sampledRootCurveLayout(){
-    const selection=sampledRootTrajectory,part=sampledRootCurvePart;if(!sampledRootCurveCanvas||!selection||selection.pick!==sampledStageChoice||sampledStageGroups||busy||playing||preview)return null;const rect=canvas.getBoundingClientRect();if(rect.width<=0||rect.height<=0)return null;
-    const view:RotationView={origin:{...origin},zoom,width:viewWidth,height:viewHeight,cssWidth:rect.width,cssHeight:rect.height},anchor=selection[part],screen=(point:Point)=>({x:(point.x*zoom+origin.x)*rect.width/viewWidth,y:(point.y*zoom+origin.y)*rect.height/viewHeight}),fieldX=part==='start'?'startX':'endX',fieldY=part==='start'?'startY':'endY',proposed=sampledStageDrag?.rootCurve?.controls??(sampledStageProposed?.kind==='root-trajectory'?sampledStageProposed.rootTrajectory?.controls:undefined),original=screen({x:anchor.x+selection.path[fieldX],y:anchor.y+selection.path[fieldY]}),next=screen({x:anchor.x+(proposed?.[fieldX]??selection.path[fieldX]),y:anchor.y+(proposed?.[fieldY]??selection.path[fieldY])});if(![original.x,original.y,next.x,next.y].every(Number.isFinite))return null;return {rect,view,anchor:screen(anchor),original,proposed:next};
-  }
-  function assertSampledRootCurveDrag(drag:NonNullable<typeof sampledStageDrag>,active=true){const job=drag.rootCurve!;const current=()=>{const r=canvas.getBoundingClientRect();if(!sampledRootCurveCanvas||sampledRootCurvePolicy!==job.policy||sampledRootCurveAuthoring!==job.authoring||sampledRootCurveReleasePolicy!==job.releasePolicy||sampledRootCurvePart!==job.part||!sampledStageMode||sampledStageGroups||sampledRootTrajectory!==job.selection||sampledStageChoice!==drag.pick||project!==drag.source||historyTick!==drag.revision||frame!==job.frame||sampledStageView!==drag.view||sampledRootTrajectoryControls!==job.controls||sampledRootTrajectoryRevision!==job.inputRevision||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||(active&&(sampledStageDrag!==drag||!canvas.hasPointerCapture(drag.pointer)))||![r.left,r.top,r.width,r.height].every((n,i)=>n===[drag.rect.left,drag.rect.top,drag.rect.width,drag.rect.height][i]))throw Error('The original cubic control gesture changed.');};current();if(JSON.stringify(project)!==drag.signature)throw Error('The original cubic control source changed.');current();}
-  function beginSampledRootCurve(e:PointerEvent){
-    const authoring=sampledRootCurveAuthoring,releasePolicy=sampledRootCurveReleasePolicy,policy=sampledRootCurvePolicy,part=sampledRootCurvePart,selection=sampledRootTrajectory,inputRevision=sampledRootTrajectoryRevision,controls=sampledRootTrajectoryControls,source=project,signature=projectRenderSignature,at=frame,revision=historyTick,view=sampledStageView,layout=sampledRootCurveLayout();if(!layout||!selection||Math.hypot(e.clientX-layout.rect.left-layout.original.x,e.clientY-layout.rect.top-layout.original.y)>9)return false;const pick=selection.pick,pointer=rotationLocal({x:e.clientX-layout.rect.left,y:e.clientY-layout.rect.top},layout.view);
-    try{const current=()=>{const r=canvas.getBoundingClientRect();if(!sampledStageMode||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||sampledStageDrag||!sampledRootCurveCanvas||sampledRootCurvePolicy!==policy||sampledRootCurveAuthoring!==authoring||sampledRootCurveReleasePolicy!==releasePolicy||sampledRootCurvePart!==part||sampledRootTrajectory!==selection||sampledStageChoice!==pick||sampledStageGroups||sampledRootTrajectoryRevision!==inputRevision||sampledRootTrajectoryControls!==controls||project!==source||frame!==at||historyTick!==revision||sampledStageView!==view||![r.left,r.top,r.width,r.height].every((n,i)=>n===[layout.rect.left,layout.rect.top,layout.rect.width,layout.rect.height][i]))throw Error('The original cubic control capture changed.');};const validate=()=>{current();if(JSON.stringify(project)!==signature)throw Error('The original cubic control source changed.');current();};validate();
-      const snapshot=structuredClone($state.snapshot(source));validateProject(snapshot);validate();const capture=captureRememberedTrajectoryAuthoringFrame(()=>{validate();return {project:snapshot,revision:0,frame:at};});try{const owner=capture.resolve(pick.layerId,pick.shapeId);if(JSON.stringify(owner)!==JSON.stringify(selection.owner))throw Error('The original cubic root changed.');const foreground=[...capture.scene].reverse().flatMap(track=>[...track.key.shapes].reverse().map(shape=>({track,shape}))).find(({shape})=>shape.opacity!==0&&hit(shape,pointer,0));validate();if(foreground&&(foreground.track.layerId!==pick.layerId||foreground.shape.id!==owner.shapeId)){error='Foreground artwork owns this cubic control position.';return true;}}finally{capture.dispose();}
-      validate();const observer=new ResizeObserver(()=>{const drag=sampledStageDrag;if(drag?.rootCurve&&!sampledStageDragCurrent(drag))cancelSampledStageDrag();});canvas.focus({preventScroll:true});const original={...controls,[part+'X']:selection.path[part==='start'?'startX':'endX'],[part+'Y']:selection.path[part==='start'?'startY':'endY']};sampledStageDrag={pointer:e.pointerId,pick,source,signature,view,rect:layout.rect,x:e.clientX,y:e.clientY,scale:zoom,offsetX:sampledStageOffsetX??0,offsetY:sampledStageOffsetY??0,offsetDrafts:{x:sampledStageOffsetX,y:sampledStageOffsetY},authoring:false,revision,proposal:sampledStageProposed,rootCurve:{authoring,releasePolicy,selection,part,policy,inputRevision,start:pointer,view:layout.view,before:controls,controls:original,frame:at,observer}};sampledRootTrajectoryControls=original;canvas.setPointerCapture(e.pointerId);observer.observe(canvas);return true;
-    }catch(cause){cancelSampledStageDrag();error=String(cause);return true;}
-  }
-  function sampledRootWaypointLayout(){
-    const selection=sampledRootWaypoint;if(!sampledRootWaypointCanvas||!selection||sampledRootWaypoints!==selection.route||selection.route.pick!==sampledStageChoice||sampledStageGroups||busy||playing||preview)return null;
-    const rect=canvas.getBoundingClientRect();if(rect.width<=0||rect.height<=0)return null;const view:RotationView={origin:{...origin},zoom,width:viewWidth,height:viewHeight,cssWidth:rect.width,cssHeight:rect.height},screen=(point:Point)=>({x:((selection.route.origin.x+point.x)*zoom+origin.x)*rect.width/viewWidth,y:((selection.route.origin.y+point.y)*zoom+origin.y)*rect.height/viewHeight});
-    const proposed=sampledStageDrag?.rootWaypoint??(sampledStageProposed?.kind==='root-waypoint'?sampledStageProposed.rootWaypoint:undefined),original=screen(selection.point),next=screen(proposed?{x:proposed.x!,y:proposed.y!}:selection.point);if(![original.x,original.y,next.x,next.y].every(Number.isFinite))return null;return {rect,view,original,proposed:next};
-  }
-  function assertSampledRootWaypointDrag(drag:NonNullable<typeof sampledStageDrag>,active=true){const job=drag.rootWaypoint!;const current=()=>{const r=canvas.getBoundingClientRect();if(!sampledRootWaypointCanvas||sampledRootWaypointPolicy!==job.policy||sampledRootWaypointAuthoring!==job.authoring||sampledRootWaypointReleasePolicy!==job.releasePolicy||!sampledStageMode||sampledStageGroups||sampledRootWaypoint!==job.selection||sampledRootWaypoints!==job.selection.route||sampledStageChoice!==drag.pick||project!==drag.source||historyTick!==drag.revision||frame!==job.frame||sampledStageView!==drag.view||sampledRootWaypointNumber!==job.selection.index+1||sampledRootWaypointX!==job.x||sampledRootWaypointY!==job.y||sampledRootWaypointRevision!==job.inputRevision||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||(active&&(sampledStageDrag!==drag||!canvas.hasPointerCapture(drag.pointer)))||![r.left,r.top,r.width,r.height].every((n,i)=>n===[drag.rect.left,drag.rect.top,drag.rect.width,drag.rect.height][i]))throw Error('The original waypoint gesture changed.');};current();if(JSON.stringify(project)!==drag.signature)throw Error('The original waypoint source changed.');current();}
-  function beginSampledRootWaypoint(e:PointerEvent){
-    const authoring=sampledRootWaypointAuthoring,releasePolicy=sampledRootWaypointReleasePolicy,policy=sampledRootWaypointPolicy,selection=sampledRootWaypoint,inputRevision=sampledRootWaypointRevision,targetX=sampledRootWaypointX,targetY=sampledRootWaypointY,source=project,signature=projectRenderSignature,at=frame,revision=historyTick,view=sampledStageView;
-    const layout=sampledRootWaypointLayout();if(!layout||!selection||Math.hypot(e.clientX-layout.rect.left-layout.original.x,e.clientY-layout.rect.top-layout.original.y)>9)return false;const pick=selection.route.pick,pointer=rotationLocal({x:e.clientX-layout.rect.left,y:e.clientY-layout.rect.top},layout.view);
-    try{const current=()=>{const r=canvas.getBoundingClientRect();if(!sampledStageMode||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||sampledStageDrag||!sampledRootWaypointCanvas||sampledRootWaypointPolicy!==policy||sampledRootWaypointAuthoring!==authoring||sampledRootWaypointReleasePolicy!==releasePolicy||sampledRootWaypoint!==selection||sampledRootWaypoints!==selection.route||sampledStageChoice!==pick||sampledStageGroups||sampledRootWaypointNumber!==selection.index+1||sampledRootWaypointRevision!==inputRevision||sampledRootWaypointX!==targetX||sampledRootWaypointY!==targetY||project!==source||frame!==at||historyTick!==revision||sampledStageView!==view||![r.left,r.top,r.width,r.height].every((n,i)=>n===[layout.rect.left,layout.rect.top,layout.rect.width,layout.rect.height][i]))throw Error('The original waypoint capture changed.');};const validate=()=>{current();if(JSON.stringify(project)!==signature)throw Error('The original waypoint source changed.');current();};validate();
-      const snapshot=structuredClone($state.snapshot(source));validateProject(snapshot);validate();const capture=captureRememberedTrajectoryAuthoringFrame(()=>{validate();return {project:snapshot,revision:0,frame:at};});let owner:SampledMotionOwner;
-      try{owner=capture.resolve(pick.layerId,pick.shapeId);if(JSON.stringify(owner)!==JSON.stringify(selection.route.owner))throw Error('The original waypoint root changed.');const foreground=[...capture.scene].reverse().flatMap(track=>[...track.key.shapes].reverse().map(shape=>({track,shape}))).find(({shape})=>shape.opacity!==0&&hit(shape,pointer,0));validate();if(foreground&&(foreground.track.layerId!==pick.layerId||foreground.shape.id!==owner.shapeId)){error='Foreground artwork owns this waypoint position.';return true;}}finally{capture.dispose();}
-      validate();const observer=new ResizeObserver(()=>{const drag=sampledStageDrag;if(drag?.rootWaypoint&&!sampledStageDragCurrent(drag))cancelSampledStageDrag();});canvas.focus({preventScroll:true});sampledStageDrag={pointer:e.pointerId,pick,source,signature,view,rect:layout.rect,x:e.clientX,y:e.clientY,scale:zoom,offsetX:sampledStageOffsetX??0,offsetY:sampledStageOffsetY??0,offsetDrafts:{x:sampledStageOffsetX,y:sampledStageOffsetY},authoring:false,revision,proposal:sampledStageProposed,rootWaypoint:{authoring,releasePolicy,selection,policy,inputRevision,start:pointer,view:layout.view,beforeX:targetX,beforeY:targetY,x:selection.point.x,y:selection.point.y,frame:at,observer}};sampledRootWaypointX=selection.point.x;sampledRootWaypointY=selection.point.y;canvas.setPointerCapture(e.pointerId);observer.observe(canvas);return true;
-    }catch(cause){cancelSampledStageDrag();error=String(cause);return true;}
-  }
-  function sampledGroupWaypointLayout(){
-    const selection=sampledGroupWaypoint;if(!sampledGroupWaypointCanvas||!selection||sampledGroupWaypoints!==selection.route||selection.route.pick!==sampledStageChoice||!sampledStageGroups||busy||playing||preview)return null;
-    const rect=canvas.getBoundingClientRect();if(rect.width<=0||rect.height<=0)return null;const view:RotationView={origin:{...origin},zoom,width:viewWidth,height:viewHeight,cssWidth:rect.width,cssHeight:rect.height},screen=(point:Point)=>({x:((selection.route.origin.x+point.x)*zoom+origin.x)*rect.width/viewWidth,y:((selection.route.origin.y+point.y)*zoom+origin.y)*rect.height/viewHeight});
-    const proposed=sampledStageDrag?.waypoint??(sampledStageProposed?.kind==='group-waypoint'?sampledStageProposed.waypoint:undefined),original=screen(selection.point),next=screen(proposed?{x:proposed.x!,y:proposed.y!}:selection.point);if(![original.x,original.y,next.x,next.y].every(Number.isFinite))return null;return {rect,view,original,proposed:next};
-  }
-  function assertSampledGroupWaypointDrag(drag:NonNullable<typeof sampledStageDrag>,active=true){const job=drag.waypoint!;const current=()=>{const r=canvas.getBoundingClientRect();if(!sampledGroupWaypointCanvas||sampledGroupWaypointPolicy!==job.policy||sampledGroupWaypointAuthoring!==job.authoring||sampledGroupWaypointReleasePolicy!==job.releasePolicy||!sampledStageMode||!sampledStageGroups||sampledGroupWaypoint!==job.selection||sampledGroupWaypoints!==job.selection.route||sampledStageChoice!==drag.pick||project!==drag.source||historyTick!==drag.revision||frame!==job.frame||sampledStageView!==drag.view||sampledGroupWaypointNumber!==job.selection.index+1||sampledGroupWaypointX!==job.x||sampledGroupWaypointY!==job.y||sampledGroupWaypointRevision!==job.inputRevision||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||(active&&(sampledStageDrag!==drag||!canvas.hasPointerCapture(drag.pointer)))||![r.left,r.top,r.width,r.height].every((n,i)=>n===[drag.rect.left,drag.rect.top,drag.rect.width,drag.rect.height][i]))throw Error('The original waypoint gesture changed.');};current();if(JSON.stringify(project)!==drag.signature)throw Error('The original waypoint source changed.');current();}
-  function beginSampledGroupWaypoint(e:PointerEvent){
-    const authoring=sampledGroupWaypointAuthoring,releasePolicy=sampledGroupWaypointReleasePolicy,policy=sampledGroupWaypointPolicy,selection=sampledGroupWaypoint,inputRevision=sampledGroupWaypointRevision,targetX=sampledGroupWaypointX,targetY=sampledGroupWaypointY,source=project,signature=projectRenderSignature,at=frame,revision=historyTick,view=sampledStageView;
-    const layout=sampledGroupWaypointLayout();if(!layout||!selection||Math.hypot(e.clientX-layout.rect.left-layout.original.x,e.clientY-layout.rect.top-layout.original.y)>9)return false;const pick=selection.route.pick,pointer=rotationLocal({x:e.clientX-layout.rect.left,y:e.clientY-layout.rect.top},layout.view);
-    try{const current=()=>{const r=canvas.getBoundingClientRect();if(!sampledStageMode||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||playing||preview||sampledStageDrag||!sampledGroupWaypointCanvas||sampledGroupWaypointPolicy!==policy||sampledGroupWaypointAuthoring!==authoring||sampledGroupWaypointReleasePolicy!==releasePolicy||sampledGroupWaypoint!==selection||sampledGroupWaypoints!==selection.route||sampledStageChoice!==pick||!sampledStageGroups||sampledGroupWaypointNumber!==selection.index+1||sampledGroupWaypointRevision!==inputRevision||sampledGroupWaypointX!==targetX||sampledGroupWaypointY!==targetY||project!==source||frame!==at||historyTick!==revision||sampledStageView!==view||![r.left,r.top,r.width,r.height].every((n,i)=>n===[layout.rect.left,layout.rect.top,layout.rect.width,layout.rect.height][i]))throw Error('The original waypoint capture changed.');};const validate=()=>{current();if(JSON.stringify(project)!==signature)throw Error('The original waypoint source changed.');current();};validate();
-      const snapshot=structuredClone($state.snapshot(source));validateProject(snapshot);validate();const capture=captureRememberedGroupAuthoringFrame(()=>{validate();return {project:snapshot,revision:0,frame:at};});let owner:SampledGroupMotionOwner;
-      try{owner=capture.resolveGroup(pick.layerId,pick.shapeId);if(JSON.stringify(owner)!==JSON.stringify(selection.route.owner))throw Error('The original waypoint group changed.');const foreground=[...capture.scene].reverse().flatMap(track=>[...track.key.shapes].reverse().map(shape=>({track,shape}))).find(({shape})=>shape.opacity!==0&&hit(shape,pointer,0));validate();if(foreground&&(foreground.track.layerId!==pick.layerId||!owner.shapeIds.includes(foreground.shape.id))){error='Foreground artwork owns this waypoint position.';return true;}}finally{capture.dispose();}
-      validate();const observer=new ResizeObserver(()=>{const drag=sampledStageDrag;if(drag?.waypoint&&!sampledStageDragCurrent(drag))cancelSampledStageDrag();});canvas.focus({preventScroll:true});sampledStageDrag={pointer:e.pointerId,pick,source,signature,view,rect:layout.rect,x:e.clientX,y:e.clientY,scale:zoom,offsetX:sampledStageOffsetX??0,offsetY:sampledStageOffsetY??0,offsetDrafts:{x:sampledStageOffsetX,y:sampledStageOffsetY},authoring:false,revision,proposal:sampledStageProposed,group:owner,waypoint:{selection,authoring,releasePolicy,policy,inputRevision,start:pointer,view:layout.view,beforeX:targetX,beforeY:targetY,x:selection.point.x,y:selection.point.y,frame:at,observer}};sampledGroupWaypointX=selection.point.x;sampledGroupWaypointY=selection.point.y;canvas.setPointerCapture(e.pointerId);observer.observe(canvas);return true;
-    }catch(cause){cancelSampledStageDrag();error=String(cause);return true;}
-  }
-  function sampledGroupPivotLayout(){
-    if(!sampledGroupPivotCanvas||!sampledGroupPivot||sampledGroupPivot.pick!==sampledStageChoice||!sampledStageGroups||busy||playing||preview)return null;
-    const rect=canvas.getBoundingClientRect(),view:RotationView={origin:{...origin},zoom,width:viewWidth,height:viewHeight,cssWidth:rect.width,cssHeight:rect.height},screen=(p:Point)=>({x:(p.x*zoom+origin.x)*rect.width/viewWidth,y:(p.y*zoom+origin.y)*rect.height/viewHeight});
-    const proposed=sampledStageDrag?.groupPivot??(sampledStageProposed?.kind==='group-pivot'?sampledStageProposed.groupPivot:undefined);return {rect,view,original:screen(sampledGroupPivot.point),proposed:screen(proposed?{x:proposed.x!,y:proposed.y!}:sampledGroupPivot.point)};
-  }
-  function assertSampledGroupPivotDrag(drag:NonNullable<typeof sampledStageDrag>,active=true){const job=drag.groupPivot!,r=canvas.getBoundingClientRect();if(!sampledGroupPivotCanvas||sampledGroupPivotPolicy!==job.policy||sampledGroupPivotAuthoring!==job.authoring||sampledGroupPivotReleasePolicy!==job.releasePolicy||!sampledStageMode||!sampledStageGroups||sampledGroupPivot!==job.selection||sampledStageChoice!==drag.pick||project!==drag.source||JSON.stringify(project)!==drag.signature||historyTick!==drag.revision||frame!==job.frame||sampledStageView!==drag.view||sampledGroupPivotX!==job.x||sampledGroupPivotY!==job.y||busy||playing||preview||(active&&(sampledStageDrag!==drag||!canvas.hasPointerCapture(drag.pointer)))||![r.left,r.top,r.width,r.height].every((n,i)=>n===[drag.rect.left,drag.rect.top,drag.rect.width,drag.rect.height][i])||sampledGroupPivotPolicy!==job.policy||sampledGroupPivotAuthoring!==job.authoring||sampledGroupPivotReleasePolicy!==job.releasePolicy||sampledGroupPivotX!==job.x||sampledGroupPivotY!==job.y)throw Error('The original group pivot gesture changed.');}
-  function beginSampledGroupPivot(e:PointerEvent){
-    const authoring=sampledGroupPivotAuthoring,releasePolicy=sampledGroupPivotReleasePolicy,policy=sampledGroupPivotPolicy,selection=sampledGroupPivot,targetX=sampledGroupPivotX,targetY=sampledGroupPivotY,source=project,signature=projectRenderSignature,at=frame,revision=historyTick,view=sampledStageView;
-    const layout=sampledGroupPivotLayout();if(!layout||!selection||Math.hypot(e.clientX-layout.rect.left-layout.original.x,e.clientY-layout.rect.top-layout.original.y)>9)return false;
-    const pick=selection.pick,pointer=rotationLocal({x:e.clientX-layout.rect.left,y:e.clientY-layout.rect.top},layout.view);
-    try{const validate=()=>{const r=canvas.getBoundingClientRect();if(!sampledGroupPivotCanvas||sampledGroupPivotPolicy!==policy||sampledGroupPivotAuthoring!==authoring||sampledGroupPivotReleasePolicy!==releasePolicy||sampledGroupPivot!==selection||sampledStageChoice!==pick||project!==source||JSON.stringify(project)!==signature||frame!==at||historyTick!==revision||!sampledStageGroups||sampledStageView!==view||sampledGroupPivotX!==targetX||sampledGroupPivotY!==targetY||![r.left,r.top,r.width,r.height].every((n,i)=>n===[layout.rect.left,layout.rect.top,layout.rect.width,layout.rect.height][i])||sampledGroupPivotPolicy!==policy||sampledGroupPivotAuthoring!==authoring||sampledGroupPivotReleasePolicy!==releasePolicy||sampledGroupPivotX!==targetX||sampledGroupPivotY!==targetY)throw Error('The original group pivot capture changed.');};validate();
-      const snapshot=structuredClone($state.snapshot(source));validate();const capture=captureRememberedGroupPivotAuthoringFrame(()=>{validate();return {project:snapshot,revision:0,frame:at};});let owner:typeof selection.owner;
-      try{owner=capture.resolveGroup(pick.layerId,pick.shapeId);if(JSON.stringify(owner)!==JSON.stringify(selection.owner))throw Error('The original pivot group changed.');const scene=capture.scene,foreground=[...scene].reverse().flatMap(track=>[...track.key.shapes].reverse().map(shape=>({track,shape}))).find(({shape})=>shape.opacity!==0&&hit(shape,pointer,0));validate();if(foreground&&(foreground.track.layerId!==pick.layerId||!owner.shapeIds.includes(foreground.shape.id))){error='Foreground artwork owns this group pivot position.';return true;}}finally{capture.dispose();}
-      validate();const observer=new ResizeObserver(()=>{const drag=sampledStageDrag;if(drag?.groupPivot&&!sampledStageDragCurrent(drag))cancelSampledStageDrag();});canvas.focus({preventScroll:true});sampledStageDrag={pointer:e.pointerId,pick,source,signature,view,rect:layout.rect,x:e.clientX,y:e.clientY,scale:zoom,offsetX:sampledStageOffsetX??0,offsetY:sampledStageOffsetY??0,offsetDrafts:{x:sampledStageOffsetX,y:sampledStageOffsetY},authoring:false,revision,proposal:sampledStageProposed,group:owner,groupPivot:{selection,authoring,releasePolicy,policy,start:pointer,view:layout.view,beforeX:targetX,beforeY:targetY,x:selection.point.x,y:selection.point.y,frame:at,observer}};sampledGroupPivotX=selection.point.x;sampledGroupPivotY=selection.point.y;canvas.setPointerCapture(e.pointerId);observer.observe(canvas);return true;
-    }catch(cause){error=String(cause);return true;}
-  }
-  function sampledPivotLayout(){
-    if(!sampledPivotCanvas||!sampledPivot||sampledPivot.pick!==sampledStageChoice||sampledStageGroups||busy||playing||preview)return null;
-    const rect=canvas.getBoundingClientRect(),view:RotationView={origin:{...origin},zoom,width:viewWidth,height:viewHeight,cssWidth:rect.width,cssHeight:rect.height};
-    const screen=(p:Point)=>({x:(p.x*zoom+origin.x)*rect.width/viewWidth,y:(p.y*zoom+origin.y)*rect.height/viewHeight});
-    const proposal=sampledStageDrag?.pivot?{x:sampledStageDrag.pivot.x,y:sampledStageDrag.pivot.y}:sampledStageProposed?.kind==='pivot'?{x:sampledStageProposed.pivot!.x!,y:sampledStageProposed.pivot!.y!}:sampledPivot.point;
-    return {rect,view,original:screen(sampledPivot.point),proposed:screen(proposal)};
-  }
-  function beginSampledPivot(e:PointerEvent){
-    const authoring=sampledPivotAuthoring,releasePolicy=sampledPivotReleasePolicy,policy=sampledPivotPolicy;
-    const layout=sampledPivotLayout();if(!layout||Math.hypot(e.clientX-layout.rect.left-layout.original.x,e.clientY-layout.rect.top-layout.original.y)>9)return false;
-    const selection=sampledPivot!,pick=selection.pick,targetX=sampledPivotX,targetY=sampledPivotY,pointer=rotationLocal({x:e.clientX-layout.rect.left,y:e.clientY-layout.rect.top},layout.view);
-    const foreground=[...(sampledStage?.scene??[])].reverse().flatMap(track=>[...track.key.shapes].reverse().map(shape=>({track,shape}))).find(({shape})=>shape.opacity!==0&&hit(shape,pointer,0));
-    if(foreground&&(foreground.track.layerId!==pick.layerId||foreground.shape.id!==pick.shapeId)){error='Foreground artwork owns this pivot position.';return true;}
-    try{const source=project,signature=projectRenderSignature,at=frame,view=sampledStageView,revision=historyTick;
-      const validate=()=>{if(project!==source||JSON.stringify(project)!==signature||frame!==at||historyTick!==revision||sampledStageChoice!==pick||sampledPivot!==selection||!sampledPivotCanvas||sampledStageGroups||sampledPivotPolicy!==policy||sampledPivotAuthoring!==authoring||sampledPivotReleasePolicy!==releasePolicy||sampledStageView!==view||sampledPivotX!==targetX||sampledPivotY!==targetY)throw Error('The original pivot capture changed.');};
-      const snapshot=structuredClone($state.snapshot(source));validate();const capture=captureRememberedPivotAuthoringFrame(()=>{validate();return {project:snapshot,revision:0,frame:at};});
-      try{capture.resolve(pick.layerId,pick.shapeId);const shape=capture.scene.find(t=>t.layerId===pick.layerId)!.key.shapes.find(s=>s.id===pick.shapeId)!,point=rememberedAuthoringPivot([shape]);if(point.x!==selection.point.x||point.y!==selection.point.y)throw Error('The original pivot changed.');validate();}finally{capture.dispose();}
-      const rect=canvas.getBoundingClientRect();if(![rect.left,rect.top,rect.width,rect.height].every((n,i)=>n===[layout.rect.left,layout.rect.top,layout.rect.width,layout.rect.height][i]))throw Error('The pivot view changed.');
-      const observer=new ResizeObserver(()=>{const drag=sampledStageDrag;if(drag?.pivot&&!sampledStageDragCurrent(drag))cancelSampledStageDrag();});sampledStageDrag={pointer:e.pointerId,pick,source,signature,view,rect,x:e.clientX,y:e.clientY,scale:zoom,offsetX:sampledStageOffsetX??0,offsetY:sampledStageOffsetY??0,offsetDrafts:{x:sampledStageOffsetX,y:sampledStageOffsetY},authoring:false,revision,proposal:sampledStageProposed,pivot:{selection,authoring,releasePolicy,policy,start:pointer,view:layout.view,beforeX:targetX,beforeY:targetY,x:selection.point.x,y:selection.point.y,frame:at,observer}};sampledPivotX=selection.point.x;sampledPivotY=selection.point.y;canvas.setPointerCapture(e.pointerId);observer.observe(canvas);
-    }catch(cause){cancelSampledStageDrag();error=String(cause);}return true;
-  }
-  function sampledCompoundNodeHandles(){
-    if(!sampledCompoundNodeCanvas||!sampledCompoundShape||sampledStageGroups||busy||playing||preview)return null;
-    const rect=canvas.getBoundingClientRect(),view:RotationView={origin:{...origin},zoom,width:viewWidth,height:viewHeight,cssWidth:rect.width,cssHeight:rect.height};
-    return {rect,view,handles:sampledCompoundShape.contours!.flatMap((ring,contour)=>ring.map((node,index)=>{const p=worldPoint(sampledCompoundShape,node);return {contour,index,point:{x:(p.x*zoom+origin.x)*rect.width/viewWidth,y:(p.y*zoom+origin.y)*rect.height/viewHeight}};}))};
-  }
-  function beginSampledCompoundNode(e:PointerEvent){
-    const layout=sampledCompoundNodeHandles();if(!layout)return false;const near=layout.handles.map(h=>({...h,distance:Math.hypot(e.clientX-layout.rect.left-h.point.x,e.clientY-layout.rect.top-h.point.y)})).filter(h=>h.distance<=9).sort((a,b)=>a.distance-b.distance||a.contour-b.contour||a.index-b.index)[0];if(!near)return false;
-    const pointer=rotationLocal({x:e.clientX-layout.rect.left,y:e.clientY-layout.rect.top},layout.view),pick=sampledStageChoice!;
-    const foreground=[...(sampledStage?.scene??[])].reverse().flatMap(track=>[...track.key.shapes].reverse().map(shape=>({track,shape}))).find(({shape})=>shape.opacity!==0&&hit(shape,pointer,0));
-    if(foreground&&(foreground.track.layerId!==pick.layerId||foreground.shape.id!==pick.shapeId)){error='Foreground artwork owns this compound anchor position.';return true;}
-    if(sampledCompoundNodeSelection?.contour!==near.contour||sampledCompoundNodeSelection.index!==near.index||sampledCompoundNodeSelection.pick!==pick){changeSampledCompoundAnchorIndex('contour',String(near.contour+1));changeSampledCompoundAnchorIndex('node',String(near.index+1));return true;}
-    const selection=sampledCompoundNodeSelection,targetX=sampledCompoundNodeX,targetY=sampledCompoundNodeY,policy=sampledCompoundNodePolicy,authoring=sampledCompoundNodeAuthoring,releasePolicy=sampledCompoundNodeReleasePolicy,inputRevision=sampledCompoundNodeInputRevision,inputAxes={...sampledCompoundNodeInputAxes};
-    try{const source=project,signature=projectRenderSignature,at=frame,view=sampledStageView,revision=historyTick,snapshot=JSON.parse(signature)as Project;
-      const validate=()=>{if(project!==source||JSON.stringify(project)!==signature||frame!==at||historyTick!==revision||sampledStageChoice!==pick||sampledCompoundNodeSelection!==selection||sampledCompoundAnchorContour!==selection.contour+1||sampledCompoundAnchorIndex!==selection.index+1||!sampledCompoundNodeCanvas||sampledStageGroups||sampledCompoundNodePolicy!==policy||sampledCompoundNodeAuthoring!==authoring||sampledCompoundNodeReleasePolicy!==releasePolicy||sampledStageView!==view||sampledCompoundNodeX!==targetX||sampledCompoundNodeY!==targetY||sampledCompoundNodeInputRevision!==inputRevision)throw Error('The sampled compound anchor capture changed.');};
-      const capture=captureRememberedNodeAuthoringFrame(()=>{validate();return {project:snapshot,revision:0,frame:at};});try{const owner=capture.resolveCompoundNode(pick.layerId,pick.shapeId,selection.contour,selection.index);if(owner.nodeCount!==selection.count||owner.contourCount!==selection.rings)throw Error('The original compound anchor topology changed.');validate();}finally{capture.dispose();}
-      const rect=canvas.getBoundingClientRect();if(![rect.left,rect.top,rect.width,rect.height].every((n,i)=>n===[layout.rect.left,layout.rect.top,layout.rect.width,layout.rect.height][i]))throw Error('The sampled compound anchor view changed.');validate();
-      const observer=new ResizeObserver(()=>{const drag=sampledStageDrag;if(drag?.compoundNode&&!sampledStageDragCurrent(drag))cancelSampledStageDrag();});sampledStageDrag={pointer:e.pointerId,pick,source,signature,view,rect,x:e.clientX,y:e.clientY,scale:zoom,offsetX:sampledStageOffsetX??0,offsetY:sampledStageOffsetY??0,offsetDrafts:{x:sampledStageOffsetX,y:sampledStageOffsetY},authoring:false,revision,proposal:sampledStageProposed,compoundNode:{inputRevision,inputAxes,authoring,releasePolicy,selection,policy,start:pointer,view:layout.view,beforeX:sampledCompoundNodeX,beforeY:sampledCompoundNodeY,x:selection.point.x,y:selection.point.y,frame:at,observer}};sampledCompoundNodeX=selection.point.x;sampledCompoundNodeY=selection.point.y;canvas.setPointerCapture(e.pointerId);observer.observe(canvas);
-    }catch(cause){cancelSampledStageDrag();error=String(cause);}return true;
-  }
-  function sampledCompoundHandles(){
-    if(!sampledCompoundCanvas||!sampledCompoundShape||!sampledCompoundAnchor||(sampledCompoundCoupled&&sampledCompoundParts.length!==2)||busy||playing||preview)return null;
-    const rect=canvas.getBoundingClientRect(),view:RotationView={origin:{...origin},zoom,width:viewWidth,height:viewHeight,cssWidth:rect.width,cssHeight:rect.height},screen=(p:Point)=>({x:(p.x*zoom+origin.x)*rect.width/viewWidth,y:(p.y*zoom+origin.y)*rect.height/viewHeight});
-    return {rect,view,anchor:screen(worldPoint(sampledCompoundShape,sampledCompoundAnchor)),handles:sampledCompoundParts.map(part=>({part,point:screen(worldPoint(sampledCompoundShape,sampledCompoundAnchor[part]!))}))};
-  }
-  function beginSampledCompound(e:PointerEvent){
-    const selection=sampledCompound,authoring=sampledCompoundAuthoring,releasePolicy=sampledCompoundReleasePolicy,targetX=sampledCompoundX,targetY=sampledCompoundY,policy=sampledCompoundPolicy,coupled=sampledCompoundCoupled,couplingRevision=sampledCompoundRevision,inputRevision=sampledCompoundInputRevision,inputAxes={...sampledCompoundInputAxes},source=project,signature=projectRenderSignature,at=frame,view=sampledStageView,revision=historyTick,pick=sampledStageChoice;
-    const layout=sampledCompoundHandles();if(!layout||!pick)return false;const near=layout.handles.map(h=>({...h,distance:Math.hypot(e.clientX-layout.rect.left-h.point.x,e.clientY-layout.rect.top-h.point.y)})).filter(h=>h.distance<=9).sort((a,b)=>a.distance-b.distance||a.part.localeCompare(b.part))[0];if(!near)return false;
-    const pointer=rotationLocal({x:e.clientX-layout.rect.left,y:e.clientY-layout.rect.top},layout.view);
-    const foreground=[...(sampledStage?.scene??[])].reverse().flatMap(track=>[...track.key.shapes].reverse().map(shape=>({track,shape}))).find(({shape})=>shape.opacity!==0&&hit(shape,pointer,0));
-    if(foreground&&(foreground.track.layerId!==pick.layerId||foreground.shape.id!==pick.shapeId)){error='Foreground artwork owns this compound tangent position.';return true;}
-    if(!selection||selection.part!==near.part||selection.contour!==sampledCompoundContour!-1||selection.index!==sampledCompoundNode!-1||selection.pick!==pick){chooseSampledCompoundPart(near.part);return true;}
-    try{const snapshot=JSON.parse(signature)as Project;
-      const validate=()=>{if(project!==source||JSON.stringify(project)!==signature||frame!==at||historyTick!==revision||sampledStageChoice!==pick||sampledCompound!==selection||sampledCompoundContour!==selection.contour+1||sampledCompoundNode!==selection.index+1||!sampledCompoundCanvas||sampledStageGroups||sampledCompoundPolicy!==policy||sampledCompoundCoupled!==coupled||sampledCompoundRevision!==couplingRevision||sampledStageView!==view||sampledCompoundAuthoring!==authoring||sampledCompoundReleasePolicy!==releasePolicy||sampledCompoundX!==targetX||sampledCompoundY!==targetY||sampledCompoundInputRevision!==inputRevision)throw Error('The sampled compound tangent capture changed.');};
-      const capture=captureRememberedNodeAuthoringFrame(()=>{validate();return {project:snapshot,revision:0,frame:at};});try{const owner=capture.resolveCompoundTangent(pick.layerId,pick.shapeId,selection.contour,selection.index,selection.part);if(owner.nodeCount!==selection.count||owner.contourCount!==selection.rings)throw Error('The original compound topology changed.');validate();}finally{capture.dispose();}
-      const rect=canvas.getBoundingClientRect();if(![rect.left,rect.top,rect.width,rect.height].every((n,i)=>n===[layout.rect.left,layout.rect.top,layout.rect.width,layout.rect.height][i]))throw Error('The sampled compound view changed.');validate();
-      const observer=new ResizeObserver(()=>{const drag=sampledStageDrag;if(drag?.compound&&!sampledStageDragCurrent(drag))cancelSampledStageDrag();});sampledStageDrag={pointer:e.pointerId,pick,source,signature,view,rect,x:e.clientX,y:e.clientY,scale:zoom,offsetX:sampledStageOffsetX??0,offsetY:sampledStageOffsetY??0,offsetDrafts:{x:sampledStageOffsetX,y:sampledStageOffsetY},authoring:false,revision,proposal:sampledStageProposed,compound:{inputRevision,inputAxes,authoring,releasePolicy,selection,coupled,couplingRevision,policy,start:pointer,view:layout.view,beforeX:sampledCompoundX,beforeY:sampledCompoundY,x:selection.point.x,y:selection.point.y,frame:at,observer}};sampledCompoundX=selection.point.x;sampledCompoundY=selection.point.y;canvas.setPointerCapture(e.pointerId);observer.observe(canvas);
-    }catch(cause){cancelSampledStageDrag();error=String(cause);}return true;
-  }
-  function sampleStagePointer(e:PointerEvent) {
-    if(sampledRootWaypoints&&!sampledStageGroups){e.preventDefault();canvas.focus({preventScroll:true});if(e.button===0&&e.isPrimary&&e.pointerType!=='touch'&&!sampledStageDrag&&sampledRootWaypointCanvas)beginSampledRootWaypoint(e);return;}
-    if(sampledRootTrajectory&&!sampledStageGroups){e.preventDefault();canvas.focus({preventScroll:true});if(e.button===0&&e.isPrimary&&e.pointerType!=='touch'&&!sampledStageDrag&&sampledRootCurveCanvas)beginSampledRootCurve(e);return;}
-    if(sampledGroupWaypoints&&sampledStageGroups){e.preventDefault();canvas.focus({preventScroll:true});if(e.button===0&&e.isPrimary&&e.pointerType!=='touch'&&!sampledStageDrag&&sampledGroupWaypointCanvas)beginSampledGroupWaypoint(e);return;}
-    if(sampledGroupTrajectory&&sampledStageGroups){e.preventDefault();canvas.focus({preventScroll:true});if(e.button===0&&e.isPrimary&&e.pointerType!=='touch'&&!sampledStageDrag&&sampledGroupCurveCanvas)beginSampledGroupCurve(e);return;}
-    if(sampledGroupPivot&&sampledStageGroups){e.preventDefault();canvas.focus({preventScroll:true});if(e.button===0&&e.isPrimary&&!sampledStageDrag&&sampledGroupPivotCanvas)beginSampledGroupPivot(e);return;}
-    if (sampledStageProposed && !(sampledStageGroups&&(sampledStageGroupDrag||sampledStageRotate||sampledStageScaling||sampledStageShearing))&&!sampledStageNodeCanvas&&!sampledStageTangentCanvas&&!sampledCompoundCanvas&&!sampledCompoundNodeCanvas&&!sampledPivotCanvas) {e.preventDefault();canvas.focus();return;}
-    if (e.button!==0 || !e.isPrimary || sampledStageDrag || busy || playing || preview || gesture || timelineDrag || penDraft || pendingDrawingJobs) return;
-    const translationCapture=!sampledPivotCanvas&&!sampledCompoundNodeCanvas&&!sampledCompoundCanvas&&!sampledStageTangentCanvas&&!sampledStageNodeCanvas&&!sampledStageRotate&&!sampledStageScaling&&!sampledStageShearing&&(sampledStageAuthoring||(sampledStageGroups&&sampledStageGroupDrag))?{source:project,revision:historyTick,frame,view:sampledStageView,pick:sampledStageChoice,groups:sampledStageGroups,authoring:sampledStageAuthoring,groupDrag:sampledStageGroupDrag,groupAuthoring:sampledStageGroupAuthoring,groupPolicy:sampledStageGroupPolicyRevision,policy:sampledTranslationPolicy,inputRevision:sampledTranslationInputRevision,inputAxes:{...sampledTranslationInputAxes},x:sampledStageOffsetX,y:sampledStageOffsetY,signature:projectRenderSignature}:undefined;
-    const skewCapture=sampledStageShearing?{source:project,revision:historyTick,frame,view:sampledStageView,pick:sampledStageChoice,groups:sampledStageGroups,groupPolicy:sampledStageGroupPolicyRevision,policy:sampledSkewPolicy,inputRevision:sampledSkewInputRevision,inputAxes:{...sampledSkewInputAxes},axis:sampledStageSkewAxis,angle:sampledStageSkewAngle,signature:projectRenderSignature}:undefined;
-    const validateSkewCapture=()=>{const c=skewCapture;if(!c)throw Error('Choose an original sampled skew.');const current=()=>{if(!sampledStageMode||sampledStageDrag||busy||playing||preview||gesture||timelineDrag||penDraft||pendingDrawingJobs||sampledStageAuthoring||sampledStageRotate||sampledStageScaling||project!==c.source||historyTick!==c.revision||frame!==c.frame||sampledStageView!==c.view||sampledStageChoice!==c.pick||sampledStageGroups!==c.groups||sampledStageGroupPolicyRevision!==c.groupPolicy||!sampledStageShearing||sampledSkewPolicy!==c.policy||sampledSkewInputRevision!==c.inputRevision||sampledStageSkewAxis!==c.axis||sampledStageSkewAngle!==c.angle)throw Error('The sampled skew capture changed.');};current();if(JSON.stringify(project)!==c.signature)throw Error('The sampled skew source changed.');current();};
-    const scaleCapture=sampledStageScaling?{source:project,revision:historyTick,frame,view:sampledStageView,pick:sampledStageChoice,groups:sampledStageGroups,groupPolicy:sampledStageGroupPolicyRevision,policy:sampledScalePolicy,inputRevision:sampledScaleInputRevision,inputAxes:{...sampledScaleInputAxes},x:sampledStageScaleX,y:sampledStageScaleY,signature:projectRenderSignature}:undefined;
-    const validateScaleCapture=()=>{const c=scaleCapture;if(!c)throw Error('Choose an original sampled scale.');const current=()=>{if(!sampledStageMode||sampledStageDrag||busy||playing||preview||gesture||timelineDrag||penDraft||pendingDrawingJobs||sampledStageAuthoring||sampledStageRotate||sampledStageShearing||project!==c.source||historyTick!==c.revision||frame!==c.frame||sampledStageView!==c.view||sampledStageChoice!==c.pick||sampledStageGroups!==c.groups||sampledStageGroupPolicyRevision!==c.groupPolicy||!sampledStageScaling||sampledScalePolicy!==c.policy||sampledScaleInputRevision!==c.inputRevision||sampledStageScaleX!==c.x||sampledStageScaleY!==c.y)throw Error('The sampled scale capture changed.');};current();if(JSON.stringify(project)!==c.signature)throw Error('The sampled scale source changed.');current();};
-    const rotationCapture=sampledStageRotate?{source:project,revision:historyTick,frame,view:sampledStageView,pick:sampledStageChoice,groups:sampledStageGroups,groupPolicy:sampledStageGroupPolicyRevision,policy:sampledRotationPolicy,inputRevision:sampledRotationInputRevision,angle:sampledStageAngle,signature:projectRenderSignature}:undefined;
-    const validateRotationCapture=()=>{const c=rotationCapture;if(!c)throw Error('Choose an original sampled rotation.');const current=()=>{if(!sampledStageMode||sampledStageDrag||busy||playing||preview||gesture||timelineDrag||penDraft||pendingDrawingJobs||sampledStageAuthoring||sampledStageScaling||sampledStageShearing||project!==c.source||historyTick!==c.revision||frame!==c.frame||sampledStageView!==c.view||sampledStageChoice!==c.pick||sampledStageGroups!==c.groups||sampledStageGroupPolicyRevision!==c.groupPolicy||!sampledStageRotate||sampledRotationPolicy!==c.policy||sampledRotationInputRevision!==c.inputRevision||sampledStageAngle!==c.angle)throw Error('The sampled rotation capture changed.');};current();if(JSON.stringify(project)!==c.signature)throw Error('The sampled rotation source changed.');current();};
-    const validateTranslationCapture=()=>{const c=translationCapture;if(!c)throw Error('Choose an original sampled translation.');const current=()=>{if(project!==c.source||historyTick!==c.revision||frame!==c.frame||sampledStageView!==c.view||sampledStageChoice!==c.pick||sampledStageGroups!==c.groups||sampledStageAuthoring!==c.authoring||sampledStageGroupDrag!==c.groupDrag||sampledStageGroupAuthoring!==c.groupAuthoring||sampledStageGroupPolicyRevision!==c.groupPolicy||sampledTranslationPolicy!==c.policy||sampledTranslationInputRevision!==c.inputRevision||sampledStageOffsetX!==c.x||sampledStageOffsetY!==c.y)throw Error('The sampled translation capture changed.');};current();if(JSON.stringify(project)!==c.signature)throw Error('The sampled translation source changed.');current();};
-    e.preventDefault();
-    canvas.focus();
-    if(sampledPivotCanvas&&beginSampledPivot(e))return;
-    if(sampledPivotCanvas&&sampledStageProposed)return;
-    if(sampledCompoundNodeCanvas&&beginSampledCompoundNode(e))return;
-    if(sampledCompoundNodeCanvas&&sampledStageProposed)return;
-    if(sampledCompoundCanvas&&beginSampledCompound(e))return;
-    if(sampledCompoundCanvas&&sampledStageProposed)return;
-    if(sampledStageTangentCanvas&&beginSampledTangent(e))return;
-    if(sampledStageTangentCanvas&&sampledStageProposed)return;
-    if(sampledStageNodeCanvas&&beginSampledNode(e))return;
-    if(sampledStageNodeCanvas&&sampledStageProposed)return;
-    const previous=sampledStageChoice;
-    const view=sampledStage,rect=canvas.getBoundingClientRect();
-    const p=rotationLocal({x:e.clientX-rect.left,y:e.clientY-rect.top},{origin:{...origin},zoom,width:viewWidth,height:viewHeight,cssWidth:rect.width,cssHeight:rect.height});
-    const handle=sampledStageRotationHandle();
-    if(rotationCapture){try{validateRotationCapture();const fresh=canvas.getBoundingClientRect();if(![fresh.left,fresh.top,fresh.width,fresh.height].every((n,i)=>n===[rect.left,rect.top,rect.width,rect.height][i]))throw Error('The sampled rotation capture view changed.');validateRotationCapture();}catch(cause){cancelSampledStageDrag();error=String(cause);return;}}
-    const skews=sampledStageSkewHandles();
-    if(skewCapture){try{validateSkewCapture();const fresh=canvas.getBoundingClientRect();if(![fresh.left,fresh.top,fresh.width,fresh.height].every((n,i)=>n===[rect.left,rect.top,rect.width,rect.height][i]))throw Error('The sampled skew capture view changed.');validateSkewCapture();}catch(cause){cancelSampledStageDrag();error=String(cause);return;}}
-    const diamond=skews?.handles.map(h=>({...h,distance:Math.hypot(e.clientX-rect.left-h.point.x,e.clientY-rect.top-h.point.y)})).filter(h=>h.distance<=9).sort((a,b)=>a.distance-b.distance)[0];
-    if(skews&&diamond&&previous){
-      try{
-      validateSkewCapture();const edit=sampledStageGroups?prepareSampledStageEdit():undefined;edit?.validate();validateSkewCapture();const snapshot=edit?.snapshot??structuredClone($state.snapshot(skewCapture!.source));validateProject(snapshot);validateSkewCapture();const read=()=>{validateSkewCapture();return {project:snapshot,revision:0,frame:skewCapture!.frame};},capture=sampledStageGroups?captureRememberedGroupAuthoringFrame(read):captureRememberedAuthoringFrame(read,skewCapture!.frame);
-      let owner:SampledMotionOwner & {groupId?:string;shapeIds?:string[]};
-      try{owner='resolveGroup'in capture?capture.resolveGroup(previous.layerId,previous.shapeId):capture.resolve(previous.layerId,previous.shapeId);const shapes=capture.scene.find(t=>t.layerId===owner.layerId)!.key.shapes,members=owner.shapeIds?shapes.filter(s=>owner.shapeIds!.includes(s.id)):[shapes.find(s=>s.id===owner.shapeId)!],original=owner.shapeIds?sampledGroupSkewHandles(members,skews.view):sampledSkewHandles(members[0],skews.view);if(JSON.stringify(original.pivot)!==JSON.stringify(skews.pivot)||JSON.stringify(original.box)!==JSON.stringify(skews.box)||JSON.stringify(original.handles.find(h=>h.id===diamond.id)?.point)!==JSON.stringify(diamond.point)||edit&&JSON.stringify(owner)!==JSON.stringify(edit.owner))throw Error('The original sampled skew handle changed.');validateSkewCapture();}finally{capture.dispose();}
-      const fresh=canvas.getBoundingClientRect();if(![fresh.left,fresh.top,fresh.width,fresh.height].every((n,i)=>n===[rect.left,rect.top,rect.width,rect.height][i]))throw Error('The sampled skew capture view changed.');validateSkewCapture();
-      const start=rotationLocal({x:e.clientX-rect.left,y:e.clientY-rect.top},skews.view);
-      sampledStageDrag={pointer:e.pointerId,pick:previous,source:project,signature:skewCapture!.signature,
-        view:sampledStageView,rect,x:e.clientX,y:e.clientY,scale:zoom,offsetX:sampledStageOffsetX??0,offsetY:sampledStageOffsetY??0,authoring:true,revision:skewCapture!.revision,proposal:sampledStageProposed,offsetDrafts:{x:sampledStageOffsetX,y:sampledStageOffsetY},
-        ...(owner.shapeIds&&owner.groupId?{group:{...owner,groupId:owner.groupId,shapeIds:[...owner.shapeIds]},groupPolicyRevision:sampledStageGroupPolicyRevision}:{}),
-        skewing:{owner,frame:skewCapture!.frame,policy:skewCapture!.policy,inputRevision:skewCapture!.inputRevision,inputAxes:skewCapture!.inputAxes,edge:diamond.id,axis:diamond.id==='skew-n'||diamond.id==='skew-s'?'x':'y',angle:0,pivot:skews.pivot,box:skews.box,view:skews.view,start,originalAxis:sampledStageSkewAxis,originalAngle:sampledStageSkewAngle}};
-      sampledStageSkewAxis=sampledStageDrag!.skewing!.axis;sampledStageSkewAngle=0;
-      try{canvas.setPointerCapture(e.pointerId);}catch{cancelSampledStageDrag();}
-      }catch(cause){cancelSampledStageDrag();error=String(cause);}
-      return;
-    }
-    const scales=sampledStageScaleHandles();
-    if(scaleCapture){try{validateScaleCapture();const fresh=canvas.getBoundingClientRect();if(![fresh.left,fresh.top,fresh.width,fresh.height].every((n,i)=>n===[rect.left,rect.top,rect.width,rect.height][i]))throw Error('The sampled scale capture view changed.');validateScaleCapture();}catch(cause){cancelSampledStageDrag();error=String(cause);return;}}
-    const corner=scales?.handles.map(h=>({...h,distance:Math.hypot(e.clientX-rect.left-h.point.x,e.clientY-rect.top-h.point.y)}))
-      .filter(h=>h.distance<=9).sort((a,b)=>a.distance-b.distance||Number(b.id.startsWith('scale-'))-Number(a.id.startsWith('scale-')))[0];
-    if(scales&&corner&&previous){
-      try{
-      validateScaleCapture();const edit=sampledStageGroups?prepareSampledStageEdit():undefined;edit?.validate();validateScaleCapture();const snapshot=edit?.snapshot??structuredClone($state.snapshot(scaleCapture!.source));validateProject(snapshot);validateScaleCapture();const read=()=>{validateScaleCapture();return {project:snapshot,revision:0,frame:scaleCapture!.frame};},capture=sampledStageGroups?captureRememberedGroupAuthoringFrame(read):captureRememberedAuthoringFrame(read,scaleCapture!.frame);
-      let owner:SampledMotionOwner & {groupId?:string;shapeIds?:string[]};
-      try{owner='resolveGroup'in capture?capture.resolveGroup(previous.layerId,previous.shapeId):capture.resolve(previous.layerId,previous.shapeId);const shapes=capture.scene.find(t=>t.layerId===owner.layerId)!.key.shapes,members=owner.shapeIds?shapes.filter(s=>owner.shapeIds!.includes(s.id)):[shapes.find(s=>s.id===owner.shapeId)!],original=owner.shapeIds?sampledGroupScaleHandles(members,scales.view):sampledScaleHandles(members[0],scales.view);if(JSON.stringify(original.pivot)!==JSON.stringify(scales.pivot)||JSON.stringify(original.box)!==JSON.stringify(scales.box)||JSON.stringify(original.handles.find(h=>h.id===corner.id)?.point)!==JSON.stringify(corner.point)||edit&&JSON.stringify(owner)!==JSON.stringify(edit.owner))throw Error('The original sampled scale handle changed.');validateScaleCapture();}finally{capture.dispose();}
-      const fresh=canvas.getBoundingClientRect();if(![fresh.left,fresh.top,fresh.width,fresh.height].every((n,i)=>n===[rect.left,rect.top,rect.width,rect.height][i]))throw Error('The sampled scale capture view changed.');validateScaleCapture();
-      const start=rotationLocal({x:e.clientX-rect.left,y:e.clientY-rect.top},scales.view);
-      sampledStageDrag={pointer:e.pointerId,pick:previous,source:project,signature:scaleCapture!.signature,
-        view:sampledStageView,rect,x:e.clientX,y:e.clientY,scale:zoom,offsetX:sampledStageOffsetX??0,offsetY:sampledStageOffsetY??0,authoring:true,revision:scaleCapture!.revision,proposal:sampledStageProposed,offsetDrafts:{x:sampledStageOffsetX,y:sampledStageOffsetY},
-        ...(owner.shapeIds&&owner.groupId?{group:{...owner,groupId:owner.groupId,shapeIds:[...owner.shapeIds]},groupPolicyRevision:sampledStageGroupPolicyRevision}:{}),
-        scaling:{owner,frame:scaleCapture!.frame,policy:scaleCapture!.policy,inputRevision:scaleCapture!.inputRevision,inputAxes:scaleCapture!.inputAxes,handle:corner.id,pivot:scales.pivot,box:scales.box,view:scales.view,start,factors:{x:1,y:1},originalX:sampledStageScaleX,originalY:sampledStageScaleY}};
-      sampledStageScaleX=100;sampledStageScaleY=100;
-      try{canvas.setPointerCapture(e.pointerId);}catch{cancelSampledStageDrag();}
-      }catch(cause){cancelSampledStageDrag();error=String(cause);}
-      return;
-    }
-
-    if(handle && previous && Math.hypot(e.clientX-rect.left-handle.knob.x,e.clientY-rect.top-handle.knob.y)<=9){
-      try{
-      validateRotationCapture();const edit=sampledStageGroups?prepareSampledStageEdit():undefined;edit?.validate();validateRotationCapture();
-      const snapshot=edit?.snapshot??structuredClone($state.snapshot(rotationCapture!.source));validateProject(snapshot);validateRotationCapture();const read=()=>{validateRotationCapture();return {project:snapshot,revision:0,frame:rotationCapture!.frame};},capture=sampledStageGroups?captureRememberedGroupAuthoringFrame(read):captureRememberedAuthoringFrame(read,rotationCapture!.frame);
-      let owner:SampledMotionOwner & {groupId?:string;shapeIds?:string[]};
-      try{owner='resolveGroup'in capture?capture.resolveGroup(previous.layerId,previous.shapeId):capture.resolve(previous.layerId,previous.shapeId);const shapes=capture.scene.find(t=>t.layerId===owner.layerId)!.key.shapes,members=owner.shapeIds?shapes.filter(s=>owner.shapeIds!.includes(s.id)):[shapes.find(s=>s.id===owner.shapeId)!],original=owner.shapeIds?sampledGroupRotationHandle(members,handle.view):sampledRotationHandle(members[0],handle.view);if(JSON.stringify(original.pivot)!==JSON.stringify(handle.pivot)||JSON.stringify(original.knob)!==JSON.stringify(handle.knob)||edit&&JSON.stringify(owner)!==JSON.stringify(edit.owner))throw Error('The original sampled rotation handle changed.');validateRotationCapture();}finally{capture.dispose();}
-      const fresh=canvas.getBoundingClientRect();if(![fresh.left,fresh.top,fresh.width,fresh.height].every((n,i)=>n===[rect.left,rect.top,rect.width,rect.height][i]))throw Error('The sampled rotation capture view changed.');validateRotationCapture();
-      const local=rotationLocal({x:e.clientX-rect.left,y:e.clientY-rect.top},handle.view);
-      sampledStageDrag={pointer:e.pointerId,pick:previous,source:project,signature:rotationCapture!.signature,
-        view:sampledStageView,rect,x:e.clientX,y:e.clientY,scale:zoom,offsetX:sampledStageOffsetX??0,offsetY:sampledStageOffsetY??0,authoring:true,revision:rotationCapture!.revision,proposal:sampledStageProposed,offsetDrafts:{x:sampledStageOffsetX,y:sampledStageOffsetY},
-        ...(owner.shapeIds&&owner.groupId?{group:{...owner,groupId:owner.groupId,shapeIds:[...owner.shapeIds]},groupPolicyRevision:sampledStageGroupPolicyRevision}:{}),
-        rotation:{owner,frame:rotationCapture!.frame,policy:rotationCapture!.policy,inputRevision:rotationCapture!.inputRevision,pivot:handle.pivot,view:handle.view,last:Math.atan2(local.y-handle.pivot.y,local.x-handle.pivot.x),total:0,degrees:0,original:sampledStageAngle}};
-      sampledStageAngle=0;
-      try{canvas.setPointerCapture(e.pointerId);}catch{cancelSampledStageDrag();}
-      }catch(cause){cancelSampledStageDrag();error=String(cause);}
-      return;
-    }
-    if (view && !view.error && p.x>=0 && p.y>=0 && p.x<authoringExtent.width && p.y<authoringExtent.height) {
-      for (const track of [...view.scene].reverse())
-        for (const shape of [...track.key.shapes].reverse()) {
-          if (shape.opacity===0 || !hit(shape,p,0)) continue;
-          if(sampledStageGroups&&sampledStageGroupDrag&&previous?.layerId===track.layerId&&previous.shapeIds?.includes(shape.id)&&sampledStageMovable){
-            const offsetX=sampledStageOffsetX,offsetY=sampledStageOffsetY;
-            if(offsetX===undefined||offsetY===undefined||![offsetX,offsetY,zoom].every(Number.isFinite)||zoom<=0)return;
-            try{
-              validateTranslationCapture();const edit=prepareSampledStageEdit(),owner=edit.owner;edit.validate();validateTranslationCapture();
-              const fresh=canvas.getBoundingClientRect();if(![fresh.left,fresh.top,fresh.width,fresh.height].every((n,i)=>n===[rect.left,rect.top,rect.width,rect.height][i]))throw Error('The sampled translation view changed.');validateTranslationCapture();
-              if(!owner.shapeIds||!owner.groupId||!owner.shapeIds.includes(shape.id))throw new Error('Choose the original complete sampled group.');
-              sampledStageDrag={pointer:e.pointerId,pick:previous,source:project,signature:projectRenderSignature,view:sampledStageView,rect,x:e.clientX,y:e.clientY,scale:zoom,offsetX,offsetY,authoring:false,
-                translation:{owner,frame:translationCapture!.frame,policy:translationCapture!.policy,inputRevision:translationCapture!.inputRevision,inputAxes:translationCapture!.inputAxes,x:offsetX,y:offsetY,...(sampledStageProposed?{poseOffset:{x:offsetX,y:offsetY}}:{})},pose:sampledStageProposed?.pose,offsetDrafts:{x:offsetX,y:offsetY},group:{...owner,groupId:owner.groupId,shapeIds:[...owner.shapeIds]},groupAuthoring:sampledStageGroupAuthoring,groupPolicyRevision:sampledStageGroupPolicyRevision,revision:historyTick,unitsX:viewWidth/rect.width/zoom,unitsY:viewHeight/rect.height/zoom,proposal:sampledStageProposed};
-              canvas.setPointerCapture(e.pointerId);
-            }catch(cause){cancelSampledStageDrag();error=String(cause);}
-            return;
-          }
-          if (!sampledStageGroups && previous?.layerId===track.layerId && previous.shapeId===shape.id && sampledStageMovable && !sampledStageRotate && !sampledStageScaling && !sampledStageShearing && !sampledStageNodeCanvas && !sampledStageTangentCanvas && !sampledCompoundCanvas && !sampledCompoundNodeCanvas) {
-            const offsetX=sampledStageOffsetX,offsetY=sampledStageOffsetY;
-            if (offsetX===undefined || offsetY===undefined || ![offsetX,offsetY,zoom].every(Number.isFinite) || zoom<=0) return;
-            try{let owner:SampledMotionOwner|undefined;if(translationCapture||sampledStageAuthoring){validateTranslationCapture();const snapshot=JSON.parse(translationCapture!.signature)as Project,capture=captureRememberedAuthoringFrame(()=>{validateTranslationCapture();return {project:snapshot,revision:0};},translationCapture!.frame);try{owner=capture.resolve(previous.layerId,previous.shapeId);validateTranslationCapture();}finally{capture.dispose();}}const fresh=canvas.getBoundingClientRect();if(owner){if(![fresh.left,fresh.top,fresh.width,fresh.height].every((n,i)=>n===[rect.left,rect.top,rect.width,rect.height][i]))throw Error('The sampled translation view changed.');validateTranslationCapture();}
-            sampledStageDrag={pointer:e.pointerId,pick:previous,source:project,signature:projectRenderSignature,
-              view:sampledStageView,rect:fresh,x:e.clientX,y:e.clientY,scale:zoom,offsetX,offsetY,authoring:sampledStageAuthoring,...(owner?{translation:{owner,frame:translationCapture!.frame,policy:translationCapture!.policy,inputRevision:translationCapture!.inputRevision,inputAxes:translationCapture!.inputAxes,x:offsetX,y:offsetY},revision:translationCapture!.revision,offsetDrafts:{x:offsetX,y:offsetY},proposal:sampledStageProposed}: {})};
-            canvas.setPointerCapture(e.pointerId);
-            }catch(cause){cancelSampledStageDrag();error=String(cause);}
-          } else {
-            sampledStagePick=null;
-            if (view.choices.some(c=>c.layerId===track.layerId && c.shapeId===shape.id))
-              pickSampledStage(track.layerId,shape.id);
-          }
-          return;
-        }
-    }
-    sampledStagePick=null;
-  }
   const sceneSignature = $derived(
     JSON.stringify([
       canvasResize?.bounds.width, canvasResize?.bounds.height,
@@ -17418,11 +15565,7 @@
       rangeEnd,
       authoringMovieFrames,
       authoringButtonPose?.position,
-      sampledStageMode,
       liveTweenMove?.translation, pickedTweenCage,
-      sampledSelectionMode,sampledSelectionProposed?.pose.rendered,
-      sampledStageProposed ? [sampledStageProposed.x,sampledStageProposed.y,sampledStageProposed.angle,sampledStageProposed.kind,sampledStageProposed.sx,sampledStageProposed.sy,sampledStageProposed.skewAxis,sampledStageProposed.skewAngle,sampledStageProposed.node,sampledStageProposed.tangent,sampledStageProposed.compound,sampledStageProposed.anchor,sampledStageProposed.pivot,sampledStageProposed.groupPivot,sampledStageProposed.trajectory,sampledStageProposed.waypoint,sampledStageProposed.rootTrajectory,sampledStageProposed.rootWaypoint] : null,
-      (sampledStageDrag?.authoring||sampledStageDrag?.groupCurve||sampledStageDrag?.rootCurve||sampledStageDrag?.rootWaypoint||sampledStageDrag?.group||sampledStageDrag?.node||sampledStageDrag?.tangent||sampledStageDrag?.compound||sampledStageDrag?.compoundNode||sampledStageDrag?.pivot) && sampledStageDrag.pose ? [sampledStageDrag.translation?sampledStageDrag.translation.poseOffset?.x:sampledStageOffsetX,sampledStageDrag.translation?sampledStageDrag.translation.poseOffset?.y:sampledStageOffsetY,sampledStageDrag.rotation?sampledStageDrag.rotation.poseDegrees:sampledStageAngle,sampledStageDrag.scaling?sampledStageDrag.scaling.poseFactors?.x:sampledStageScaleX,sampledStageDrag.scaling?sampledStageDrag.scaling.poseFactors?.y:sampledStageScaleY,sampledStageDrag.skewing?sampledStageDrag.skewing.poseSkew?.axis:sampledStageSkewAxis,sampledStageDrag.skewing?sampledStageDrag.skewing.poseSkew?.degrees:sampledStageSkewAngle,sampledStageDrag.node?.selection.index,sampledStageDrag.node?.poseTarget,sampledStageDrag.tangent?.poseTarget,sampledStageDrag.compound?.poseTarget,sampledStageDrag.compoundNode?.poseTarget,sampledStageDrag.pivot?.x,sampledStageDrag.pivot?.y,sampledStageDrag.groupPivot?.x,sampledStageDrag.groupPivot?.y,sampledStageDrag.posePoint,sampledStageDrag.poseControls] : null,
       bitmapRevision,liveStageRevision,
       liveCurvePaintRevision,
       frame,
@@ -17459,7 +15602,7 @@
     if(!ordinary&&!nodes&&!regionOwner){if(selectionRasterKey.length)clearSelectionRaster();return false;}
     // Ordinary transforms already own a detached before-image. Their source
     // admission guarantees it still matches the authored scene during preview.
-    const source=ordinary?.gesture.before??stagePaintProject(frame), masks=stageMasks;
+    const source=ordinary?.gesture.before??project, masks=stageMasks;
     const dpr=devicePixelRatio||1,scale=zoom*Math.max(1,Math.hypot(viewAspect,viewShear))*dpr;
     const liveTransform=ordinary?.gesture.transform?.free?.hit ??
       (regionTransforming() ? gesture?.transform?.free?.hit : undefined);
@@ -17627,22 +15770,6 @@
     if (!scopedSymbol?.stage) ctx.fillRect(0, 0, displayedCanvasSize.width, displayedCanvasSize.height);
     ctx.shadowBlur = 0;
     if(liveCurveHooks?.scene(ctx,1/zoom))return;
-    if (sampledStageMode) {
-      if(project.layerMasks?.length&&sampledStageDisplay){
-        if(!sampledStageDisplay.scene.length)return;
-        const posed={...project,symbols:sampledStageChildren?sampledStagePreparation?.symbols:project.symbols,layers:project.layers.map(layer=>({...layer,keys:[sampledStageDisplay!.scene.find(t=>t.layerId===layer.id)?.key??{frame,shapes:[]}]}))};
-        const masks=stageMasks;
-        compositeLayerMasks(ctx,posed.layers,masks,(target,id)=>{
-          const layer=posed.layers.find(l=>l.id===id)!;
-          const outline=layer.outline&&!masks.some(mask=>mask.maskLayerId===id);
-          for(const shape of evaluate({...posed,layers:[layer]},frame)){
-            if(outline)drawLayerOutline(target,shape,layer.outlineColor??DEFAULT_LAYER_OUTLINE,1/zoom,project.assets,bitmapReady);
-            else drawShape(target,shape,project.assets,bitmapReady);
-          }
-        },project.assets.reduce((n,a)=>n+(a.bitmap?a.bitmap.width*a.bitmap.height:0),0));
-      }else for (const shape of sampledStageDisplay?.rendered ?? []) drawShape(ctx,shape,project.assets,bitmapReady);
-      return;
-    }
     if (!alphaOnly) paintStageDecorations(ctx);
     if(liveVisibleInterior){if(liveStageReady&&liveStagePainter){try{const translation=liveTweenMove?.translation;liveStagePainter.paint(ctx,frame,1/zoom,liveTweenMove?.handle?.hit.kind!=='pivot'&&translation&&(translation.operation||translation.offset.x||translation.offset.y)?translation:undefined);}catch(cause){liveStageReady=false;liveStageMessage=String(cause);}}return;}
     if(paintSelectionRaster(ctx,alphaOnly))return;
@@ -17660,7 +15787,7 @@
       for(const polygon of regionClip??[])for(const ring of polygon){
         for(const path of [inside,outside]){ring.forEach(([x,y],i)=>i?path.lineTo(x,y):path.moveTo(x,y));path.closePath();}
       }
-      const source=stagePaintProject(frame);
+      const source=project;
       const masks=stageMasks;
       const paintLayer=(ctx:CanvasRenderingContext2D,id:string)=>{
         const layer=source.layers.find(l=>l.id===id);if(!layer?.visible)return;
@@ -17678,7 +15805,7 @@
     }
     // An unedited partial selection's split changes no pixels: draw the unsplit artwork so no
     // seam shows where the selected and unselected pieces meet.
-    const stageSource=visibleRegion?project:(playing && authoringButtonPose?.project) || stagePaintProject(frame),split=liveCrossPaintSplit();
+    const stageSource=visibleRegion?project:(playing && authoringButtonPose?.project) || project,split=liveCrossPaintSplit();
     const layerSource=split&&stageSource===project&&!crossLayerFeedback()&&!crossLayerJob?.valid()?split.original:crossLayerDisplaySource(stageSource);
     const hasSymbolMasks = graphicBlurPresent || layerSource.symbols?.some(d => d.timeline?.layerMasks?.length);
     const layerArtwork=layerSource.layers.filter(l=>l.visible).map(layer=>{
@@ -17908,7 +16035,7 @@
     readonly layer: Project['layers'][number];
     readonly paint = $derived.by(() => {
       const layer = this.layer;
-      if (layer.outline || layer.liveMotionSpans?.length || layer.motionSpans?.length || layer.keys.length !== 1)
+      if (layer.outline || layer.liveMotionSpans?.length || layer.keys.length !== 1)
         return;
       const roots = layer.keys[0].shapes;
       if (!roots.every(isBrushBackdropPaint)) return;
@@ -17921,9 +16048,9 @@
   function brushBackdropView(artwork: Vector[]) {
     const layer = activeLayer;
     if (scopedSymbol || !layer.visible || layer.outline ||
-      layer.liveMotionSpans?.length || layer.motionSpans?.length || project.layerMasks?.length ||
-      project.opacityBindings?.length || project.symbols?.length || groupScope.length ||
-      playing || sampledStageMode || liveCurveHooks || grid || onion || multiFrame ||
+      layer.liveMotionSpans?.length || project.layerMasks?.length ||
+      project.symbols?.length || groupScope.length ||
+      playing || liveCurveHooks || grid || onion || multiFrame ||
       crossLayerMode || fitCandidate || canvasResize || !/^#[0-9a-f]{6}$/i.test(project.background) ||
       !artwork.every(isBrushBackdropPaint))
       return;
@@ -18015,61 +16142,7 @@
       projectRenderSignature,
     );
     if(textPress){ctx.save();ctx.strokeStyle='#1284c4';ctx.lineWidth=1/zoom;ctx.setLineDash([3/zoom,3/zoom]);ctx.strokeRect(Math.min(textPress.start.x,textPress.last.x),Math.min(textPress.start.y,textPress.last.y),Math.max(1/zoom,Math.abs(textPress.last.x-textPress.start.x)),textDefaults.size*1.2);ctx.restore();}
-    if (sampledStageMode) {
-      if(sampledSelectionMode){paintSampledSelectionOutlines(ctx,sampledStageDisplay?.scene,sampledSelectionOwner,zoom);paintSampledSelectionRotationHandle(ctx,sampledSelectionRotationHint,viewWidth,viewHeight,dpr);paintSampledSelectionScaleHandles(ctx,sampledSelectionScaleHint,viewWidth,viewHeight,dpr);paintSampledSelectionSkewHandles(ctx,sampledSelectionSkewHint,viewWidth,viewHeight,dpr);paintSampledPointHint(ctx,sampledSelectionTrajectoryHint,viewWidth,viewHeight,dpr,true);ctx.restore();return;}
-      if (sampledStageChoice) {
-        const track=sampledStageDisplay?.scene.find(t=>t.layerId===sampledStageChoice.layerId);
-        const ids=sampledStageChoice.shapeIds??[sampledStageChoice.shapeId];
-        for(const shape of track?.key.shapes.filter(s=>ids.includes(s.id))??[]) {
-          const b=objectBounds(shape);
-          ctx.strokeStyle='#007eaa';ctx.lineWidth=1.5/zoom;
-          ctx.strokeRect(b.left,b.top,b.right-b.left,b.bottom-b.top);
-        }
-      }
-      paintSampledPointHint(ctx,sampledGroupCurveLayout(),viewWidth,viewHeight,dpr,true);
-      paintSampledPointHint(ctx,sampledRootCurveLayout(),viewWidth,viewHeight,dpr,true);
-      paintSampledPointHint(ctx,sampledRootWaypointLayout(),viewWidth,viewHeight,dpr);
-      paintSampledPointHint(ctx,sampledGroupWaypointLayout(),viewWidth,viewHeight,dpr);
-      paintSampledPointHint(ctx,sampledGroupPivotLayout(),viewWidth,viewHeight,dpr);
-      paintSampledPointHint(ctx,sampledPivotLayout(),viewWidth,viewHeight,dpr);
-      const compoundAnchors=sampledCompoundNodeHandles();if(compoundAnchors){ctx.save();ctx.setTransform(dpr*viewWidth/compoundAnchors.rect.width,0,0,dpr*viewHeight/compoundAnchors.rect.height,0,0);ctx.strokeStyle='#007eaa';ctx.lineWidth=1.5;for(const h of compoundAnchors.handles){ctx.fillStyle=h.contour===sampledCompoundNodeSelection?.contour&&h.index===sampledCompoundNodeSelection.index?'#007eaa':'#ffffff';ctx.beginPath();ctx.arc(h.point.x,h.point.y,4,0,2*Math.PI);ctx.fill();ctx.stroke();}ctx.restore();}
-      const compounds=sampledCompoundHandles();if(compounds){ctx.save();ctx.setTransform(dpr*viewWidth/compounds.rect.width,0,0,dpr*viewHeight/compounds.rect.height,0,0);ctx.strokeStyle='#007eaa';ctx.lineWidth=1.5;for(const h of compounds.handles){ctx.beginPath();ctx.moveTo(compounds.anchor.x,compounds.anchor.y);ctx.lineTo(h.point.x,h.point.y);ctx.stroke();ctx.fillStyle=h.part===sampledCompound?.part?'#007eaa':'#ffffff';ctx.beginPath();ctx.arc(h.point.x,h.point.y,4,0,2*Math.PI);ctx.fill();ctx.stroke();}ctx.restore();}
-      const tangents=sampledTangentHandles();
-      if(tangents){ctx.save();ctx.setTransform(dpr*viewWidth/tangents.rect.width,0,0,dpr*viewHeight/tangents.rect.height,0,0);ctx.strokeStyle='#007eaa';ctx.lineWidth=1.5;for(const h of tangents.handles){ctx.beginPath();ctx.moveTo(tangents.anchor.x,tangents.anchor.y);ctx.lineTo(h.point.x,h.point.y);ctx.stroke();ctx.fillStyle=h.part===sampledStageTangent?.part?'#007eaa':'#ffffff';ctx.beginPath();ctx.arc(h.point.x,h.point.y,4,0,2*Math.PI);ctx.fill();ctx.stroke();}ctx.restore();}
-      const anchors=sampledNodeHandles();
-      if(anchors){ctx.save();ctx.setTransform(dpr*viewWidth/anchors.rect.width,0,0,dpr*viewHeight/anchors.rect.height,0,0);ctx.strokeStyle='#007eaa';ctx.lineWidth=1.5;
-        for(const h of anchors.handles){ctx.fillStyle=h.index===sampledStageNode?.index?'#007eaa':'#ffffff';ctx.beginPath();ctx.arc(h.point.x,h.point.y,4,0,2*Math.PI);ctx.fill();ctx.stroke();}ctx.restore();}
-      const skews=sampledStageSkewHandles();
-      if(skews){
-        const r=canvas.getBoundingClientRect();
-        ctx.save();ctx.setTransform(dpr*viewWidth/r.width,0,0,dpr*viewHeight/r.height,0,0);
-        ctx.strokeStyle='#007eaa';ctx.fillStyle='#ffffff';ctx.lineWidth=1.5;
-        ctx.beginPath();skews.outline.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.stroke();
-        for(const h of skews.handles){ctx.beginPath();ctx.moveTo(h.point.x,h.point.y-5);ctx.lineTo(h.point.x+5,h.point.y);ctx.lineTo(h.point.x,h.point.y+5);ctx.lineTo(h.point.x-5,h.point.y);ctx.closePath();ctx.fill();ctx.stroke();}
-        ctx.restore();
-      }
-      const scales=sampledStageScaleHandles();
-      if(scales){
-        const r=canvas.getBoundingClientRect();
-        ctx.save();ctx.setTransform(dpr*viewWidth/r.width,0,0,dpr*viewHeight/r.height,0,0);
-        ctx.strokeStyle='#007eaa';ctx.fillStyle='#ffffff';ctx.lineWidth=1.5;
-        for(const h of scales.handles){ctx.fillRect(h.point.x-4,h.point.y-4,8,8);ctx.strokeRect(h.point.x-4,h.point.y-4,8,8);}
-        ctx.restore();
-      }
-      const handle=sampledStageRotationHandle();
-      if(handle){
-        const r=canvas.getBoundingClientRect();
-        ctx.save();ctx.setTransform(dpr*viewWidth/r.width,0,0,dpr*viewHeight/r.height,0,0);
-        ctx.strokeStyle='#007eaa';ctx.fillStyle='#ffffff';ctx.lineWidth=1.5;
-        ctx.beginPath();ctx.moveTo(handle.center.x,handle.center.y);ctx.lineTo(handle.knob.x,handle.knob.y);ctx.stroke();
-        ctx.beginPath();ctx.arc(handle.knob.x,handle.knob.y,6,0,2*Math.PI);ctx.fill();ctx.stroke();
-        ctx.restore();
-      }
-      ctx.restore();
-      return;
-    }
     if(liveCurveConfig){liveCurveHooks?.handles(ctx);ctx.restore();return;}
-    if((sampledAuthoredSelectionRevision===historyTick||sampledTrajectorySelection?.revision===historyTick)&&multiFrame&&!playing&&!gesture){try{paintAuthoredSelectionOutlines(ctx,multiFrameMembers(project,multiLayers,rangeStart,rangeEnd,multiSelection),zoom);}catch{/* A changing frame scope has no admitted selection cue. */}}
     if (showFitJoins && fitCandidate && fitContext === contourContext()) {
       ctx.save();
       ctx.lineWidth = 1.5 / zoom;
@@ -18488,17 +16561,6 @@
     // rAF painting runs outside a reactive effect. Keep its original scene key
     // subscribed so every new Brush batch does not serialize unchanged artwork.
     void sceneSignature;void stageTextPreview;void textPress;
-    void sampledStage;
-    void sampledGroupCurveCanvas;void sampledGroupCurvePart;void sampledGroupTrajectory;void sampledGroupTrajectoryControls;
-    void sampledRootCurveCanvas;void sampledRootCurvePart;void sampledRootTrajectory;void sampledRootTrajectoryControls;
-    void sampledRootWaypointCanvas;void sampledRootWaypoint;void sampledRootWaypointX;void sampledRootWaypointY;
-    void sampledGroupWaypointCanvas;void sampledGroupWaypoint;void sampledGroupWaypointX;void sampledGroupWaypointY;void sampledGroupPivotCanvas;void sampledGroupPivot;void sampledGroupPivotX;void sampledGroupPivotY;void sampledPivotCanvas;void sampledPivot;void sampledPivotX;void sampledPivotY;void sampledCompoundNodeCanvas;void sampledCompoundNodeSelection;void sampledCompoundCanvas;void sampledCompound;void sampledCompoundContour;void sampledCompoundNode;void sampledCompoundCoupled;void sampledStageDisplay;void sampledStageNodeCanvas;void sampledStageNode;void sampledStageTangentCanvas;void sampledStageTangent;
-    void sampledStageChoice;
-    void sampledSelectionMode;void sampledSelectionProposed;void sampledSelectionOwner;void sampledSelectionRotationHint;void sampledSelectionSkewHint;void sampledAuthoredSelectionRevision;
-    void sampledStageRotate;
-    void sampledStageScaling;
-    void sampledStageShearing;
-    void sampledStageDrag;
     void selected;
     void draft;
     void drawingQueue;
@@ -18552,7 +16614,6 @@
     measureTimeline();
     const observer = new ResizeObserver(() => {
       endCanvasPan();
-      cancelSampledStageDrag();
       if (zoomPress && (viewWidth !== viewport.clientWidth || viewHeight !== viewport.clientHeight)) stageDispatch.release();
       viewWidth = viewport.clientWidth;
       viewHeight = viewport.clientHeight;
@@ -18602,11 +16663,7 @@
     let buttonContext = '',
       buttonSignature = '';
     const tick = (time: number) => {
-      if(preview&&previewRemembered&&previewValidate){
-        try{previewValidate();}catch(cause){failRememberedMovie(cause);raf=requestAnimationFrame(tick);return;}
-      }
       const runtime=previewCapture??project;
-      const opacityAt=previewCapture?previewOpacity:stageOpacity.at;
       if (previousRenderer !== previewRenderer) {
         playbackPosition = frame;
         wasPlaying = false;
@@ -18669,7 +16726,7 @@
             const sampled = authoringClock.sample(project, frame, seconds, playbackPosition);
             if (JSON.stringify(sampled) !== JSON.stringify(authoringMovieFrames)) authoringMovieFrames = sampled;
             if (upButtons && authoringButtonPose?.position !== playbackPosition) {
-              const pose = upButtons(frame, playbackPosition, seconds, sampled, authoringClock.origins(), stageOpacity.at);
+              const pose = upButtons(frame, playbackPosition, seconds, sampled, authoringClock.origins());
               if (hasMaskChain(pose.project.layerMasks) || graphicBlurPresent || pose.project.symbols?.some(d => d.timeline?.layerMasks?.length)) {
                 const masked = maskedButtonPose(pose.project, frame, sampled, pose.snapshot.buttons, pose.stateFrames, null, null);
                 authoringButtonPose = { position: playbackPosition, project: pose.project, masked };
@@ -18711,7 +16768,7 @@
           if(movieStarted)movieClock.sample(runtime,0,movieClockEpoch,0);
           movieFrames = movieClock.sample(runtime, frame, movieSeconds, playbackPosition);
         } catch (e) {
-          if(previewRemembered)failRememberedMovie(e);else{closePreview();status=String(e);}
+          closePreview();status=String(e);
           raf = requestAnimationFrame(tick);
           return;
         }
@@ -18796,7 +16853,7 @@
             previousButtonPosition = playbackPosition;
           }
         } catch (e) {
-          if(previewRemembered)failRememberedMovie(e);else{closePreview();status=String(e);}
+          closePreview();status=String(e);
           raf = requestAnimationFrame(tick);
           return;
         }
@@ -18823,7 +16880,7 @@
           movieSeconds,
         );
       } catch (e) {
-        if(previewRemembered)failRememberedMovie(e);else{closePreview();status=String(e);}
+        closePreview();status=String(e);
         raf = requestAnimationFrame(tick);
         return;
       }
@@ -18838,7 +16895,7 @@
       const exposure = previewRenderer
         ? runtime.layers.map((l) => `${l.id}:${l.visible}:${keyAt(l, frame).frame}`).join('|')
         : '';
-      const frameSensitive = opacityAt || runtime.symbols?.some((s) => s.timeline);
+      const frameSensitive = runtime.symbols?.some((s) => s.timeline);
       const nextExposure = frameSensitive ? exposure + ':' + frame : exposure;
       if (
         previewRenderer &&
@@ -18851,28 +16908,16 @@
           previewBitmap !== bitmapRevision)
       ) {
         try {
-          const view = opacityAt?.(frame)??runtime;
-          // Interaction uses runtime Hit geometry. Paint reuses the same clock samples.
-          let paintSnapshot = buttonSnapshot;
-          if (view !== runtime && buttonSnapshot) {
-            paintSnapshot = createInteractiveButtonView(view).sample(
-              frame, movieFrames, movieClock.origins(), testOver, buttonDown,
-              (button) => ({
-                frames: animatedButtons.stateFrames.get(button.token) ?? {},
-                origins: animatedButtons.stateOrigins.get(button.token) ?? {},
-              }),
-            );
-          }
-          testMaskedPose = paintSnapshot && (hasMaskChain(view.layerMasks) || graphicBlurPresent || view.symbols?.some(d => d.timeline?.layerMasks?.length))
-            ? maskedButtonPose(view, frame, movieFrames, paintSnapshot.buttons, animatedButtons.stateFrames, testOver, buttonDown)
+          const paintSnapshot = buttonSnapshot;
+          testMaskedPose = paintSnapshot && (hasMaskChain(runtime.layerMasks) || graphicBlurPresent || runtime.symbols?.some(d => d.timeline?.layerMasks?.length))
+            ? maskedButtonPose(runtime, frame, movieFrames, paintSnapshot.buttons, animatedButtons.stateFrames, testOver, buttonDown)
             : undefined;
-          const presented = testMaskedPose ? view : paintSnapshot?.render(
-            testOver, buttonDown, view === runtime ? animatedButtons.artwork : undefined,
-            animatedButtons.stateFrames,
-          ) ?? view;
+          const presented = testMaskedPose ? runtime : paintSnapshot?.render(
+            testOver, buttonDown, animatedButtons.artwork, animatedButtons.stateFrames,
+          ) ?? runtime;
           previewRenderer.render(presented, frame, movieFrames, testMaskedPose?.tracks);
         } catch (cause) {
-          if(previewRemembered)failRememberedMovie(cause);else{closePreview();status=String(cause);}
+          closePreview();status=String(cause);
           raf = requestAnimationFrame(tick);
           return;
         }
@@ -18898,7 +16943,6 @@
     window.addEventListener('beforeunload', unload);
     canvas.addEventListener('wheel', wheelZoom, { passive: false });
     return () => {
-      cancelSampledStageDrag();
       cancelHierarchyDrag();
       observer.disconnect();
       cancelAnimationFrame(raf);
@@ -18910,13 +16954,13 @@
       closePreview(false);
     };
   });
-  const symbolConversionBlocked = $derived(busy || !!gesture || !!penDraft || !!pendingDrawingJobs || !!groupScope.length || liveInputBlocked() || sampledStageMode || !!liveCurveConfig ||
+  const symbolConversionBlocked = $derived(busy || !!gesture || !!penDraft || !!pendingDrawingJobs || !!groupScope.length || liveInputBlocked() || !!liveCurveConfig ||
     (crossLayerMode ? !crossSelectionOnOneLayer()
       : activeLayer.locked || !activeLayer.visible || multiFrame || (!selected.length && !paintRegion.length)));
 </script>
 
 {#if crossGroupDraft}<CrossLayerGroup project={crossGroupDraft.project} frame={crossGroupDraft.frame} preferred={crossGroupDraft.preferred} selection={crossGroupDraft.selection} maskedLayer={crossGroupDraft.maskedLayer} apply={async(request,admit)=>{await publishCrossLayerChange(request,undefined,admit);}} cancel={dismissCrossLayerGroup}/>{/if}
-<svelte:window onclickcapture={preventDropdownLabelActivation} onpointerdowncapture={dismissOutsideApplicationMenu} ondragover={preventFileDropNavigation} ondrop={preventFileDropNavigation} onscroll={()=>{if(sampledStageDrag?.groupCurve||sampledStageDrag?.rootCurve||sampledStageDrag?.rootWaypoint||sampledStageDrag?.group||sampledStageDrag?.node||sampledStageDrag?.tangent||sampledStageDrag?.compound||sampledStageDrag?.compoundNode||sampledStageDrag?.pivot)cancelSampledStageDrag();}} onblur={()=>{endRegrab();timelineEdit.cancel();endTimelineScrub();spaceHand=false;temporarySelectionHeld=false;hoverShift=false;canvasTouch.end();endCanvasPan();stageDispatch.blurAuthored();cancelSampledStageDrag();cancelHierarchyDrag();}} onkeydown={keyboard} onpaste={pasteCanvasArtwork} onkeyup={(e) => {hoverAlt=e.altKey;hoverShift=e.shiftKey;if(e.key===' ')spaceHand=false;if(!e.ctrlKey&&!e.metaKey)temporarySelectionHeld=false;}} />
+<svelte:window onclickcapture={preventDropdownLabelActivation} onpointerdowncapture={dismissOutsideApplicationMenu} ondragover={preventFileDropNavigation} ondrop={preventFileDropNavigation} onblur={()=>{endRegrab();timelineEdit.cancel();endTimelineScrub();spaceHand=false;temporarySelectionHeld=false;hoverShift=false;canvasTouch.end();endCanvasPan();stageDispatch.blurAuthored();cancelHierarchyDrag();}} onkeydown={keyboard} onpaste={pasteCanvasArtwork} onkeyup={(e) => {hoverAlt=e.altKey;hoverShift=e.shiftKey;if(e.key===' ')spaceHand=false;if(!e.ctrlKey&&!e.metaKey)temporarySelectionHeld=false;}} />
 <ColorPickerHost {projectColors} />
 {#if modal === 'symbolButtonPreview' && symbolButtonPreview}
   <SymbolButtonPreview definition={symbolButtonPreview.definition} assets={project.assets}
@@ -19345,8 +17389,7 @@
               {/if}
               <button title={shortcutTitle('Loop selected frames with audio','loopAudio')} disabled={!canLoopSelectedTimelineAudio()} onclick={loopSelectedTimelineAudio}>Loop selected frames with audio{#if shortcutLabel('loopAudio')} <kbd aria-hidden="true">{shortcutLabel('loopAudio')}</kbd>{/if}</button>
               <button title={shortcutTitle('Play timeline audio in reverse','reverseAudio')} disabled={!canStartTimelineAudio() || frame >= project.duration} onclick={playTimelineAudioInReverse}>Play timeline audio in reverse{#if shortcutLabel('reverseAudio')} <kbd aria-hidden="true">{shortcutLabel('reverseAudio')}</kbd>{/if}</button>
-              <button title={shortcutTitle('Test movie','testMovie')} disabled={pendingDrawingJobs} onclick={()=>testMovie(false,applicationMenuTrigger('Control')??undefined)}>Test movie{#if shortcutLabel('testMovie')} <kbd>{shortcutLabel('testMovie')}</kbd>{/if}</button>
-              <button disabled={busy||!!timelineDrag||!!penDraft||!!pendingDrawingJobs} onclick={()=>testMovie(true,applicationMenuTrigger('Control')??undefined)}>Test remembered movie…</button>
+              <button title={shortcutTitle('Test movie','testMovie')} disabled={pendingDrawingJobs} onclick={()=>testMovie(applicationMenuTrigger('Control')??undefined)}>Test movie{#if shortcutLabel('testMovie')} <kbd>{shortcutLabel('testMovie')}</kbd>{/if}</button>
               <button onclick={openScriptScratch}>Check frame TypeScript…</button>
               <button title={shortcutTitle('Script Editor','script')} disabled={busy} onclick={()=>openFrameSource()}>Edit current frame source…{#if shortcutLabel('script')} <kbd aria-hidden="true">{shortcutLabel('script')}</kbd>{/if}</button>
               <button disabled={busy} onclick={openProgramCheck}>Check saved frame sources…</button>
@@ -19356,8 +17399,6 @@
               {:else}
                 <button disabled={busy} onclick={openScriptPreview}>Preview saved scripts…</button>
               {/if}
-              <button disabled={busy || playing} onclick={toggleSampledStage}>{sampledStageMode ? 'Return to authored stage' : 'Show sampled motion on stage'}</button>
-              <button disabled={busy} onclick={()=>openRememberedPreview(true)}>Preview remembered timeline…</button>
               <button disabled={maskPreviewBlocked()} onclick={openLiveCreate}>Create live tween…</button>
               <button disabled={maskPreviewBlocked()} onclick={()=>openTimelineTween('motion')}>Advanced motion tween settings…</button>
               <button disabled={maskPreviewBlocked()} onclick={()=>openTimelineTween('shape')}>Advanced shape tween settings…</button>
@@ -19378,8 +17419,7 @@
               <button disabled={maskPreviewBlocked()||!project.layers.some(l=>l.liveMotionSpans?.some(s=>s.symbolContinuity==='graphics'))} onclick={openLiveGraphicSplit}>Insert live graphic tween key…</button>
               <button disabled={maskPreviewBlocked()||!project.layers.some(l=>l.liveMotionSpans?.some(s=>s.symbolContinuity==='movies'))} onclick={openLiveMovieSplit}>Insert live movie tween key…</button>
               <button disabled={maskPreviewBlocked()||!project.layers.some(l=>l.liveMotionSpans?.some(s=>s.symbolContinuity==='movie-trees'))} onclick={openLiveMovieTreeSplit}>Insert live nested movie tween key…</button>
-              <button disabled={busy||playing||!!pendingDrawingJobs||!!penDraft||!!timelineDrag||sampledStageMode||!!symbolEditing||multiFrame} onclick={openMaskPreview}>Preview layer mask…</button>
-              <button disabled={busy} title="Evaluate visible root and reachable symbol recipes, then remove their recipe ownership in one undoable edit. Locked recipe tracks must be unlocked." onclick={bakeRemembered}>Bake remembered timeline to editable keys</button>
+              <button disabled={busy||playing||!!pendingDrawingJobs||!!penDraft||!!timelineDrag||!!symbolEditing||multiFrame} onclick={openMaskPreview}>Preview layer mask…</button>
               <button disabled={busy} onclick={()=>openAudioPreview(false)}>Preview audio...</button>
               <button disabled={!canImportAudioFromFile('library')} onclick={()=>openAudioImport(undefined,applicationMenuTrigger('Control')??undefined)}>Import audio...</button>
               <button title={shortcutTitle('Edit audio clips','editAudio')} disabled={busy} onclick={openAudioClips}>Edit audio clips...{#if shortcutLabel('editAudio')} <kbd aria-hidden="true">{shortcutLabel('editAudio')}</kbd>{/if}</button>
@@ -19583,7 +17623,7 @@
       </div>
       <div class="drawing-options" role="group" aria-label="Active drawing tool options">
         {#if tool === 'select'}
-          <label>Selection layers<select aria-label="Selection layers" title="Select current exposures on the active layer or visible unlocked layers. Masks and tween artwork retain their existing editors." value={crossLayerMode?'visible':'active'} disabled={busy||playing||!!preview||sampledStageMode||!!liveCurveConfig} onchange={e=>{chooseSelectionLayers(e.currentTarget.value==='visible');e.currentTarget.value=crossLayerMode?'visible':'active';}}><option value="active">Active layer</option><option value="visible">Visible unlocked layers</option></select></label>
+          <label>Selection layers<select aria-label="Selection layers" title="Select current exposures on the active layer or visible unlocked layers. Masks and tween artwork retain their existing editors." value={crossLayerMode?'visible':'active'} disabled={busy||playing||!!preview||!!liveCurveConfig} onchange={e=>{chooseSelectionLayers(e.currentTarget.value==='visible');e.currentTarget.value=crossLayerMode?'visible':'active';}}><option value="active">Active layer</option><option value="visible">Visible unlocked layers</option></select></label>
           <label>Gesture<select aria-label="Selection gesture" title="Drag from empty space to select, or for Polygon click corners from empty space and finish on the first corner, with a double-click or with Enter. Press on artwork to select and move it." value={selectionGesture} onchange={e=>chooseSelectionGesture(e.currentTarget.value)}><option value="box">Marquee</option><option value="lasso">Lasso</option><option value="polygon">Polygon</option></select></label>
           {#if selectionPolygon && polygonLasso.length}
             <button disabled={polygonLasso.length < 3} title="Finish polygon (Enter)" onclick={finishPolygonLasso}>Finish polygon</button><button title="Cancel polygon (Escape)" onclick={()=>{polygonLasso=[];}}>Cancel polygon</button>
@@ -19664,219 +17704,6 @@
           </label>
         {/if}
       </div>
-      {#if sampledStageMode}
-        <div class="panel-heading sampled-stage-controls" role="region" aria-label="Sampled motion stage">
-          <span>Sampled motion · Frame {frame+1}</span>
-          <label><input type="checkbox" aria-label="Remember sampled stage children" checked={sampledStageChildren} disabled={busy||playing}
-            onchange={e=>{cancelSampledStageDrag();sampledSelectionRevision++;sampledStageProposal=null;sampledStagePick=null;sampledStageChildren=e.currentTarget.checked;}}/>Remember nested artwork</label>
-          {#if sampledStage?.pending}<span role="status">Preparing remembered child artwork.</span>{/if}
-          <label><input type="checkbox" aria-label="Select multiple sampled units" checked={sampledSelectionMode} disabled={busy||playing}
-            onchange={e=>changeSampledSelectionMode(e.currentTarget.checked)}/>Select multiple units</label>
-          <label><input type="checkbox" aria-label="Select complete sampled stage groups" checked={sampledStageGroups} disabled={busy||playing}
-            onchange={e=>changeSampledStageGroups(e.currentTarget.checked)}/>Select complete outer groups</label>
-          {#if sampledSelectionMode}
-            {#if sampledSelectionContext}<SampledSelectionEditor trajectoryHandles={layout=>sampledSelectionTrajectoryHint=layout} trajectoryContext={createSelectionTrajectoryContext} publishTrajectories={publishSelectionTrajectories} surface={()=>({canvas,view:{origin:{...origin},zoom,width:viewWidth,height:viewHeight}})} context={sampledSelectionContext} preview={value=>sampledSelectionPreview=value} selection={owner=>sampledSelectionOwner=owner} rotationHandle={layout=>sampledSelectionRotationHint=layout} scaleHandles={layout=>sampledSelectionScaleHint=layout} skewHandles={layout=>sampledSelectionSkewHint=layout} publish={publishSampledSelection}/>
-            {:else}<small>Wait for the original sampled artwork to be ready.</small>{/if}
-          {:else}
-          <select aria-label="Sampled stage artwork" disabled={!!sampledStageDrag||!!sampledStage?.pending||!!sampledStage?.error} value={sampledStageChoice ? JSON.stringify([sampledStageChoice.layerId,sampledStageChoice.shapeId]) : ''}
-            onchange={e=>{if(e.currentTarget.value){const [layerId,shapeId]=JSON.parse(e.currentTarget.value);pickSampledStage(layerId,shapeId);}else sampledStagePick=null;}}>
-            <option value="">Select a sampled pose to promote</option>
-            {#each sampledStage?.choices ?? [] as choice}
-              <option value={JSON.stringify([choice.layerId,choice.shapeId])}>{project.layers.find(l=>l.id===choice.layerId)?.name} · {choice.shapeId}</option>
-            {/each}
-          </select>
-          <button disabled={busy || playing || !!sampledStageDrag || !sampledStageChoice} onclick={()=>promoteSampledStage()}>Promote sampled stage pose</button>
-          {#if sampledStageMovable}
-            {#if sampledStageGroups}
-            <label><input type="checkbox" aria-label="Drag sampled group offsets" checked={sampledStageGroupDrag} disabled={busy||playing}
-              onchange={e=>{cancelSampledStageDrag();sampledStageGroupPolicyRevision++;sampledStageGroupDrag=e.currentTarget.checked;if(sampledStageGroupDrag){sampledGroupPivot=null;sampledGroupTrajectory=null;sampledGroupWaypoints=null;sampledStageProposal=null;sampledStageRotate=false;sampledStageScaling=false;sampledStageShearing=false;}}}/>Drag group offsets</label>
-            <label><input type="checkbox" aria-label="Rotate sampled group with handle" checked={sampledStageRotate} disabled={busy||playing}
-              onchange={e=>changeSampledStageRotation(e.currentTarget.checked)}/>Rotate group with handle</label>
-            <label><input type="checkbox" aria-label="Scale sampled group with handles" checked={sampledStageScaling} disabled={busy||playing}
-              onchange={e=>changeSampledStageScaling(e.currentTarget.checked)}/>Scale group with handles</label>
-            <label><input type="checkbox" aria-label="Skew sampled group with handles" checked={sampledStageShearing} disabled={busy||playing}
-              onchange={e=>changeSampledStageShearing(e.currentTarget.checked)}/>Skew group with diamond handles</label>
-            <label><input type="checkbox" aria-label="Author sampled group on drag release" checked={sampledStageGroupAuthoring} disabled={busy||playing||!sampledStageGroupDrag}
-              onchange={e=>{cancelSampledStageDrag();sampledStageGroupPolicyRevision++;sampledStageGroupAuthoring=e.currentTarget.checked;}}/>Author group on release</label>
-            {#if sampledGroupPivot}<small>{sampledGroupPivotCanvas?(sampledGroupPivotAuthoring?'Drag the original group pivot. Valid release authors one undo step.':'Drag the original group pivot. Release keeps an unapplied draft; commit explicitly.'):'Enter group pivot coordinates or enable pivot dragging.'}</small>
-            {:else if sampledStageShearing}<small>Drag a diamond edge to skew the complete original group about its common pivot. Shift constrains the angle. Release authors one undo step; Escape restores the prior draft.</small>
-            {:else if sampledStageRotate}<small>Drag the circular handle to rotate the complete original group. Shift snaps the angle. Release authors one undo step; Escape restores the prior draft.</small>
-            {:else if sampledStageScaling}<small>Drag a square corner or midpoint to scale the complete original group about its common pivot. Shift keeps corner proportions; midpoints keep the other document axis unchanged. Release authors one undo step; Escape restores the prior draft.</small>
-            {:else if sampledStageGroupAuthoring}<small>Drag an original group member to preview movement. Release promotes and moves the complete group in one undo step. Shift constrains the axis; Escape cancels.</small>
-            {:else}<small>Drag any selected original member to set offsets. Shift constrains the document axis. Release keeps a preview; commit explicitly to edit. Escape restores prior offsets.</small>{/if}
-            {/if}
-            {#if !sampledStageGroups}
-            <label><input type="checkbox" aria-label="Author sampled pose by dragging"
-              checked={sampledStageAuthoring} disabled={busy || playing || !!sampledStageDrag}
-              onchange={event=>changeSampledStageAuthoring(event.currentTarget.checked)} />Author sampled pose by dragging</label>
-            <label><input type="checkbox" aria-label="Rotate sampled pose with handle" checked={sampledStageRotate}
-              disabled={busy||playing||!!sampledStageDrag} onchange={e=>changeSampledStageRotation(e.currentTarget.checked)} />Rotate sampled pose with handle</label>
-            <label><input type="checkbox" aria-label="Scale sampled pose with handles" checked={sampledStageScaling}
-              disabled={busy||playing||!!sampledStageDrag} onchange={e=>changeSampledStageScaling(e.currentTarget.checked)} />Scale sampled pose with handles</label>
-            <label><input type="checkbox" aria-label="Skew sampled pose with handles" checked={sampledStageShearing}
-              disabled={busy||playing||!!sampledStageDrag} onchange={e=>changeSampledStageShearing(e.currentTarget.checked)} />Skew sampled pose with handles</label>
-            {/if}
-            {#if !sampledStageGroups && sampledStageShearing}
-              <small>Drag a diamond edge to preview skew about the saved/default pivot. Shift constrains the angle. Release promotes and skews in one undo step; Escape cancels. Existing affine interpolation must admit the change.</small>
-            {:else if !sampledStageGroups && sampledStageScaling}
-              <small>Drag a square corner or midpoint to scale about the saved/default pivot. Shift keeps corner proportions; midpoints keep the other axis unchanged. Release promotes and scales in one undo step; Escape cancels. Both recipes must already allow affine interpolation.</small>
-            {:else if !sampledStageGroups && sampledStageRotate}
-              <small>Drag the circular handle to preview rotation about the saved/default pivot. Shift snaps the angle. Release promotes and rotates in one undo step; Escape cancels.</small>
-            {:else if !sampledStageGroups && sampledStageAuthoring}
-              <small>Drag selected sampled artwork to preview its regenerated pose. Release promotes and moves
-                it in one undo step; a click makes no edit. Escape cancels. Picking stays tied to the original pose.</small>
-            {:else}
-            <label>X offset<input aria-label="Sampled stage X offset" type="number" step="any" bind:value={sampledStageOffsetX} oninput={e=>changeSampledGroupOffset('x',e.currentTarget.value)} disabled={busy || playing || !!sampledStageDrag} /></label>
-            <label>Y offset<input aria-label="Sampled stage Y offset" type="number" step="any" bind:value={sampledStageOffsetY} oninput={e=>changeSampledGroupOffset('y',e.currentTarget.value)} disabled={busy || playing || !!sampledStageDrag} /></label>
-            <button disabled={busy || playing || !!sampledStageDrag || !!sampledStageProposed || !Number.isFinite(sampledStageOffsetX) || !Number.isFinite(sampledStageOffsetY) || (!sampledStageOffsetX && !sampledStageOffsetY)} onclick={()=>previewSampledStageMove()}>Preview sampled stage move</button>
-            <button disabled={busy || playing || !!sampledStageDrag || !Number.isFinite(sampledStageOffsetX) || !Number.isFinite(sampledStageOffsetY) || (!sampledStageOffsetX && !sampledStageOffsetY)} onclick={()=>promoteSampledStage(true)}>Promote and move sampled stage pose</button>
-            <label>Rotation degrees<input aria-label="Sampled stage rotation" type="number" step="any" bind:value={sampledStageAngle} oninput={e=>changeSampledGroupAngle(e.currentTarget.value)} disabled={busy || playing || !!sampledStageDrag} /></label>
-            <button disabled={busy || playing || !!sampledStageDrag || !!sampledStageProposed || !Number.isFinite(sampledStageAngle) || !sampledStageAngle || sampledStageAngle%360===0} onclick={()=>previewSampledStageMove('rotation')}>Preview sampled stage rotation</button>
-            <button disabled={busy || playing || !!sampledStageDrag || !Number.isFinite(sampledStageAngle) || !sampledStageAngle || sampledStageAngle%360===0} onclick={()=>promoteSampledStage(false,true)}>Promote and rotate sampled stage pose</button>
-            <label>Scale X %<input aria-label="Sampled stage X scale" type="number" step="any" bind:value={sampledStageScaleX} oninput={e=>changeSampledGroupScale('x',e.currentTarget.value)} disabled={busy||playing||!!sampledStageDrag}/></label>
-            <label>Scale Y %<input aria-label="Sampled stage Y scale" type="number" step="any" bind:value={sampledStageScaleY} oninput={e=>changeSampledGroupScale('y',e.currentTarget.value)} disabled={busy||playing||!!sampledStageDrag}/></label>
-            <button disabled={busy||playing||!!sampledStageDrag||!!sampledStageProposed||!sampledStageScaleValid} onclick={()=>previewSampledStageMove('scale')}>Preview sampled stage scale</button>
-            <button disabled={busy||playing||!!sampledStageDrag||!sampledStageScaleValid} onclick={()=>promoteSampledStage(false,false,true)}>Promote and scale sampled stage pose</button>
-            <label>Skew axis<select aria-label="Sampled stage skew axis" bind:value={sampledStageSkewAxis} onchange={e=>changeSampledGroupSkew(e.currentTarget.value as 'x'|'y','')} disabled={busy||playing||!!sampledStageDrag}><option value="x">Document X</option><option value="y">Document Y</option></select></label>
-            <label>Skew degrees<input aria-label="Sampled stage skew angle" type="number" step="any" bind:value={sampledStageSkewAngle} oninput={e=>changeSampledGroupSkew(undefined,e.currentTarget.value)} disabled={busy||playing||!!sampledStageDrag}/></label>
-            <button disabled={busy||playing||!!sampledStageDrag||!!sampledStageProposed||!sampledStageSkewValid} onclick={()=>previewSampledStageMove('skew')}>Preview sampled stage skew</button>
-            <button disabled={busy||playing||!!sampledStageDrag||!sampledStageSkewValid} onclick={()=>promoteSampledStage(false,false,false,true)}>Promote and skew sampled stage pose</button>
-            {#if !sampledStageGroups}
-            <small>Skew uses the saved/default pivot and requires compatible saved affine interpolation. Each transform applies separately.</small>
-            <small>Scaling uses the saved/default pivot and requires compatible saved affine interpolation. Move, rotation and scale apply separately.</small>
-            <small>Rotation uses the saved pivot or authoring-box center and applies separately from the move offsets.</small>
-            {:else}<small>Group transforms use the common saved pivot or full authoring-box center. Each applies separately from unapplied drafts; scaling and skew require compatible saved affine/group options.</small>{/if}
-            <small>Drag the selected artwork or enter offsets in document units. Release sets offsets; Escape cancels the drag. Commit updates both spans in one undo step.</small>
-            {/if}
-          {/if}
-          {#if sampledStageGroups&&sampledStageMovable}
-            <button disabled={busy||playing||!!sampledStageDrag} onclick={chooseSampledGroupWaypoints}>Select original sampled group waypoints</button>
-            {#if sampledGroupWaypoints}
-            <label><input type="checkbox" aria-label="Drag sampled group waypoints" checked={sampledGroupWaypointCanvas} disabled={!sampledGroupWaypoint||busy||playing} onchange={e=>changeSampledGroupWaypointCanvas(e.currentTarget.checked)}/>Drag original saved waypoint drafts</label>
-            <label><input type="checkbox" aria-label="Author sampled group waypoint on release" checked={sampledGroupWaypointAuthoring} disabled={!sampledGroupWaypointCanvas||busy||playing} onchange={e=>changeSampledGroupWaypointAuthoring(e.currentTarget.checked)}/>Author waypoint on valid release</label>
-            <small>Drag the original selected waypoint marker. Shift constrains the document axis. {sampledGroupWaypointAuthoring?'Valid release authors one document edit.':'Release keeps an unapplied draft; commit explicitly.'} Other release preferences do not author waypoint edits.</small>
-            <label>Saved waypoint number<input aria-label="Sampled group waypoint number" type="number" min="1" max={sampledGroupWaypoints.path.waypoints.length} step="1" value={sampledGroupWaypointNumber??''} disabled={busy||playing||!!sampledStageDrag} oninput={e=>chooseSampledGroupWaypoint(e.currentTarget.value)}/></label>
-            <label>Waypoint X offset<input aria-label="Sampled group waypoint X offset" type="number" step="any" value={sampledGroupWaypointX??''} disabled={!sampledGroupWaypoint||busy||playing||!!sampledStageDrag} oninput={e=>editSampledGroupWaypoint('x',e.currentTarget.value)}/></label>
-            <label>Waypoint Y offset<input aria-label="Sampled group waypoint Y offset" type="number" step="any" value={sampledGroupWaypointY??''} disabled={!sampledGroupWaypoint||busy||playing||!!sampledStageDrag} oninput={e=>editSampledGroupWaypoint('y',e.currentTarget.value)}/></label>
-            <button disabled={!sampledGroupWaypointValid||busy||playing||!!sampledStageDrag||!!sampledStageProposed} onclick={previewSampledGroupWaypoint}>Preview sampled group waypoint position</button>
-            <button disabled={!sampledGroupWaypointValid||busy||playing||!!sampledStageDrag} onclick={commitSampledGroupWaypoint}>Commit sampled group waypoint position</button>
-            <small>Offsets use the original recipe leader's start position in document units. Saved curve handles and timing stay fixed; no waypoint is added or removed. Other drafts apply separately; canvas gestures are paused.</small>
-            {/if}
-            <button disabled={busy||playing||!!sampledStageDrag} onclick={chooseSampledGroupTrajectory}>Select original sampled group trajectory</button>
-            {#if sampledGroupTrajectory}
-            <label><input type="checkbox" aria-label="Drag sampled group cubic controls" checked={sampledGroupCurveCanvas} onchange={e=>changeSampledGroupCurveCanvas(e.currentTarget.checked)}/>Drag original shared cubic control drafts</label>
-            <label>Original shared cubic control<select aria-label="Sampled group cubic control role" value={sampledGroupCurvePart} onchange={e=>changeSampledGroupCurvePart(e.currentTarget.value)}><option value="start">Start control</option><option value="end">End control</option></select></label>
-            <label><input type="checkbox" aria-label="Author sampled group cubic control on release" checked={sampledGroupCurveAuthoring} disabled={!sampledGroupCurveCanvas} onchange={e=>changeSampledGroupCurveAuthoring(e.currentTarget.checked)}/>Author shared cubic control on valid release</label>
-            <small>The original recipe leader owns the handle. Shift constrains the document axis. Release keeps an unapplied draft unless group cubic release authoring is enabled.</small>
-            {#each ['startX','startY','endX','endY'] as field}
-            <label>Group cubic {field}<input aria-label={'Sampled group trajectory '+field} type="number" step="any" value={sampledGroupTrajectoryControls[field as keyof GroupTrajectoryControls]??''} disabled={busy||playing||!!sampledStageDrag} oninput={e=>editSampledGroupTrajectoryControl(field as keyof GroupTrajectoryControls,e.currentTarget.value)}/></label>
-            {/each}
-            <button disabled={!sampledGroupTrajectoryValid||busy||playing||!!sampledStageDrag||!!sampledStageProposed} onclick={previewSampledGroupTrajectory}>Preview sampled group trajectory</button>
-            <button disabled={!sampledGroupTrajectoryValid||busy||playing||!!sampledStageDrag} onclick={commitSampledGroupTrajectory}>Commit sampled group trajectory</button>
-            <small>Cubic control offsets use the original recipe leader in document units. Edits replace the shared translation route while preserving endpoints and member geometry. Other drafts apply separately; canvas gestures are paused.</small>
-            {/if}
-            <button disabled={busy||playing||!!sampledStageDrag} onclick={chooseSampledGroupPivot}>Select original sampled group pivot</button>
-            <label><input type="checkbox" aria-label="Drag sampled group pivots" checked={sampledGroupPivotCanvas} disabled={!sampledGroupPivot||busy||playing} onchange={e=>changeSampledGroupPivotCanvas(e.currentTarget.checked)}/>Drag original group pivot drafts</label>
-            <label><input type="checkbox" aria-label="Author sampled group pivot on drag release" checked={sampledGroupPivotAuthoring} disabled={!sampledGroupPivotCanvas||busy||playing} onchange={e=>changeSampledGroupPivotAuthoring(e.currentTarget.checked)}/>Author group pivot on valid release</label>
-            <label>Group pivot document X<input aria-label="Sampled group pivot document X" type="number" step="any" value={sampledGroupPivotX??''} disabled={!sampledGroupPivot||busy||playing||!!sampledStageDrag} oninput={e=>editSampledGroupPivotTarget('x',e.currentTarget.value)}/></label>
-            <label>Group pivot document Y<input aria-label="Sampled group pivot document Y" type="number" step="any" value={sampledGroupPivotY??''} disabled={!sampledGroupPivot||busy||playing||!!sampledStageDrag} oninput={e=>editSampledGroupPivotTarget('y',e.currentTarget.value)}/></label>
-            <button disabled={!sampledGroupPivotValid||busy||playing||!!sampledStageDrag||!!sampledStageProposed} onclick={previewSampledGroupPivot}>Preview sampled group pivot position</button>
-            <button disabled={!sampledGroupPivotValid||busy||playing||!!sampledStageDrag} onclick={promoteSampledGroupPivot}>Promote and position sampled group pivot</button>
-            <small>Sets one shared pivot for the complete original group while artwork stays fixed. Saved/default pivot interpolation must already be enabled; saved group orbit motion stays separate. Other drafts apply separately.</small>
-          {/if}
-          {#if !sampledStageGroups&&sampledStageChoice}
-            <button disabled={busy||playing||!!sampledStageDrag} onclick={chooseSampledRootWaypoints}>Select original sampled root waypoints</button>
-            {#if sampledRootWaypoints}
-            <label><input type="checkbox" aria-label="Drag sampled root waypoints" checked={sampledRootWaypointCanvas} disabled={!sampledRootWaypoint||busy||playing} onchange={e=>changeSampledRootWaypointCanvas(e.currentTarget.checked)}/>Drag original saved root waypoint drafts</label>
-            <label><input type="checkbox" aria-label="Author sampled root waypoint on release" checked={sampledRootWaypointAuthoring} disabled={!sampledRootWaypointCanvas} onchange={e=>changeSampledRootWaypointAuthoring(e.currentTarget.checked)}/>Author root waypoint on valid release</label>
-            <small>Drag the original marker; Shift constrains the document axis. Release keeps an unapplied draft unless root waypoint release authoring is enabled.</small>
-            <label>Saved waypoint number<input aria-label="Sampled root waypoint number" type="number" min="1" max={sampledRootWaypoints.path.waypoints.length} step="1" value={sampledRootWaypointNumber??''} disabled={busy||playing||!!sampledStageDrag} oninput={e=>chooseSampledRootWaypoint(e.currentTarget.value)}/></label>
-            <label>Waypoint X offset<input aria-label="Sampled root waypoint X offset" type="number" step="any" value={sampledRootWaypointX??''} disabled={!sampledRootWaypoint||busy||playing||!!sampledStageDrag} oninput={e=>editSampledRootWaypoint('x',e.currentTarget.value)}/></label>
-            <label>Waypoint Y offset<input aria-label="Sampled root waypoint Y offset" type="number" step="any" value={sampledRootWaypointY??''} disabled={!sampledRootWaypoint||busy||playing||!!sampledStageDrag} oninput={e=>editSampledRootWaypoint('y',e.currentTarget.value)}/></label>
-            <button disabled={!sampledRootWaypointValid||busy||playing||!!sampledStageDrag||!!sampledStageProposed} onclick={previewSampledRootWaypoint}>Preview sampled root waypoint position</button>
-            <button disabled={!sampledRootWaypointValid||busy||playing||!!sampledStageDrag} onclick={commitSampledRootWaypoint}>Commit sampled root waypoint position</button>
-            <small>Offsets use the original root start position in document units. Existing handles and timing stay fixed; no waypoint is added or removed. Other drafts apply separately; commit explicitly.</small>
-            {/if}
-            <button disabled={busy||playing||!!sampledStageDrag} onclick={chooseSampledRootTrajectory}>Select original sampled root trajectory</button>
-            {#if sampledRootTrajectory}
-            <label><input type="checkbox" aria-label="Drag sampled root cubic controls" checked={sampledRootCurveCanvas} onchange={e=>changeSampledRootCurveCanvas(e.currentTarget.checked)}/>Drag original cubic control drafts</label>
-            <label>Original cubic control<select aria-label="Sampled root cubic control role" value={sampledRootCurvePart} onchange={e=>changeSampledRootCurvePart(e.currentTarget.value)}><option value="start">Start control</option><option value="end">End control</option></select></label>
-            <label><input type="checkbox" aria-label="Author sampled root cubic control on release" checked={sampledRootCurveAuthoring} disabled={!sampledRootCurveCanvas} onchange={e=>changeSampledRootCurveAuthoring(e.currentTarget.checked)}/>Author cubic control on valid release</label>
-            <small>Only original markers own picks. Shift constrains the document axis. Release keeps an unapplied draft unless cubic release authoring is enabled.</small>
-            {#each ['startX','startY','endX','endY'] as field}
-            <label>Root cubic {field}<input aria-label={'Sampled root trajectory '+field} type="number" step="any" value={sampledRootTrajectoryControls[field as keyof GroupTrajectoryControls]??''} disabled={busy||playing||!!sampledStageDrag} oninput={e=>editSampledRootTrajectoryControl(field as keyof GroupTrajectoryControls,e.currentTarget.value)}/></label>
-            {/each}
-            <button disabled={!sampledRootTrajectoryValid||busy||playing||!!sampledStageDrag||!!sampledStageProposed} onclick={previewSampledRootTrajectory}>Preview sampled root trajectory</button>
-            <button disabled={!sampledRootTrajectoryValid||busy||playing||!!sampledStageDrag} onclick={commitSampledRootTrajectory}>Commit sampled root trajectory</button>
-            <small>Cubic offsets use the original root origins in document units. Other drafts apply separately; commit this route explicitly.</small>
-            {/if}
-          {/if}
-          {#if !sampledStageGroups&&sampledStageMovable}
-            <button disabled={busy||playing||!!sampledStageDrag} onclick={chooseSampledPivot}>Select original sampled pivot</button>
-            <label><input type="checkbox" aria-label="Drag sampled pivots" checked={sampledPivotCanvas} disabled={!sampledPivot||busy||playing} onchange={e=>changeSampledPivotCanvas(e.currentTarget.checked)}/>Drag original pivot drafts</label>
-            <label><input type="checkbox" aria-label="Author sampled pivot on drag release" checked={sampledPivotAuthoring} disabled={!sampledPivotCanvas||busy||playing} onchange={e=>changeSampledPivotAuthoring(e.currentTarget.checked)}/>Author pivot on valid release</label>
-            <small>Drag the original pivot marker. Shift constrains the document axis. {sampledPivotAuthoring?'Valid release authors one undo step.':'Release sets unapplied coordinates; commit explicitly.'} Artwork stays fixed.</small>
-            <label>Pivot document X<input aria-label="Sampled pivot document X" type="number" step="any" value={sampledPivotX??''} disabled={!sampledPivot||busy||playing||!!sampledStageDrag} oninput={e=>editSampledPivotTarget('x',e.currentTarget.value)}/></label>
-            <label>Pivot document Y<input aria-label="Sampled pivot document Y" type="number" step="any" value={sampledPivotY??''} disabled={!sampledPivot||busy||playing||!!sampledStageDrag} oninput={e=>editSampledPivotTarget('y',e.currentTarget.value)}/></label>
-            <button disabled={!sampledPivotValid||busy||playing||!!sampledStageDrag||!!sampledStageProposed} onclick={previewSampledPivot}>Preview sampled pivot position</button>
-            <button disabled={!sampledPivotValid||busy||playing||!!sampledStageDrag} onclick={promoteSampledPivot}>Promote and position sampled pivot</button>
-            <small>Changes the pivot while keeping artwork fixed. Both recipes must already allow pivot interpolation, with default pivots explicitly enabled for missing endpoints. Other drafts apply separately.</small>
-          {/if}
-          {#if sampledStageNodeShape}
-            <label><input type="checkbox" aria-label="Drag sampled Bezier nodes" checked={sampledStageNodeCanvas} disabled={busy||playing} onchange={e=>changeSampledNodeCanvas(e.currentTarget.checked)}/>Pick and drag original anchors</label>
-            <label><input type="checkbox" aria-label="Author sampled node on drag release" checked={sampledStageNodeAuthoring} disabled={busy||playing||!sampledStageNodeCanvas} onchange={e=>{cancelSampledStageDrag();sampledStageNodePolicy++;sampledStageNodeAuthoring=e.currentTarget.checked;}}/>Author node on release</label>
-            <small>Pick an anchor, then drag the selected original anchor. Shift constrains the document axis. {sampledStageNodeAuthoring?'Release authors one undo step.':'Release keeps a preview; commit explicitly.'} Escape restores prior drafts.</small>
-            <label>Bezier node (1–{sampledStageNodeShape.nodes?.length??0})<input aria-label="Sampled Bezier node number" type="number" min="1" step="1" max={sampledStageNodeShape.nodes?.length} value={sampledStageNode?sampledStageNode.index+1:''} disabled={busy||playing||!!sampledStageDrag} onchange={e=>chooseSampledStageNode(e.currentTarget.value)}/></label>
-            <label>Node document X<input aria-label="Sampled node document X" type="number" step="any" bind:value={sampledStageNodeX} oninput={e=>editSampledNodeTarget('x',e.currentTarget.value)} disabled={!sampledStageNode||busy||playing||!!sampledStageDrag}/></label>
-            <label>Node document Y<input aria-label="Sampled node document Y" type="number" step="any" bind:value={sampledStageNodeY} oninput={e=>editSampledNodeTarget('y',e.currentTarget.value)} disabled={!sampledStageNode||busy||playing||!!sampledStageDrag}/></label>
-            <button disabled={!sampledStageNodeValid||busy||playing||!!sampledStageDrag||!!sampledStageProposed} onclick={previewSampledStageNode}>Preview sampled node position</button>
-            <button disabled={!sampledStageNodeValid||busy||playing||!!sampledStageDrag} onclick={promoteSampledStageNode}>Promote and position sampled node</button>
-            <small>Moves one original Bezier anchor and its existing handles. Topology stays fixed; both recipes must already allow node interpolation. Other transform drafts apply separately.</small>
-            {#if sampledStageTangentParts.length}
-            <label><input type="checkbox" aria-label="Drag sampled Bezier tangents" checked={sampledStageTangentCanvas} disabled={busy||playing||(sampledStageTangentCoupled&&sampledStageTangentParts.length!==2)} onchange={e=>changeSampledTangentCanvas(e.currentTarget.checked)}/> {sampledStageTangentCoupled?'Pick and drag paired tangent drafts':'Pick and drag original tangent handles'}</label>
-            <label><input type="checkbox" aria-label="Author sampled tangent on drag release" checked={sampledStageTangentAuthoring} disabled={busy||playing||!sampledStageTangentCanvas||sampledStageTangentCoupled} onchange={e=>{cancelSampledStageDrag();sampledStageTangentPolicy++;sampledStageTangentAuthoring=e.currentTarget.checked;}}/>Author tangent on release</label>
-            {#if sampledStageTangentCoupled}<label><input type="checkbox" aria-label="Author paired sampled tangent on drag release" checked={sampledStagePairedTangentAuthoring} disabled={busy||playing||!sampledStageTangentCanvas} onchange={e=>changePairedTangentAuthoring(e.currentTarget.checked)}/>Author paired tangent on release</label>{/if}
-            <small>{sampledStageTangentCoupled?(sampledStagePairedTangentAuthoring?'Valid paired release freshly authors one undo step.':'Paired release keeps a preview; commit explicitly.'):sampledStageTangentAuthoring?'Valid release freshly authors one undo step.':'Release keeps a preview; commit explicitly.'} Escape restores prior drafts.</small>
-            <label>Existing tangent<select aria-label="Sampled Bezier tangent role" value={sampledStageTangent?.part??''} disabled={busy||playing||!!sampledStageDrag} onchange={e=>chooseSampledStageTangent(e.currentTarget.value)}><option value="">Choose original handle</option>{#each sampledStageTangentParts as part}<option value={part}>{part==='in'?'Incoming':'Outgoing'}</option>{/each}</select></label>
-            <label><input type="checkbox" aria-label="Couple sampled tangent handles" checked={sampledStageTangentCoupled} disabled={busy||playing||(!sampledStageTangentCoupled&&sampledStageTangentParts.length!==2)} onchange={e=>changeSampledTangentCoupling(e.currentTarget.checked)}/>Align opposite handle, preserving its document-space length</label>
-            <label>Tangent document X<input aria-label="Sampled tangent document X" type="number" step="any" bind:value={sampledStageTangentX} oninput={e=>editSampledTangentTarget('x',e.currentTarget.value)} disabled={!sampledStageTangent||busy||playing||!!sampledStageDrag}/></label>
-            <label>Tangent document Y<input aria-label="Sampled tangent document Y" type="number" step="any" bind:value={sampledStageTangentY} oninput={e=>editSampledTangentTarget('y',e.currentTarget.value)} disabled={!sampledStageTangent||busy||playing||!!sampledStageDrag}/></label>
-            <button disabled={!sampledStageTangentValid||busy||playing||!!sampledStageDrag||!!sampledStageProposed} onclick={previewSampledStageTangent}>Preview sampled tangent position</button>
-            <button disabled={!sampledStageTangentValid||busy||playing||!!sampledStageDrag} onclick={promoteSampledStageTangent}>Promote and position sampled tangent</button>
-            <small>{sampledStageTangentCoupled?'Positions the chosen handle and aligns its existing opposite while preserving its document-space length. Paired drags preserve the original opposite-handle length; the paired release policy controls authoring.':'Moves only the chosen existing handle; the opposite handle stays fixed.'} The anchor stays fixed; node and transform drafts apply separately.</small>
-            {/if}
-          {/if}
-          {#if sampledCompoundShape}
-            <label><input type="checkbox" aria-label="Drag sampled compound anchors" checked={sampledCompoundNodeCanvas} disabled={busy||playing} onchange={e=>changeSampledCompoundNodeCanvas(e.currentTarget.checked)}/>Pick and drag original contour anchor drafts</label>
-            <label><input type="checkbox" aria-label="Author sampled compound anchor on drag release" checked={sampledCompoundNodeAuthoring} disabled={busy||playing||!sampledCompoundNodeCanvas} onchange={e=>changeCompoundNodeAuthoring(e.currentTarget.checked)}/>Author compound anchor on valid release</label>
-            <label>Anchor contour number<input aria-label="Sampled compound anchor contour number" type="number" min="1" step="1" max={sampledCompoundShape.contours?.length} value={sampledCompoundAnchorContour??''} disabled={busy||playing||!!sampledStageDrag} oninput={e=>changeSampledCompoundAnchorIndex('contour',e.currentTarget.value)}/></label>
-            <label>Contour anchor number<input aria-label="Sampled compound anchor node number" type="number" min="1" step="1" max={sampledCompoundNodeRing?.length} value={sampledCompoundAnchorIndex??''} disabled={!sampledCompoundNodeRing||busy||playing||!!sampledStageDrag} oninput={e=>changeSampledCompoundAnchorIndex('node',e.currentTarget.value)}/></label>
-            <label>Anchor document X<input aria-label="Sampled compound anchor document X" type="number" step="any" value={sampledCompoundNodeX??''} disabled={!sampledCompoundNodeSelection||busy||playing||!!sampledStageDrag} oninput={e=>editSampledCompoundAnchorTarget('x',e.currentTarget.value)}/></label>
-            <label>Anchor document Y<input aria-label="Sampled compound anchor document Y" type="number" step="any" value={sampledCompoundNodeY??''} disabled={!sampledCompoundNodeSelection||busy||playing||!!sampledStageDrag} oninput={e=>editSampledCompoundAnchorTarget('y',e.currentTarget.value)}/></label>
-            <button disabled={!sampledCompoundNodeValid||busy||playing||!!sampledStageDrag||!!sampledStageProposed} onclick={previewSampledCompoundNode}>Preview sampled compound anchor position</button>
-            <button disabled={!sampledCompoundNodeValid||busy||playing||!!sampledStageDrag} onclick={promoteSampledCompoundNode}>Promote and position sampled compound anchor</button>
-            <small>Moves the original anchor with its existing handle offsets. Tangent and transform drafts apply separately.</small>
-            <label><input type="checkbox" aria-label="Drag sampled compound tangents" checked={sampledCompoundCanvas} disabled={busy||playing} onchange={e=>changeSampledCompoundCanvas(e.currentTarget.checked)}/>Pick and drag original contour handle drafts</label>
-            <label><input type="checkbox" aria-label="Author sampled compound tangent on drag release" checked={sampledCompoundAuthoring} disabled={busy||playing||!sampledCompoundCanvas} onchange={e=>changeCompoundAuthoring(e.currentTarget.checked)}/>Author compound tangent on valid release</label>
-            <label>Contour number<input aria-label="Sampled compound contour number" type="number" min="1" step="1" max={sampledCompoundShape.contours?.length} value={sampledCompoundContour??''} disabled={busy||playing||!!sampledStageDrag} oninput={e=>changeSampledCompoundIndex('contour',e.currentTarget.value)}/></label>
-            <label>Contour node number<input aria-label="Sampled compound node number" type="number" min="1" step="1" max={sampledCompoundRing?.length} value={sampledCompoundNode??''} disabled={!sampledCompoundRing||busy||playing||!!sampledStageDrag} oninput={e=>changeSampledCompoundIndex('node',e.currentTarget.value)}/></label>
-            <label>Existing compound tangent<select aria-label="Sampled compound tangent role" value={sampledCompound?.part??''} disabled={!sampledCompoundAnchor||busy||playing||!!sampledStageDrag} onchange={e=>chooseSampledCompoundPart(e.currentTarget.value)}><option value="">Choose original handle</option>{#each sampledCompoundParts as part}<option value={part}>{part==='in'?'Incoming':'Outgoing'}</option>{/each}</select></label>
-            <label><input type="checkbox" aria-label="Couple sampled compound tangent handles" checked={sampledCompoundCoupled} disabled={busy||playing||(!sampledCompoundCoupled&&sampledCompoundParts.length!==2)} onchange={e=>changeSampledCompoundCoupling(e.currentTarget.checked)}/>Align opposite handle, preserving its document-space length</label>
-            <label>Tangent document X<input aria-label="Sampled compound tangent document X" type="number" step="any" bind:value={sampledCompoundX} oninput={e=>editSampledCompoundTarget('x',e.currentTarget.value)} disabled={!sampledCompound||busy||playing||!!sampledStageDrag}/></label>
-            <label>Tangent document Y<input aria-label="Sampled compound tangent document Y" type="number" step="any" bind:value={sampledCompoundY} oninput={e=>editSampledCompoundTarget('y',e.currentTarget.value)} disabled={!sampledCompound||busy||playing||!!sampledStageDrag}/></label>
-            <button disabled={!sampledCompoundValid||busy||playing||!!sampledStageDrag||!!sampledStageProposed} onclick={previewSampledCompound}>Preview sampled compound tangent position</button>
-            <button disabled={!sampledCompoundValid||busy||playing||!!sampledStageDrag} onclick={promoteSampledCompound}>Promote and position sampled compound tangent</button>
-            <small>Edits one original contour handle. Other rings and anchors stay fixed; node interpolation must already be enabled. Transform drafts apply separately.</small>
-          {/if}
-          {#if sampledStageProposed}
-            <span role="status">Proposed {sampledStageProposed.kind} · not applied. Discard the preview to pick or drag artwork.</span>
-            <button onclick={()=>sampledStageProposal=null}>Discard sampled stage proposal</button>
-          {/if}
-          {/if}
-          <button onclick={toggleSampledStage}>Return to authored stage</button>
-          {#if sampledStage?.error}<span role="alert">{sampledStage.error}</span>{/if}
-        </div>
-      {/if}
       <div class="canvas-frame" class:script-covered={panelOpen&&!panelFloating&&scriptDock==='canvas'&&panelSelected}>
       {@render canvasScriptSurface()}
       <div class="viewport" bind:this={viewport} id="canvas-workspace-panel"
@@ -19909,7 +17736,7 @@
             // A double-click on the first corner closes the outline with its first click; the
             // single corner its second click started is dropped, keeping the new selection.
             if(polygonLasso.length){if(polygonLasso.length>=3)finishPolygonLasso();else polygonLasso=[];return;}
-            if (!liveCurveConfig && !sampledStageMode && !liveInputBlocked()) {
+            if (!liveCurveConfig && !liveInputBlocked()) {
               const pointer = ordinaryTransformPoint(e), view = ordinaryTransformView();
               if (crossSymbol?.shape.pivot && crossTransformHit(pointer, view)?.kind === 'pivot') {
                 setSymbolPivot(crossSymbol.shape);
@@ -19921,14 +17748,14 @@
                 return;
               }
             }
-            if(!liveCurveConfig&&!sampledStageMode&&!liveInputBlocked()&&tool==='select'&&!stageText&&editTextAt(point(e as unknown as PointerEvent)))return;
+            if(!liveCurveConfig&&!liveInputBlocked()&&tool==='select'&&!stageText&&editTextAt(point(e as unknown as PointerEvent)))return;
             if (pickedTweenRoots && inspectorObject?.kind === 'symbol' && tool === 'select') {editSymbolInContext();return;}
             if(pickConnectedStrokes(e))return;
             if(openCrossStageScope(e))return;
             if(pickCrossConnected(e))return;
-            if(!liveCurveConfig&&!sampledStageMode&&!liveInputBlocked()&&tool==='select'&&primary?.kind==='symbol'&&selected.length===1&&directMember(primary)){editSymbolInContext();return;}
-            if(!liveCurveConfig&&!sampledStageMode&&canTransformSelection&&ordinaryTransformHit(ordinaryTransformPoint(e),ordinaryTransformView())?.kind==='pivot'){setPivot();return;}
-            if (!liveCurveConfig && !sampledStageMode && tool === 'select') {
+            if(!liveCurveConfig&&!liveInputBlocked()&&tool==='select'&&primary?.kind==='symbol'&&selected.length===1&&directMember(primary)){editSymbolInContext();return;}
+            if(!liveCurveConfig&&canTransformSelection&&ordinaryTransformHit(ordinaryTransformPoint(e),ordinaryTransformView())?.kind==='pivot'){setPivot();return;}
+            if (!liveCurveConfig && tool === 'select') {
               if (activeLayer.drawingMode === 'merge') pickConnectedPaint(e);
               else enterGroup();
             }
@@ -19942,7 +17769,7 @@
           onlostpointercapture={event=>{if (!canvasTouch.finish(event, true, true)) stageDispatch.interrupt(event,true);}}
           oncontextmenu={(e) => {
             const penBarrel = e.button === 2 && 'pointerType' in e && e.pointerType === 'pen';
-            if (penBarrel || canvasTouch.active || canvasResize || liveCurveConfig || sampledStageMode) e.preventDefault();
+            if (penBarrel || canvasTouch.active || canvasResize || liveCurveConfig) e.preventDefault();
             else openContext(e, 'canvas');
           }}
         ></canvas>
@@ -19957,12 +17784,12 @@
             cancel={()=>{const owner=stageText?.owner;stageText=null;stageTextPreview=null;selected=owner?[owner]:[];canvas.focus();}}
             outside={event=>queueMicrotask(()=>stageDispatch.down(event))}/>{/key}
         {/if}
-        {#if !liveCurveConfig && !sampledStageMode && editNodeHintsOnStage && !playing}
+        {#if !liveCurveConfig && editNodeHintsOnStage && !playing}
     {#key `${project.id}:${layerId}:${frame}:${timelineRangeStart}:${timelineRangeEnd}`}
       <MotionNodeHints source={activeLayer.keys.find(k => k.frame === timelineRangeStart)?.shapes[0]} target={activeLayer.keys.find(k => k.frame === timelineRangeEnd)?.shapes[0]} bind:value={motionNodeHints} straight={motionMatchStraightNodes} curves={motionMatchCurvedNodes} distance={motionCurveDistance} offset={motionContourStart} offsets={motionContourOffsets} reverse={motionContourReverse} directions={motionContourDirections} order={motionContourOrder} label="Stage motion" stageBox={stageOverlayBox} stageMatrix={stageOverlayMatrix} stageScale={zoom} />
     {/key}
   {/if}
-  {#if !liveCurveConfig && !sampledStageMode && editMotionOnStage && !editNodeHintsOnStage && motionPath && !playing}
+  {#if !liveCurveConfig && editMotionOnStage && !editNodeHintsOnStage && motionPath && !playing}
           {@const pathStart=activeLayer.keys.find(k=>k.frame===timelineRangeStart)?.shapes[0]}
           {@const pathEnd=activeLayer.keys.find(k=>k.frame===timelineRangeEnd)?.shapes[0]}
           {#if pathStart && pathEnd}
@@ -20188,7 +18015,7 @@
         {@const at = settings.key.frame}
         {@const owner = activeLayer.id}
         {@const commandsBlocked = busy || !!modal || !!penDraft || !!preview || !!stageText}
-        {@const tweenBlocked = commandsBlocked || activeLayer.locked || sampledStageMode || !!liveCurveConfig || multiFrameArtworkMode}
+        {@const tweenBlocked = commandsBlocked || activeLayer.locked || !!liveCurveConfig || multiFrameArtworkMode}
         <DockPanel id="keyframe" heading="KEYFRAME">
           <div class="keyframe-properties" data-keyframe-properties>
             <dl>
@@ -20439,16 +18266,6 @@
             <p>
               {multiSelection === null ? 'All objects' : `${multiSelection.length} picked members`}
             </p>
-            {#if sampledTrajectorySelection?.revision===historyTick}<output aria-label="Updated trajectory selection">Trajectory · {sampledTrajectorySelection.units} units · {sampledTrajectorySelection.tracks} tracks · {sampledTrajectorySelection.members} artwork members</output>{/if}
-            {#if sampledAuthoredSelectionRevision===historyTick&&sampledAuthoredSelectionSkew}
-              <output aria-label="Authored sampled selection skew">Skew · {sampledAuthoredSelectionSkew.axis.toUpperCase()} · {sampledAuthoredSelectionSkew.degrees}° · Pivot {sampledAuthoredSelectionSkew.pivot.x.toFixed(2)}, {sampledAuthoredSelectionSkew.pivot.y.toFixed(2)}</output>
-            {/if}
-            {#if sampledAuthoredSelectionRevision===historyTick&&sampledAuthoredSelectionScale}
-              <output aria-label="Authored sampled selection scale">Scale · {(sampledAuthoredSelectionScale.x*100).toFixed(2)}%, {(sampledAuthoredSelectionScale.y*100).toFixed(2)}% · Pivot {sampledAuthoredSelectionScale.pivot.x.toFixed(2)}, {sampledAuthoredSelectionScale.pivot.y.toFixed(2)}</output>
-            {/if}
-            {#if sampledAuthoredSelectionRevision===historyTick&&sampledAuthoredSelectionRotation}
-              <output aria-label="Authored sampled selection rotation">Rotation · {sampledAuthoredSelectionRotation.degrees}° · Pivot {sampledAuthoredSelectionRotation.pivot.x.toFixed(2)}, {sampledAuthoredSelectionRotation.pivot.y.toFixed(2)}</output>
-            {/if}
             <label
               >Rotation<input
                 type="number"
@@ -20591,184 +18408,6 @@
             <button onclick={() => generateMotion()}>Generate motion in-betweens</button>
             <p>Creates editable keys between matching endpoint artwork. Position, chosen rotation and opacity, with optional scale and skew; intermediate keys reject. Graphic symbol playback continues through generated keys; the end key may have its own playback mode/start frame and stays unchanged. Interiors retain the source playback mode. The exact end key may switch between movie and graphic playback; entering movie playback starts its independent clock. Movie offset-only changes preserve elapsed time. Movie descendants retain independent clocks beneath movie and graphic roots. Button descendants are supported behind a movie boundary, including nested movies under graphic roots. Direct buttons and buttons reached only through graphics reject. Moving poses cancel stale presses while state movies continue. Generated keys are not linked to later endpoint edits.</p>
           </fieldset>
-          <fieldset disabled={foregroundBusy || activeLayer.locked}>
-            <legend>Remembered basic motion</legend>
-            <label><input type="checkbox" bind:checked={autoRefreshRemembered} />Automatically refresh remembered endpoints this session</label>
-            <small>After an endpoint edit, refresh affected saved spans in the same undo step. Conflicts keep your edit and all existing interiors; refresh manually after resolving them. This session preference is not saved.</small>
-            <p>Creates editable position, shortest-rotation and opacity keys in the selected range, with the optional properties below. These separate controls do not use the motion settings above. After editing an endpoint, refresh manually or enable automatic refresh for this session. Edited interior keys are protected; detach keeps all keys.</p>
-            <label><input type="checkbox" aria-label="Saved endpoint refresh" bind:checked={rememberedLive} />Automatically refresh this saved range</label>
-<button onclick={() => rememberedMotion('live')}>Apply saved endpoint refresh</button>
-<MotionEasing bind:value={rememberedEase} label="Remembered motion easing" />
-<label><input type="checkbox" aria-label="Independent remembered opacity easing" bind:checked={rememberedOpacityEnabled}/>Use separate opacity easing for new remembered recipes</label>
-{#if rememberedOpacityEnabled}<MotionEasing bind:value={rememberedOpacityEase} label="Remembered opacity easing" />{/if}
-<label><input type="checkbox" aria-label="Independent remembered paint easing" bind:checked={rememberedPaintEnabled}/>Use separate paint easing for new remembered recipes</label>
-{#if rememberedPaintEnabled}<MotionEasing bind:value={rememberedPaintEase} label="Remembered paint easing" />{/if}
-<small>Separate paint easing requires Remember paint colors. It affects fill/stroke and gradient stop colors/opacity; geometry, stop positions and object opacity keep their own easing. This preference only creates new recipes.</small>
-<details>
-  <summary>Remembered color keys</summary>
-  <label>Remembered color property<select bind:value={colorKeyProperty} onchange={()=>existingPaintRevision++}><option value="fill">Solid fill</option><option value="stroke">Stroke</option><option value="gradient">Gradient stop</option></select></label>
-  {#if colorKeyProperty==='gradient'}
-    <label>Matched gradient stop<input type="number" min="1" max="32" bind:value={gradientKeyStop} oninput={()=>existingPaintRevision++}/></label>
-  {/if}
-  {#each rememberedColorKeys ?? [] as key}
-    <button onclick={()=>{colorKeyFrame=timelineRangeStart+key.offset+1;colorKeyValue=key.color;existingPaintRevision++}}>Frame {timelineRangeStart+key.offset+1} · {colorKeyProperty} {key.color}</button>
-  {/each}
-  <label>Remembered color key frame<input type="number" min={timelineRangeStart+2} max={timelineRangeEnd} bind:value={colorKeyFrame} oninput={()=>existingPaintRevision++}/></label>
-  <label>Remembered key color{#if colorKeyProperty==='gradient'}<input type="color" bind:value={colorKeyValue} oninput={()=>existingPaintRevision++}/>{:else}<ColorAlphaInput label="Remembered key color" value={colorKeyValue} onchange={color=>{colorKeyValue=color;existingPaintRevision++;}}/>{/if}</label>
-  <button disabled={foregroundBusy} onclick={()=>editRememberedPaint(false,true)}>Set remembered color key</button>
-  <button disabled={foregroundBusy} onclick={()=>editRememberedPaint(true,true)}>Remove remembered color key</button>
-  {#if rememberedColorSpan && rememberedColorKeys}
-    {@const property=colorKeyProperty==='gradient'?gradientKeyStop-1:colorKeyProperty}
-    {#key rememberedColorSpan}
-      {#key property}
-        <RememberedPositionTiming span={rememberedColorSpan} axis={property} disabled={foregroundBusy}
-          onchange={()=>existingPaintRevision++} onapply={(frame,ease)=>editRememberedPaint(false,false,{property,frame,ease})}/>
-      {/key}
-    {/key}
-  {/if}
-</details>
-<p aria-label="Saved remembered paint easing">{savedPaintSummary}</p>
-<MotionEasing bind:value={()=>existingPaintEase,(value)=>{existingPaintRevision++;existingPaintEase=value;}} label="Existing paint easing" />
-<button onclick={()=>editRememberedPaint()}>Apply paint easing to remembered motion</button>
-<button onclick={()=>editRememberedPaint(true)}>Remove remembered paint override</button>
-<small>Apply/Remove edits only the saved paint channel. Saved paint interpolation is required; creation preferences stay separate.</small>
-<p aria-label="Saved remembered opacity easing">{savedOpacitySummary}</p>
-<MotionEasing bind:value={()=>existingOpacityEase,(value)=>{existingOpacityRevision++;existingOpacityEase=value;}} label="Existing opacity easing" />
-<details>
-  <summary>Remembered position keys</summary>
-  <label>Remembered position axis<select bind:value={positionKeyAxis} onchange={()=>existingOpacityRevision++}><option value="x">X</option><option value="y">Y</option></select></label>
-  {#each project.layers.find(l=>l.id===layerId)?.motionSpans?.find(s=>s.start===timelineRangeStart && s.end===timelineRangeEnd)?.[positionKeyAxis==='x'?'xKeys':'yKeys'] ?? [] as key}
-    <button onclick={()=>{positionKeyFrame=timelineRangeStart+key.offset+1;positionKeyValue=key.value;existingOpacityRevision++}}>Frame {timelineRangeStart+key.offset+1} · {positionKeyAxis.toUpperCase()} {key.value}</button>
-  {/each}
-  <label>Remembered position key frame<input type="number" min={timelineRangeStart+2} max={timelineRangeEnd} bind:value={positionKeyFrame} oninput={()=>existingOpacityRevision++}/></label>
-  <label>Document coordinate<input type="number" step="any" bind:value={positionKeyValue} oninput={()=>existingOpacityRevision++}/></label>
-  <button disabled={foregroundBusy} onclick={()=>editRememberedChannel(false,'position')}>Set remembered position key</button>
-  <button disabled={foregroundBusy} onclick={()=>editRememberedChannel(true,'position')}>Remove remembered position key</button>
-  {#if rememberedColorSpan?.[positionKeyAxis==='x'?'xKeys':'yKeys']}
-    {#key rememberedColorSpan}
-    {#key positionKeyAxis}
-      <RememberedPositionTiming span={rememberedColorSpan} axis={positionKeyAxis} disabled={foregroundBusy}
-        onchange={()=>existingOpacityRevision++} onapply={(frame,ease)=>editRememberedChannel(false,'timing',{property:positionKeyAxis,frame,ease})}/>
-    {/key}
-    {/key}
-  {/if}
-</details>
-<details>
-  <summary>Remembered scale keys</summary>
-  <label>Remembered scale axis<select bind:value={scaleKeyAxis} onchange={()=>existingOpacityRevision++}><option value="x">X</option><option value="y">Y</option></select></label>
-  {#each project.layers.find(l=>l.id===layerId)?.motionSpans?.find(s=>s.start===timelineRangeStart && s.end===timelineRangeEnd)?.[scaleKeyAxis==='x'?'scaleXKeys':'scaleYKeys'] ?? [] as key}
-    <button onclick={()=>{scaleKeyFrame=timelineRangeStart+key.offset+1;scaleKeyValue=key.value;existingOpacityRevision++}}>Frame {timelineRangeStart+key.offset+1} · {scaleKeyAxis.toUpperCase()} {key.value}</button>
-  {/each}
-  <label>Remembered scale key frame<input type="number" min={timelineRangeStart+2} max={timelineRangeEnd} bind:value={scaleKeyFrame} oninput={()=>existingOpacityRevision++}/></label>
-  <label>Scale factor<input type="number" step="any" bind:value={scaleKeyValue} oninput={()=>existingOpacityRevision++}/></label>
-  <button disabled={foregroundBusy} onclick={()=>editRememberedChannel(false,'scale')}>Set remembered scale key</button>
-  <button disabled={foregroundBusy} onclick={()=>editRememberedChannel(true,'scale')}>Remove remembered scale key</button>
-  {#if rememberedColorSpan?.[scaleKeyAxis==='x'?'scaleXKeys':'scaleYKeys']}
-    {@const axis=scaleKeyAxis==='x'?'sx':'sy'}
-    {#key rememberedColorSpan}{#key axis}
-      <RememberedPositionTiming span={rememberedColorSpan} {axis} disabled={foregroundBusy}
-        onchange={()=>existingOpacityRevision++} onapply={(frame,ease)=>editRememberedChannel(false,'timing',{property:axis,frame,ease})}/>
-    {/key}{/key}
-  {/if}
-</details>
-<details>
-  <summary>Remembered rotation and shear keys</summary>
-  <label>Remembered transform property<select bind:value={transformProperty} onchange={()=>existingOpacityRevision++}><option value="rotation">Rotation</option><option value="shear">Shear</option></select></label>
-  {#each project.layers.find(l=>l.id===layerId)?.motionSpans?.find(s=>s.start===timelineRangeStart && s.end===timelineRangeEnd)?.[transformProperty==='rotation'?'rotationKeys':'shearKeys'] ?? [] as key}
-    <button onclick={()=>{transformKeyFrame=timelineRangeStart+key.offset+1;transformKeyValue=key.value;existingOpacityRevision++}}>Frame {timelineRangeStart+key.offset+1} · {transformProperty} {key.value}</button>
-  {/each}
-  <label>Remembered transform key frame<input type="number" min={timelineRangeStart+2} max={timelineRangeEnd} bind:value={transformKeyFrame} oninput={()=>existingOpacityRevision++}/></label>
-  <label>{transformProperty==='rotation'?'Rotation (degrees)':'Shear factor'}<input type="number" step="any" bind:value={transformKeyValue} oninput={()=>existingOpacityRevision++}/></label>
-  <button disabled={foregroundBusy} onclick={()=>editRememberedChannel(false,'transform')}>Set remembered transform key</button>
-  <button disabled={foregroundBusy} onclick={()=>editRememberedChannel(true,'transform')}>Remove remembered transform key</button>
-  {#if rememberedColorSpan?.[transformProperty==='rotation'?'rotationKeys':'shearKeys']}
-    {#key rememberedColorSpan}{#key transformProperty}
-      <RememberedPositionTiming span={rememberedColorSpan} axis={transformProperty} disabled={foregroundBusy}
-        onchange={()=>existingOpacityRevision++} onapply={(frame,ease)=>editRememberedChannel(false,'timing',{property:transformProperty,frame,ease})}/>
-    {/key}{/key}
-  {/if}
-</details>
-<details>
-  <summary>Remembered opacity keys</summary>
-  {#each project.layers.find(l=>l.id===layerId)?.motionSpans?.find(s=>s.start===timelineRangeStart && s.end===timelineRangeEnd)?.opacityKeys ?? [] as key}
-    <button onclick={()=>{opacityKeyFrame=timelineRangeStart+key.offset+1;opacityKeyPercent=key.value*100;existingOpacityRevision++}}>Frame {timelineRangeStart+key.offset+1} · {key.value*100}%</button>
-  {/each}
-  <label>Remembered opacity key frame<input type="number" min={timelineRangeStart+2} max={timelineRangeEnd} bind:value={opacityKeyFrame} oninput={()=>existingOpacityRevision++}/></label>
-  <label>Remembered key opacity (%)<input type="number" step="any" min="0" max="100" bind:value={opacityKeyPercent} oninput={()=>existingOpacityRevision++}/></label>
-  <button disabled={foregroundBusy} onclick={()=>editRememberedChannel(false,'opacity')}>Set remembered opacity key</button>
-  <button disabled={foregroundBusy} onclick={()=>editRememberedChannel(true,'opacity')}>Remove remembered opacity key</button>
-  {#if rememberedColorSpan?.opacityKeys}
-    {#key rememberedColorSpan}
-      <RememberedPositionTiming span={rememberedColorSpan} axis="opacity" disabled={foregroundBusy}
-        onchange={()=>existingOpacityRevision++} onapply={(frame,ease)=>editRememberedChannel(false,'timing',{property:'opacity',frame,ease})}/>
-    {/key}
-  {/if}
-</details>
-<button disabled={foregroundBusy||rememberedBatch&&!selectedBatchLayers.length} onclick={()=>editRememberedChannel()}>Apply opacity easing to remembered motion</button>
-<button disabled={foregroundBusy||rememberedBatch&&!selectedBatchLayers.length} onclick={()=>editRememberedChannel(true)}>Remove remembered opacity override</button>
-<small>Apply changes the selected saved opacity curves. Remove makes opacity inherit each recipe's global easing. New-recipe preferences above do not edit saved curves.</small>
-            <label><input type="checkbox" aria-label="Remember current contour correspondence" bind:checked={rememberedCorrespondence} />Capture current contour alignment, node hints and resampling</label>
-<label><input type="checkbox" aria-label="Remember current rotation and groups" bind:checked={rememberedRotation} />Remember current rotation and groups</label>
-<label><input type="checkbox" aria-label="Remember current motion path" bind:checked={rememberedPath} />Remember current motion path</label>
-<label><input type="checkbox" aria-label="Remembered motion saved pivots" bind:checked={rememberedOptions.pivots}/>Interpolate saved pivots</label>
-<label><input type="checkbox" aria-label="Remembered motion default pivots" bind:checked={rememberedOptions.defaultPivots}/>Resolve missing pivots from authoring-box defaults (requires pivot interpolation)</label>
-<label><input type="checkbox" aria-label="Remembered motion scale and skew" bind:checked={rememberedOptions.affine} />Remember scale and skew</label>
-<label><input type="checkbox" aria-label="Remembered motion paint colors" bind:checked={rememberedOptions.paint} />Remember paint colors</label>
-<label><input type="checkbox" aria-label="Remembered motion matching nodes" bind:checked={rememberedOptions.nodes} />Remember matching nodes</label>
-<label><input type="checkbox" aria-label="Remembered motion primitive geometry" bind:checked={rememberedOptions.primitives} />Remember primitive geometry</label>
-<label><input type="checkbox" aria-label="Remembered motion stroke color" bind:checked={rememberedOptions.strokeColor}/>Animate stroke color with geometry timing</label>
-<label><input type="checkbox" aria-label="Remembered motion stroke width" bind:checked={rememberedOptions.strokeWidth} />Remember stroke width</label>
-<label><input type="checkbox" aria-label="Remembered motion gradient geometry" bind:checked={rememberedOptions.gradientGeometry} />Remember gradient geometry</label>
-<label><input type="checkbox" aria-label="Remembered motion gradient basis" bind:checked={rememberedOptions.gradientBasis} />Remember gradient basis</label>
-<label><input type="checkbox" aria-label="Remembered motion reject area collapse" bind:checked={rememberedOptions.contourAreas} />reject area collapse</label>
-<label><input type="checkbox" aria-label="Remembered motion reject segment collapse" bind:checked={rememberedOptions.contourEdges} />reject segment collapse</label>
-<label><input type="checkbox" aria-label="Remembered motion reject segment contacts" bind:checked={rememberedOptions.contourContacts} />reject segment contacts</label>
-<label><input type="checkbox" aria-label="Remembered motion reject stationary or reversing tangents" bind:checked={rememberedOptions.curveTangents} />reject stationary or reversing tangents</label>
-<label><input type="checkbox" aria-label="Remembered motion reject single-curve self contacts" bind:checked={rememberedOptions.curveSelfContacts} />reject single-curve self contacts</label>
-<label><input type="checkbox" aria-label="Remembered motion resample gradient stops" bind:checked={rememberedOptions.gradientStops} />Resample gradient stops (requires paint)</label>
-<label><input type="checkbox" aria-label="Remembered motion ordered gradient stops" bind:checked={rememberedGradientOrder} />Match stop groups in order (requires gradient geometry)</label>
-<label>Gradient group pairs <input aria-label="Remembered motion gradient group pairs" bind:value={rememberedGradientPairs} placeholder="0:0, 1:1 or auto" /></label>
-<label><input type="checkbox" aria-label="Remembered motion opacity-weighted gradient colors" bind:checked={rememberedOptions.gradientPremultiplied} />Opacity-weighted gradient colors (requires paint)</label>
-<small>Saved guards require matching nodes. They reject unsafe or unresolved interpolation using the existing bounded checks; they do not certify full topology.</small>
-<small>These options apply to new recipes. Refresh and retime use saved options. Nodes require matching topology; paths, group motion, matching hints, custom easing and topology guards are not stored by these controls.</small>
-<label><input type="checkbox" bind:checked={rememberedBatch} />Remembered motion on checked layers</label>
-            <button disabled={rememberedBatch && !selectedBatchLayers.length} onclick={() => rememberedMotion('create')}>Create remembered motion</button>
-            <button disabled={rememberedBatch && !selectedBatchLayers.length} onclick={() => rememberedMotion('refresh')}>Refresh remembered motion</button>
-<button disabled={rememberedBatch && !selectedBatchLayers.length} onclick={() => rememberedMotion('ease')}>Apply easing to remembered motion</button>
-<button disabled={rememberedBatch && !selectedBatchLayers.length} title="Use the current rotation direction and extra turns. Keep each track’s saved group and pivot settings." onclick={()=>rememberedMotion('spin')}>Apply direction and turns to remembered motion</button>
-<button disabled={!activeSavedPath} onclick={()=>{if(activeSavedPath)motionPath=clone(activeSavedPath)}}>Load active track’s saved path</button>
-<button disabled={!motionPath || (rememberedBatch && !selectedBatchLayers.length)} onclick={()=>rememberedMotion('path')}>Apply path to remembered motion</button>
-<button disabled={rememberedBatch && !selectedBatchLayers.length} onclick={()=>rememberedMotion('clearPath')}>Remove path from remembered motion</button>
-            <button disabled={foregroundBusy || (rememberedBatch && !selectedBatchLayers.length)} onclick={()=>openRememberedPreview()}>Preview remembered motion…</button>
-            <button disabled={rememberedBatch && !selectedBatchLayers.length} onclick={() => rememberedMotion('detach')}>Detach remembered motion</button>
-            <label><input type="checkbox" bind:checked={rememberedRipple} />Shift following keys and remembered spans</label>
-<label>New span or chain frame count<input type="number" min="3" step="1" aria-label="Remembered motion frame count" bind:value={rememberedLength} /></label>
-            <button onclick={() => rememberedMotion('retime')}>Retime remembered motion</button>
-<label>Per-span frame counts<input aria-label="Remembered motion per-span frame counts" bind:value={rememberedSpanLengths} placeholder="5, 9" /></label>
-<small>Optional counts override the total above, in span order. Shared endpoints count once. Leave blank for proportional retiming.</small>
-<label>Destination track<select aria-label="Remembered motion destination track" bind:value={rememberedDestinationLayer}><option value="">Same track(s)</option>{#each project.layers as target (target.id)}<option value={target.id}>{target.name}</option>{/each}</select></label>
-<label>Move span or connected chain to frame<input type="number" min="1" step="1" aria-label="Remembered motion destination frame" bind:value={rememberedDestination} /></label>
-<button onclick={() => rememberedMotion('move')}>Move remembered motion</button>
-<button onclick={() => rememberedMotion('exchange')}>Exchange remembered motion</button>
-<small>Exchange requires equal-length complete remembered chains. Same track(s) can exchange checked tracks together; all must validate before any change. A cross-track exchange requires one source track. On the same track, ranges must not overlap or share endpoints. Across tracks, both must be visible, unlocked and use the same drawing mode. Conflicting identities and edited interiors reject the whole exchange.</small>
-<label>Promote interior frame<input type="number" min="1" step="1" aria-label="Remembered motion split frame" bind:value={rememberedSplit} /></label>
-<label><input type="checkbox" aria-label="Preserve simple motion when splitting" bind:checked={preserveRememberedSplit} />Preserve simple trajectory when splitting (including supported paths)</label>
-<button onclick={() => rememberedMotion('split')}>Split and regenerate remembered motion</button>
-<button title="Use the current endpoint poses, then split without changing the refreshed motion. All generated keys must be unedited." onclick={()=>rememberedMotion('promote')}>Refresh and promote pose in remembered motion</button>
-<label>Preserved cut frames<input aria-label="Remembered motion cut frames" bind:value={rememberedCuts} placeholder="5, 9, 13" /></label>
-<button disabled={rememberedBatch && !selectedBatchLayers.length} onclick={() => rememberedMotion('subdivide')}>Subdivide remembered motion</button>
-<small>Enter increasing document frame numbers, separated by commas. Each section needs at least three frames including its shared endpoints. All cuts preserve supported trajectories and apply together; unsupported or numerically unresolved cuts reject the whole operation.</small>
-<button onclick={() => rememberedMotion('reverse')}>Reverse remembered motion</button>
-<small>Reverse an isolated complete chain of unchanged recipes and its exact keys, deriving easing and frozen path controls. Outside holds remain. Groups support uniform or independent-axis scaling/shear; custom/saved pivots support paths and custom pivots need a shared transformed offset. Node matching reverses explicit hint pairs. Tangent rotation can reverse on single cubics and straight waypoint paths with equal-time or distance timing. At a waypoint corner, the outgoing segment controls rotation. Reversal rejects a corner frame if its pose would change. Refresh the span if its stored keys no longer regenerate exactly. Reversal checks every generated pose.</small>
-<small>Preserve mode keeps all existing keys and derives easing for each half. Requires unchanged position/rotation/opacity motion, optionally with exactly reconstructable fill/stroke/gradient colors (including opacity-weighted blending and fixed-offset, ordered or explicit moving-stop matching) and stop opacity, primitive dimensions/corner radius, stroke width, matching contour nodes/handles, gradient endpoints/stop positions, and individual artwork/gradient scale and skew, with Linear, Ease in, Ease out, midpoint Ease in-out, or custom cubic easing with representable subdivided controls. Numerically unresolved subdivisions and changed rounded paint colors reject. Supported paths: a parameter-timed cubic, a single or waypoint distance-timed cubic route whose rebuilt distance tables reconstruct every pose, distance-timed straight waypoints, or equal-time straight/curved waypoints at existing boundaries or exactly resolved uniform subdivisions (up to 32 parts per segment and 256 total). Path leaders and ungrouped artwork must share endpoint displacement. Directed extra turns support individual affine bases and require shared turn counts per half. Explicit gradient pairs are remapped through distinct split groups; automatic matching freezes shared resolved pairs for both halves. Rigid groups support leader-pivot rotation/translation and uniform positive scaling with supported paths. Independent-axis scaling/rotation derives right-half shear in the split basis. Saved or custom pivots support pathless, parameter-cubic or equal-time waypoint group motion; pivot paths require shared leader correction; custom pivots must share one transformed offset across groups. Contour order/start/direction stays on the right half only. Symbol playback phases must reconstruct exactly. Straight, parameter-based or distance-based curve matching is retained on both halves when node partitions reconstruct exactly. Explicit hints remap through shared expanded anchor indices. Single tangent cubics and straight waypoint routes can split at nonzero headings when both halves reproduce the stored rotation. At corner cuts the promoted key keeps the outgoing heading. Equal-time curved waypoint tangent routes also support nonzero headings at existing or exactly representable uniform subdivision boundaries; distance-timed curved tangent routes can split at nonzero headings when both rebuilt tables reproduce every pose. Distance pivot paths require exactly zero leader correction and full reconstruction.</small>
-<small>With preserve mode off, promotes this key to a shared endpoint and reapplies saved easing, path, rotation and correspondence separately to each half. This can change the trajectory and repeat extra turns. Only the split key may have edits; each half needs at least three frames.</small>
-            <small>Moves the target key and regenerates interiors. By default, other keys stay fixed and collisions reject. With shifting enabled, following keys and saved spans move by the duration change; edited following interiors reject. Timeline duration stays fixed, so overflow rejects.</small>
-            <p>Refresh and detach use the exact selected range on every chosen layer. Refresh uses each saved easing. Recipes are saved with the project; automatic refresh is off by default.</p>
-            {#each activeLayer.motionSpans ?? [] as span (span.id)}
-              <button onclick={() => { frameAnchor = span.start; frameAnchorLayer = layerId; frame = span.end; playing = false; selected = []; }}>Select remembered frames {span.start + 1}–{span.end + 1}</button>
-              <small>{typeof span.ease === 'string' ? span.ease : 'Custom cubic'}{span.autoRefresh ? ' · automatic' : ''}: {JSON.stringify(activeLayer.keys.filter(k => k.frame > span.start && k.frame < span.end)) === span.baseline ? 'Generated keys unchanged' : 'Generated keys changed — detach to preserve edits'}</small>
-            {/each}
-          </fieldset>
           <label
             >Retimed range length<input
               aria-label="Retimed range length"
@@ -20898,11 +18537,9 @@
             <button disabled={foregroundBusy || !transferTarget} onclick={() => transferRange('copy')}
               >Copy range to layer</button
             >
-            <button disabled={foregroundBusy || !transferTarget} onclick={() => transferRange('copy-with-opacity')}>Copy range with opacity animation</button>
             <button disabled={foregroundBusy || !transferTarget} onclick={() => transferRange('move')}
               >Move range to layer</button
             >
-            <button disabled={foregroundBusy || !transferTarget} onclick={() => transferRange('move-with-opacity')}>Move range with opacity animation</button>
           </details>
           <details>
             <summary>Map multiple frame tracks</summary>
@@ -20946,12 +18583,8 @@
             >
             <button
               disabled={foregroundBusy || !selectedBatchLayers.length}
-              onclick={() => transferTracks('copy-with-opacity')}>Copy mapped tracks with opacity animation</button>
-            <button
-              disabled={foregroundBusy || !selectedBatchLayers.length}
               onclick={() => transferTracks('move')}>Move mapped frame tracks</button
             >
-            <button disabled={foregroundBusy || !selectedBatchLayers.length} onclick={() => transferTracks('move-with-opacity')}>Move mapped tracks with opacity animation</button>
             <button
               disabled={foregroundBusy || selectedBatchLayers.length < 2}
               onclick={() => transferTracks('swap')}>Swap mapped frame tracks</button
@@ -21111,25 +18744,6 @@
             onstart={startHierarchyDrag} onend={cancelHierarchyDrag} onover={overHierarchyDrag}
             ondrop={dropHierarchyDrag} onplace={placeHierarchySelection} />
 
-        </DockPanel>
-      {/if}
-      {#if onMotionJunction && selected.length && activeLayer.drawingMode !== 'merge'}
-        <DockPanel id="junction" heading="SHARED MOTION ENDPOINT" blocked={liveInputBlocked()||!!liveCurveConfig}>
-        <section aria-label="Shared motion endpoint">
-          <label>Move X<input type="number" step="any" aria-label="Shared endpoint X offset" bind:value={junctionDx}/></label>
-          <label>Move Y<input type="number" step="any" aria-label="Shared endpoint Y offset" bind:value={junctionDy}/></label>
-          <button disabled={foregroundBusy||playing||activeLayer.locked||!!penDraft||(!junctionDx&&!junctionDy)} onclick={()=>editJunction()}>Move endpoint and refresh both spans</button>
-          <label>Rotate degrees<input type="number" step="any" aria-label="Shared endpoint rotation" bind:value={junctionAngle}/></label>
-          <button disabled={foregroundBusy||playing||activeLayer.locked||!!penDraft||!junctionAngle} onclick={()=>editJunction('rotate')}>Rotate endpoint and refresh both spans</button>
-          <label>Scale X %<input type="number" step="any" aria-label="Shared endpoint X scale" bind:value={junctionScaleX}/></label>
-          <label>Scale Y %<input type="number" step="any" aria-label="Shared endpoint Y scale" bind:value={junctionScaleY}/></label>
-          <button disabled={foregroundBusy||playing||activeLayer.locked||!!penDraft||!Number.isFinite(junctionScaleX)||!Number.isFinite(junctionScaleY)||!junctionScaleX||!junctionScaleY||(junctionScaleX===100&&junctionScaleY===100)} onclick={()=>editJunction('scale')}>Scale endpoint and refresh both spans</button>
-          <label>Skew axis<select aria-label="Shared endpoint skew axis" bind:value={junctionSkewAxis}><option value="x">Document X</option><option value="y">Document Y</option></select></label>
-          <label>Skew degrees<input type="number" step="any" aria-label="Shared endpoint skew angle" bind:value={junctionSkewAngle}/></label>
-          <button disabled={foregroundBusy||playing||activeLayer.locked||!!penDraft||!Number.isFinite(junctionSkewAngle)||!junctionSkewAngle||junctionSkewAngle%180===0} onclick={()=>editJunction('skew')}>Skew endpoint and refresh both spans</button>
-          <small>Scaling and skew require compatible saved affine interpolation on both spans; recipe settings remain unchanged.</small>
-          <small>Uses the common saved selection pivot or the combined authoring-box center. Both spans must remain valid.</small>
-        </section>
         </DockPanel>
       {/if}
       <div class="inspector-title">
@@ -21713,7 +19327,7 @@
               }}
               onchange={(patch,label) => {
                 if (gesture || !canEditSymbolInstance(instance)) return;
-                editSymbolInstance(instance, label, target => applySymbolEffectPatch(target, patch), true);
+                editSymbolInstance(instance, label, target => applySymbolEffectPatch(target, patch));
               }}/>
           {/key}
         </DockPanel>
@@ -22917,11 +20531,9 @@
       {@const message = liveStageMessage || 'Live sampled artwork is read-only.'}
       <span class="status-message" role="status" aria-label="Live stage status" title={message}>{message}</span>
     {/if}
-    {#if stageOpacity.error}<span role="alert">Opacity preview unavailable: {stageOpacity.error}</span>{/if}
     {#if modal!=='export'}
     {#if videoExport&&!mp4Finalizing}<button onclick={() => videoExport?.abort()}>Cancel {videoExportLabel} export</button>{/if}
     {#if gifExport}<button onclick={()=>gifExport?.abort()}>Cancel GIF export</button>{/if}
-    {#if motionBake}<button onclick={()=>motionBake?.abort()}>Cancel remembered bake</button>{/if}
     {#if pngExport}<button onclick={() => pngExport?.abort()}>Cancel PNG export</button>{/if}
     {/if}
     <div class="top-spacer"></div>
@@ -23185,8 +20797,7 @@
                 </div>
               {/if}
               {#if license.savingAllowed}
-                <button class="primary-button" disabled={busy||!htmlAudioReady} onclick={()=>runConfiguredExport(()=>downloadConfiguredHTML(false))}>Export HTML animation…</button>
-                <button disabled={busy||preview||!htmlAudioReady} onclick={()=>runConfiguredExport(()=>downloadConfiguredHTML(true))}>Export remembered HTML animation…</button>
+                <button class="primary-button" disabled={busy||!htmlAudioReady} onclick={()=>runConfiguredExport(()=>downloadConfiguredHTML())}>Export HTML animation…</button>
                 {#if desktop && project.frameScripts?.length}
                   <button disabled={busy} onclick={()=>runConfiguredExport(exportScriptPreview)}>Export script preview with linked sounds…</button>
                   <p>Open the saved HTML file in a browser to run scene scripts and test linked sounds.</p>
@@ -23250,7 +20861,6 @@
               {/if}
             </fieldset>{/if}
 {#if exportFormat==='all'||['png','ffmpeg'].includes(exportFormat)}<fieldset><legend>Image settings</legend>
-<label><input type="checkbox" aria-label="Use remembered PNG motion" disabled={busy} bind:checked={pngRemembered} onchange={()=>{ffmpegOptionsRevision++;pngLiveRevision++;}}/>Evaluate remembered motion for PNG output</label>
               <label><input type="checkbox" disabled={busy} bind:checked={pngSheetTrim} onchange={()=>pngLiveRevision++}/>Trim transparent sprite borders</label>
               <label><input type="checkbox" disabled={busy || pngSheetPadding===0} bind:checked={pngSheetExtrude} onchange={()=>pngLiveRevision++}/>Extend sprite edges into padding</label>
               <label>Sprite sheet padding <select aria-label="PNG sprite sheet padding" disabled={busy} bind:value={pngSheetPadding} onchange={()=>pngLiveRevision++}><option value={0}>None</option><option value={1}>1 pixel</option><option value={2}>2 pixels</option><option value={4}>4 pixels</option></select></label>
@@ -23273,7 +20883,6 @@
 
 </fieldset>{/if}
 {#if exportFormat==='all'||exportFormat==='gif'}<fieldset><legend>Animated GIF</legend>
-<label><input type="checkbox" aria-label="Use remembered GIF motion" disabled={busy} bind:checked={gifRemembered}/>Evaluate remembered motion for GIF output</label>
               <label><input type="checkbox" disabled={busy} bind:checked={gifLoop}/>Loop GIF forever</label>
               <label><input type="checkbox" disabled={busy} bind:checked={gifTransparent}/>Transparent GIF background (white matte edges)</label>
               <label><input type="checkbox" disabled={busy} bind:checked={gifDither}/>Dither reduced GIF colors</label>
@@ -23310,7 +20919,6 @@
     <details class="video-advanced"><summary>Advanced video settings</summary>
     <div onchange={()=>browserPreset='custom'}>
     <label>Anti-aliasing <select aria-label="Anti-aliasing" bind:value={videoSamples} disabled={busy}><option value={1}>Standard</option><option value={2}>2× supersampling</option><option value={4}>4× supersampling</option></select></label>
-<label><input type="checkbox" aria-label="Use remembered video motion" oninput={()=>mp4OptionsRevision++} onchange={()=>mp4OptionsRevision++} disabled={busy || !videoEncodingAvailable} bind:checked={videoRemembered}/>Evaluate remembered motion for video output</label>
               <label>Video target bitrate <select aria-label="Video target bitrate" oninput={()=>mp4OptionsRevision++} disabled={busy || !videoEncodingAvailable} value={customVideoBitrate ? 'custom' : videoBitrate} onchange={e=>{
                 mp4OptionsRevision++;
                 customVideoBitrate=e.currentTarget.value==='custom';
@@ -23536,12 +21144,6 @@
       <MaskPreview {...maskPreviewConfig} />
     </PopupWindow>
   {/key}
-{:else if modal==='rememberedPreview' && rememberedPreview}
-  <PopupWindow class="dialog remembered-preview-dialog" aria-label="Preview remembered motion" title={rememberedPreview.timeline ? 'Preview remembered timeline' : 'Preview remembered motion'} close={dismissRememberedPreview}
-    focus='input[aria-label="Remembered preview frame"]' onkeydown={wrapDialogTab}
-    oncancel={event=>{event.preventDefault();dismissRememberedPreview();}}>
-    <RememberedMotionPreview {...rememberedPreview} />
-  </PopupWindow>
 {:else if modal==='livePreview' && livePreviewConfig}
   {#key livePreviewConfig.id}
     <PopupWindow class="dialog live-preview-dialog" aria-label="Preview live timeline" title="Preview live timeline" close={dismissLivePreview}
@@ -23648,16 +21250,15 @@
 {#if preview}
     <PopupWindow
       class="preview-dialog"
-      aria-label="Test movie" title={previewRemembered ? 'Remembered test movie' : 'Test movie'} close={closePreview} closeLabel="Close ×"
+      aria-label="Test movie" title="Test movie" close={closePreview} closeLabel="Close ×"
       focus='.dialog-close'
       onkeydown={movieDialogKeys}
       oncancel={event=>{event.preventDefault();closePreview();}}
     >
       {#snippet actions()}
         <span>{previewEngine}</span>
-        {#if previewRemembered}<button disabled={previewPreparing||!!previewFailure} onclick={()=>{playing=!playing;}}>{playing?'Pause remembered movie':'Play remembered movie'}</button>{/if}
         {#if reachableMovieButtonSounds?.size && timelineAudioFolder}
-          <button disabled={!previewAudioReady || !!previewFailure} onclick={toggleMovieButtonAudio}>
+          <button disabled={!previewAudioReady} onclick={toggleMovieButtonAudio}>
             {movieButtonAudioState === 'loading' ? 'Cancel loading button sounds' : movieButtonAudioState === 'ready' ? 'Mute button sounds' : 'Enable button sounds'}
           </button>
         {/if}
@@ -23681,11 +21282,9 @@
         <button onclick={()=>{playing=false;stopTimelineAudio();}}>Stop movie audio</button>
 
       {/if}
-      {#if previewPreparing}<p role="status">{previewEngine === 'Waiting for project fonts' ? 'Close cancels the preview.' : 'Preparing remembered movie. Close cancels preparation.'}</p>{/if}
-      {#if previewFailure}<p role="alert">{previewFailure}</p>{/if}
+      {#if previewPreparing}<p role="status">Close cancels the preview.</p>{/if}
       {#if previewAudioFailure}<p role="alert">{previewAudioFailure}</p>{/if}
       {#if movieButtonAudioError}<p role="alert">{movieButtonAudioError}</p>{/if}
-      {#if previewRemembered&&!testButtons.length}<p>Button activations: {testActivations}</p>{/if}
       {#if testButtons.length}<p>
           Button test: {testButtons.find((b) => b.token === testFocused)?.name ?? 'None'} · Activations:
           {testActivations}. Focus the canvas; Left/Right selects a button, Space/Enter activates.
@@ -23698,8 +21297,8 @@
         tabindex="0"
         role="button"
         aria-label="Test movie interaction"
-        aria-disabled={previewPreparing||!!previewFailure}
-        style:visibility={previewPreparing||!!previewFailure?'hidden':'visible'}
+        aria-disabled={previewPreparing}
+        style:visibility={previewPreparing?'hidden':'visible'}
         onpointerdown={testButtonDown}
         onpointermove={testButtonMove}
         onpointerup={testButtonUp}

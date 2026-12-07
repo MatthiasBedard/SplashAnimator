@@ -1,7 +1,6 @@
 import { runInNewContext } from 'node:vm';
 import { afterEach, expect, it, vi } from 'vitest';
-import { newProject, type Vector } from '../packages/document/src';
-import { createBasicMotionSpan } from '../packages/animation/src/motion-spans';
+import { newProject } from '../packages/document/src';
 const state = vi.hoisted(() => ({
   frames: [] as number[],
   projects: [] as unknown[],
@@ -123,7 +122,6 @@ it('detaches original project/range/options/native references and retains exact 
     rate: 30000,
     scale: 1001,
     durationTicks: 2002,
-    remembered: false,
   });
   expect(Object.isFrozen(result)).toBe(true);
   expect(state.projects[0]).toEqual(original);
@@ -137,36 +135,6 @@ it('detaches original project/range/options/native references and retains exact 
   expect(state.disposed).toBe(1);
   expect(state.signals[0].aborted).toBe(true);
 });
-for (const remembered of [false, true])
-  it('keeps evaluated remembered geometry explicit ' + remembered, async () => {
-    setup();
-    const p = fixture();
-    p.duration = 3;
-    const s: Vector = {
-      id: 'ink',
-      kind: 'rectangle',
-      x: 0,
-      y: 0,
-      width: 1,
-      height: 1,
-      rotation: 0,
-      fill: '#ff0000',
-      stroke: '#000000',
-      strokeWidth: 0,
-      points: [],
-    };
-    p.layers[0].keys = [
-      { frame: 0, shapes: [s] },
-      { frame: 2, shapes: [{ ...s, x: 20 }] },
-    ];
-    createBasicMotionSpan(p, [p.layers[0].id], 0, 2, 'linear');
-    p.layers[0].keys[2].shapes[0].x = 40;
-    const before = structuredClone(p);
-    await exportProjectMp4(p, new AbortController().signal, { remembered });
-    const captured = state.projects[0] as typeof p;
-    expect(captured.layers[0].keys[1].shapes[0].x).toBe(remembered ? 20 : 10);
-    expect(p).toEqual(before);
-  });
 it('copies cross-realm iframe pixels and preserves source/history/settings', async () => {
   setup();
   state.realm = runInNewContext('new Uint8ClampedArray(16).fill(255)');
@@ -177,7 +145,6 @@ it('copies cross-realm iframe pixels and preserves source/history/settings', asy
   expect(state.frames).toEqual([0, 1, 2, 3]);
 });
 for (const options of [
-  { remembered: null },
   { range: null },
   { range: [] },
   { range: { start: 2, end: 1 } },

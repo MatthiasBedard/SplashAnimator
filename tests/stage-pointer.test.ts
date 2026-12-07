@@ -2,8 +2,8 @@ import { expect, test, vi } from 'vitest';
 import { createStagePointer } from '../apps/editor/src/stage-pointer';
 
 function fixture() {
-  let capture: number | undefined, textPointer: number | undefined, sampledPointer: number | undefined;
-  const route = { current: 'authored' as 'authored' | 'live-curve' | 'sampled' };
+  let capture: number | undefined, textPointer: number | undefined;
+  const route = { current: 'authored' as 'authored' | 'live-curve' };
   const native = {
     setPointerCapture: vi.fn((pointer: number) => { capture = pointer; }),
     hasPointerCapture: (pointer: number) => capture === pointer,
@@ -21,7 +21,6 @@ function fixture() {
     text: { pointer: () => textPointer, move: vi.fn(), up: vi.fn(),
       cancel: vi.fn(() => { textPointer = undefined; }) },
     live: { down: vi.fn(), move: vi.fn(), up: vi.fn(), cancel: vi.fn() },
-    sampled: { pointer: () => sampledPointer, down: vi.fn(), move: vi.fn(), cancel: vi.fn() },
     authored: { hasGesture: vi.fn(() => true), down: vi.fn(), move: vi.fn(), up: vi.fn(), cancel: vi.fn(), released: vi.fn() },
   };
   const dispatch = createStagePointer(host);
@@ -29,11 +28,10 @@ function fixture() {
   const event = (pointerId = 1, button = 0) =>
     ({ pointerId, button, preventDefault: vi.fn() } as unknown as PointerEvent);
   return { host, route, dispatch, native, event,
-    text: (id: number) => { textPointer = id; },
-    sampled: (id: number) => { sampledPointer = id; } };
+    text: (id: number) => { textPointer = id; } };
 }
 
-test('stage routes navigation, live, sampled and authored events in priority order', () => {
+test('stage routes navigation, live and authored events in priority order', () => {
   const { host, route, dispatch, event } = fixture(), press = event();
   route.current = 'live-curve';
   dispatch.down(event(1, 1));
@@ -51,12 +49,6 @@ test('stage routes navigation, live, sampled and authored events in priority ord
   expect(host.live.move).toHaveBeenCalledWith(press);
   expect(host.live.up).toHaveBeenCalledWith(press);
 
-  route.current = 'sampled';
-  dispatch.down(press);
-  dispatch.up(press);
-  expect(host.sampled.down).toHaveBeenCalledWith(press);
-  expect(host.sampled.move).toHaveBeenCalledWith(press, true);
-
   route.current = 'authored';
   dispatch.down(press);
   expect(host.authored.down).toHaveBeenCalledWith(press, false);
@@ -68,7 +60,7 @@ test('stage routes navigation, live, sampled and authored events in priority ord
 });
 
 test('native interruption and failed capture cannot publish or keep an old authored owner', () => {
-  const { host, dispatch, native, route, event, text, sampled } = fixture();
+  const { host, dispatch, native, route, event, text } = fixture();
   native.setPointerCapture.mockImplementationOnce(() => { throw Error('capture denied'); });
   expect(dispatch.capture(1)).toBe(false);
   expect(dispatch.pointer).toBeUndefined();
@@ -92,10 +84,8 @@ test('native interruption and failed capture cannot publish or keep an old autho
   dispatch.up(event(3));
   expect(host.authored.up).not.toHaveBeenCalled();
   route.current = 'live-curve';
-  sampled(4);
   dispatch.interrupt(event(4), true);
   expect(host.live.cancel).not.toHaveBeenCalled();
-  expect(host.sampled.cancel).toHaveBeenCalledOnce();
   dispatch.interrupt(event(4), false);
   expect(host.live.cancel).toHaveBeenCalledOnce();
 });

@@ -108,8 +108,7 @@
     validate();
     return { at: input - 1, ids, validate, originalClock: clock, recursiveClock: continuation };
   }
-  let children = $state(false),
-    working = $state(false),
+  let working = $state(false),
     url = $state('');
   let job: AbortController | undefined;
   function discard() {
@@ -141,12 +140,11 @@
     working = true;
     let next = '';
     try {
-      const input = inputs(),
-        rememberedChildren = children;
+      const input = inputs();
       const active = () => {
         controller.signal.throwIfAborted();
         input.validate();
-        if (job !== controller || children !== rememberedChildren)
+        if (job !== controller)
           throw Error('Group split preview changed.');
       };
       active();
@@ -169,7 +167,7 @@
           return { project: candidate, revision: 0 };
         },
         input.at,
-        { signal: controller.signal, validate: current, rememberedChildren },
+        { signal: controller.signal, validate: current },
       );
       current();
       const blob = await exportPNGFrame(view, input.at, controller.signal);
@@ -279,17 +277,6 @@
   Use this option when adding another key to a curve already split with original distance timing.
   Choose only one timing option.
 </p>
-<label
-  ><input
-    aria-label="Group split remembered children"
-    type="checkbox"
-    checked={children}
-    onchange={(e) => {
-      children = e.currentTarget.checked;
-      change();
-    }}
-  />Evaluate remembered child timelines in preview</label
->
 <button disabled={!valid || working} onclick={preview}>Preview preserved live group key</button>
 {#if url}<img
     src={url}

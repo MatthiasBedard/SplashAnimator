@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { validateProject, migrateProject, type Project } from '../packages/document/src';
+import { validateProject, type Project } from '../packages/document/src';
 import { liveSplitFixture as fixture } from './live-motion-split-fixture';
 import {
   captureLiveMotionAuthoringFrame as capture,
@@ -46,7 +46,6 @@ it('promotes exactly one complete shared key, retains IDs/endpoints/settings and
     { id: 'live', start: 0, end: 4, ease: 'linear' },
     { id: 'right', start: 4, end: 8, ease: 'linear' },
   ]);
-  expect(out.layers[0].motionSpans).toBeUndefined();
   for (const k of before.layers[0].keys)
     expect(out.layers[0].keys.find((v) => v.frame === k.frame)).toEqual(k);
   expect({ ...out, layers: [] }).toEqual({ ...before, layers: [] });
@@ -69,7 +68,7 @@ for (const ease of [
       { view, requests } = operation(p),
       out = split(requests);
     equivalent(p, out);
-    equivalent(p, migrateProject(JSON.parse(JSON.stringify(out))));
+    equivalent(p, validateProject(JSON.parse(JSON.stringify(out))));
     view.dispose();
   });
 for (const frame of [2, 6])
@@ -622,7 +621,7 @@ it('fresh reopened owners support another sparse split without baselines or per-
     }),
     a = operation(p, 8),
     out = split(a.requests),
-    loaded = migrateProject(JSON.parse(JSON.stringify(out))),
+    loaded = validateProject(JSON.parse(JSON.stringify(out))),
     b = operation(loaded, 4);
   b.requests[0].rightSpanId = 'middle';
   const again = split(b.requests);

@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  id,
-  newProject,
-  MAX_VECTOR_POINTS,
-  validateProject,
-  migrateProject,
-  type Vector,
-} from '../packages/document/src';
+import { id, newProject, MAX_VECTOR_POINTS, validateProject, type Vector } from '../packages/document/src';
 import {
   brushDabs,
   pathCommands,
@@ -187,8 +180,6 @@ describe('editable paths, fill/stroke hit semantics, and erasure', () => {
     const p = newProject();
     p.layers[0].keys[0].shapes.push(shape('brush'));
     expect(() => validateProject(p)).toThrow('brush settings');
-    const legacy = newProject();
-    expect(migrateProject({ ...legacy, schemaVersion: 1 }).schemaVersion).toBe(59);
   });
 });
 

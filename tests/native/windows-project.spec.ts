@@ -49,8 +49,8 @@ import { g711AifcFixture, float32AifcFixture, float64AifcFixture, pcm32AiffFixtu
 import { applyChannelPreset, stereoChannelPresetFixture, timelinePanFixture, verifyTimelinePanPlayback } from '../timeline-pan-playback';
 import { highRateClipAuditionFixture, playHighRateClipAudition, prepareHighRateClipAudition, timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
 import { findLibrarySoundUses, librarySoundUsesFixture, libraryAudioPlacementFixture, placeLibraryAudioAtCell, placeLibraryAudioSelection, verifyLibraryAudioMix } from '../library-audio-placement';
-import { installMovieAudioClock, addRememberedEventArtwork, testMovieAudioFixture, testMovieAuthoredStopFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieAuthoredStop, verifyMovieDynamicStart, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio } from '../test-movie-audio';
-import { webExportData } from '../e2e/web-export-files';
+import { installMovieAudioClock, testMovieAudioFixture, testMovieAuthoredStopFixture, testMovieEventFixture, testMovieStartFixture, verifyMovieAuthoredStop, verifyMovieDynamicStart, verifyMovieEventTail, verifyMovieLoopEvent, verifyTestMovieAudio } from '../test-movie-audio';
+
 import { gradientTransformFixture, verifyGradientRamp, verifyGradientTransform } from '../gradient-transform-workflow';
 import { buttonSoundFixture, movieButtonSoundFixture, openButtonSoundTools, verifyButtonSoundAuthoring, verifyMovieButtonSounds, verifyPublishedButtonSounds } from '../button-sound';
 import { symbolAudioPlacementFixture, moveAndDuplicateSymbolAudio, expectSymbolAudioPlacement, previewSymbolAudioClip, overlappingSymbolAudioFixture, removeSymbolAudioClip, expectSymbolAudioRemoval, editOverlappingSymbolAudioClip, expectEditedSymbolAudioClip, symbolAudioMixFixture, soloSymbolAudioClip, expectSymbolAudioSolo, symbolAudioCutBounds, symbolAudioCutFixture, expectSymbolAudioCut, cutSymbolAudio, symbolLibraryDropFixture, librarySymbolPlaybackFixture, playSymbolAudioFromLibraryTimeline, playSharedSymbolAudio, verifySymbolLibraryDrop, symbolLibraryLayersFixture, placeLibrarySoundsOnSeparateSymbolLayers, expectLibrarySoundsOnSeparateSymbolLayers, librarySoundTestFixture, openSymbolLibrarySoundTest, placeLibrarySoundFromSymbolStageAndFrameMenu, importAudioIntoSymbol, symbolKeyframeSoundFixture, editSoundInSymbolKeyframe, authorSymbolClipEffects, expectedSymbolClipEffectsSample, symbolClipEffectsFixture, publishedMovieTimelineEventFixture, verifyPublishedMovieTimelineEvents, verifyLoopMovieClipLocalEvents, movieTimelineStartStopFixture, verifyMovieTimelineStartStop, authorMovieTimelineEvent, movieTimelineEventFixture, verifyMovieTimelineEvents, loopMovieClipFixture, verifyLoopMovieClipAudio, verifyLoopMovieClipEvents, verifyPublishedMovieLoop, verifyPublishedMovieOnePass, movieLocalOnePassFixture, verifyPublishedMovieLocalOnePass, moveMovieSoundToGraphic, verifyPublishedMovieSoundtrack, sceneMovieLayerWaveformFixture, verifyNoPlacedSoundWaveforms, sceneMovieWaveformFixture, verifyMovieClipWaveform, verifyMovieClipAudioPreview, sceneMovieSoundtrackFixture, nestedGraphicAudioFixture, verifyNestedSymbolAudio, graphicVideoAudioFixture, sceneGraphicAudioFixture, sceneGraphicWaveformFixture, sceneLayerGraphicWaveformFixture, symbolWaveformFixture, verifyGraphicSoundtrackWav, verifyPublishedGraphicSoundtrack, verifySceneGraphicAudio, verifySceneGraphicWaveform, verifySceneLayerGraphicWaveform, verifySymbolWaveforms } from '../symbol-timeline-audio';
@@ -79,7 +79,6 @@ test(scope === 'symbol'
       expect(audioClips).toHaveLength(768);
       symbol.timeline = { duration: project.duration, keys: [], layers: project.layers, audioClips };
       savedProject.fps = project.fps;
-      savedProject.schemaVersion = 77;
       savedProject.assets = project.assets;
     }
     const folder = path.join(root, fixtureName + '.spl');
@@ -594,11 +593,11 @@ test(`Windows saves audio-only WAV and Opus with ${movie ? 'Movie Clip' : 'place
 });
 
 for (const mode of ['graphic', 'movie', 'loop', 'local-loop', 'event-once', 'local-once'] as const)
-test(mode === 'event-once' ? 'Windows saves and locally plays remembered HTML with single-pass Movie Clip and Event audio'
-  : mode === 'local-once' ? 'Windows saves and locally plays remembered HTML with one-pass Movie Clip-local audio'
-  : mode === 'local-loop' ? 'Windows saves and locally plays remembered HTML with Movie Clip-local cues'
-  : mode === 'loop' ? 'Windows saves and locally plays remembered HTML with looping Movie Clip audio'
-  : `Windows saves and locally plays remembered HTML with a ${mode === 'movie' ? 'Movie Clip' : 'graphic symbol'} soundtrack`, async ({ playwright }, testInfo) => {
+test(mode === 'event-once' ? 'Windows saves and locally plays HTML with single-pass Movie Clip and Event audio'
+  : mode === 'local-once' ? 'Windows saves and locally plays HTML with one-pass Movie Clip-local audio'
+  : mode === 'local-loop' ? 'Windows saves and locally plays HTML with Movie Clip-local cues'
+  : mode === 'loop' ? 'Windows saves and locally plays HTML with looping Movie Clip audio'
+  : `Windows saves and locally plays HTML with a ${mode === 'movie' ? 'Movie Clip' : 'graphic symbol'} soundtrack`, async ({ playwright }, testInfo) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-web-graphic-audio-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
@@ -611,7 +610,7 @@ test(mode === 'event-once' ? 'Windows saves and locally plays remembered HTML wi
       ? graphicVideoAudioFixture(fixtureName, 'movie') : sceneGraphicAudioFixture(fixtureName, 48000));
     const { project, path: assetPath, bytes, mix } = fixture;
     if (mode === 'local-once') expect(project.audioClips ?? []).toHaveLength(0);
-    const folder = path.join(root, `${project.name}.spl`), name = `${project.name.replace(/ /g, '-')}-remembered-web`;
+    const folder = path.join(root, `${project.name}.spl`), name = `${project.name.replace(/ /g, '-')}-web`;
     await mkdir(folder);
     const store = new NodeDirectoryStore(folder);
     await store.writeNewAudio(assetPath, bytes);
@@ -639,7 +638,7 @@ test(mode === 'event-once' ? 'Windows saves and locally plays remembered HTML wi
     if (mode === 'event-once') await expect(dialog.getByRole('checkbox', { name: 'Include Movie Clip audio' })).toBeChecked();
     await expect(dialog.getByLabel(`WAV for ${assetPath}`, { exact: true })).toHaveCount(0);
     await Promise.all([selectFolder(owner, `Choose where to create ${name}`, root),
-      dialog.getByRole('button', { name: 'Export remembered HTML animation…', exact: true }).click()]);
+      dialog.getByRole('button', { name: 'Export HTML animation…', exact: true }).click()]);
     await expect(dialog).toHaveCount(0);
     const output = path.join(root, name);
     const wav = await readFile(path.join(output, 'assets', 'audio', 'soundtrack.wav'));
@@ -1246,7 +1245,6 @@ test('Windows saves and reopens independent curves on a symbol audio clip', asyn
     await page.keyboard.press('Control+s');
     const original = project.symbols![0].timeline!.audioClips!;
     const expected = structuredClone(project);
-    expected.schemaVersion = 80;
     expected.symbols![0].timeline!.audioClips = [{
       ...original[0], offsetSamples: 4800, endSamples: 9600, repeatCount: 2, fadeInSamples: 3, balance: .5,
       leftVolumeEnvelope: [{ sample: 0, gain: 0 }, { sample: 2399, gain: 2399 / 4799 }, { sample: 4799, gain: 1 }],
@@ -1331,13 +1329,13 @@ test('Windows saves and reopens independent curves on a symbol audio clip', asyn
 });
 
 
-test('Windows publishes remembered HTML with an independent button WAV', async ({ playwright }, testInfo) => {
+test('Windows publishes HTML with an independent button WAV', async ({ playwright }, testInfo) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-web-button-sound-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
     const { project, path: assetPath, bytes } = movieButtonSoundFixture(fixtureName);
-    const folder = path.join(root, `${project.name}.spl`), exportName = `${project.name.replace(/ /g, '-')}-remembered-web`;
+    const folder = path.join(root, `${project.name}.spl`), exportName = `${project.name.replace(/ /g, '-')}-web`;
     await mkdir(folder);
     const store = new NodeDirectoryStore(folder);
     await store.writeNewAudio(assetPath, bytes);
@@ -1359,7 +1357,7 @@ test('Windows publishes remembered HTML with an independent button WAV', async (
     await dialog.getByLabel('Export format', { exact: true }).selectOption('html');
     await expect(dialog.getByLabel('Include button sounds', { exact: true })).toBeChecked();
     await Promise.all([selectFolder(owner, `Choose where to create ${exportName}`, root),
-      dialog.getByRole('button', { name: 'Export remembered HTML animation…', exact: true }).click()]);
+      dialog.getByRole('button', { name: 'Export HTML animation…', exact: true }).click()]);
     await expect(dialog).toHaveCount(0);
     const output = path.join(root, exportName);
     const audio = await readFile(path.join(output, 'assets', 'audio', 'button-1.wav'));
@@ -1433,7 +1431,6 @@ test('Windows saves a button state sound and reopens its Library association', a
     const timeline = await openButtonSoundTools(page);
     await expect(timeline.getByLabel('Button down sound', { exact: true })).toHaveValue('beep');
     const saved = (await loadProject(store)).project;
-    expect(saved.schemaVersion).toBe(76);
     expect(saved.assets).toEqual(project.assets);
     expect(await store.readAudio(assetPath)).toEqual(bytes);
   } finally {
@@ -2879,7 +2876,7 @@ test('Windows exports a browser script preview with two linked sounds', async ({
   await mkdir(folder, { recursive: true });
   const store = new NodeDirectoryStore(folder);
   const project = newProject(fixtureName);
-  Object.assign(project, { width: 32, height: 24, duration: 12, fps: 29.97, schemaVersion: 71 });
+  Object.assign(project, { width: 32, height: 24, duration: 12, fps: 29.97, schemaVersion: 82 });
   const sounds = [
     { id: 'bed', rate: 8000, frames: 3961, pitch: 220, levels: [8192] },
     { id: 'cue', rate: 16000, frames: 6661, pitch: 440, levels: [16384, -8192] },
@@ -4109,7 +4106,6 @@ test('Windows Web folder export restores keyboard focus and retries through the 
       rotation: 0, points: [], fill: '#ff0000', stroke: '#000000', strokeWidth: 0,
     }];
     project.frameScripts = [{ frame: 0, source: 'globalThis.unexpectedNativeExportScript = true;' }];
-    project.schemaVersion = 75;
     const audioPath = 'assets/audio/pan.wav';
     const tone = Array.from({ length: 4800 }, (_, index) => Math.round(16384 * Math.cos(2 * Math.PI * index / 80)));
     const sourceAudio = pcm16WavFixture([tone], 48000);
@@ -4294,18 +4290,20 @@ test('Windows Web folder export restores keyboard focus and retries through the 
   }
 });
 
-test('Windows exports 96 kHz edits in remembered Event WAV and converted HTML Opus', async ({ playwright }, testInfo) => {
+test('Windows exports 96 kHz edits in Event WAV and converted HTML Opus', async ({ playwright }, testInfo) => {
   test.skip(process.platform !== 'win32' || !binary || !license, 'Requires the packaged Windows editor and fixture license.');
   const root = await mkdtemp(path.join(tmpdir(), 'splash-native-hi-rate-web-'));
   let app: Awaited<ReturnType<typeof launchNative>> | undefined;
   try {
     const { project, event } = testMovieEventFixture(fixtureName, true);
-    addRememberedEventArtwork(project);
     Object.assign(project.assets[0].audio!, { sampleRate: 96000, frames: 92000 });
     setAudioClips(project, [...project.audioClips!, { ...event, offsetSamples: 1,
       volumeEnvelope: [{ sample: 0, gain: .25 }, { sample: 1, gain: 1 }] }]);
-    const folder = path.join(root, `${project.name}.spl`), exportName = `${project.name.replace(/ /g, '-')}-remembered-web`;
+    const folder = path.join(root, `${project.name}.spl`), exportName = `${project.name.replace(/ /g, '-')}-web`;
+    // The Event WAV export gets its own parent so the later Opus export can use the same name.
+    const events = path.join(root, 'events');
     await mkdir(folder);
+    await mkdir(events);
     const tone = Array.from({ length: 92000 }, (_, i) => i < 3 ? 16384 : Math.round(16384 * Math.cos(2 * Math.PI * 523 * (i - 3) / 96000)));
     const store = new NodeDirectoryStore(folder), source = pcm16WavFixture([tone], 96000);
     await store.writeNewAudio(project.assets[0].path, source);
@@ -4330,13 +4328,10 @@ test('Windows exports 96 kHz edits in remembered Event WAV and converted HTML Op
     await dialog.getByLabel('Export format', { exact: true }).selectOption('html');
     await dialog.getByLabel('HTML audio format', { exact: true }).selectOption('wav-events');
     await dialog.getByLabel('HTML audio channels', { exact: true }).selectOption('stereo');
-    await Promise.all([selectFolder(owner, `Choose where to create ${exportName}`, root),
-      dialog.getByRole('button', { name: 'Export remembered HTML animation…', exact: true }).click()]);
+    await Promise.all([selectFolder(owner, `Choose where to create ${exportName}`, events),
+      dialog.getByRole('button', { name: 'Export HTML animation…', exact: true }).click()]);
     await expect(dialog).toHaveCount(0);
-    const cue = await readFile(path.join(root, exportName, 'assets', 'audio', 'event-1.wav'));
-    const animation = await readFile(path.join(root, exportName, 'data', 'animation.js'), 'utf8');
-    expect(webExportData(animation).layers[0].keys.find((key: { frame: number }) => key.frame === 6).shapes[0].x).toBeCloseTo(52, 9);
-    expect(animation).not.toContain('unexpectedRememberedEventScript');
+    const cue = await readFile(path.join(events, exportName, 'assets', 'audio', 'event-1.wav'));
     expect(cue.readUInt32LE(24)).toBe(96000);
     expect(cue.length).toBe(44 + 91999 * 4);
     expect([44, 46, 48, 50].map(at => cue.readInt16LE(at))).toEqual([2048, 2048, 8192, 8192]);
@@ -4831,7 +4826,6 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
     const placed=await projectSnapshot(page);
     expect(placed.audioClips).toHaveLength(2);
     expect(placed.audioClips!.map(clip=>clip.startFrame)).toEqual([6,6]);
-    expect(placed.schemaVersion).toBe(63);
     expect(placed.audioClips!.map(clip=>clip.layerId)).toEqual([placed.layers[0].id,placed.layers[0].id]);
     const waveformSeek=page.getByRole('slider',{name:'Audio waveform timeline position',exact:true}),seekBox=(await waveformSeek.boundingBox())!;
     await page.mouse.move(seekBox.x+30,seekBox.y+23);await page.mouse.down();
@@ -4888,7 +4882,7 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
     expect(await projectSnapshot(page)).toEqual(placed);
     await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
     const trimmed=await projectSnapshot(page);
-    expect(trimmed.schemaVersion).toBe(71);expect(trimmed.audioClips![0].balanceEnvelope).toEqual([{sample:0,balance:-1},{sample:2400,balance:1}]);expect(trimmed.audioClips![0].loopToEnd).toBe(true);expect(trimmed.audioMasterGain).toBe(.5);
+    expect(trimmed.audioClips![0].balanceEnvelope).toEqual([{sample:0,balance:-1},{sample:2400,balance:1}]);expect(trimmed.audioClips![0].loopToEnd).toBe(true);expect(trimmed.audioMasterGain).toBe(.5);
     expect(trimmed.audioClips![0].volumeEnvelope).toEqual([{sample:0,gain:.25},{sample:2400,gain:1}]);
     expect(trimmed.audioClips![0].balance).toBe(-.5);
     expect(trimmed.audioClips![0].repeatCount).toBe(3);
@@ -4947,7 +4941,6 @@ for(const stereoFormat of ['opus','flac','recorded.flac','ogg-flac.oga','aiff','
     await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();await page.keyboard.press('Escape');
     await expect(page.locator('[data-waveform-state]')).toHaveAttribute('data-waveform-state','ready');
     await expect(page.locator('[data-waveform-samples]')).not.toHaveAttribute('d','');
-    expect((await projectSnapshot(page)).schemaVersion).toBe(71);
     const beforeClear=await projectSnapshot(page),cleared=structuredClone(beforeClear),clearClip=cleared.audioClips![0];
     delete clearClip.fadeInSamples;delete clearClip.fadeOutSamples;delete clearClip.volumeEnvelope;delete clearClip.balance;delete clearClip.balanceEnvelope;
     await control.click();await page.getByRole('button',{name:'Edit audio clips...',exact:true}).click();
@@ -5784,13 +5777,13 @@ test('Windows authoring saves and exports the drawn nested tween from the reopen
     const outer = authored.symbols!.find(symbol => symbol.name === 'Animated container')!;
     const leaf = authored.symbols!.find(symbol => symbol.name === 'Painted tile')!;
     const tracks = [
-      { keys: [{ frame: 0, shapes: outer.shapes }, ...outer.timeline?.keys ?? []], motionSpans: outer.timeline?.motionSpans },
+      { keys: [{ frame: 0, shapes: outer.shapes }, ...outer.timeline?.keys ?? []], liveMotionSpans: outer.timeline?.liveMotionSpans },
       ...outer.timeline?.layers ?? [],
     ];
     const animated = tracks.find(track => track.keys.some(key => key.frame === 0 && key.shapes.some(shape => shape.symbolId === leaf.id)));
     expect(animated?.keys[0].shapes[0]).toMatchObject({ kind: 'symbol', symbolId: leaf.id, x: originalX });
-    expect(animated?.motionSpans?.map(({ start, end }) => [start, end])).toEqual([[0, 6]]);
-    expect(animated?.keys.find(key => key.frame === 3)?.shapes[0].x).toBeCloseTo(originalX + 60);
+    expect(animated?.liveMotionSpans?.[0]).toMatchObject({ start: 0, end: 6 });
+    expect(animated?.keys.find(key => key.frame === 6)?.shapes[0].x).toBeCloseTo(originalX + 120);
     expect(leaf.shapes[0]).toMatchObject({ fill: painted.fill, stroke: painted.stroke, strokeWidth: 6 });
 
     const poses = [0, 3, 6].map(at => ({
@@ -5966,7 +5959,7 @@ test('Windows project folders save, reopen and recover edited nested artwork', a
     const edited = await projectSnapshot(page);
     expect(edited.layers[0].keys[0].shapes).toHaveLength(2);
     const nested = edited.symbols?.find((symbol) => symbol.id === 'native-inner');
-    expect(nested?.timeline?.motionSpans).toHaveLength(1);
+    expect(nested?.timeline?.liveMotionSpans).toHaveLength(1);
 
     await openMenu('File');
     await page.getByRole('button', { name: 'Save As / duplicate…', exact: true }).click();
@@ -6453,7 +6446,7 @@ for (const profile of desktopAudioProfiles.flatMap(profile=>profile.format==='ma
     const height = profile.format === 'hevc' || aac ? 16 : 12;
     const fps = profile.format === 'mpeg' ? 30 : 29.97;
     const lossy = profile.format === 'hevc' || profile.format === 'mpeg' || aac || opus;
-    const project=newProject(fixtureName);Object.assign(project,{width:16,height,fps,duration:6,schemaVersion:71,audioMasterGain:.5});
+    const project=newProject(fixtureName);Object.assign(project,{width:16,height,fps,duration:6,schemaVersion:82,audioMasterGain:.5});
     const art:Vector={id:'picture',kind:'rectangle',x:0,y:0,width:16,height,rotation:0,fill:'#ff0000',stroke:'#ff0000',strokeWidth:0,points:[]};
     project.layers[0].keys=[{frame:0,shapes:[art]},{frame:3,shapes:[{...art,fill:'#0000ff',stroke:'#0000ff'}]}];
     const mono = profile.mono === true;

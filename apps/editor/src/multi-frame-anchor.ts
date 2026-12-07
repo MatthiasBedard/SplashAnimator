@@ -35,8 +35,7 @@ export function moveRangeAnchors(
       );
       if (!picked.length) continue;
       if (
-        layer.liveMotionSpans?.some((span) => key.frame >= span.start && key.frame <= span.end) ||
-        layer.motionSpans?.some((span) => key.frame >= span.start && key.frame <= span.end)
+        layer.liveMotionSpans?.some((span) => key.frame >= span.start && key.frame <= span.end)
       )
         throw Error('Edit tween-owned anchors with the tween tools.');
       const merge = layer.drawingMode === 'merge';

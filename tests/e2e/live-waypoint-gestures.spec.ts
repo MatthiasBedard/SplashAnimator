@@ -1,7 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import type { Project } from '../../packages/document/src';
 import { liveSplitFixture } from '../live-motion-split-fixture';
-import { livePresentationFixture } from '../live-motion-presentation-fixture';
 function fixture(mode = 'straight', basis = 'plain') {
   const p = liveSplitFixture((_p, s) => {
     s.path = {
@@ -507,29 +506,6 @@ for (const phase of ['initial', 'release'] as const)
       }
       expect(f.errors).toEqual([]);
     });
-test('waypoint canvas uses prepared remembered children and exact library/history', async ({
-  page,
-}) => {
-  const p = livePresentationFixture('graphic');
-  p.layers[0].liveMotionSpans![0].path = {
-    startX: 3,
-    startY: 7,
-    endX: -2,
-    endY: 6,
-    waypoints: [
-      { x: 20, y: 20 },
-      { x: 60, y: 20 },
-    ],
-  };
-  const f = await setup(page, p, 2);
-  await page.getByLabel('Live waypoint remembered children').check();
-  await page.getByLabel('Drag live waypoints').check();
-  await drag(page, p, 20, 20, 20, 10);
-  await expect.poll(() => pixel(page, p, 35, 45)).toEqual([0, 0, 255, 255]);
-  await expect.poll(() => pixel(page, p, 25, 45)).toEqual([255, 255, 255, 255]);
-  await expect.poll(() => pixel(page, p, 55, 30)).toEqual([255, 0, 0, 255]);
-  await useAndCommit(page, f);
-});
 test('foreground artwork prevents original waypoint capture', async ({ page }) => {
   const p = fixture(),
     front = structuredClone(p.layers[0]);

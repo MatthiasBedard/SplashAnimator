@@ -7,7 +7,6 @@ import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { pcm16WavFixture } from '../wav-fixture';
 import { selectedHighRateOpusFixture } from '../timeline-audio-repeats';
 import { livePresentationFixture } from '../live-motion-presentation-fixture';
-import { createBasicMotionSpan } from '../../packages/animation/src/motion-spans';
 import { graphicVideoAudioFixture, verifyGraphicSoundtrackWav } from '../symbol-timeline-audio';
 
 for (const save of [false, true])
@@ -251,7 +250,7 @@ test('desktop FFmpeg stages exact selected PNG pixels for silent WebM and discar
     });
     window.addEventListener('releaseCapture', () => release?.());
   }, token);
-  const { p, read, errors } = await setup(page, false, false, (project) => {
+  const { p, read, errors } = await setup(page, false, (project) => {
     const art = project.symbols![0].shapes[0];
     project.layers[0].keys[1].shapes = [{ ...art, id: 'far-corner', x: 100, y: 50, width: 20, height: 20 }];
     project.layers[0].keys.splice(2, 0, { frame: 3, shapes: [] });
@@ -364,7 +363,7 @@ for (const mode of ['authored channels', 'mono', '96 kHz'] as const) test(`deskt
   expect(await page.evaluate(() => Reflect.get(window, 'ffmpegClippingCalls'))).toEqual(['ffmpeg_choose_capture', 'ffmpeg_cancel']);
 });
 
-function fixture(audio = false, remembered = false) {
+function fixture(audio = false) {
   const p = newProject();
   p.name = 'FFmpeg source';
   p.width = 120;
@@ -449,15 +448,6 @@ function fixture(audio = false, remembered = false) {
       },
     ],
   });
-  if (remembered) {
-    p.layers[0].drawingMode = 'object';
-    p.layers[0].keys = [
-      { frame: 0, shapes: [{ ...art, x: 10, y: 10 }] },
-      { frame: 4, shapes: [{ ...art, x: 50, y: 10 }] },
-      { frame: 6, shapes: [] },
-    ];
-    createBasicMotionSpan(p, [p.layers[0].id], 0, 4, 'linear');
-  }
   p.frameScripts = [{ frame: 0, source: 'throw new Error("AUTHORED SCRIPT MUST NOT EXECUTE");' }];
   if (audio) {
     p.assets = [
@@ -493,8 +483,8 @@ async function recoverFixture(page: Page) {
   if (await openEditor.isVisible()) await openEditor.click();
   await recover.click();
 }
-async function setup(page: Page, audio = false, remembered = false, prepare?: (project: ReturnType<typeof fixture>) => void) {
-  const p = fixture(audio, remembered),
+async function setup(page: Page, audio = false, prepare?: (project: ReturnType<typeof fixture>) => void) {
+  const p = fixture(audio),
     errors: string[] = [];
   prepare?.(p);
   await page.addInitScript(
@@ -516,7 +506,6 @@ async function open(
   selected = false,
   scale = 1,
   transparent = false,
-  remembered = false,
   save = false,
 ) {
   if (selected) {
@@ -530,7 +519,6 @@ async function open(
     await openExportSettings(page);
   await page.getByLabel('PNG export scale', { exact: true }).selectOption(String(scale));
   if (transparent) await page.getByLabel('Transparent PNG background', { exact: true }).check();
-  if (remembered) await page.getByLabel('Use remembered PNG motion', { exact: true }).check();
   await page
     .getByRole('button', {
       name: save
@@ -557,9 +545,8 @@ for (const selected of [false, true])
         const license = process.env.SPLASH_TEST_LICENSE;
         test.skip(!license, 'Requires the matching signed production license fixture.');
         await page.addInitScript(token => localStorage.setItem('splash-license-v1', token), license!);
-        const f = await setup(page, audio, false, project => {
+        const f = await setup(page, audio, project => {
           if(audio){
-            project.schemaVersion=66;
             project.assets[0].audio!.channels=transparent?1:2;
             Object.assign(project.audioClips![0],{layerId:project.layers[0].id,endSamples:2800,repeatCount:3,balance:transparent?1:-.5});
             project.audioClips!.push({...project.audioClips![0],id:'muted',gain:16,muted:true});
@@ -835,21 +822,6 @@ test('selected sparse FFmpeg bundle preserves video and PCM after stale preparat
   await fs.mkdir(inputs, { recursive: true });
   for (const [name, bytes] of files) await fs.writeFile(testInfo.outputPath('codec-inputs', name), bytes);
   await fs.writeFile(testInfo.outputPath('codec-project.json'), JSON.stringify(project));
-});
-
-test('FFmpeg remembered bundle preserves original project and generated motion', async ({
-  page,
-}) => {
-  const f = await setup(page, false, true),
-    dialog = await open(page, false, 1, false, true),
-    before = await f.read(),
-    down = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Export FFmpeg input ZIP', exact: true }).click();
-  const files = unzip(await fs.readFile((await (await down).path())!));
-  expect(JSON.parse(files.get('ffmpeg.json')!.toString()).remembered).toBe(true);
-  expect(files.has('frame-000005.png')).toBe(true);
-  expect(await f.read()).toEqual(before);
-  expect(f.errors).toEqual([]);
 });
 
 async function instrument(page: Page, mode: string) {
@@ -1293,7 +1265,7 @@ for (const selected of [false, true])
       await saveHarness(page, 'success');
       const f = await setup(page, audio),
         before = await f.read(),
-        dialog = await open(page, selected, selected ? 2 : 1, selected, false, true);
+        dialog = await open(page, selected, selected ? 2 : 1, selected, true);
       if (audio) await supplyFFmpegAudio(dialog);
       let downloads = 0;
       page.on('download', () => downloads++);
@@ -1362,7 +1334,7 @@ for (const mode of [
     const audio = mode === 'file-options',
       f = await setup(page, audio),
       before = await f.read(),
-      dialog = await open(page, false, 1, false, false, true);
+      dialog = await open(page, false, 1, false, true);
     if (audio) await supplyFFmpegAudio(dialog);
     let downloads = 0;
     page.on('download', () => downloads++);
@@ -1510,7 +1482,7 @@ for (const mode of [
       root.ffSave.writes = 0;
       root.ffSave.phase = '';
     });
-    const retry = await open(page, false, 1, false, false, true);
+    const retry = await open(page, false, 1, false, true);
     await retry.getByRole('button', { name: 'Save FFmpeg input ZIP', exact: true }).click();
     await expect(retry.getByRole('status')).toContainText('Saved');
     expect(
@@ -1526,7 +1498,7 @@ test('FFmpeg file save awaits final close after its cancellation boundary', asyn
   await saveHarness(page, 'close-pause');
   const f = await setup(page),
     before = await f.read(),
-    dialog = await open(page, false, 1, false, false, true);
+    dialog = await open(page, false, 1, false, true);
   await dialog.getByRole('button', { name: 'Save FFmpeg input ZIP', exact: true }).click();
   await expect
     .poll(() =>
@@ -1554,30 +1526,6 @@ test('FFmpeg file save awaits final close after its cancellation boundary', asyn
       page.evaluate(() => (window as unknown as { ffSave: { phase: string } }).ffSave.phase),
     )
     .toBe('saved');
-  expect(await f.read()).toEqual(before);
-  expect(f.errors).toEqual([]);
-});
-
-test('FFmpeg file save remembers motion with exact downloadable bytes', async ({ page }) => {
-  await saveHarness(page, 'success');
-  const f = await setup(page, false, true),
-    before = await f.read(),
-    dialog = await open(page, false, 1, false, true, true);
-  await dialog.getByRole('button', { name: 'Save FFmpeg input ZIP', exact: true }).click();
-  await expect(dialog.getByRole('status')).toContainText('Saved');
-  const saved = Buffer.concat(
-    (
-      await page.evaluate(
-        () => (window as unknown as { ffSave: { published: number[][] } }).ffSave.published,
-      )
-    ).map((c) => Buffer.from(c)),
-  );
-  expect(JSON.parse(unzip(saved).get('ffmpeg.json')!.toString()).remembered).toBe(true);
-  await dialog.getByLabel('Close FFmpeg bundle', { exact: true }).click();
-  const next = await open(page, false, 1, false, true),
-    down = page.waitForEvent('download');
-  await next.getByRole('button', { name: 'Export FFmpeg input ZIP', exact: true }).click();
-  expect(await fs.readFile((await (await down).path())!)).toEqual(saved);
   expect(await f.read()).toEqual(before);
   expect(f.errors).toEqual([]);
 });
@@ -1635,7 +1583,7 @@ for (const source of [false, true])
     }, source);
     const f = await setup(page),
       before = await f.read(),
-      dialog = await open(page, false, 1, false, false, true);
+      dialog = await open(page, false, 1, false, true);
     await dialog.getByRole('button', { name: 'Save FFmpeg input ZIP', exact: true }).click();
     if (source) await expect(dialog.getByRole('alert')).toContainText('source or options changed');
     else await expect(dialog.getByRole('status')).toContainText('Saved');
@@ -1759,9 +1707,9 @@ for (const save of [false, true]) test(`FFmpeg input bundle clipping guard prote
     });
   }, { license, save });
 
-  const fixture = await setup(page, true, false, project => { project.audioClips![0].gain = 3; });
+  const fixture = await setup(page, true, project => { project.audioClips![0].gain = 3; });
   const before = await fixture.read();
-  const dialog = await open(page, save, 1, false, false, save);
+  const dialog = await open(page, save, 1, false, save);
   const protect = dialog.getByLabel('Stop export if the mix clips', { exact: true });
   await expect(protect).toHaveCount(0);
   await dialog.getByLabel('Include project audio in FFmpeg bundle').check();
@@ -1826,14 +1774,14 @@ for (const layout of ['authored', 'mono', 'stereo'] as const)
         return handle;
       });
     }, { license, save });
-    const project = await setup(page, true, false, p => {
+    const project = await setup(page, true, p => {
       p.assets[0].audio!.channels = forceStereo ? 1 : 2;
       p.assets.push({ id: 'mono', path: 'assets/audio/mono.wav', audio: {
         name: 'Mono tone', format: 'pcm16-wav', sampleRate: 48000, channels: 1, frames: 4000,
       } });
       p.audioClips!.unshift({ id: 'lead', assetId: 'mono', startFrame: 0, offsetSamples: 0, gain: .5 });
     });
-    const dialog = await open(page, save, 1, false, false, save);
+    const dialog = await open(page, save, 1, false, save);
     await dialog.getByLabel('Include project audio in FFmpeg bundle').check();
     const channels = dialog.getByLabel('Audio channels', { exact: true });
     if (layout !== 'authored') {

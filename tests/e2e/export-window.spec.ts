@@ -7,10 +7,10 @@ import { exportHTML } from '../../packages/export-web/src';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { encodeEmbeddedFont } from '../../packages/document/src/embedded-font';
 import { pathToFileURL } from 'node:url';
-import { extractWebDownload, openWebExport, readWebDownload, readWebExport, webExportData } from './web-export-files';
+import { extractWebDownload, openWebExport, readWebDownload, readWebExport } from './web-export-files';
 import { exportHtmlFromShortcut, openHtmlShortcut } from './export-settings';
 import { audioClippingFixture } from '../audio-reduce-clipping';
-import { addRememberedEventArtwork, testMovieEventFixture } from '../test-movie-audio';
+import { testMovieEventFixture } from '../test-movie-audio';
 
 for (const mode of ['silent', 'wav', 'events'] as const) test(`published HTML holds a scripted keyframe during ${mode} playback`, async ({ page, browser }) => {
   test.skip(!process.env.SPLASH_TEST_LICENSE, 'Requires the signed export fixture.');
@@ -167,9 +167,7 @@ for (const target of ['desktop images', 'browser without an audio encoder', 'bro
   });
 }
 
-for (const mode of ['standard-event', 'stream-event', 'high-rate-event', 'high-rate-mix', 'remembered-event'] as const) test(mode === 'remembered-event'
-  ? 'remembered HTML exports independent WAV Events with re-evaluated artwork'
-  : mode === 'standard-event'
+for (const mode of ['standard-event', 'stream-event', 'high-rate-event', 'high-rate-mix'] as const) test(mode === 'standard-event'
   ? 'HTML WAV Event option publishes independent cues for an offline viewer'
   : mode === 'stream-event'
   ? 'HTML WAV Events stay independent of the stereo Stream soundtrack'
@@ -178,9 +176,7 @@ for (const mode of ['standard-event', 'stream-event', 'high-rate-event', 'high-r
   const token = process.env.SPLASH_TEST_LICENSE;
   test.skip(!token, 'Run with the isolated licensing test fixture.');
   const { project, event } = testMovieEventFixture(undefined, true);
-  const remembered = mode === 'remembered-event';
   const stream = mode === 'stream-event';
-  if (remembered) addRememberedEventArtwork(project);
   const rate = mode === 'standard-event' || stream ? 48000 : 96000, expectedFrames = rate * .8;
   const sourceFrames = rate === 48000 ? 46000 : 92000;
   Object.assign(project.assets[0].audio!, { sampleRate: rate, frames: sourceFrames });
@@ -211,38 +207,11 @@ for (const mode of ['standard-event', 'stream-event', 'high-rate-event', 'high-r
   await dialog.getByLabel('HTML audio format').selectOption(hasEvents ? 'wav-events' : 'wav', { timeout: 4000 });
   await dialog.getByLabel('WAV for assets/audio/tone.wav').setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav',
     buffer: Buffer.from(encodePcm16Wav([new Float32Array(sourceFrames).fill(.5)], rate)) });
-  const exportAction = dialog.getByRole('button', { name: remembered ? 'Export remembered HTML animation…' : 'Export HTML animation…', exact: true });
+  const exportAction = dialog.getByRole('button', { name: 'Export HTML animation…', exact: true });
   await expect(exportAction).toBeEnabled();
-  const rememberedDownloads: Download[] = [];
-  const collectRemembered = (download: Download) => rememberedDownloads.push(download);
-  if (remembered) {
-    await page.evaluate(() => {
-      const read = File.prototype.arrayBuffer;
-      File.prototype.arrayBuffer = function () {
-        if (this.name !== 'tone.wav') return read.call(this);
-        File.prototype.arrayBuffer = read;
-        return new Promise<ArrayBuffer>(resolve => Reflect.set(window, 'releaseRememberedEventRead', () => {
-          void read.call(this).then(resolve);
-        }));
-      };
-    });
-    page.on('download', collectRemembered);
-    await exportAction.click();
-    await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, 'releaseRememberedEventRead'))).toBe('function');
-    await dialog.getByRole('button', { name: 'Cancel web folder export' }).click();
-    await expect(exportAction).toBeEnabled();
-    await page.evaluate(() => Reflect.get(window, 'releaseRememberedEventRead')());
-    expect(rememberedDownloads).toHaveLength(0);
-  }
   const pending = page.waitForEvent('download', { timeout: 10000 });
   await exportAction.click();
   const download = await pending, files = await readWebDownload(download);
-  if (remembered) {
-    expect(download.suggestedFilename()).toContain('-remembered-web.zip');
-    const artwork = webExportData(files.get('data/animation.js')!.toString());
-    expect(artwork.layers[0].keys.find((key: { frame: number }) => key.frame === 6).shapes[0].x).toBeCloseTo(52, 9);
-    expect(files.get('data/animation.js')!.toString()).not.toContain('unexpectedRememberedEventScript');
-  }
   const main = files.get('assets/audio/soundtrack.wav')!;
   expect(main.length).toBe(44 + expectedFrames * (stream ? 4 : 2));
   expect(main.readUInt32LE(24)).toBe(rate);
@@ -318,11 +287,6 @@ for (const mode of ['standard-event', 'stream-event', 'high-rate-event', 'high-r
   await viewer.getByRole('button', { name: 'Pause animation', exact: true }).click();
   await time(.75);
   await expect(canvas).toHaveAttribute('data-frame', '6');
-  if (remembered) {
-    expect(await canvas.evaluate(node => [...(node as HTMLCanvasElement).getContext('2d')!.getImageData(54, 10, 1, 1).data]))
-      .toEqual([255, 0, 0, 255]);
-    expect(await viewer.evaluate(() => Reflect.get(window, 'unexpectedRememberedEventScript'))).toBeUndefined();
-  }
   expect((await starts()).map((source: {stopped:boolean}) => source.stopped)).toEqual([true, false]);
   await play.click();
   await time(1.36);
@@ -347,10 +311,6 @@ for (const mode of ['standard-event', 'stream-event', 'high-rate-event', 'high-r
   await expect.poll(async () => (await starts()).length).toBe(2);
   await viewer.close();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
-  if (remembered) {
-    expect(rememberedDownloads).toEqual([download]);
-    page.off('download', collectRemembered);
-  }
 });
 
 test('HTML Opus mixes close 96 kHz edits before converting the exact scene range', async ({ page }, testInfo) => {
@@ -611,7 +571,7 @@ test('HTML shortcuts open settings and the exported canvas follows the selected 
     const [download] = await Promise.all([
       page.waitForEvent('download'),
       dialog.getByRole('button', {
-        name: sizing === 'actual' ? 'Export remembered HTML animation…' : 'Export HTML animation…',
+        name: 'Export HTML animation…',
         exact: true,
       }).click(),
     ]);
@@ -635,13 +595,13 @@ test('HTML shortcuts open settings and the exported canvas follows the selected 
   expect(downloads).toHaveLength(3);
 });
 
-for (const remembered of [false, true]) test(`HTML export renders at the browser window resolution on high-density screens (${remembered ? 'remembered' : 'standard'})`, async ({ page, browser }) => {
+test('HTML export renders at the browser window resolution on high-density screens', async ({ page, browser }) => {
   await setup(page);
   const dialog = await openHtmlShortcut(page);
   const sizing = dialog.getByLabel('HTML canvas size');
   await expect(sizing.locator('option[value="device"]')).toHaveCount(1);
   await sizing.selectOption('device');
-  const action = remembered ? 'Export remembered HTML animation…' : 'Export HTML animation…';
+  const action = 'Export HTML animation…';
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     dialog.getByRole('button', { name: action, exact: true }).click(),
@@ -805,7 +765,6 @@ test(`HTML export embeds the selected ${mix} soundtrack format and follows the a
   const inputChannels = mix === 'stereo' ? 2 : 1;
   const authoredChannels = mix === 'mono' ? 1 : 2;
   const channels = layout === 'mono' ? 1 : layout === 'stereo' ? 2 : authoredChannels;
-  project.schemaVersion = mix === 'panned mono' ? 71 : mix === 'stereo' ? 67 : 62;
   project.width = 64;
   project.height = 48;
   project.duration = 12;
@@ -876,8 +835,7 @@ test(`HTML export embeds the selected ${mix} soundtrack format and follows the a
     } else {
       await expect(bitrate).toHaveCount(0);
     }
-    const remembered = format === 'opus';
-    const save = dialog.getByRole('button', { name: remembered ? 'Export remembered HTML animation…' : 'Export HTML animation…', exact: true });
+    const save = dialog.getByRole('button', { name: 'Export HTML animation…', exact: true });
     if (format !== 'none') {
       await dialog.getByRole('checkbox', { name: 'Stop export if the mix clips', exact: true }).check();
       await expect(save).toBeDisabled();
@@ -1033,7 +991,6 @@ test('HTML clipping protection stops WAV and Opus before publishing and allows r
   const format = dialog.getByLabel('HTML audio format', { exact: true });
   const guard = dialog.getByRole('checkbox', { name: 'Stop export if the mix clips', exact: true });
   const normal = dialog.getByRole('button', { name: 'Export HTML animation…', exact: true });
-  const remembered = dialog.getByRole('button', { name: 'Export remembered HTML animation…', exact: true });
   await expect(format).toHaveValue('wav');
   await format.selectOption('none');
   await expect(guard).toHaveCount(0);
@@ -1051,7 +1008,7 @@ test('HTML clipping protection stops WAV and Opus before publishing and allows r
   await expect(dialog.getByRole('alert')).toContainText('24000 channel samples would clip (peak 1.125)');
   await format.selectOption('opus');
   await expect(guard).toBeChecked();
-  await remembered.click();
+  await normal.click();
   await expect(dialog.getByRole('alert')).toContainText('24000 channel samples would clip (peak 1.125)');
   await expect(guard).toBeEnabled();
   expect(rejectedDownloads).toHaveLength(0);

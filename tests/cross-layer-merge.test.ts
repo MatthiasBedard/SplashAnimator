@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { newProject, newLayer, type Vector } from '../packages/document/src';
 import { multiFrameId } from '../packages/animation/src/multi-frame';
-import { createBasicMotionSpan } from '../packages/animation/src/motion-spans';
+import { prepareCreateLiveMotionSpans } from '../packages/animation/src/live-motion';
 import { objectBounds } from '../packages/geometry/src/layout';
 import { mergeSelectedArtwork } from '../packages/geometry/src/merge-selection';
 import { mergeVectors } from '../packages/geometry/src/merge';
@@ -308,12 +308,13 @@ it('does not start any worker when another selected track belongs to a tween', a
   const p = fixture(),
     worker = vi.fn(rebuild);
   p.layers[1].keys[1].shapes = [rect('same', 90), rect('other', 240)];
-  createBasicMotionSpan(p, ['l1'], 0, 8, 'linear');
+  Object.assign(p, prepareCreateLiveMotionSpans(p, [{ layerId: 'l1', span: { id: 'tween', start: 0, end: 8, ease: 'linear' } }]));
   await expect(
     prepareMergedCurrentLayerChange(
       p,
       4,
-      [ids[0], multiFrameId('l1', 4, 'same')],
+      // Frame 4 is inside the tween, so the held artwork comes from its frame 0 key.
+      [ids[0], multiFrameId('l1', 0, 'same')],
       { kind: 'move', x: 10, y: 0 },
       { rebuild: worker },
     ),

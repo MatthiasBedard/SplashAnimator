@@ -11,7 +11,7 @@ export function createUpButtonPlayback(source: Project, layerPresentation = fals
   const epochs = new Map<string, number>();
   let previousPosition: number | undefined;
   return (frame: number, position: number, seconds: number, frames: Record<string, number>,
-    origins: Record<string, number>, opacity?: (frame: number) => Project) => {
+    origins: Record<string, number>, paintedView?: Project) => {
     const renewed = new Set<string>();
     const snapshot = view.sample(frame, frames, origins, null, null, (button, rootExposure, movieEntry) => {
       const epoch =
@@ -48,7 +48,7 @@ export function createUpButtonPlayback(source: Project, layerPresentation = fals
     buttons.invalidate(new Set([...expired].filter(token => !renewed.has(token))));
     previousPosition = position;
     const bank = buttons.sample(source, snapshot.buttons, null, null, seconds);
-    const painted = opacity?.(frame) ?? source;
+    const painted = paintedView ?? source;
     const paintSnapshot =
       painted === source
         ? snapshot

@@ -6,57 +6,6 @@ import { sampleMotionFrame } from '../packages/animation/src/motion-frames';
 import { prepareTimelineFrameInsertion } from '../apps/editor/src/timeline-keyframe';
 import { transferFrameBlock } from '../packages/animation/src/timeline';
 
-import {setRememberedIntervalTiming, setRememberedPositionTiming, reverseBasicMotionSpan, createBasicMotionSpan, setRememberedRotationOrShearKey, setRememberedScaleKey, setRememberedColorKey, refreshBasicMotionSpan, setRememberedPositionKey, setRememberedOpacityKey, retimeBasicMotionSpan, splitBasicMotionSpan} from '../packages/animation/src/motion-spans';
-it('remembers independent positions across regeneration, split, retime and key removal',()=>{
-  const p=liveSplitFixture(),l=p.layers[0]; delete l.liveMotionSpans;
-  createBasicMotionSpan(p,['track'],0,8,'linear');
-  setRememberedPositionKey(p,['track'],0,8,'x',2,80);
-  setRememberedPositionKey(p,['track'],0,8,'y',4,52);
-  refreshBasicMotionSpan(p,['track'],0,8);
-  expect(l.keys[2].shapes[0]).toMatchObject({x:80,y:32});
-  expect(l.keys[4].shapes[0].y).toBe(52);
-  expect(()=>refreshBasicMotionSpan(p,['track'],0,8,undefined,{startX:2,startY:2,endX:-2,endY:-2})).toThrow(/path/);
-  const timed=structuredClone(p);
-  retimeBasicMotionSpan(timed,['track'],0,8,5);
-  expect(timed.layers[0].motionSpans![0]).toMatchObject({xKeys:[{offset:1,value:80}],yKeys:[{offset:2,value:52}]});
-  const split=structuredClone(p); splitBasicMotionSpan(split,['track'],0,8,4,true);
-  expect(split.layers[0].keys).toEqual(l.keys);
-  const reversed=structuredClone(p);
-  reverseBasicMotionSpan(reversed,['track'],0,8);
-  expect(reversed.layers[0].motionSpans![0]).toMatchObject({xKeys:[{offset:6,value:80}],yKeys:[{offset:4,value:52}]});
-  refreshBasicMotionSpan(reversed,['track'],0,8);
-  expect(reversed.layers[0].keys[6].shapes[0]).toMatchObject({x:80,y:32});
-  expect(()=>setRememberedPositionKey(p,['track'],0,8,'x',3,Infinity)).toThrow();
-  setRememberedPositionKey(p,['track'],0,8,'x',2,null);
-  expect(l.keys[2].shapes[0]).toMatchObject({x:28,y:32});
-  expect(l.motionSpans![0].xKeys).toBeUndefined();
-  l.keys[2].shapes[0].x=777;
-  expect(()=>setRememberedPositionKey(p,['track'],0,8,'y',4,null)).toThrow(/Generated keys changed/);
-});
-it('remembers and refreshes opacity keys and protects manual edits on every selected track',()=>{
-  const p=liveSplitFixture();
-  const l=p.layers[0]; delete l.liveMotionSpans;
-  createBasicMotionSpan(p,['track'],0,8,'in');
-  const outside=structuredClone(l.keys.at(-1));
-  setRememberedOpacityKey(p,['track'],0,8,2,0);
-  expect(l.keys[2].shapes[0].opacity).toBe(0);
-  l.keys[0].shapes[0].opacity=0.6;
-  expect(()=>setRememberedOpacityKey(p,['track'],0,8,3,0.5)).toThrow(/Refresh/);
-  refreshBasicMotionSpan(p,['track'],0,8);
-  expect(l.keys[1].shapes[0].opacity).toBeCloseTo(0.3);
-  expect(l.keys.at(-1)).toEqual(outside);
-  const split=structuredClone(p);
-  splitBasicMotionSpan(split,['track'],0,8,4,true);
-  expect(split.layers[0].motionSpans!.map(s=>s.opacityKeys)).toEqual([[{offset:2,value:0}],[]]);
-  const timed=structuredClone(p);
-  retimeBasicMotionSpan(timed,['track'],0,8,5);
-  expect(timed.layers[0].motionSpans![0].opacityKeys).toEqual([{offset:1,value:0}]);
-  p.layers.push({...structuredClone(l),id:'other'});
-  p.layers[1].keys[3].shapes[0].x+=4;
-  const prior=structuredClone(p);
-  expect(()=>setRememberedOpacityKey(p,['track','other'],0,8,4,0.5)).toThrow(/Generated keys changed/);
-  expect(p).toEqual(prior);
-});
 function fixture() {
   return liveSplitFixture((p, span) => {
     span.ease = 'in';
@@ -407,157 +356,6 @@ it('rejects a modified detached color key before exposing any sampled artwork', 
   }
 });
 
-it('refreshes, partitions, reverses and removes remembered fill and stroke independently',()=>{
-  const p=liveSplitFixture(),l=p.layers[0]; delete l.liveMotionSpans;
-  for(const key of l.keys.slice(0,2)) Object.assign(key.shapes[0],{fill:'#000000',stroke:'#000000'});
-  createBasicMotionSpan(p,['track'],0,8,'linear',{paint:true,strokeColor:true});
-  setRememberedColorKey(p,['track'],0,8,'fill',2,'#600000');
-  setRememberedColorKey(p,['track'],0,8,'stroke',4,'#008000');
-  refreshBasicMotionSpan(p,['track'],0,8);
-  expect(l.keys[2].shapes[0]).toMatchObject({fill:'#600000',stroke:'#004000'});
-  const divided=structuredClone(p); splitBasicMotionSpan(divided,['track'],0,8,4,true);
-  expect(divided.layers[0].keys).toEqual(l.keys);
-  const reversed=structuredClone(p); reverseBasicMotionSpan(reversed,['track'],0,8);
-  expect(reversed.layers[0].motionSpans![0].fillColorKeys).toEqual([{offset:6,color:'#600000'}]);
-  const timed=structuredClone(p); retimeBasicMotionSpan(timed,['track'],0,8,5);
-  expect(timed.layers[0].motionSpans![0].strokeColorKeys).toEqual([{offset:2,color:'#008000'}]);
-  setRememberedColorKey(p,['track'],0,8,'fill',2,null);
-  expect(l.keys[2].shapes[0]).toMatchObject({fill:'#000000',stroke:'#004000'});
-  p.layers.push({...structuredClone(l),id:'later'}); p.layers[1].keys[3].shapes[0].x++;
-  const before=structuredClone(p);
-  expect(()=>setRememberedColorKey(p,['track','later'],0,8,'stroke',4,null)).toThrow(/Generated keys changed/);
-  expect(p).toEqual(before);
-});
-it('requires the saved fill option independently of stroke interpolation',()=>{
-  const p=liveSplitFixture(),l=p.layers[0]; delete l.liveMotionSpans;
-  createBasicMotionSpan(p,['track'],0,8,'linear',{strokeColor:true});
-  setRememberedColorKey(p,['track'],0,8,'stroke',3,'#abcdef');
-  const before=structuredClone(p);
-  expect(()=>setRememberedColorKey(p,['track'],0,8,'fill',4,'#123456')).toThrow(/color interpolation/);
-  expect(p).toEqual(before);
-});
-
-it('remembers signed scale on independent axes and rejects a reflection change atomically',()=>{
-  const p=liveSplitFixture(),l=p.layers[0]; delete l.liveMotionSpans;
-  for(const key of l.keys.slice(0,2)) key.shapes[0].transform=[1,0,0.5,-1];
-  createBasicMotionSpan(p,['track'],0,8,'linear',{affine:true});
-  setRememberedScaleKey(p,['track'],0,8,'x',2,4);
-  setRememberedScaleKey(p,['track'],0,8,'y',4,-3);
-  setRememberedIntervalTiming(p,['track'],0,8,'sy',4,'in');
-  const reversed=structuredClone(p);reverseBasicMotionSpan(reversed,['track'],0,8);
-  refreshBasicMotionSpan(reversed,['track'],0,8);
-  expect(reversed.layers[0].keys[6].shapes[0].transform![3]).toBe(-1.5);
-  const retimed=structuredClone(p);retimeBasicMotionSpan(retimed,['track'],0,8,5);
-  expect(retimed.layers[0].keys[1].shapes[0].transform![3]).toBe(-1.5);
-  refreshBasicMotionSpan(p,['track'],0,8);
-  expect(l.keys[2].shapes[0].transform).toEqual([4,0,0.5,-1.5]);
-  const before=structuredClone(p);
-  expect(()=>setRememberedScaleKey(p,['track'],0,8,'y',5,1)).toThrow(/reflection/);
-  expect(()=>setRememberedScaleKey(p,['track'],0,8,'x',4,0)).toThrow();
-  expect(()=>setRememberedScaleKey(p,['track'],0,8,'x',4,1e-15)).toThrow(/nonsingular/);
-  expect(p).toEqual(before);
-  const split=structuredClone(p); splitBasicMotionSpan(split,['track'],0,8,4,true);
-  expect(split.layers[0].keys).toEqual(l.keys);
-  setRememberedScaleKey(p,['track'],0,8,'x',2,null);
-  expect(l.keys[2].shapes[0].transform).toEqual([1,0,0.5,-1.5]);
-});
-
-it('rejects independently eased remembered scales that lose determinant safety between frames',()=>{
-  const p=liveSplitFixture(),l=p.layers[0]; delete l.liveMotionSpans;
-  l.keys[0].shapes[0].transform=[0.01,0,0,1e-8];
-  l.keys[1].shapes[0].transform=[1,0,0,1];
-  createBasicMotionSpan(p,['track'],0,8,'linear',{affine:true});
-  setRememberedScaleKey(p,['track'],0,8,'x',1,1e-8);
-  setRememberedScaleKey(p,['track'],0,8,'y',4,0.5);
-  const before=structuredClone(p);
-  expect(()=>setRememberedIntervalTiming(p,['track'],0,8,'sy',4,'in')).toThrow(/nonsingular/);
-  expect(p).toEqual(before);
-});
-
-it('rejects a scale key on a later non-affine recipe without changing the first track',()=>{
-  const p=liveSplitFixture(), l=p.layers[0]; delete l.liveMotionSpans;
-  p.layers.push({...structuredClone(l),id:'plain'});
-  createBasicMotionSpan(p,['track'],0,8,'linear',{affine:true});
-  createBasicMotionSpan(p,['plain'],0,8,'linear');
-  const before=structuredClone(p);
-  expect(()=>setRememberedScaleKey(p,['track','plain'],0,8,'y',3,2)).toThrow(/affine/);
-  expect(p).toEqual(before);
-});
-
-it('preserves remembered full turns, signed shear and reflected scale through subdivision',()=>{
-  const p=liveSplitFixture(), l=p.layers[0]; delete l.liveMotionSpans;
-  for(const key of l.keys.slice(0,2)) key.shapes[0].transform=[1,0,0,-1];
-  createBasicMotionSpan(p,['track'],0,8,'linear',{affine:true},undefined,{direction:'clockwise',turns:1});
-  setRememberedRotationOrShearKey(p,['track'],0,8,'rotation',2,-540);
-  setRememberedRotationOrShearKey(p,['track'],0,8,'shear',4,-2);
-  refreshBasicMotionSpan(p,['track'],0,8);
-  expect(l.keys[2].shapes[0]).toMatchObject({rotation:-540,transform:[1,0,-1,-1]});
-  expect(l.keys[4].shapes[0].rotation).toBe(-360);
-  const split=structuredClone(p); splitBasicMotionSpan(split,['track'],0,8,4,true);
-  expect(split.layers[0].keys).toEqual(l.keys);
-  const original=structuredClone(p);
-  expect(()=>setRememberedRotationOrShearKey(p,['track'],0,8,'rotation',1,Number.MAX_VALUE)).toThrow(/angle/);
-  expect(()=>setRememberedRotationOrShearKey(p,['track'],0,8,'shear',1,100001)).toThrow(/limit/);
-  expect(p).toEqual(original);
-  setRememberedRotationOrShearKey(p,['track'],0,8,'rotation',2,null);
-  expect(l.keys[2].shapes[0]).toMatchObject({rotation:90,transform:[1,0,-1,-1]});
-});
-it('rejects tangent heading conflicts and shear without affine, while ordinary rotation remains keyable',()=>{
-  const p=liveSplitFixture(),l=p.layers[0]; delete l.liveMotionSpans;
-  createBasicMotionSpan(p,['track'],0,8,'linear',undefined,{startX:10,startY:0,endX:-10,endY:0,tangent:true});
-  const before=structuredClone(p);
-  expect(()=>setRememberedRotationOrShearKey(p,['track'],0,8,'rotation',2,90)).toThrow(/heading/);
-  expect(()=>setRememberedRotationOrShearKey(p,['track'],0,8,'shear',4,2)).toThrow(/affine/);
-  expect(p).toEqual(before);
-  const plain=liveSplitFixture();delete plain.layers[0].liveMotionSpans;
-  createBasicMotionSpan(plain,['track'],0,8,'linear');
-  setRememberedRotationOrShearKey(plain,['track'],0,8,'rotation',2,720);
-  expect(plain.layers[0].keys[1].shapes[0].rotation).toBe(360);
-});
-
-it('keys the matched hard-edge occurrence of an unequal remembered gradient through split and removal',()=>{
-  const p=liveSplitFixture(),layer=p.layers[0];delete layer.liveMotionSpans;
-  for(const [i,key] of layer.keys.slice(0,2).entries()){
-    key.shapes[0].gradient={kind:'linear',from:{x:0,y:0},to:{x:20,y:0},stops:[
-      {offset:0,color:'#000000'}, {offset:0.5,color:'#000000'},
-      ...(i?[]:[{offset:0.5,color:'#000000'}]), {offset:1,color:'#ffffff'}]};
-  }
-  createBasicMotionSpan(p,['track'],0,8,'linear',{paint:true,gradientStops:true});
-  const original=structuredClone(layer.keys);
-  setRememberedColorKey(p,['track'],0,8,2,4,'#008000');
-  setRememberedColorKey(p,['track'],0,8,0,2,'#600000');
-  setRememberedIntervalTiming(p,['track'],0,8,2,4,'in');
-  expect(layer.keys[2].shapes[0].gradient!.stops[2].color).toBe('#002000');
-  refreshBasicMotionSpan(p,['track'],0,8);
-  expect(layer.keys[4].shapes[0].gradient!.stops.map(s=>s.color)).toEqual(['#400000','#000000','#008000','#ffffff']);
-  const split=structuredClone(p);splitBasicMotionSpan(split,['track'],0,8,4,true);
-  expect(split.layers[0].keys).toEqual(layer.keys);
-  const before=structuredClone(p);
-  expect(()=>setRememberedColorKey(p,['track'],0,8,4,3,'#123456')).toThrow(/missing/);
-  expect(p).toEqual(before);
-  setRememberedColorKey(p,['track'],0,8,2,4,null);
-  expect(layer.motionSpans![0].gradientColorTracks).toEqual([{stop:0,keys:[{offset:2,color:'#600000'}]}]);
-  setRememberedColorKey(p,['track'],0,8,0,2,null);
-  expect(layer.keys).toEqual(original);
-});
-it('weights remembered stop colors using the original opacity curve',()=>{
-  const p=liveSplitFixture(),layer=p.layers[0];delete layer.liveMotionSpans;
-  for(const [i,key] of layer.keys.slice(0,2).entries()) key.shapes[0].gradient={
-    kind:'linear',from:{x:0,y:0},to:{x:20,y:0},stops:[{offset:0,color:'#ff0000',opacity:i},{offset:1,color:'#ffffff'}]};
-  createBasicMotionSpan(p,['track'],0,8,'linear',{paint:true,gradientPremultiplied:true});
-  setRememberedColorKey(p,['track'],0,8,0,4,'#00ff00');
-  expect(layer.keys[2].shapes[0].gradient!.stops[0]).toEqual({offset:0,color:'#00ff00',opacity:0.25});
-  setRememberedIntervalTiming(p,['track'],0,8,0,8,'out');
-  const expected={offset:0,color:'#db2400',opacity:0.75};
-  expect(layer.keys[6].shapes[0].gradient!.stops[0]).toEqual(expected);
-  const reversed=structuredClone(p);
-  reverseBasicMotionSpan(reversed,['track'],0,8);
-  refreshBasicMotionSpan(reversed,['track'],0,8);
-  expect(reversed.layers[0].keys[2].shapes[0].gradient!.stops[0]).toEqual(expected);
-  retimeBasicMotionSpan(p,['track'],0,8,5);
-  expect(layer.keys[3].shapes[0].gradient!.stops[0]).toEqual(expected);
-});
-
 it('restricts custom keyed position timing repeatedly and independently across both axes',()=>{
   const cubic={kind:'cubic' as const,x1:1/3,y1:0,x2:2/3,y2:0};
   const p=liveSplitFixture((_p,s)=>{
@@ -579,55 +377,6 @@ it('restricts custom keyed position timing repeatedly and independently across b
   for(const invalid of [[],['linear'],['linear',{...cubic,y1:NaN}]]){
     expect(()=>prepareUpdateLiveMotionSpans(p,[{layerId:'track',spanId:row.id,changes:{xKeyEases:invalid as typeof row.xKeyEases}}])).toThrow();
   }
-  expect(p).toEqual(before);
-});
-
-it('preserves eased remembered intervals across split, refresh, reversal and retiming',()=>{
-  const p=liveSplitFixture(), layer=p.layers[0];
-  delete layer.liveMotionSpans;
-  createBasicMotionSpan(p,['track'],0,8,'linear');
-  setRememberedPositionKey(p,['track'],0,8,'x',4,72);
-  const untouched=structuredClone(layer.keys);
-  setRememberedPositionTiming(p,['track'],0,8,'x',4,'in');
-  setRememberedPositionTiming(p,['track'],0,8,'x',8,'out');
-  expect(layer.keys[2].shapes[0].x).toBe(24);
-  expect(layer.keys[6].shapes[0].x).toBe(84);
-  expect(layer.keys.map(key=>key.shapes[0]?.y)).toEqual(untouched.map(key=>key.shapes[0]?.y));
-  const before=structuredClone(p);
-  expect(()=>setRememberedPositionTiming(p,['track'],0,8,'x',3,'out')).toThrow(/interval/);
-  expect(()=>setRememberedPositionTiming(p,['track'],0,8,'y',8,'in')).toThrow(/interval/);
-  expect(p).toEqual(before);
-  const reversed=structuredClone(p);
-  reverseBasicMotionSpan(reversed,['track'],0,8);
-  refreshBasicMotionSpan(reversed,['track'],0,8);
-  expect(reversed.layers[0].keys[2].shapes[0].x).toBe(84);
-  const retimed=structuredClone(p);
-  retimeBasicMotionSpan(retimed,['track'],0,8,5);
-  expect(retimed.layers[0].keys[1].shapes[0].x).toBe(24);
-  splitBasicMotionSpan(p,['track'],0,8,2,true);
-  splitBasicMotionSpan(p,['track'],2,8,4,true);
-  for(const [a,b] of [[0,2],[2,4],[4,8]]) refreshBasicMotionSpan(p,['track'],a,b);
-  for(let i=0;i<=8;i++) expect(layer.keys[i].shapes[0].x).toBeCloseTo(before.layers[0].keys[i].shapes[0].x,10);
-  setRememberedPositionKey(before,['track'],0,8,'x',4,null);
-  expect(before.layers[0].motionSpans![0].xKeyEases).toBeUndefined();
-});
-
-it('rejects a missing interval on the second remembered track before publishing either edit',()=>{
-  const p=liveSplitFixture(),layer=p.layers[0];
-  delete layer.liveMotionSpans;
-  const second=structuredClone(layer);
-  second.id='second';
-  p.layers.push(second);
-  createBasicMotionSpan(p,['track','second'],0,8,'linear');
-  setRememberedPositionKey(p,['track'],0,8,'x',4,72);
-  setRememberedPositionKey(p,['second'],0,8,'x',6,72);
-  const before=structuredClone(p);
-  expect(()=>setRememberedPositionTiming(p,['track','second'],0,8,'x',4,'in')).toThrow(/interval/);
-  expect(p).toEqual(before);
-  let reads=0;
-  const malformed={kind:'cubic' as const,get x1(){reads++;return 0.3},x2:0.7,y1:0,y2:1};
-  expect(()=>setRememberedPositionTiming(p,['track'],0,8,'x',4,malformed)).toThrow();
-  expect(reads).toBe(0);
   expect(p).toEqual(before);
 });
 
@@ -656,18 +405,6 @@ it('preserves independent live opacity and multi-turn rotation curves through re
   expect(p).toEqual(original);
 });
 
-it('rejects a missing keyed opacity interval on a later remembered track atomically',()=>{
-  const p=liveSplitFixture(),first=p.layers[0];
-  delete first.liveMotionSpans;
-  p.layers.push({...structuredClone(first),id:'other'});
-  const ids=['track','other'];
-  createBasicMotionSpan(p,ids,0,8,'linear');
-  setRememberedOpacityKey(p,['track'],0,8,4,0.25);
-  const before=structuredClone(p);
-  expect(()=>setRememberedIntervalTiming(p,ids,0,8,'opacity',4,'out')).toThrow(/existing opacity interval/);
-  expect(p).toEqual(before);
-});
-
 it('preserves eased fill and stroke samples on a qualified split and rejects rounded color drift',()=>{
   const p=liveSplitFixture((project,span)=>{
     span.options={paint:true,strokeColor:true};
@@ -690,30 +427,4 @@ it('preserves eased fill and stroke samples on a qualified split and rejects rou
   const original=structuredClone(drift);
   expect(()=>splitLiveMotionLayer(drift,drift.layers[0],drift.layers[0].liveMotionSpans![0],2,'right')).toThrow();
   expect(drift).toEqual(original);
-});
-
-it('rejects a missing remembered stroke interval on the last selected layer without changing the first',()=>{
-  const p=liveSplitFixture(),layer=p.layers[0],ids=['track','second'];
-  delete layer.liveMotionSpans;
-  p.layers.push({...structuredClone(layer),id:'second'});
-  createBasicMotionSpan(p,ids,0,8,'linear',{strokeColor:true});
-  setRememberedColorKey(p,['track'],0,8,'stroke',4,'#00c000');
-  const before=structuredClone(p);
-  expect(()=>setRememberedIntervalTiming(p,ids,0,8,'stroke',4,'out')).toThrow(/existing stroke interval/);
-  expect(p).toEqual(before);
-  setRememberedIntervalTiming(p,['track'],0,8,'stroke',4,'out');
-  expect(layer.keys[2].shapes[0].stroke).toBe('#009000');
-  expect(layer.motionSpans![0].options).toEqual(before.layers[0].motionSpans![0].options);
-});
-
-it('rejects a remembered color split when the rounded endpoint changes another frame',()=>{
-  const p=liveSplitFixture(),layer=p.layers[0],ids=['track'];
-  delete layer.liveMotionSpans;
-  for(const key of layer.keys.slice(0,2))key.shapes[0].fill='#000000';
-  createBasicMotionSpan(p,ids,0,8,'linear',{paint:true});
-  setRememberedColorKey(p,ids,0,8,'fill',4,'#010000');
-  setRememberedIntervalTiming(p,ids,0,8,'fill',4,'out');
-  const before=structuredClone(p);
-  expect(()=>splitBasicMotionSpan(p,ids,0,8,2,true)).toThrow(/rounded fill color/);
-  expect(p).toEqual(before);
 });

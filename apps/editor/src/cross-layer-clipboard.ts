@@ -52,8 +52,6 @@ export function copyCurrentLayers(
     const shapes = key.shapes.filter((s) => members.has(s.id));
     if (!shapes.length) return [];
     if (!mask) return [{ layer: layer.id, shapes }];
-    if (snapshot.opacityBindings?.some(binding => binding.layerId === layer.id))
-      throw Error('Copy masked opacity-bound artwork from its active layer.');
     return [{ layer: layer.id, maskLayer: owners.get(layer.id), shapes }];
   });
   if (!tracks.length) throw Error('Select artwork to copy across layers.');
@@ -134,12 +132,11 @@ export async function pasteCurrentLayers(
     const maskLayer = owners.get(layer.id);
     if (track.maskLayer !== maskLayer)
       throw Error('Paste into the original mask groups.');
-    if (protectedTracks.has(layer.id) && (!maskLayer ||
-        candidate.opacityBindings?.some(binding => binding.layerId === layer.id)))
+    if (protectedTracks.has(layer.id) && !maskLayer)
       throw Error('Paste into mask groups from their active layer.');
     const key = keyAt(layer, frame);
     if (
-      [...(layer.motionSpans ?? []), ...(layer.liveMotionSpans ?? [])].some(
+      (layer.liveMotionSpans ?? []).some(
         (s) => s.start <= key.frame && key.frame <= s.end,
       )
     )

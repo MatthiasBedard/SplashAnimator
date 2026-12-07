@@ -2,7 +2,6 @@ import { readFile } from 'node:fs/promises';
 import { test, expect, type Page } from '@playwright/test';
 import { liveMovieFixture } from '../live-movies-fixture';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
-import { livePresentationFixture } from '../live-motion-presentation-fixture';
 import type { Project } from '../../packages/document/src';
 import { holdGeometry, pendingGeometry, releaseGeometry } from './held-worker';
 async function setup(page: Page, mode = 'one', basis = 'plain', special = '') {
@@ -118,29 +117,6 @@ async function setup(page: Page, mode = 'one', basis = 'plain', special = '') {
       id: 'sibling',
       symbolPlayback: { mode: 'movie', firstFrame: 2 },
     });
-  if (special === 'remembered') {
-    const ref = livePresentationFixture('movie');
-    p.frameScripts = ref.frameScripts;
-    const prepared = { ...ref.symbols![0], id: 'leaf' };
-    p.symbols![1] = prepared;
-    parent.width = 160;
-    parent.height = 20;
-    parent.shapes = [
-      {
-        ...symbolInstance(prepared, 0, 0),
-        id: 'nested',
-        symbolPlayback: { mode: 'movie', firstFrame: 1 },
-      },
-    ];
-    for (const key of p.layers[0].keys)
-      for (const shape of key.shapes) {
-        shape.width = 160;
-        shape.height = 20;
-        shape.x = key.frame === 2 ? 20 : 100;
-        shape.y = 40;
-        shape.rotation = 0;
-      }
-  }
   if (special === 'paint')
     p.layers.unshift({
       ...structuredClone(p.layers[0]),
@@ -694,43 +670,6 @@ test('nested creation preserves independent sibling offsets and pixels in actual
   expect(await f.read()).toEqual(out);
   await f.undo();
   expect(await f.read()).toEqual(f.p);
-});
-
-test('created nested recipe supports optional prepared remembered-child preview with exact source and history', async ({
-  page,
-}) => {
-  const f = await setup(page, 'one', 'plain', 'remembered');
-  await f.commit();
-  const out = await f.read();
-  await expect.poll(() => pixel(page, out, 45, 45)).toEqual([0, 0, 255, 255]);
-  await page.getByRole('button', { name: 'Control', exact: true }).click();
-  await page.getByRole('button', { name: 'Preview live timeline…', exact: true }).click();
-  await page.getByLabel('Live preview frame').fill('5');
-  const read = async (x: number) =>
-    page.getByRole('img', { name: 'Live motion pose', exact: true }).evaluate(async (el, x) => {
-      const image = el as HTMLImageElement;
-      await image.decode();
-      const canvas = document.createElement('canvas');
-      canvas.width = image.naturalWidth;
-      canvas.height = image.naturalHeight;
-      canvas.getContext('2d')!.drawImage(image, 0, 0);
-      return Array.from(canvas.getContext('2d')!.getImageData(x, 45, 1, 1).data);
-    }, x);
-  await page.getByRole('button', { name: 'Render live pose', exact: true }).click();
-  await expect(page.getByRole('img', { name: 'Live motion pose', exact: true })).toBeVisible();
-  await expect.poll(() => read(105)).toEqual([0, 0, 255, 255]);
-  await page.getByLabel('Evaluate remembered child timelines').check();
-  await page.getByRole('button', { name: 'Render live pose', exact: true }).click();
-  await expect(page.getByRole('img', { name: 'Live motion pose', exact: true })).toBeVisible();
-  await expect.poll(() => read(135)).toEqual([0, 0, 255, 255]);
-  await expect.poll(() => read(105)).toEqual([255, 255, 255, 255]);
-  expect(await f.read()).toEqual(out);
-  expect(out.symbols).toEqual(f.p.symbols);
-  expect(out.frameScripts).toEqual(f.p.frameScripts);
-  await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
-  await f.undo();
-  expect(await f.read()).toEqual(f.p);
-  expect(f.errors).toEqual([]);
 });
 
 test('pending Brush blocks nested creation and completed paint retains a separate Undo step', async ({

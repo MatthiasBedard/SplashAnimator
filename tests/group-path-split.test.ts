@@ -1,10 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  validateProject,
-  migrateProject,
-  type Project,
-  type Layer,
-} from '../packages/document/src';
+import { validateProject, type Project, type Layer } from '../packages/document/src';
 import type { MotionEase } from '../packages/document/src/motion-ease';
 import { splitLiveGroupMotionLayer as split } from '../packages/animation/src/live-group-motion-split';
 import { createMotionPathSampler } from '../packages/animation/src/motion-path';
@@ -80,7 +75,7 @@ for (const basis of ['plain', 'affine', 'reflected'])
             expect(s.groupPaths![0].path.tangent).toBe(false);
           }
           const q = { ...p, layers: [l] };
-          expect(migrateProject(JSON.parse(JSON.stringify(q)))).toEqual(q);
+          expect(validateProject(JSON.parse(JSON.stringify(q)))).toEqual(q);
         });
 for (const shared of [false, true])
   for (const at of [2, 3, 5, 6])
@@ -335,7 +330,7 @@ it('subdivides an independently eased group without retiming its neighbor or loo
   const before = original.sample(4);
   original.dispose();
   outer.ease = {kind:'cubic',x1:1/3,y1:0,x2:2/3,y2:1/3};
-  const reopened = migrateProject(JSON.parse(JSON.stringify(p)));
+  const reopened = validateProject(JSON.parse(JSON.stringify(p)));
   const timed = createMotionFrameSampler(reopened, 'track', reopened.layers[0].liveMotionSpans![0]);
   const after = timed.sample(4);
   // Global ease-in reaches 1/4; this group then reaches 1/16 on its cubic.
@@ -440,7 +435,7 @@ it('preserves both clocks through recursive splits of a group beside a shared cu
   equivalent(p,operation(p,3));
   const first=operation(p,4);
   equivalent(p,first);
-  const q=migrateProject(JSON.parse(JSON.stringify({...p,layers:[first]})));
+  const q=validateProject(JSON.parse(JSON.stringify({...p,layers:[first]})));
   const half=q.layers[0].liveMotionSpans![0];
   expect(half.groupPaths![0].spanClockOffset).toBeDefined();
   equivalent(p, split(q,q.layers[0],half,2,'second-quarter'));
@@ -460,7 +455,7 @@ for (const curved of [false,true]) it(`preserves an independently eased waypoint
   row.ease='in';
   const source=structuredClone(p), first=operation(p);
   equivalent(p,first);
-  const saved=migrateProject(JSON.parse(JSON.stringify({...p,layers:[first]})));
+  const saved=validateProject(JSON.parse(JSON.stringify({...p,layers:[first]})));
   equivalent(p,split(saved,saved.layers[0],saved.layers[0].liveMotionSpans![0],2,'quarter'));
   expect(p).toEqual(source);
   row.path.distance=true;

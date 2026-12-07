@@ -1,11 +1,5 @@
 import { expect, it } from 'vitest';
-import {
-  newProject,
-  validateProject,
-  migrateProject,
-  clone,
-  type Vector,
-} from '../packages/document/src';
+import { newProject, validateProject, clone, type Vector } from '../packages/document/src';
 import { pathCommands, normalizeVector, scaleVector } from '../packages/geometry/src/drawing';
 import { moveAnchors } from '../packages/geometry/src/nodes';
 import { vectorPolygons, contains, mergeVectors } from '../packages/geometry/src/merge';
@@ -34,13 +28,12 @@ const shape = (): Vector => ({
   fillRule: 'evenodd',
   contours: [ring(50), ring(30), ring(10)],
 });
-it('validates schema 19 handles and keeps legacy contours straight without mutation', () => {
+it('validates contour handles without mutation', () => {
   const p = newProject();
   p.layers[0].keys[0].shapes = [shape()];
   expect(validateProject(p)).toEqual(p);
-  const before = JSON.stringify(p),
-    legacy = migrateProject({ ...p, schemaVersion: 18 });
-  expect(legacy.layers[0].keys[0].shapes[0].contours![0][0].out).toBeUndefined();
+  const before = JSON.stringify(p);
+  validateProject(p);
   expect(JSON.stringify(p)).toBe(before);
   const bad = clone(p);
   bad.layers[0].keys[0].shapes[0].contours![0][0].out!.x = NaN;

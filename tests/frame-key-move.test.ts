@@ -6,8 +6,7 @@ import {
   validateProject,
   type Project,
 } from '../packages/document/src';
-import { relocateFrameKeys, transferFrameBlock } from '../packages/animation/src/timeline';
-import { createBasicMotionSpan } from '../packages/animation/src/motion-spans';
+import { relocateFrameKeys } from '../packages/animation/src/timeline';
 afterEach(() => vi.restoreAllMocks());
 function fixture() {
   const p = newProject();
@@ -129,83 +128,6 @@ it('extends only timeline capacity when dropped beyond the old end, without blan
   expect(keys(p)).toEqual([0, 6, 20, 22]);
   validateProject(p);
 });
-it('same-position moves preserve exact optional metadata and no-op state', () => {
-  const p = fixture();
-  p.layers[0].motionSpans = [];
-  const before = clone(p);
-  expect(relocateFrameKeys(p, [{ sourceId: 'l0', targetId: 'l0' }], 2, 4, 2)).toBe(false);
-  expect(p).toEqual(before);
-  relocateFrameKeys(p, [{ sourceId: 'l0', targetId: 'l0' }], 2, 2, 8);
-  expect(p.layers[0].motionSpans).toEqual([]);
-});
-function motionFixture() {
-  const p = fixture(),
-    s = p.layers[0].keys[0].shapes[0];
-  p.layers[0].keys = [0, 4, 6].map((frame) => ({ frame, shapes: [{ ...s, x: frame * 10 }] }));
-  createBasicMotionSpan(p, ['l0'], 0, 4, 'linear');
-  return p;
-}
-it('copies remembered motion into occupied frames without changing the source or outside keys', () => {
-  const p = motionFixture(), before = clone(p);
-  transferFrameBlock(p, [{ sourceId: 'l0', targetId: 'l1' }], 0, 4, 2, true);
-  const layer = p.layers[1], span = layer.motionSpans![0];
-  expect(p.layers[0]).toEqual(before.layers[0]);
-  expect(p.duration).toBe(before.duration);
-  expect(layer.keys.map(key => key.frame)).toEqual([0, 2, 3, 4, 5, 6]);
-  expect(layer.keys[0]).toEqual(before.layers[1].keys[0]);
-  expect(span).toMatchObject({ start: 2, end: 6, ease: 'linear' });
-  expect(span.id).not.toBe(before.layers[0].motionSpans![0].id);
-  expect(JSON.parse(span.baseline)).toEqual(layer.keys.slice(2, 5));
-  expect(layer.keys.slice(1).map(key => key.shapes[0].x)).toEqual([0, 10, 20, 30, 40]);
-});
-it.each(['l0', 'l1'])(
-  'moves a complete remembered recipe to %s with exact generated ownership and no boundary keys',
-  (targetId) => {
-    const p = motionFixture(),
-      before = clone(p),
-      span = clone(p.layers[0].motionSpans![0]);
-    relocateFrameKeys(p, [{ sourceId: 'l0', targetId }], 0, 4, 6);
-    const target = p.layers.find((l) => l.id === targetId)!;
-    expect(target.motionSpans![0]).toMatchObject({
-      ...span,
-      start: 6,
-      end: 10,
-      baseline: target.motionSpans![0].baseline,
-    });
-    expect(JSON.parse(target.motionSpans![0].baseline)).toEqual(
-      target.keys.filter((k) => k.frame > 6 && k.frame < 10),
-    );
-    expect(target.keys.map((k) => k.frame)).not.toContain(11);
-    expect(p.layers[0].keys[0]).toEqual({ frame: 0, shapes: [] });
-    expect(p.symbols).toEqual(before.symbols);
-    validateProject(p);
-  },
-);
-it('replaces a complete destination remembered span together with its replaced keys', () => {
-  const p = motionFixture();
-  [p.layers[0], p.layers[1]] = [p.layers[1], p.layers[0]];
-  relocateFrameKeys(p, [{ sourceId: 'l1', targetId: 'l0' }], 2, 6, 0);
-  expect(p.layers.find((l) => l.id === 'l0')!.motionSpans).toBeUndefined();
-  expect(p.layers.find((l) => l.id === 'l0')!.keys.map((k) => k.frame)).toEqual([0, 2, 4, 6]);
-  validateProject(p);
-});
-it.each(['source', 'destination'])(
-  'rejects a partial %s remembered span before any key is edited',
-  (where) => {
-    const p = motionFixture(),
-      before = clone(p);
-    expect(() =>
-      relocateFrameKeys(
-        p,
-        [{ sourceId: where === 'source' ? 'l0' : 'l1', targetId: 'l0' }],
-        2,
-        2,
-        where === 'source' ? 8 : 2,
-      ),
-    ).toThrow(/complete|part/);
-    expect(p).toEqual(before);
-  },
-);
 it('keeps saved masks, affine paint, symbol playback and unselected layer options exact', () => {
   const p = fixture(),
     s = p.layers[0].keys[1].shapes[0];
@@ -335,17 +257,6 @@ it('a same-time row permutation fills frame zero from the incoming source withou
   expect(p.layers[0].keys.slice(1)).toEqual(before.layers[0].keys.slice(1));
   expect(p.layers[1].keys.slice(1)).toEqual(before.layers[1].keys.slice(1));
 });
-
-it('rejects a move that would remove an absolute opacity target from its saved interval', () => {
-  const p = fixture();
-  p.opacityBindings = [
-    { layerId: 'l0', shapeId: 's0-2', start: 2, end: 3, keys: [{ frame: 2, opacity: 0.5 }] },
-  ];
-  validateProject(p);
-  const before = clone(p);
-  expect(() => relocateFrameKeys(p, [{ sourceId: 'l0', targetId: 'l0' }], 2, 2, 8)).toThrow();
-  expect(p).toEqual(before);
-});
 it('rejects an actual clone-time source edit while preserving that independent edit', () => {
   const p = fixture(),
     parse = JSON.parse;
@@ -367,4 +278,11 @@ it('rejects an actual clone-time source edit while preserving that independent e
   expected.name = p.name;
   expected.layers[2].name = 'User edit';
   expect(p.layers).toEqual(expected.layers);
+});
+
+it('same-position moves preserve exact optional metadata and no-op state', () => {
+  const p = fixture();
+  const before = clone(p);
+  expect(relocateFrameKeys(p, [{ sourceId: 'l0', targetId: 'l0' }], 2, 4, 2)).toBe(false);
+  expect(p).toEqual(before);
 });

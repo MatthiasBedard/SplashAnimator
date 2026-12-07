@@ -28,7 +28,7 @@ These failed before the latest changes too (checked in a Linux cloud copy with t
 - `symbol-menu.spec.ts`: 2 detached paint-extraction worker tests ("Cancel during detached paint extraction cannot publish a symbol" and its sibling).
 - `cross-layer-group.spec.ts`: 4 (keyboard groups; same-layer Group/Ungroup movie clock; movie/graphic with movie playback grouped onto another layer).
 - `cross-layer-selection.spec.ts`: "merged publication rejects actual late policy/source after all detached worker results exist" (2).
-- `timeline-range.spec.ts`: "Insert frame and Remove keyframe ... publish valid changes once" and "root frame clipboard retains editable remembered motion".
+- `timeline-range.spec.ts`: "Insert frame and Remove keyframe ... publish valid changes once" (since removed with opacity bindings).
 - `editor-accessibility.spec.ts`: "application menus scroll long lists..." (two "Play" buttons in the Control menu).
 - `timeline-tween-automatic.spec.ts`: "mixed merged paint and Pencil curves..." and one audio-commands test.
 - `export-window.spec.ts`: 11 export tests (single-frame formats, configured PNG/GIF/HTML downloads, HTML sizing, live tween HTML, frame range). Probably because the cloud run had no export licence; not confirmed.
@@ -38,13 +38,18 @@ These failed before the latest changes too (checked in a Linux cloud copy with t
 - `apps/editor/src/App.svelte` is ~23,500 lines. Search for a function by name; don't read it whole.
 - Editing inside a symbol: a draft project (`scopedSymbol`), built by `prepareSymbolScene` and saved by `finishSymbolScene` / `composeScopedSymbolProject` in `apps/editor/src/symbol-scene-scope.ts`. Nested drafts stack through `suspendedParent`.
 - Library edits inside a symbol: `apps/editor/src/symbol-library-draft.ts` (entries, organization, frame scripts of other symbols; delete/registration replayed as `symbolSceneLibraryOps`).
-- Symbol live tweens (schema 81): `timeline.liveMotionSpans` / `layer.liveMotionSpans`, with baked in-between keys. `symbolLayers()` = frame view, `symbolAuthoredLayers()` = editing view. Baking: `packages/animation/src/symbol-live-motion.ts`.
+- Symbol live tweens: `timeline.liveMotionSpans` / `layer.liveMotionSpans`, with baked in-between keys. `symbolLayers()` = frame view, `symbolAuthoredLayers()` = editing view. Baking: `packages/animation/src/symbol-live-motion.ts`.
 - Script placements: a tween keeps its instance (`packages/animation/src/placement-exposure.ts`); presentation bakes live tweens (`bakeScriptedTweens` in `packages/scripting/src/stage-visibility.ts`).
 - Inside a symbol, Export swaps in the whole movie (`enterExportView`/`leaveExportView` in App.svelte) and restores the symbol when the window closes. The scene's frame scripts are edited from a symbol as `Frames/Scene/Frame N`, kept in the draft as `symbolSceneRootScripts` and published on Save.
 - Buttons: new buttons (Library ＋ New → New button, or F8 with type Button) get Flash's four labelled frames via `flashButtonStates()` in `packages/geometry/src/symbols.ts`. Buttons cannot be motion tweened yet, directly or inside a tweened movie clip: `live-graphics.ts`, `live-movies.ts` and `motion-symbols.ts` reject them, and the players key button identity per exposure. `tests/e2e/flash-buttons.spec.ts` has the target test as `test.fixme`.
 - Cross-layer clipboard: `apps/editor/src/cross-layer-clipboard.ts` (paste goes onto the selected layer; Merge Drawing copies float until deselected).
 - Onion skins: `packages/animation/src/onion.ts` (`live` hook for live tween poses).
 - Full history and rationale: the claude.ai project doc `claude/symbol-timeline-parity.md`.
+
+## Project format (Dec 2026 cleanup)
+- One schema version: 82. `validateProject` asserts it and `storage.validateManifest` rejects any other manifest or document version. There are no migrations; older projects don't open. The user asked for this while the app is early: don't add migrations or version gates unless asked.
+- Removed with their saved fields: remembered motion (`motionSpans`, bake/preview/export modes, the shared-endpoint junction panel), root opacity bindings (`opacityBindings`), the sampled editing stage, and the older symbol tween upgrade. Tweens are live tweens only (`liveMotionSpans`).
+- Open saved or recovered projects with `openProject` (in `packages/document/src/index.ts`), not `validateProject`: it also restores the one-frame clock of graphic tweens saved before keyframe cuts existed (Dec 3, no schema change marks them).
 
 ## Reproducing user reports
 Ask for, or try both values of, the settings that change behavior: Selection layers mode (Active layer / Visible), drawing mode (Merge / Object), inside a symbol or on the scene, and whether the frame is a key or inside a tween.

@@ -87,8 +87,7 @@ function splitGroupLayer(
   if (
     !rightId ||
     typeof rightId !== 'string' ||
-    layer.liveMotionSpans?.some((s) => s.id === rightId) ||
-    layer.motionSpans?.some((s) => s.id === rightId)
+    layer.liveMotionSpans?.some((s) => s.id === rightId)
   )
     throw Error('Choose a distinct new live span identity.');
   const first = layer.keys.find((key) => key.frame === span.start)!.shapes,

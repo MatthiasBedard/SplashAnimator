@@ -50,7 +50,6 @@ it('rejects a malformed clip or protected later destination without changing any
   for (const malformed of [
     input.replace('"frame":2', '"frame":0'),
     input.replace('"x":12', '"x":1e999'),
-    input.replace('"frame":2', '"frame":2,"motionSpans":[]'),
   ])
     expect(() => prepareClipboardFramePaste(project, 12, [target.id, second.id], malformed)).toThrow();
   project.duration = 100000;

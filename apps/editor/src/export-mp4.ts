@@ -3,11 +3,9 @@ import { aacSampleRate, encodeAac } from '../../../packages/export-video/src/aac
 import { encodeAvcMp4 } from '../../../packages/export-video/src/avc-mp4';
 import { createVideoFrameReplay } from './video-frame-replay';
 import { prepareFixedRateVideoAudio } from './export-video-audio';
-import { prepareRememberedVideoProject } from './remembered-video';
 import { videoCaptureSettings, type VideoCaptureOptions } from './video-settings';
 
 export interface Mp4CaptureOptions extends VideoCaptureOptions {
-  remembered?: boolean;
   validate?: () => void;
   audio?: {
     load: (path: string, signal: AbortSignal) => Promise<Blob>;
@@ -32,7 +30,6 @@ export async function exportProjectMp4(
     timeoutMs,
     maxBytes,
     progress,
-    remembered = false,
     validate,
     audio,
   } = options;
@@ -42,7 +39,6 @@ export async function exportProjectMp4(
   const audioChannels = audio?.channels;
   if (
     !(signal instanceof AbortSignal) ||
-    typeof remembered !== 'boolean' ||
     (range !== undefined && (!range || typeof range !== 'object' || Array.isArray(range))) ||
     (progress !== undefined && typeof progress !== 'function') ||
     (validate !== undefined && typeof validate !== 'function') ||
@@ -150,25 +146,9 @@ export async function exportProjectMp4(
       });
       active();
     }
-    const frames = remembered
-      ? await Promise.race([
-          prepareRememberedVideoProject(
-            snapshot,
-            'mp4',
-            {
-              range: capturedRange,
-              bitrate: capture.bitrate,
-              keyFrameInterval: capture.keyFrameInterval,
-              maxBytes: capture.maxBytes,
-            },
-            { signal: controller.signal, validate: active },
-          ),
-          stopped,
-        ])
-      : snapshot;
     active();
     replay = await createVideoFrameReplay(
-      frames,
+      snapshot,
       { start: capture.start, end: capture.end },
       { samples:options.samples, signal: controller.signal, timeoutMs: remaining(), validate: active },
     );
@@ -210,7 +190,6 @@ export async function exportProjectMp4(
       ...complete,
       start: capture.start,
       end: capture.end,
-      remembered,
       ...(encodedAudio && mix
         ? {
             audio: {

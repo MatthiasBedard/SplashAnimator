@@ -1,6 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
 import { type Project } from '../../packages/document/src';
-import { livePresentationFixture } from '../live-motion-presentation-fixture';
 import { liveRotationFixture } from '../live-motion-rotation-fixture';
 
 function fixture(basis = 'plain', mode = 'rigid') {
@@ -827,55 +826,6 @@ test('aligned group release foreign foreground blocks authoring despite the orig
   expect(await f.read()).toEqual(p);
   await expect(f.panel).toBeVisible();
   expect(f.errors).toEqual([]);
-});
-test('aligned group release prepared children alter presentation without library writes', async ({
-  page,
-}) => {
-  const p = fixture(),
-    lib = livePresentationFixture('graphic');
-  p.symbols = lib.symbols;
-  const layer = { ...structuredClone(lib.layers[1]), id: 'children', liveMotionSpans: undefined };
-  for (const key of layer.keys)
-    for (const s of key.shapes) {
-      s.x += 350;
-      s.y += 160;
-    }
-  p.layers.push(layer);
-  const f = await setup(page, p, 4);
-  const pixel = (x: number, y: number) =>
-    f.canvas.evaluate(
-      (node, { x, y, p }) => {
-        const c = node as HTMLCanvasElement,
-          d = devicePixelRatio;
-        return Array.from(
-          c
-            .getContext('2d')!
-            .getImageData(
-              Math.round((c.width / d / 2 + x - p.width / 2) * d),
-              Math.round((c.height / d / 2 + y - p.height / 2) * d),
-              1,
-              1,
-            ).data,
-        );
-      },
-      { x, y, p },
-    );
-  await expect.poll(() => pixel(415, 205)).toEqual([0, 0, 255, 255]);
-  await page.getByLabel('Live group waypoint handle remembered children', { exact: true }).check();
-  await page.getByLabel('Drag aligned live group waypoint handles', { exact: true }).check();
-  await author(page).check();
-  await move(page, p, control(p), 18, 0, false);
-  await expect(page.getByLabel('Live group waypoint handle status', { exact: true })).toContainText(
-    'Unapplied',
-  );
-  await expect.poll(() => pixel(445, 205)).toEqual([0, 0, 255, 255]);
-  expect(await f.read()).toEqual(p);
-  await page.mouse.up();
-  expect(await capture(page)).toBe(false);
-  const expected = structuredClone(p);
-  expected.layers[0].liveMotionSpans![0].path!.waypointTangents![1].x = 28;
-  await published(page, f, p, expected);
-  expect((await f.read()).symbols).toEqual(p.symbols);
 });
 
 test('middle view pan with aligned group release enabled never becomes handle publication', async ({

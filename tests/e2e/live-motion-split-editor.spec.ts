@@ -252,7 +252,6 @@ for (const hook of ['clone', 'serialize'] as const)
     'source',
     'editorFrame',
     'tool',
-    'mode',
     'close',
   ] as const)
     test(`${hook} complete candidate rejects late restored ${action} and preserves history`, async ({
@@ -260,14 +259,6 @@ for (const hook of ['clone', 'serialize'] as const)
     }) => {
       const f = await setup(page);
       await open(page);
-      if (action === 'mode') {
-        await page
-          .getByRole('button', { name: 'Control', exact: true })
-          .evaluate((e: HTMLButtonElement) => e.click());
-        await expect(
-          page.getByRole('button', { name: 'Show sampled motion on stage', exact: true }),
-        ).toBeAttached();
-      }
       await page.evaluate(
         ({ hook, action }) => {
           const win = window as unknown as { splitHookHit: boolean };
@@ -286,16 +277,6 @@ for (const hook of ['clone', 'serialize'] as const)
                 (
                   document.querySelector('[aria-label="' + label + '"]') as HTMLButtonElement
                 ).click();
-            if (action === 'mode')
-              for (let i = 0; i < 2; i++) {
-                const e = [...document.querySelectorAll('button')].find(
-                  (e) =>
-                    e.textContent === 'Show sampled motion on stage' ||
-                    e.textContent === 'Return to authored stage',
-                );
-                if (!e) throw Error('Missing sampled mode control');
-                e.click();
-              }
             if (action === 'frame') {
               const e = document.querySelector(
                 '[aria-label="Live split frame"]',

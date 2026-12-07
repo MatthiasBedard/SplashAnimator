@@ -4,9 +4,8 @@ import { type Project, newLayer } from '../../packages/document/src';
 import { liveSplitFixture } from '../live-motion-split-fixture';
 import { prepareTimelineTween } from '../../apps/editor/src/timeline-tween';
 import { prepareTimelineKeyframe } from '../../apps/editor/src/timeline-keyframe';
-import { createBasicMotionSpan } from '../../packages/animation/src/motion-spans';
 
-async function setup(page: Page, kind: 'motion' | 'shape' = 'motion', middle = false, two = false, destinations = false, rememberedSecond = false, mergeDestination = false) {
+async function setup(page: Page, kind: 'motion' | 'shape' = 'motion', middle = false, two = false, destinations = false, mergeDestination = false) {
   let p = liveSplitFixture();
   delete p.layers[0].liveMotionSpans;
   p.layers[0].drawingMode = 'object';
@@ -24,12 +23,7 @@ async function setup(page: Page, kind: 'motion' | 'shape' = 'motion', middle = f
     const l = structuredClone(p.layers[0]);
     l.id = 'other';
     l.name = 'Other';
-    if (rememberedSecond) {
-      delete l.liveMotionSpans;
-      l.keys = liveSplitFixture().layers[0].keys;
-    }
     p.layers.push(l);
-    if (rememberedSecond) createBasicMotionSpan(p, [l.id], 0, 8, 'linear');
   } else {
     const l = newLayer('Untouched');
     l.locked = true;
@@ -144,24 +138,6 @@ test('dragging an animated Graphic endpoint preserves its pose and undo history'
   await f.history(edited);
 });
 
-test('dragging a remembered tween endpoint retimes the animation and keeps the tween editable', async ({ page }) => {
-  const f = await setup(page, 'motion', false, true, false, true);
-  const source = f.p.layers[1];
-  await f.seek(8);
-  await expect(page.locator('.frame-readout')).toHaveText('Frame 9 / 12');
-  await f.drag(8, 6);
-  await expect(page.getByRole('alert')).toHaveCount(0);
-  const edited = await f.read();
-  expect(edited.layers[0]).toEqual(f.p.layers[0]);
-  const layer = edited.layers[1];
-  expect(layer.keys.map(key => key.frame)).toEqual([0, 1, 2, 3, 4, 5, 6, 10]);
-  expect(layer.motionSpans).toEqual([{ ...source.motionSpans![0], end: 6,
-    baseline: JSON.stringify(layer.keys.slice(1, 6)) }]);
-  expect(layer.keys[6].shapes).toEqual(source.keys[8].shapes);
-  expect(layer.keys[3].shapes[0].x).toBeCloseTo(48);
-  await f.history(edited);
-});
-
 test('moves a complete live tween block across two layers and replaces occupied destinations', async ({ page }) => {
   const f = await setup(page, 'motion', false, true, true);
   await f.drag(0, 8, 0, 1);
@@ -188,7 +164,7 @@ test('moves a complete live tween block across two layers and replaces occupied 
   await f.history(out);
 });
 test('moves part of a motion tween onto an ordinary Merge Drawing layer', async ({ page }) => {
-  const f = await setup(page, 'motion', false, true, false, false, true);
+  const f = await setup(page, 'motion', false, true, false, true);
   await f.drag(2, 4, 1);
   await f.drag(2, 4, 1, 2);
   await expect(page.getByRole('alert')).toHaveCount(0);
@@ -206,47 +182,8 @@ test('moves part of a motion tween onto an ordinary Merge Drawing layer', async 
   expect(target.keys.map(key => key.frame)).toEqual([0, 4, 6]);
   await f.history(out);
 });
-test('Alt-drag copies a complete live and remembered tween block across rows', async ({ page }) => {
-  const f = await setup(page, 'motion', false, true, true, true);
-  await f.drag(0, 8, 0, 1);
-  const copy = async (at: number) => {
-    await page.keyboard.down('Alt');
-    try { await f.drag(0, at, 0, 2); }
-    finally { await page.keyboard.up('Alt'); }
-  };
-  await copy(4);
-  await expect(page.getByRole('alert')).toContainText('part of a live tween');
-  expect(await f.read()).toEqual(f.p);
-  await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
-  await copy(2);
-  await expect(page.getByRole('alert')).toHaveCount(0);
-  const out = await f.read();
-  expect(out.duration).toBe(f.p.duration);
-  expect(out.symbols).toEqual(f.p.symbols);
-  expect(out.layers.slice(2)).toEqual(f.p.layers.slice(2));
-  for (const [i, layer] of out.layers.slice(0, 2).entries()) {
-    const original = f.p.layers[i + 2];
-    expect(layer.keys.map(key => key.frame)).toEqual(i ? [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] : [0, 2, 10, 12]);
-    expect(layer.keys.at(-1)).toEqual(f.p.layers[i].keys.at(-1));
-    if (original.liveMotionSpans) {
-      const span = layer.liveMotionSpans![0];
-      expect(span).toEqual({ ...original.liveMotionSpans![0], id: span.id, start: 2, end: 10 });
-      expect(span.id).not.toBe(original.liveMotionSpans![0].id);
-    } else {
-      const span = layer.motionSpans![0];
-      expect(span).toEqual({ ...original.motionSpans![0], id: span.id, start: 2, end: 10, baseline: span.baseline });
-      expect(span.id).not.toBe(original.motionSpans![0].id);
-      expect(JSON.parse(span.baseline)).toEqual(layer.keys.slice(2, -2));
-    }
-    expect(layer.keys[1].shapes[0].id).toBe(layer.keys.at(-2)!.shapes[0].id);
-    expect(layer.keys[1].shapes[0].id).not.toBe(original.keys[0].shapes[0].id);
-  }
-  await f.seek(6);
-  await expect.poll(() => f.pixel(55, 20)).toEqual([255, 0, 0, 255]);
-  await f.history(out);
-});
 test('internal Copy Cut and Paste preserve animated frame blocks and undo each edit', async ({ page }) => {
-  const f = await setup(page, 'motion', false, true, true, true);
+  const f = await setup(page, 'motion', false, true, true);
   const select = () => f.drag(0, 8, 0, 1);
   const pasteAt = async (at: number) => {
     const point = await f.point(at, 2);
@@ -266,9 +203,9 @@ test('internal Copy Cut and Paste preserve animated frame blocks and undo each e
   expect(copied.layers.slice(2)).toEqual(f.p.layers.slice(2));
   expect(copied.duration).toBe(f.p.duration);
   expect(copied.layers[0].liveMotionSpans?.[0]).toMatchObject({ start: 2, end: 10 });
-  expect(copied.layers[1].motionSpans?.[0]).toMatchObject({ start: 2, end: 10 });
+  expect(copied.layers[1].liveMotionSpans?.[0]).toMatchObject({ start: 2, end: 10 });
   expect(copied.layers[0].keys.map(key => key.frame)).toEqual([0, 2, 10, 12]);
-  expect(copied.layers[1].keys.map(key => key.frame)).toEqual([0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  expect(copied.layers[1].keys.map(key => key.frame)).toEqual([0, 2, 10, 11]);
   await f.timeline.press('Control+z');
   await expect.poll(f.read).toEqual(f.p);
 
@@ -279,7 +216,6 @@ test('internal Copy Cut and Paste preserve animated frame blocks and undo each e
   for (const layer of cut.layers.slice(2)) {
     expect(layer.keys).toEqual([{ frame: 0, shapes: [] }, { frame: 10, shapes: [] }]);
     expect(layer.liveMotionSpans).toBeUndefined();
-    expect(layer.motionSpans).toBeUndefined();
   }
   await f.drag(1, 5, 2);
   const destination = await f.point(2, 2);
@@ -290,7 +226,7 @@ test('internal Copy Cut and Paste preserve animated frame blocks and undo each e
   expect(pasted.layers.slice(2)).toEqual(cut.layers.slice(2));
   expect(pasted.duration).toBe(f.p.duration);
   expect(pasted.layers[0].liveMotionSpans?.[0]?.id).not.toBe(copied.layers[0].liveMotionSpans?.[0]?.id);
-  expect(pasted.layers[1].motionSpans?.[0]?.start).toBe(2);
+  expect(pasted.layers[1].liveMotionSpans?.[0]?.start).toBe(2);
   await f.seek(6);
   await expect.poll(() => f.pixel(55, 20)).toEqual([255, 0, 0, 255]);
   await f.timeline.press('Control+z');

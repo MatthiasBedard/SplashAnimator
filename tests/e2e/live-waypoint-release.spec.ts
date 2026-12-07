@@ -1,7 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import type { Project } from '../../packages/document/src';
 import { liveSplitFixture } from '../live-motion-split-fixture';
-import { livePresentationFixture } from '../live-motion-presentation-fixture';
 function fixture(mode = 'straight', basis = 'plain') {
   const p = liveSplitFixture((_p, s) => {
     s.path = {
@@ -83,25 +82,6 @@ async function setup(page: Page, p = fixture(), at = 4) {
 async function numeric(page: Page, x = 38, y = 52) {
   await page.getByLabel('Live waypoint document X', { exact: true }).fill(String(x));
   await page.getByLabel('Live waypoint document Y', { exact: true }).fill(String(y));
-}
-async function pixel(page: Page, p: Project, x: number, y: number) {
-  return page.getByLabel('Drawing stage', { exact: true }).evaluate(
-    (node, { p, x, y }) => {
-      const c = node as HTMLCanvasElement,
-        d = devicePixelRatio;
-      return Array.from(
-        c
-          .getContext('2d')!
-          .getImageData(
-            c.width / 2 + (x - p.width / 2) * d,
-            c.height / 2 + (y - p.height / 2) * d,
-            1,
-            1,
-          ).data,
-      );
-    },
-    { p, x, y },
-  );
 }
 async function undoRedo(page: Page, f: Awaited<ReturnType<typeof setup>>, expected: Project) {
   await f.canvas.focus();
@@ -520,31 +500,6 @@ for (const phase of ['initial', 'release', 'final'] as const)
       }
       expect(f.errors).toEqual([]);
     });
-test('direct waypoint remembered children use detached artwork and preserve library/history', async ({
-  page,
-}) => {
-  const p = livePresentationFixture('graphic');
-  p.layers[0].liveMotionSpans![0].path = {
-    startX: 3,
-    startY: 7,
-    endX: -2,
-    endY: 6,
-    waypoints: [
-      { x: 20, y: 20 },
-      { x: 60, y: 20 },
-    ],
-  };
-  const f = await setup(page, p, 2);
-  await page.getByLabel('Live waypoint remembered children').check();
-  await enable(page);
-  const g = await begin(page, p, 20, 20);
-  await expect(page.getByLabel('Live waypoint status')).toContainText('Unapplied');
-  await expect.poll(() => pixel(page, p, 35, 45)).toEqual([0, 0, 255, 255]);
-  await expect.poll(() => pixel(page, p, 25, 45)).toEqual([255, 255, 255, 255]);
-  await expect.poll(() => pixel(page, p, 55, 30)).toEqual([255, 0, 0, 255]);
-  expect(await f.read()).toEqual(p);
-  await authored(page, f, await g.finish());
-});
 test('direct waypoint opt-out retains Use target and fresh numeric Commit', async ({ page }) => {
   const f = await setup(page);
   await page.getByLabel('Drag live waypoints').check();

@@ -72,7 +72,7 @@ export function createReadOnlyMovieTreeFrameSampler(
         throw Error('Choose distinct read-only movie tree requests without persisted markers.');
       ids.add(request.layerId);
       const layer = project.layers.find((l) => l.id === request.layerId);
-      if (!layer || layer.liveMotionSpans?.length || layer.motionSpans?.length)
+      if (!layer || layer.liveMotionSpans?.length)
         throw Error('Read-only movie tree tracks must not own existing recipes.');
       qualifyReadOnlyMovieTreeMotion(project, request.layerId, request.recipe);
     }

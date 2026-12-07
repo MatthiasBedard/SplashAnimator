@@ -2,8 +2,7 @@ import type { AudioClip, Layer, Project } from '../../document/src';
 import { hasAnnotationKey } from '../../document/src/frame-annotation-owner';
 
 export function isAudioKeyframe(layer: Layer | undefined, frame: number): boolean {
-  return !!layer && hasAnnotationKey(layer, frame) &&
-    !layer.motionSpans?.some(span => span.autoRefresh && span.start < frame && frame < span.end);
+  return !!layer && hasAnnotationKey(layer, frame);
 }
 
 /** Existing clips can still be mixed or removed after opening older projects. */

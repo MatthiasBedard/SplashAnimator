@@ -18,7 +18,7 @@ test('explicit script preview runs from the saved integrated authoring project',
   expect(missingAssets).toEqual([]);
   const outer = project.symbols!.find(symbol => symbol.name === 'Animated container')!;
   const leaf = project.symbols!.find(symbol => symbol.name === 'Painted tile')!;
-  expect(outer.timeline?.layers?.some(track => track.motionSpans?.length)).toBe(true);
+  expect(outer.timeline?.layers?.some(track => track.liveMotionSpans?.length)).toBe(true);
   const tile = leaf.shapes[0];
   const placement = project.layers[0].keys[0].shapes[0];
   const endpoint = { x: Math.floor(placement.x + tile.x + tile.width / 2 + 120), y: Math.floor(placement.y + tile.y + tile.height / 2) };

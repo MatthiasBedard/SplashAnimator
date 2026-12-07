@@ -168,12 +168,11 @@ async function decode(page: Page, bytes: Buffer, selected: boolean) {
     { base64: bytes.toString('base64'), selected },
   );
 }
-for (const { selected, remembered } of [
-  { selected: false, remembered: false },
-  { selected: true, remembered: false },
-  { selected: true, remembered: true },
+for (const { selected } of [
+  { selected: false },
+  { selected: true },
 ])
-  test(`silent MP4 download ${remembered ? 'remembered ' : ''}${selected ? 'selected' : 'full'} preserves real pixels, library and one prior history edit`, async ({
+  test(`silent MP4 download ${''}${selected ? 'selected' : 'full'} preserves real pixels, library and one prior history edit`, async ({
     page,
   }) => {
     const original = await recover(page);
@@ -190,7 +189,6 @@ for (const { selected, remembered } of [
     await openVideoSettings(page, 'mp4', selected && [2, 3]);
     await page.getByLabel('Video target bitrate', { exact: true }).selectOption('1000000');
     await page.getByLabel('Video keyframe interval', { exact: true }).fill('2');
-    if (remembered) await page.getByLabel('Use remembered video motion', { exact: true }).check();
     const pending = page.waitForEvent('download');
     await page
       .getByRole('button', {
@@ -200,11 +198,11 @@ for (const { selected, remembered } of [
       .click();
     const download = await pending;
     expect(download.suggestedFilename()).toBe(
-      remembered ? 'MP4 fixture-remembered.mp4' : 'MP4 fixture.mp4',
+      'MP4 fixture.mp4',
     );
     await expectExportStatus(
       page,
-      `Exported ${remembered ? 'remembered ' : ''}${selected ? 2 : 4} MP4 frames`,
+      `Exported ${''}${selected ? 2 : 4} MP4 frames`,
     );
     await expectExportStatus(page, 'no audio');
     const decoded = await decode(page, await fs.readFile((await download.path())!), selected);
@@ -235,9 +233,6 @@ for (const { selected, remembered } of [
     await openExportSettings(page);
     await expect(page.getByLabel('Video target bitrate', { exact: true })).toHaveValue('1000000');
     await expect(page.getByLabel('Video keyframe interval', { exact: true })).toHaveValue('2');
-    await expect(page.getByLabel('Use remembered video motion', { exact: true })).toBeChecked({
-      checked: remembered,
-    });
     await page.getByRole('combobox', { name: 'Video format', exact: true }).selectOption('webm');
     await expect(
       page.getByRole('button', { name: 'Export WebM video…', exact: true }),

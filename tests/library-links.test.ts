@@ -1,10 +1,5 @@
 import { expect, it } from 'vitest';
-import {
-  newProject,
-  validateProject,
-  migrateProject,
-  type Project,
-} from '../packages/document/src';
+import { newProject, validateProject, type Project } from '../packages/document/src';
 import {
   setLibraryLink,
   libraryLinkName,
@@ -157,7 +152,7 @@ it('roundtrips links and insertion hints in directory/recovery data without addi
   const p = fixture();
   setLibraryLink(p, 'symbol', 'hero', 'Hero');
   p.symbols![0].defaultPlayback = 'movie';
-  expect(migrateProject(JSON.parse(JSON.stringify(p)))).toEqual(p);
+  expect(validateProject(JSON.parse(JSON.stringify(p)))).toEqual(p);
   const files = new Map<string, string>(),
     store = {
       read: async (path: string) => files.get(path)!,
@@ -172,7 +167,7 @@ it('roundtrips links and insertion hints in directory/recovery data without addi
   await saveProject(store, p, null);
   expect((await loadProject(store)).project).toEqual(p);
   const old = fixture();
-  expect(Object.hasOwn(migrateProject(JSON.parse(JSON.stringify(old))), 'libraryLinks')).toBe(
+  expect(Object.hasOwn(validateProject(JSON.parse(JSON.stringify(old))), 'libraryLinks')).toBe(
     false,
   );
 });

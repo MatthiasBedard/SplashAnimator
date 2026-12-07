@@ -1,4 +1,3 @@
-import {createBasicMotionSpan,setRememberedMotionSpin} from '../packages/animation/src/motion-spans';
 import { expect, it } from 'vitest';
 import {
   clone,
@@ -1317,19 +1316,6 @@ it('rejects interior matrix collapse even with positive endpoint determinant and
       undefined,false,false,{...rotation,axisGroupScale:true,axisGroupShear:true})).toThrow(/throughout/);
     expect(p).toEqual(before);
   }
-});
-
-it('keeps separate custom pivots when editing directed turns on multiple remembered groups',()=>{
- const p=fixture(),a=p.layers[0],b=clone(a);b.id='other';p.layers.push(b);
- for(const [i,layer] of p.layers.entries())createBasicMotionSpan(p,[layer.id],0,4,'linear',undefined,undefined,{...rotation,rigidPivot:{x:10+i*5,y:0}});
- const original=clone(p);
- setRememberedMotionSpin(p,[a.id,b.id],0,4,{direction:'clockwise',turns:1});
- for(const [i,layer] of p.layers.entries()){
-  const pivot=10+i*5;expect(layer.motionSpans![0].rotation).toEqual({...rotation,direction:'clockwise',turns:1,rigidPivot:{x:pivot,y:0}});
-  const mid=layer.keys[2].shapes[0];const angle=(90+360)*Math.PI/360;
-  expect(mid.x).toBeCloseTo((pivot+100)/2-pivot*Math.cos(angle));expect(mid.y).toBeCloseTo(pivot/2-pivot*Math.sin(angle));
-  expect(layer.keys[0]).toEqual(original.layers[i].keys[0]);expect(layer.keys[4]).toEqual(original.layers[i].keys[4]);
- }
 });
 
 it('rejects an invalid group scale track with a leader path atomically', () => {

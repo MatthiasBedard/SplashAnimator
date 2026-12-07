@@ -1,6 +1,6 @@
 import { prepareLibraryDeletion } from '../packages/document/src/delete-library-items';
 import { expect, it } from 'vitest';
-import { newProject, validateProject, migrateProject } from '../packages/document/src';
+import { newProject, validateProject } from '../packages/document/src';
 import {
   setLibraryFolder,
   removeLibraryFolder,
@@ -54,7 +54,6 @@ function fixture() {
 }
 it('deletes used sounds and bitmap fills without dropping the enclosing artwork', () => {
   const p = fixture(), symbol = p.symbols![0];
-  p.schemaVersion = 79;
   const assetId = 'sound';
   p.assets.push({id:assetId,path:'assets/audio/sound.wav',audio:{name:'Sound',format:'pcm16-wav',sampleRate:8000,channels:1,frames:5}});
   const clip = {id:'clip',assetId,startFrame:0,offsetSamples:0,gain:1,muted:false};
@@ -85,7 +84,7 @@ it('reports enclosing symbols emptied by deletion and keeps unrelated siblings',
 it('keeps legacy/default documents exact and renders organization independently from timeline folders', () => {
   const p = fixture();
   expect(validateProject(p)).toEqual(p);
-  expect(migrateProject(p)).toEqual(p);
+  expect(validateProject(p)).toEqual(p);
   setLibraryFolder(p, { id: 'root', name: 'Art' });
   setLibraryFolder(p, { id: 'child', name: 'Heads', parentId: 'root' });
   moveLibraryItem(p, 'symbol', 's', 'child');

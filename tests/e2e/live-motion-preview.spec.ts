@@ -31,7 +31,6 @@ test.beforeAll(async () => {
 async function setup(page: Page, mode = 'plain') {
   const p = livePresentationFixture(mode === 'movie' || mode === 'button' ? mode : 'graphic'),
     errors: string[] = [];
-  if (mode === 'childrenBad') p.symbols![0].timeline!.keys[0].shapes[0].x = 23;
   if (mode === 'locked') p.layers[0].locked = true;
   if (mode === 'hidden') p.layers[0].visible = false;
   const span = p.layers[0].liveMotionSpans![0];
@@ -261,7 +260,6 @@ for (const mode of [
     const f = await setup(page, mode);
     await open(page);
     await trackURLs(page);
-    await expect(page.getByLabel('Evaluate remembered child timelines')).not.toBeChecked();
     await render(page);
     if (mode === 'plain' || mode === 'locked')
       expect(await pixels(page)).toEqual([white, red, white, blue, white]);
@@ -272,14 +270,6 @@ for (const mode of [
           [95, 45],
         ]),
       ).toEqual([blue, white]);
-      await page.getByLabel('Evaluate remembered child timelines').check();
-      await render(page);
-      expect(
-        await pixels(page, [
-          [65, 45],
-          [95, 45],
-        ]),
-      ).toEqual([white, blue]);
     }
     if (mode === 'hidden') expect((await pixels(page)).slice(0, 3)).toEqual([white, white, white]);
     if (mode === 'channels')
@@ -343,52 +333,6 @@ for (const mode of [
     expect(await f.read()).toEqual(f.p);
     expect(f.errors).toEqual([]);
   });
-
-test('actual live preview explicitly prepares children, retains holds and never falls back after invalid child preparation', async ({
-  page,
-}) => {
-  const f = await setup(page);
-  await open(page);
-  await trackURLs(page);
-  await render(page);
-  await page.getByLabel('Evaluate remembered child timelines').check();
-  await expect(page.getByRole('img', { name: 'Live motion pose', exact: true })).toHaveCount(0);
-  await render(page);
-  expect(await pixels(page)).toEqual([white, red, white, white, blue]);
-  await page.getByLabel('Live preview frame', { exact: true }).fill('7');
-  await render(page);
-  expect(
-    await pixels(page, [
-      [5, 5],
-      [45, 5],
-      [85, 5],
-    ]),
-  ).toEqual([white, white, red]);
-  await page.getByRole('button', { name: 'Clear live preview', exact: true }).click();
-  await closedResources(page);
-  expect(await f.read()).toEqual(f.p);
-  expect(f.errors).toEqual([]);
-});
-test('invalid prepared children reject with blank recovery while unchecked stored poses remain available', async ({
-  page,
-}) => {
-  const f = await setup(page, 'childrenBad');
-  await open(page);
-  await trackURLs(page);
-  await render(page);
-  await page.getByLabel('Evaluate remembered child timelines').check();
-  await page.getByRole('button', { name: 'Render live pose', exact: true }).click();
-  await expect(page.getByRole('dialog').locator('p[role="status"]')).toContainText(
-    'Generated keys',
-  );
-  await expect(page.getByRole('img', { name: 'Live motion pose', exact: true })).toHaveCount(0);
-  await page.getByLabel('Evaluate remembered child timelines').uncheck();
-  await render(page);
-  await page.getByRole('button', { name: 'Close dialog' }).click();
-  await closedResources(page);
-  expect(await f.read()).toEqual(f.p);
-  expect(f.errors).toEqual([]);
-});
 for (const value of ['', '0', '1.5', '11'])
   test(`actual raw frame ${JSON.stringify(value)} rejects without extra history and corrects`, async ({
     page,
@@ -470,7 +414,6 @@ for (const kind of ['font', 'bitmap'] as const)
   for (const action of [
     'clear',
     'frame',
-    'children',
     'supersede',
     'close',
     'source',
@@ -492,10 +435,6 @@ for (const kind of ['font', 'bitmap'] as const)
       if (action === 'frame') {
         await page.getByLabel('Live preview frame', { exact: true }).fill('4');
         await page.getByLabel('Live preview frame', { exact: true }).fill('3');
-      }
-      if (action === 'children') {
-        await page.getByLabel('Evaluate remembered child timelines').check();
-        await page.getByLabel('Evaluate remembered child timelines').uncheck();
       }
       if (action === 'supersede')
         await page.getByRole('button', { name: 'Render live pose', exact: true }).click();
@@ -537,7 +476,7 @@ for (const kind of ['font', 'bitmap'] as const)
       expect(f.errors).toEqual([]);
     });
 
-for (const action of ['clear', 'frame', 'children', 'supersede', 'close', 'source', 'editorFrame'])
+for (const action of ['clear', 'frame', 'supersede', 'close', 'source', 'editorFrame'])
   test(`complete native live PNG rejects late ${action} before visible publication`, async ({
     page,
   }) => {
@@ -569,15 +508,6 @@ for (const action of ['clear', 'frame', 'children', 'supersede', 'close', 'sourc
             for (const value of ['4', '3']) {
               e.value = value;
               e.dispatchEvent(new Event('input', { bubbles: true }));
-            }
-          }
-          if (action === 'children') {
-            const e = document.querySelector(
-              '[aria-label="Evaluate remembered child timelines"]',
-            ) as HTMLInputElement;
-            for (const value of [true, false]) {
-              e.checked = value;
-              e.dispatchEvent(new Event('change', { bubbles: true }));
             }
           }
           if (action === 'editorFrame')
@@ -617,21 +547,18 @@ for (const action of ['clear', 'frame', 'children', 'supersede', 'close', 'sourc
     expect(await f.read()).toEqual(f.p);
     expect(f.errors).toEqual([]);
   });
-for (const rememberedChildren of [false, true])
-  for (const kind of ['graphic', 'movie', 'button'])
-    test(`API live pose native PNG pixels preserve held ${kind} origins, children ${rememberedChildren}`, async ({
+for (const kind of ['graphic', 'movie', 'button'])
+    test(`API live pose native PNG pixels preserve held ${kind} origins`, async ({
       page,
     }) => {
       await page.goto('/');
       await page.addScriptTag({ content: code });
       const result = await page.evaluate(
-        async ({ rememberedChildren, kind }) => {
+        async ({ kind }) => {
           const api = (window as unknown as { LivePresentation: API }).LivePresentation,
             p = api.livePresentationFixture(kind),
             before = JSON.stringify(p),
-            view = await api.prepareLiveMotionFrameCapture(() => ({ project: p, revision: 0 }), 2, {
-              rememberedChildren,
-            });
+            view = await api.prepareLiveMotionFrameCapture(() => ({ project: p, revision: 0 }), 2);
           const bitmap = await createImageBitmap(await api.exportPNGFrame(view, 2)),
             c = document.createElement('canvas');
           c.width = 160;
@@ -653,7 +580,7 @@ for (const rememberedChildren of [false, true])
             frames: document.querySelectorAll('iframe[title="PNG frame renderer"]').length,
           };
         },
-        { rememberedChildren, kind },
+        { kind },
       );
       const white = [255, 255, 255, 255],
         blue = [0, 0, 255, 255];
@@ -661,8 +588,8 @@ for (const rememberedChildren of [false, true])
         white,
         [255, 0, 0, 255],
         white,
-        rememberedChildren ? white : blue,
-        rememberedChildren ? blue : white,
+        blue,
+        white,
       ]);
       expect(result.unchanged).toBe(true);
       expect(result.keys).toEqual([0, 4, 8]);

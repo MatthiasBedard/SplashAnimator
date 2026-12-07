@@ -7,11 +7,6 @@ import { prepareTimelineTween } from '../apps/editor/src/timeline-tween';
 import { createMotionFrameSampler } from '../packages/animation/src/motion-frames';
 import { matchShapeTweenArtwork } from '../packages/animation/src/motion-shape-morph';
 import { pathCommands, worldPaths } from '../packages/geometry/src/drawing';
-import {
-  createBasicMotionSpan,
-  refreshBasicMotionSpan,
-  reverseBasicMotionSpan,
-} from '../packages/animation/src/motion-spans';
 
 afterEach(() => vi.restoreAllMocks());
 function fixture() {
@@ -536,39 +531,6 @@ it('matches equivalent primitive fill defaults without making them incompatible 
   expect(a.fillEnabled).toBeUndefined();
   expect(sample(convert(p, p.layers[0].id, 0, 'shape'), 4)[0].fillEnabled).toBe(true);
 });
-
-it('prepares topology-changing remembered motion atomically across tracks and refreshes saved recipes', () => {
-  const p = fixture(),
-    b = p.layers[0].keys[1].shapes[0];
-  Object.assign(b, {
-    kind: 'polygon',
-    fillRule: 'evenodd',
-    contours: [square(0, 0, 80), square(20, 20, 40)],
-  });
-  const second = structuredClone(p.layers[0]);
-  second.id = p.layers[1].id;
-  second.locked = true;
-  p.layers[1] = second;
-  const before = structuredClone(p),
-    ids = p.layers.map((l) => l.id),
-    options = { nodes: true, primitives: true, paint: true, affine: true, strokeWidth: true },
-    correspondence = { nodes: { curves: true, shapes: true } };
-  expect(() =>
-    createBasicMotionSpan(p, ids, 0, 8, 'linear', options, undefined, undefined, correspondence),
-  ).toThrow();
-  expect(p).toEqual(before);
-  second.locked = false;
-  createBasicMotionSpan(p, ids, 0, 8, 'linear', options, undefined, undefined, correspondence);
-  const q = validateProject(JSON.parse(JSON.stringify(p))),
-    keys = structuredClone(q.layers.map((l) => l.keys));
-  refreshBasicMotionSpan(q, ids, 0, 8);
-  expect(q.layers.map((l) => l.keys)).toEqual(keys);
-  for (let i = 0; i < 2; i++) {
-    expect(q.layers[i].keys[0]).toEqual(before.layers[i].keys[0]);
-    expect(q.layers[i].keys.find((k) => k.frame === 8)).toEqual(before.layers[i].keys[1]);
-    expect(q.layers[i].keys.find((k) => k.frame === 10)).toEqual(before.layers[i].keys[2]);
-  }
-});
 for (const defaults of [false, true])
   it(`retains explicit saved/default pivot admission with unequal artwork counts (${defaults})`, () => {
     const p = fixture();
@@ -627,23 +589,6 @@ it('rejects malformed or duplicate artwork hint ownership before reading accesso
   const mode=Object.defineProperty({curves:true,shapes:true},'artworkHints',{get:getter,enumerable:true});
   expect(()=>validateMotionNodeMatching(mode)).toThrow();
   expect(getter).not.toHaveBeenCalled();
-});
-
-it('reverses saved artwork-specific correspondence with the endpoint geometry',()=>{
-  const p=fixture(), layer=p.layers[0];
-  // Stable artwork identity permits the exact reconstruction required by reversal.
-  const a=layer.keys[0].shapes[0];
-  a.kind='bezier'; a.nodes=[{x:0,y:0},{x:20,y:12},{x:60,y:20}];
-  const b=structuredClone(a);
-  b.nodes!.splice(1,0,{x:10,y:4});
-  layer.keys[1].shapes=[b];
-  const nodes={curves:true,shapes:true,artworkHints:[{sourceId:a.id,targetId:b.id,hints:[[[1,2] as const]]}]};
-  createBasicMotionSpan(p,[layer.id],0,8,'linear',{nodes:true},undefined,undefined,{nodes});
-  const middle=structuredClone(layer.keys.find(key=>key.frame===4)?.shapes);
-  reverseBasicMotionSpan(p,[layer.id],0,8);
-  const reversed=layer.motionSpans![0].correspondence!.nodes;
-  expect(typeof reversed==='object' && reversed.artworkHints?.[0].hints).toEqual([[[2,1]]]);
-  expect(layer.keys.find(key=>key.frame===4)?.shapes).toEqual(middle);
 });
 
 it('keeps a hinted hole on its original authored ring after another contour grows past it', () => {

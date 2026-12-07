@@ -1,6 +1,6 @@
-import { clone, keyAt, type BasicMotionSpan, type Layer, type Project } from '@splash/document';
+import { clone, keyAt, type Layer, type Project } from '@splash/document';
 
-export type FrameClip = { duration: number; keys: Layer['keys']; motionSpans?: BasicMotionSpan[] };
+export type FrameClip = { duration: number; keys: Layer['keys'] };
 export function copyFrames(layer: Layer, start: number, end: number): FrameClip {
   if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start)
     throw new Error('Invalid frame range.');

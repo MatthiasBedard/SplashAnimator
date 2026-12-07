@@ -22,7 +22,7 @@ function fixture(mode = 'button') {
         symbolPlayback: { mode: mode === 'movie' ? 'movie' : 'loop', firstFrame: 0 },
       },
     ];
-  if (mode === 'graphic' || mode === 'opacity') p.duration = 3;
+  if (mode === 'graphic') p.duration = 3;
   if (mode === 'start') p.duration = 5;
   if (mode === 'mixed')
     mask.keys[0].shapes.push({
@@ -31,20 +31,6 @@ function fixture(mode = 'button') {
       opacity: 0.5,
       symbolPlayback: { mode: 'movie', firstFrame: 1 },
     });
-  if (mode === 'opacity')
-    p.opacityBindings = [
-      {
-        layerId: 'mask',
-        shapeId: 'button',
-        start: 0,
-        end: 2,
-        keys: [
-          { frame: 0, opacity: 0.25 },
-          { frame: 1, opacity: 0.75 },
-          { frame: 2, opacity: 0.5 },
-        ],
-      },
-    ];
   if (mode === 'reentry') {
     p.duration = 4;
     mask.keys.push(
@@ -135,7 +121,7 @@ async function tick(page: Page, n: number, frame = 1) {
   );
 }
 
-for (const mode of ['button', 'movie', 'graphic', 'mixed', 'opacity', 'reentry'])
+for (const mode of ['button', 'movie', 'graphic', 'mixed', 'reentry'])
   test(`actual ${mode} mask session steps exact movies/ages and restarts without edits`, async ({
     page,
   }) => {
@@ -146,21 +132,17 @@ for (const mode of ['button', 'movie', 'graphic', 'mixed', 'opacity', 'reentry']
     await render(page);
     await tick(page, 0);
     expect(await pixels(page)).toEqual(
-      mode === 'opacity'
-        ? [[64, 0, 191, 255], blue, blue, blue]
-        : mode === 'mixed'
-          ? [half, blue, blue, half]
-          : [half, blue, blue, blue],
+      mode === 'mixed'
+        ? [half, blue, blue, half]
+      : [half, blue, blue, blue],
     );
     await step(page);
-    await tick(page, 1, mode === 'graphic' || mode === 'opacity' || mode === 'reentry' ? 2 : 1);
+    await tick(page, 1, mode === 'graphic' || mode === 'reentry' ? 2 : 1);
     const second = await pixels(page);
     expect(second).toEqual(
       mode === 'reentry'
         ? [blue, blue, blue, blue]
-        : mode === 'opacity'
-          ? [blue, [191, 0, 64, 255], blue, blue]
-          : [blue, half, blue, blue],
+        : [blue, half, blue, blue],
     );
     await page.getByRole('button', { name: 'Clear mask preview', exact: true }).click();
     await render(page);
@@ -171,11 +153,9 @@ for (const mode of ['button', 'movie', 'graphic', 'mixed', 'opacity', 'reentry']
     );
     await step(page);
     expect(await pixels(page)).toEqual(
-      mode === 'opacity'
-        ? [[64, 0, 191, 255], blue, blue, blue]
-        : mode === 'mixed'
-          ? [half, blue, blue, half]
-          : [half, blue, blue, blue],
+      mode === 'mixed'
+        ? [half, blue, blue, half]
+      : [half, blue, blue, blue],
     );
     await page.getByRole('button', { name: 'Restart mask session', exact: true }).click();
     await expect(page.locator('canvas[aria-label="Layer mask preview"]')).toBeVisible();

@@ -1,14 +1,5 @@
 import { expect, it } from 'vitest';
-import {
-  newProject,
-  clone,
-  migrateProject,
-  validateProject,
-  setFrameScript,
-  History,
-  type Project,
-  type Vector,
-} from '../packages/document/src';
+import { newProject, clone, validateProject, setFrameScript, History, type Project, type Vector } from '../packages/document/src';
 import {
   captureSymbolFrameSources,
   type SymbolFrameSourceRequest,
@@ -315,39 +306,17 @@ it('shares the exact 10000-body count without requiring nonempty text', () => {
   ).toThrow(/count budget/);
   expect(() => setFrameScript(at, 9999, '')).toThrow(/count budget/);
 });
-it.each([0, 20, 40, 41, 53, 54])(
-  'migrates schema %s without sources and rejects unversioned symbol tables',
-  (version) => {
-    const p = fixture(),
-      old = { ...clone(p), schemaVersion: version };
-    // This fixture uses symbol timelines introduced in schema21.
-    if (version >= 21) expect(migrateProject(old)).toEqual(p);
-    const invalid = clone(old);
-    invalid.symbols![0].timeline!.frameScripts = [];
-    expect(() => migrateProject(invalid)).toThrow(/schema 55/);
-  },
-);
-it('roundtrips actual directory persistence, requires the new manifest and preserves legacy54 upgrade', async () => {
+it('roundtrips actual directory persistence', async () => {
   const p = fixture(),
     store = memoryStore();
   const result = captureSymbolFrameSources(() => ({ project: p, revision: 0 })).prepare([
     request('\uFEFFlet x =\r\n'),
     request('', 1, 'b'),
   ]);
-  const raw = await saveProject(store, result, null);
-  expect(JSON.parse(raw).schemaVersion).toBe(59);
+  await saveProject(store, result, null);
   expect((await loadProject(store)).project).toEqual(result);
-  const downgraded = JSON.parse(raw);
-  downgraded.schemaVersion = 54;
-  await store.commit('project.json', JSON.stringify(downgraded), raw);
-  await expect(loadProject(store)).rejects.toThrow(/schema 59 manifest/);
-  const cleanStore = memoryStore(),
-    clean = await saveProject(cleanStore, p, null),
-    legacy = JSON.parse(clean);
-  legacy.schemaVersion = 54;
-  legacy.document.schemaVersion = 54;
-  const old = JSON.stringify(legacy);
-  await cleanStore.commit('project.json', old, clean);
+  const cleanStore = memoryStore();
+  await saveProject(cleanStore, p, null);
   expect((await loadProject(cleanStore)).project).toEqual(p);
 });
 it('preserves sources during artwork-only symbol edits and rejects duration truncation atomically', () => {

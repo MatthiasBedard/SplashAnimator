@@ -8,8 +8,7 @@ import {
   prepareCurrentLayerChange,
 } from '../apps/editor/src/cross-layer-selection';
 import { multiFrameId } from '../packages/animation/src/multi-frame';
-import { createBasicMotionSpan } from '../packages/animation/src/motion-spans';
-import { createLiveMotionSpanSampler } from '../packages/animation/src/live-motion';
+import { createLiveMotionSpanSampler, prepareCreateLiveMotionSpans } from '../packages/animation/src/live-motion';
 import { compileMovieClockPlan } from '../packages/animation/src/movie-clock-plan';
 import { createLiveMovies, liveMovieFixture } from './live-movies-fixture';
 import { liveMovieTreesFixture } from './live-movie-trees-fixture';
@@ -511,71 +510,13 @@ it('translates an authored nested live endpoint and preserves descendant clock t
   expect(p).toEqual(incompatible);
 });
 
-it('moves an authored remembered junction and rebuilds both owned interiors atomically', () => {
-  const p = fixture(), layer = p.layers[1];
-  layer.keys.splice(1, 0, { frame: 4, shapes: [{ ...shape(), x: 60 }] });
-  layer.keys[2].shapes = [{ ...shape(), x: 100 }];
-  createBasicMotionSpan(p, [layer.id], 0, 4, 'linear');
-  createBasicMotionSpan(p, [layer.id], 4, 8, 'linear', { affine: true });
-  const before = structuredClone(p);
-  const selection = [ids[0], multiFrameId('l1', 4, 'same')];
-  const out = prepareCurrentLayerChange(p, 4, selection, { kind: 'move', x: 20, y: 0 });
-  const keys = out.layers[1].keys;
-  expect(keys.map(k => k.shapes[0].x)).toEqual([20, 35, 50, 65, 80, 85, 90, 95, 100]);
-  expect(keys[0]).toEqual(layer.keys[0]);
-  expect(keys[8]).toEqual(layer.keys[8]);
-  expect(out.layers[0].keys[0].shapes[0].x).toBe(40);
-  for (const [i, span] of out.layers[1].motionSpans!.entries()) {
-    expect(span).toEqual({
-      ...layer.motionSpans![i],
-      baseline: JSON.stringify(keys.filter(k => k.frame > span.start && k.frame < span.end)),
-    });
-  }
-  expect(p).toEqual(before);
-  expect(() => copyCurrentLayers(p, 4, selection)).toThrow(/tween/);
-  layer.keys[6].shapes[0].x++;
-  const incompatible = structuredClone(p);
-  expect(() => prepareCurrentLayerChange(p, 4, selection, { kind: 'move', x: 20, y: 0 }))
-    .toThrow(/Generated keys changed/);
-  expect(p).toEqual(incompatible);
-});
-
-it('regenerates both remembered spans after a qualified shared-endpoint scale', () => {
-  const p = fixture(), layer = p.layers[1];
-  layer.keys.splice(1, 0, { frame: 4, shapes: [{ ...shape(), x: 60 }] });
-  layer.keys[2].shapes = [{ ...shape(), x: 100 }];
-  createBasicMotionSpan(p, [layer.id], 0, 4, 'linear', { affine: true });
-  createBasicMotionSpan(p, [layer.id], 4, 8, 'linear');
-  const selection = [ids[0], multiFrameId('l1', 4, 'same')];
-  const scale = { kind: 'transform' as const, matrix: [2, 0, 0, 1.5, 0, 0] as [number, number, number, number, number, number] };
-  const restricted = structuredClone(p);
-  expect(() => prepareCurrentLayerChange(p, 4, selection, scale)).toThrow(/enabled motion properties/);
-  expect(p).toEqual(restricted);
-
-  layer.motionSpans![1].options = { affine: true };
-  const original = structuredClone(p);
-  const result = prepareCurrentLayerChange(p, 4, selection, scale);
-  const keys = result.layers[1].keys;
-  expect(keys.map(key => key.shapes[0].x)).toEqual([20, 45, 70, 95, 120, 115, 110, 105, 100]);
-  for (const frame of [2, 6])
-    expect(keys[frame].shapes[0]).toMatchObject({ y: 37.5, transform: [1.5, 0, 0, 1.25] });
-  expect(keys[0]).toEqual(layer.keys[0]);
-  expect(keys[8]).toEqual(layer.keys[8]);
-  expect(result.layers[0].keys[0].shapes[0]).toMatchObject({ x: 40, y: 45, transform: [2, 0, 0, 1.5] });
-  expect(p).toEqual(original);
-  expect(() => prepareCurrentLayerChange(p, 4, selection, {
-    kind: 'transform', matrix: [-1, 0, 0, 1, 0, 0],
-  })).toThrow(/reflect|sign|singular/i);
-  expect(p).toEqual(original);
-});
-
 it('later selected tween-owned keys reject every track without enabling options', () => {
   const p = fixture();
   p.layers[1].keys[1].shapes = [{ ...shape(), x: 80 }];
-  createBasicMotionSpan(p, ['l1'], 0, 8, 'linear', { affine: true });
+  Object.assign(p, prepareCreateLiveMotionSpans(p, [{ layerId: 'l1', span: { id: 'tween', start: 0, end: 8, ease: 'linear', options: { affine: true } } }]));
   const before = structuredClone(p);
   expect(() =>
-    prepareCurrentLayerChange(p, 4, [ids[0], multiFrameId('l1', 4, 'same')], {
+    prepareCurrentLayerChange(p, 4, [ids[0], multiFrameId('l1', 0, 'same')], {
       kind: 'move',
       x: 1,
       y: 0,

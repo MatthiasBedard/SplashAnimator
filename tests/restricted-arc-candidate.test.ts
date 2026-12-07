@@ -1,12 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { restrictedArcProject } from './restricted-arc-project-fixture';
 import { secondRotationTrack } from './live-motion-rotation-fixture';
-import {
-  MAX_SYMBOL_ARTWORK,
-  migrateProject,
-  validateProject,
-  type Project,
-} from '../packages/document/src';
+import { MAX_SYMBOL_ARTWORK, validateProject, type Project } from '../packages/document/src';
 import {
   captureLiveGroupMotionAuthoringFrame as capture,
   prepareRestrictedArcLiveGroupMotionSpans as prepare,
@@ -67,7 +62,7 @@ for (const basis of ['plain', 'affine', 'reflected'])
       expect(q.symbols).toEqual(before.symbols);
       expect(q.assets).toEqual(before.assets);
       expect(q.duration).toBe(before.duration);
-      const reopened = migrateProject(JSON.parse(JSON.stringify(q)));
+      const reopened = validateProject(JSON.parse(JSON.stringify(q)));
       equivalent(p, reopened);
       for (const [side, span] of q.layers[0].liveMotionSpans!.entries())
         for (const binding of span.groupPaths!) {

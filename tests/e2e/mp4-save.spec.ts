@@ -56,7 +56,6 @@ function fixture() {
 const modes = [
   'full',
   'selected',
-  'remembered',
   'write-failure',
   'write-cancel',
   'write-timeout',
@@ -324,8 +323,6 @@ for (const mode of modes)
       await page.keyboard.up('Shift');
     }
     await openVideoSettings(page, 'mp4', mode === 'selected' && [2, 3]);
-    if (mode === 'remembered')
-      await page.getByLabel('Use remembered video motion', { exact: true }).check();
     await page
       .getByRole('button', {
         name: 'Save video to file…',
@@ -422,7 +419,6 @@ for (const mode of modes)
     const positive = [
         'full',
         'selected',
-        'remembered',
         'long-picker',
         'handle-method',
         'close-hold',
@@ -437,7 +433,7 @@ for (const mode of modes)
     if (positive)
       await expectExportStatus(
         page,
-        `Saved ${mode === 'remembered' ? 'remembered ' : ''}${mode === 'selected' ? 2 : 4} MP4 frames`,
+        `Saved ${''}${mode === 'selected' ? 2 : 4} MP4 frames`,
       );
     else if (cancelled) await expectExportStatus(page, 'MP4 export cancelled');
     else
@@ -488,7 +484,7 @@ for (const mode of modes)
     expect(result.beforeReturn).toBe(true);
     expect(result.nativeOnPick).toBe(0);
     expect(result.suggested).toBe(
-      mode === 'remembered' ? 'MP4 save-remembered.mp4' : 'MP4 save.mp4',
+      'MP4 save.mp4',
     );
     expect(result.types).toEqual([
       { description: 'Silent H.264 MP4 video', accept: { 'video/mp4': ['.mp4'] } },
@@ -519,7 +515,7 @@ for (const mode of modes)
       }
     }
     expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBe(before);
-    if (['full', 'selected', 'remembered'].includes(mode)) {
+    if (['full', 'selected',].includes(mode)) {
       const playback = await page.evaluate(
         async ({ bytes, selected }) => {
           const video = document.createElement('video');

@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {newProject,validateProject,migrateProject,setFrameScript,clone,History} from '../packages/document/src';
+import { newProject, validateProject, setFrameScript, clone, History } from '../packages/document/src';
 it('owns sorted TypeScript sources by absolute main frame with independent history',()=>{
   const project=newProject(),before=clone(project),history=new History();
   setFrameScript(project,5,'timeline.stop();');setFrameScript(project,0,'');
@@ -20,11 +20,6 @@ it('rejects malformed and over-budget scripts before mutation and retains origin
   for(const frameScripts of [[{frame:NaN,source:''}],[{frame:0,source:42}],[{frame:2,source:''},{frame:1,source:''}],
     [{frame:0,source:''},{frame:0,source:''}],[Object.assign([],{frame:0,source:''})],null])expect(()=>validateProject({...project,frameScripts})).toThrow();
   expect(()=>validateProject({...project,duration:1,frameScripts:[{frame:1,source:''}]})).toThrow();
-});
-it('upgrades schema 40 without inventing executable sources or mutating input',()=>{
-  const project=newProject(),legacy={...project,schemaVersion:40};const before=clone(legacy);
-  expect(migrateProject(legacy)).toEqual(project);expect(legacy).toEqual(before);
-  expect(()=>migrateProject({...legacy,frameScripts:[{frame:0,source:'unversioned'}]})).toThrow(/schema 41/);
 });
 
 it('keeps main-frame source ownership outside short symbol timelines',()=>{

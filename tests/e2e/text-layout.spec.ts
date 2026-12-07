@@ -50,7 +50,6 @@ test('text spacing changes exported ink bounds and remains undoable', async ({ p
   await page.getByLabel('Text letter spacing').press('Tab');
   const edited = await read(),
     after = await ink();
-  expect(edited.schemaVersion).toBe(59);
   expect(after.width).toBeGreaterThan(before.width + 20);
   expect(after.height).toBeGreaterThan(before.height + 20);
   await canvas.focus();

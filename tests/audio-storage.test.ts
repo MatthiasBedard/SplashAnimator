@@ -19,7 +19,7 @@ it('physically preserves independent scene master levels and resets without losi
  p=changeProjectScenes(p,{kind:'add',id:'other',data:{duration:24,layers:newProject().layers}});expect(p.audioMasterGain).toBeUndefined();
  setAudioMix(p,[],0);p=changeProjectScenes(p,{kind:'open',id:'main'});expect(p.audioMasterGain).toBe(.25);
  const first=await saveProject(store,p,null);expect((await loadProject(store)).project).toEqual(p);
- const clips=clone(p.audioClips!);setAudioMix(p,p.audioClips!,1);expect(p.schemaVersion).toBe(69);expect(p.audioClips).toEqual(clips);
+ const clips=clone(p.audioClips!);setAudioMix(p,p.audioClips!,1);expect(p.audioClips).toEqual(clips);
  await saveProject(store,p,first);expect((await loadProject(store)).project).toEqual(p);expect(await store.readAudio('assets/audio/test.wav')).toEqual(wav());
 });
 for(const settings of [{},{leftVolumeEnvelope:[{sample:0,gain:.5}],rightVolumeEnvelope:[{sample:1,gain:.25}]},{balanceEnvelope:[{sample:0,balance:-1},{sample:1,balance:1}]},{loopToEnd:true,repeatCount:3},{loopToEnd:true,playbackFrames:6},{startMode:'if-idle' as const},{startMode:'event' as const},{startMode:'stream' as const},{solo:true},{solo:true,muted:true},{muted:true},{muted:true,repeatCount:3},{balance:-.5,repeatCount:3},{volumeEnvelope:[{sample:0,gain:.5},{sample:1,gain:0}]}])it(`physically retains audio ownership and ${JSON.stringify(settings)} with and without a scene catalog`,async()=>{
@@ -29,9 +29,9 @@ for(const settings of [{},{leftVolumeEnvelope:[{sample:0,gain:.5}],rightVolumeEn
  const first=await saveProject(store,project,null);expect((await loadProject(store)).project).toEqual(project);
  project=changeProjectScenes(project,{kind:'add',id:'other',data:{duration:24,layers:newProject().layers}});
  await saveProject(store,project,first);expect((await loadProject(store)).project).toEqual(project);
- expect(project.schemaVersion).toBe(settings.leftVolumeEnvelope?80:settings.startMode==='stream'?79:settings.startMode==='event'?75:settings.startMode?74:settings.playbackFrames?73:settings.balanceEnvelope?71:settings.loopToEnd?70:settings.solo?68:settings.volumeEnvelope?67:settings.balance?66:settings.repeatCount?65:settings.muted?64:63);expect(await store.readAudio('assets/audio/test.wav')).toEqual(wav());
+expect(await store.readAudio('assets/audio/test.wav')).toEqual(wav());
 });
-it('versions trimmed clips atomically and preserves active and inactive trims through physical save/reopen',async()=>{
+it('edits trimmed clips atomically and preserves active and inactive trims through physical save/reopen',async()=>{
  const {store}=await fixture();await store.writeNewAudio('assets/audio/test.wav',wav());
  let project=newProject();project.assets=[{id:'a',path:'assets/audio/test.wav',audio:{name:'Test',format:'pcm16-wav',sampleRate:8000,channels:1,frames:3}}];
  const clip={id:'clip',assetId:'a',startFrame:0,offsetSamples:1,endSamples:3,gain:1,fadeOutSamples:2};
@@ -39,11 +39,10 @@ it('versions trimmed clips atomically and preserves active and inactive trims th
  for(const endSamples of [0,4,1.5,NaN,Infinity,null]){
   expect(()=>setAudioClips(project,[{...clip,endSamples:endSamples as number}])).toThrow();expect(project).toEqual(before);
  }
- expect(()=>validateProject({...project,audioClips:[clip]})).toThrow(/schema 62/);
- setAudioClips(project,[clip]);expect(project.schemaVersion).toBe(62);
+ setAudioClips(project,[clip]);
  const first=await saveProject(store,project,null);expect((await loadProject(store)).project).toEqual(project);
  project=changeProjectScenes(project,{kind:'add',id:'second',data:{layers:newProject().layers,duration:10}});
- expect(project.schemaVersion).toBe(62);setAudioClips(project,[{...clip,id:'second-clip',offsetSamples:0,endSamples:2}]);
+ setAudioClips(project,[{...clip,id:'second-clip',offsetSamples:0,endSamples:2}]);
  const invalid=clone(project);invalid.scenes!.entries[0].data!.audioClips![0].endSamples=4;
  expect(()=>validateProject(invalid)).toThrow(/out point/);
  project=validateProject(changeProjectScenes(project,{kind:'open',id:'main'}));

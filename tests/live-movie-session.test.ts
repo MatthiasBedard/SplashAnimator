@@ -66,31 +66,6 @@ it.each(['graphic', 'movie', 'button'])(
   },
 );
 
-it('cancels captured input on changed placement alpha without resetting the stable button clock', () => {
-  const p = livePresentationFixture('button');
-  p.opacityBindings = [
-    {
-      layerId: 'graphic',
-      shapeId: 'instance',
-      start: 1,
-      end: 4,
-      keys: [
-        { frame: 1, opacity: 0.2 },
-        { frame: 4, opacity: 0.8 },
-      ],
-    },
-  ];
-  const s = createLiveMovieSession(p, 1),
-    a = s.current(),
-    token = a.presentation.buttons[0].token;
-  s.current({ over: token, down: token });
-  const b = s.advance(true, { over: token, down: token });
-  expect(b.presentation.buttons[0].token).toBe(token);
-  expect(b.input).toEqual({ over: null, down: null });
-  expect(ink(b, '#0000ff').x).toBe(60);
-  s.dispose();
-});
-
 it('keeps Hit poses frozen while button artwork advances and same-tick input retries stay exact', () => {
   const s = createLiveMovieSession(livePresentationFixture('button'), 0);
   s.current();
@@ -248,35 +223,6 @@ it('captures the validator once and rejects asynchronous admission', () => {
     createLiveMovieSession(liveSplitFixture(), 0, { validate: async () => {} }),
   ).toThrow();
 });
-
-it.each(['graphic', 'movie', 'button'])(
-  'composes %s root opacity exactly once without restarting clocks',
-  (mode) => {
-    const p = livePresentationFixture(mode);
-    p.opacityBindings = [
-      {
-        layerId: 'graphic',
-        shapeId: 'instance',
-        start: 1,
-        end: 4,
-        keys: [
-          { frame: 1, opacity: 0.2 },
-          { frame: 4, opacity: 0.8 },
-        ],
-      },
-    ];
-    const before = structuredClone(p),
-      s = createLiveMovieSession(p, 0);
-    s.current();
-    const a = s.advance(true),
-      b = s.advance(true);
-    expect(ink(a, '#0000ff').opacity).toBeCloseTo(0.2);
-    expect(ink(b, '#0000ff').opacity).toBeCloseTo(0.4);
-    expect(ink(b, '#0000ff').x).toBe(mode === 'graphic' ? 20 : 60);
-    expect(p).toEqual(before);
-    s.dispose();
-  },
-);
 
 it.each(['hidden', 'locked'])(
   'retains %s root visibility/placement without authoring or clock changes',

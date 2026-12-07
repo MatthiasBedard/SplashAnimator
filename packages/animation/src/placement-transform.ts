@@ -15,7 +15,7 @@ export function captureReplayTransforms(pose: object): TransformEntry[] | undefi
   if (!('value' in field)) throw Error('Invalid replay placement transform field.');
   if (field.value !== undefined) return readPlacementTransforms(field.value);
 }
-type TransformSource = Pick<Project, 'symbols' | 'layerMasks' | 'opacityBindings'>;
+type TransformSource = Pick<Project, 'symbols' | 'layerMasks'>;
 
 export function graphicTransformOwner(project: TransformSource, baked?: BakedTweens) {
   const owner = graphicVisibilityOwner(project, false, baked);

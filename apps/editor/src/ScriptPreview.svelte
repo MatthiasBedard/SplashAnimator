@@ -42,7 +42,7 @@
   let artworkImage=$state<HTMLImageElement>();
   let artworkSize=$state.raw<ScriptArtworkSize>();
   const textFields=$derived(snapshot?scriptTextFields(fieldLayers,snapshot.session.timeline.frame,
-    showArtwork&&!artwork?.layerMasks?.length&&!artwork?.opacityBindings?.length):[]);
+    showArtwork&&!artwork?.layerMasks?.length):[]);
   const presentedFields=$derived(textFields.map(field=>({...field,placement:scriptFieldPlacement(field.overlay,artworkSize)})));
   const overlayFields=$derived(presentedFields.filter(field=>field.placement!==undefined));
   const inspectorFields=$derived(presentedFields.filter(field=>field.placement===undefined));

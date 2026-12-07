@@ -158,7 +158,6 @@ for (const event of [false, true]) test(event ? 'exported Event audio finishes a
   const { project, bytes } = audioFadeFixture();
   project.duration = 48;
   if (event) {
-    project.schemaVersion = 75;
     project.audioClips![0].startMode = 'event';
     project.audioClips![0].repeatCount = 6;
   }

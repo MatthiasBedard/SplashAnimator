@@ -33,7 +33,6 @@ it('keeps a common high waveform rate and ignores unreferenced sounds', () => {
 });
 it('uses scene order for idle-only starts and retains arbitration after viewport culling', () => {
   const p = newProject();
-  p.schemaVersion = 74;
   p.fps = 10;
   p.assets = [{ id: 'a', path: 'assets/audio/a.wav', audio: { name: 'A', format: 'pcm16-wav', sampleRate: 48000, channels: 1, frames: 24000 } }];
   const base = { assetId: 'a', offsetSamples: 0, gain: 1 };
@@ -58,7 +57,6 @@ it('places one stop marker per visible frame and retains the viewport left edge'
 describe('waveform viewport selection',()=>{
   it('clips the layer plot to the owning key and layer end while retaining the full scene sound', () => {
     const project = newProject();
-    project.schemaVersion = 72;
     project.duration = 12;
     project.fps = 10;
     const layer = project.layers[0];
@@ -80,7 +78,7 @@ describe('waveform viewport selection',()=>{
       .toEqual([{ ...clip, startFrame: 3, playbackFrames: 3 }]);
   });
   it('retains a loop near the scene end after finite repeats would have finished',()=>{
-    const p=newProject();p.schemaVersion=70;p.fps=29.97;p.duration=200;
+    const p=newProject();p.fps=29.97;p.duration=200;
     p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];
     p.audioClips=[{id:'c',assetId:'a',startFrame:1,offsetSamples:80,endSamples:160,gain:1,repeatCount:3,loopToEnd:true}];
     const before=clone(p);expect(waveformProjectRange(p,199,200,48000).audioClips).toEqual(p.audioClips);
@@ -88,7 +86,7 @@ describe('waveform viewport selection',()=>{
     delete p.audioClips[0].loopToEnd;expect(waveformProjectRange(p,199,200,48000).audioClips).toEqual([]);
   });
   it('retains global solo silence when the solo is offscreen or on another layer',()=>{
-    const p=newProject();p.schemaVersion=68;p.duration=200;
+    const p=newProject();p.duration=200;
     p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:8000}}];
     p.audioClips=[{id:'visible',assetId:'a',startFrame:0,offsetSamples:0,gain:1},{id:'solo',assetId:'a',startFrame:100,offsetSamples:0,gain:1,solo:true}];
     const before=clone(p),visible=waveformProjectRange(p,0,1,48000);
@@ -97,7 +95,7 @@ describe('waveform viewport selection',()=>{
     expect(together.audioClips![0].muted).toBe(true);expect(together.audioClips![1].muted).toBeUndefined();
   });
   it('retains later repeats through viewport culling and removes the exact final boundary',()=>{
-    const p=newProject();p.schemaVersion=65;p.fps=100;p.duration=20;
+    const p=newProject();p.fps=100;p.duration=20;
     p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:160}}];
     p.audioClips=[{id:'c',assetId:'a',startFrame:0,offsetSamples:80,endSamples:160,gain:1,repeatCount:3}];
     expect(waveformProjectRange(p,2,3,48000).audioClips).toHaveLength(1);
@@ -131,7 +129,7 @@ describe('waveform viewport selection',()=>{
     expect(()=>waveformProjectRange(fixture(),199,201,48000)).toThrow();
   });
   it('culls trimmed spans using their rounded out point instead of the original source end',()=>{
-    const project=fixture();project.schemaVersion=62;
+    const project=fixture();
     project.audioClips=[{id:'trim',assetId:'a',startFrame:0,offsetSamples:0,endSamples:80,gain:1}];
     expect(waveformProjectRange(project,0,1,48000).audioClips).toHaveLength(1);
     expect(waveformProjectRange(project,1,2,48000).audioClips).toEqual([]);

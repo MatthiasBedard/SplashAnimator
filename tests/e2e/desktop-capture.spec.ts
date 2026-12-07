@@ -163,7 +163,6 @@ for (const maskMode of ['none', 'root', 'nested'] as const) {
           project.layers.push(mask);
           project.layerMasks = [{ maskLayerId: mask.id, layerIds: [project.layers[0].id] }];
         } else {
-          project.schemaVersion = 60;
           mask.keys[0].shapes[0].width = 14;
           parent.timeline!.layers = [mask];
           parent.timeline!.layerMasks = [{ maskLayerId: mask.id, layerIds: ['@base'] }];

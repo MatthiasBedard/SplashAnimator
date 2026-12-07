@@ -258,8 +258,6 @@ export function shiftMotionContourStart(
 
 /** Invert target alignment without rewriting artwork. The result maps an aligned
  * view back to authored contour/node order, including reversed Bezier handles.
- * This alone is not remembered reversal: its sampler must retain the original
- * source ordering of generated frames before publishing a reversed recipe.
  */
 export function inverseMotionContourAlignment(
   shape: Vector,

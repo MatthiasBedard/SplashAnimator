@@ -79,8 +79,7 @@
     validate();
     return { at: input - 1, ids, validate };
   }
-  let children = $state(false),
-    working = $state(false),
+  let working = $state(false),
     url = $state('');
   let job: AbortController | undefined;
   function discard() {
@@ -106,12 +105,11 @@
     working = true;
     let next = '';
     try {
-      const input = inputs(),
-        rememberedChildren = children;
+      const input = inputs();
       const active = () => {
         controller.signal.throwIfAborted();
         input.validate();
-        if (job !== controller || children !== rememberedChildren)
+        if (job !== controller)
           throw Error('Graphic split preview changed.');
       };
       active();
@@ -128,7 +126,7 @@
           return { project: candidate, revision: 0 };
         },
         input.at,
-        { signal: controller.signal, validate: current, rememberedChildren },
+        { signal: controller.signal, validate: current },
       );
       current();
       const blob = await exportPNGFrame(view, input.at, controller.signal);
@@ -206,17 +204,6 @@
   Each side needs at least three frames. Splits that cannot preserve the original poses are
   rejected.
 </p>
-<label
-  ><input
-    aria-label="Graphic split remembered children"
-    type="checkbox"
-    checked={children}
-    onchange={(e) => {
-      children = e.currentTarget.checked;
-      change();
-    }}
-  />Evaluate remembered child timelines in preview</label
->
 <button disabled={!valid || working} onclick={preview}>Preview preserved live graphic key</button>
 {#if url}<img
     src={url}

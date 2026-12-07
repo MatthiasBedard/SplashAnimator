@@ -109,11 +109,9 @@ export function liveCreationIssue(
     }
   }
   if (
-    [...(layer.liveMotionSpans ?? []), ...(layer.motionSpans ?? [])].some(
+    (layer.liveMotionSpans ?? []).some(
       (s) => s.start < end && s.end > start,
     )
   )
     return 'Existing tween ownership overlaps this range.';
-  if (project.opacityBindings?.some((b) => b.layerId === id && b.start < end && b.end > start))
-    return 'Existing opacity ownership overlaps this range.';
 }

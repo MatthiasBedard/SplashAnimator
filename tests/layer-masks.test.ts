@@ -1,5 +1,5 @@
 import { expect, it, vi, afterEach } from 'vitest';
-import { newProject, newLayer, validateProject, migrateProject } from '../packages/document/src';
+import { newProject, newLayer, validateProject } from '../packages/document/src';
 import { captureLayerMasks, maskPaintChains, type LayerMask } from '../packages/document/src/layer-masks';
 const render = vi.hoisted(() => vi.fn());
 vi.mock('../apps/editor/src/export-png', () => ({ exportPNGFrame: render }));
@@ -32,7 +32,7 @@ it('captures detached original root identities in original stack order without m
   expect(Object.isFrozen(result[0].layerIds)).toBe(true);
   expect(p).toEqual(before);
   validateProject(p);
-  expect(migrateProject(JSON.parse(JSON.stringify(p)))).toEqual(p);
+  expect(validateProject(JSON.parse(JSON.stringify(p)))).toEqual(p);
   expect(captureLayerMasks(p.layers, JSON.parse(JSON.stringify(result)))).toEqual(result);
 });
 it('composes the inner group before adding siblings regardless of saved binding order', () => {

@@ -1,6 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { newLayer, newProject, setAudioClips, type Project, type Vector } from '../packages/document/src';
-import { createBasicMotionSpan } from '../packages/animation/src/motion-spans';
+import { newLayer, newProject, setAudioClips, type Project } from '../packages/document/src';
 import { pcm16WavFixture } from './wav-fixture';
 
 export function testMovieAudioFixture(name?: string, highRate = false) {
@@ -14,7 +13,6 @@ export function testMovieAudioFixture(name?: string, highRate = false) {
   } }];
   project.audioClips = [{ id: 'cue', assetId: 'tone', startFrame: 2, offsetSamples: 0, gain: .5 }];
   if (highRate) {
-    project.schemaVersion = 67;
     Object.assign(project.audioClips[0], { offsetSamples: 1, endSamples: frames - 1,
       volumeEnvelope: [{ sample: 0, gain: .25 }, { sample: 1, gain: 1 }] });
   }
@@ -56,18 +54,6 @@ export function testMovieAuthoredStopFixture(name?: string, sampleRate = 8000) {
   setAudioClips(project, [{ id: 'event', assetId, startFrame: 1, offsetSamples: 0,
     gain: .5, startMode: 'event', playbackFrames: 2 }]);
   return { project, bytes: pcm16WavFixture([Array(frames).fill(16384)], sampleRate) };
-}
-
-export function addRememberedEventArtwork(project: Project) {
-  project.width = 72;
-  project.height = 32;
-  const artwork: Vector = { id: 'remembered-art', kind: 'rectangle', x: 4, y: 8, width: 8, height: 8,
-    rotation: 0, fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [] };
-  const layer = project.layers[0];
-  layer.keys = [{ frame: 0, shapes: [artwork] }, { frame: 7, shapes: [{ ...artwork, x: 32 }] }];
-  createBasicMotionSpan(project, [layer.id], 0, 7, 'linear');
-  layer.keys.find(key => key.frame === 7)!.shapes[0].x = 60;
-  project.frameScripts = [{ frame: 6, source: 'globalThis.unexpectedRememberedEventScript = true' }];
 }
 
 type MovieAudioRecord = { samples: number[]; offset: number; loop: boolean; loopStart?: number; loopEnd?: number; rate: number; when: number; gain: number; stopped: boolean; scheduledStop?: number };

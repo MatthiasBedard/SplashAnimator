@@ -1,31 +1,8 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { livePresentationFixture } from './live-motion-presentation-fixture';
 import { prepareLiveMotionFrameCapture as prepare } from '../packages/animation/src/live-motion-presentation';
-import { prepareRememberedChildrenCapture } from '../packages/animation/src/motion-capture';
 import { evaluate } from '../packages/animation/src';
-import { createBasicMotionSpan } from '../packages/animation/src/motion-spans';
-import { keyAt, type Project } from '../packages/document/src';
-
-for (const rememberedChildren of [false, true])
-  it(`prepares one live pose with exact outside origins and explicit children ${rememberedChildren}`, async () => {
-    const p = livePresentationFixture(),
-      before = structuredClone(p),
-      reader = () => ({ project: p, revision: 2 });
-    const view = await prepare(reader, 2, { rememberedChildren });
-    expect(keyAt(view.layers[0], 2).shapes[0].x).toBe(40);
-    expect(view.layers[0].keys.map((k) => k.frame)).toEqual([0, 2, 4, 8]);
-    expect(view.layers[0].keys.filter((k) => k.frame !== 2)).toEqual(p.layers[0].keys);
-    expect(view.layers[0].liveMotionSpans).toBeUndefined();
-    expect(view.layers[1]).toEqual(p.layers[1]);
-    expect(evaluate(view, 2).find((s) => s.fill === '#0000ff')!.x).toBe(
-      rememberedChildren ? 30 : 20,
-    );
-    expect(view.symbols![0].timeline!.motionSpans).toEqual(p.symbols![0].timeline!.motionSpans);
-    expect(p).toEqual(before);
-    view.layers[0].keys[0].shapes[0].x = 999;
-    view.symbols![0].shapes[0].x = 888;
-    expect(p).toEqual(before);
-  });
+import { keyAt } from '../packages/document/src';
 for (const frame of [0, 4, 6, 8, 9])
   it(`keeps authored endpoints/holds/blank exposure origins exact at ${frame}`, async () => {
     const p = livePresentationFixture(),
@@ -34,33 +11,11 @@ for (const frame of [0, 4, 6, 8, 9])
     expect(view.layers[1].keys).toEqual(p.layers[1].keys);
     expect(evaluate(view, frame)).toEqual(evaluate(p, frame));
   });
-it('does not refresh or reinterpret stale baked root recipes while preparing children', async () => {
-  const p = livePresentationFixture(),
-    baked = structuredClone(p.layers[0]);
-  baked.id = 'baked';
-  delete baked.liveMotionSpans;
-  p.layers.push(baked);
-  createBasicMotionSpan(p, ['baked'], 0, 4, 'linear');
-  p.layers[2].keys[4].shapes[0].x = 160;
-  const before = structuredClone(p),
-    view = await prepare(() => ({ project: p, revision: 0 }), 2, { rememberedChildren: true });
-  expect(view.layers[2]).toEqual(p.layers[2]);
-  expect(keyAt(view.layers[2], 2).shapes[0].x).toBe(40);
-  expect(p).toEqual(before);
-});
-it('the child-only helper preserves all original roots and has no default effect on the legacy helper', async () => {
-  const p = livePresentationFixture(),
-    before = structuredClone(p);
-  const view = await prepareRememberedChildrenCapture(p);
-  expect(view.layers).toEqual(before.layers);
-  expect(view.symbols![0].timeline!.keys[1].shapes[0].x).toBe(60);
-  expect(p).toEqual(before);
-});
 it('supports hidden/locked root tracks and preserves unused child definitions exactly', async () => {
   const p = livePresentationFixture();
   p.layers[0].locked = true;
   p.symbols!.push({ ...structuredClone(p.symbols![0]), id: 'unused' });
-  const view = await prepare(() => ({ project: p, revision: 1 }), 2, { rememberedChildren: true });
+  const view = await prepare(() => ({ project: p, revision: 1 }), 2);
   expect(view.layers[0].locked).toBe(true);
   expect(view.symbols![1]).toEqual(p.symbols![1]);
   p.layers[0].visible = false;
@@ -72,7 +27,7 @@ for (const frame of [NaN, Infinity, -1, 0.5, 10])
     const p = livePresentationFixture();
     await expect(prepare(() => ({ project: p, revision: 0 }), frame)).rejects.toThrow();
   });
-for (const field of ['signal', 'rememberedChildren', 'validate', 'unknown'])
+for (const field of ['signal', 'validate', 'unknown'])
   it(`rejects malformed ${field} options`, async () => {
     const p = livePresentationFixture();
     await expect(
@@ -84,10 +39,10 @@ it('captures one-shot option getters before rechecking original source', async (
   let reads = 0;
   await expect(
     prepare(() => ({ project: p, revision: 0 }), 2, {
-      get rememberedChildren() {
+      get signal() {
         reads++;
         p.background = '#000000';
-        return false;
+        return undefined;
       },
     }),
   ).rejects.toThrow(/source/);
@@ -141,53 +96,6 @@ it('observed reader reentry rejects the outer preparation even if the inner reje
   };
   await expect(prepare(reader, 2)).rejects.toThrow(/data fields/);
   await inner;
-});
-for (const mode of ['source', 'clone', 'abort'])
-  it(`rejects late ${mode} after complete detached child preparation`, async () => {
-    const p = livePresentationFixture(),
-      before = structuredClone(p),
-      controller = new AbortController(),
-      clone = structuredClone;
-    let hit = false;
-    vi.stubGlobal('structuredClone', (value: unknown) => {
-      const out = clone(value);
-      if (
-        !hit &&
-        value &&
-        typeof value === 'object' &&
-        'layers' in value &&
-        !(value as Project).layers[0].liveMotionSpans &&
-        (value as Project).layers[0].keys.some((k) => k.frame === 2)
-      ) {
-        hit = true;
-        if (mode === 'source') p.layers[0].keys[0].shapes[0].x = 123;
-        if (mode === 'clone') (out as Project).layers[0].keys[1].shapes[0].x = 123;
-        if (mode === 'abort') controller.abort();
-      }
-      return out;
-    });
-    try {
-      await expect(
-        prepare(() => ({ project: p, revision: 0 }), 2, {
-          rememberedChildren: true,
-          signal: controller.signal,
-        }),
-      ).rejects.toThrow();
-      expect(hit).toBe(true);
-      if (mode !== 'source') expect(p).toEqual(before);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-it('invalid prepared children never silently fall back to the ordinary library', async () => {
-  const p = livePresentationFixture();
-  p.symbols![0].timeline!.keys[1].shapes[0].x = 123;
-  const before = structuredClone(p);
-  await expect(
-    prepare(() => ({ project: p, revision: 0 }), 2, { rememberedChildren: true }),
-  ).rejects.toThrow(/Generated keys/);
-  expect(p).toEqual(before);
-  expect((await prepare(() => ({ project: p, revision: 0 }), 2)).symbols).toEqual(p.symbols);
 });
 
 it('fresh presentation reflects supported endpoint edits without adding saved keys or changing old views', async () => {

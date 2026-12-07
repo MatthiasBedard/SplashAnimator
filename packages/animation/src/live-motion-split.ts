@@ -1,5 +1,5 @@
 import { applyLiveSplitParts, splitCheckerProject, splitLiveCorrespondences, splitLiveGradientOptions, splitLiveRotations } from './live-split-recipe';
-import { splitIntervalEases, splitPositionTiming } from './motion-spans';
+import { splitIntervalEases, splitPositionTiming } from './motion-split';
 import { liveNumericChannels, liveColorChannels } from '../../document/src/live-motion';
 import { validateProject, type Project, type Layer, type LiveMotionSpan } from '../../document/src';
 import { createMotionFrameSampler, motionProgress } from './motion-frames';
@@ -30,8 +30,7 @@ function splitLayer(project:Project,layer:Layer,span:LiveMotionSpan,at:number,ri
   if (
     !rightId ||
     typeof rightId !== 'string' ||
-    layer.liveMotionSpans?.some((s) => s.id === rightId) ||
-    layer.motionSpans?.some((s) => s.id === rightId)
+    layer.liveMotionSpans?.some((s) => s.id === rightId)
   )
     throw Error('Choose a distinct new live span identity.');
   const first = layer.keys.find((key) => key.frame === span.start)!.shapes,

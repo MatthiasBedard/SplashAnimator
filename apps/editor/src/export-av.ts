@@ -5,16 +5,15 @@ import type {Vp8PacketSettings} from '../../../packages/export-video/src/vp8-pac
 import type {Vp8Options} from '../../../packages/export-video/src/vp8';
 import {createVideoFrameReplay} from './video-frame-replay';
 import {prepareFixedRateVideoAudio} from './export-video-audio';
-import {prepareRememberedVideoProject} from './remembered-video';
 import {videoCaptureSettings,type VideoCaptureOptions} from './video-settings';
-export interface AvCaptureOptions extends VideoCaptureOptions {audioBitrate?:number;audioChannels?:1|2;rejectClipping?:boolean;remembered?:boolean;validate?:()=>void}
+export interface AvCaptureOptions extends VideoCaptureOptions {audioBitrate?:number;audioChannels?:1|2;rejectClipping?:boolean;validate?:()=>void}
 type ProjectAvBatch={settings:Vp8PacketSettings;channels:readonly Float32Array[];audioBitrate:number;readFrame:AvFrameSource;options:Vp8Options;native:AvNative;active:()=>void;abort:(reason:unknown)=>Promise<void>};
 /** Shared detached project/WAV/replay lifetime. Delivery chooses complete bytes
  * or provisional chunks; no complete export is called by the sink path. */
 async function withProjectAvCapture<T extends object>(project:Project,load:(path:string,signal:AbortSignal)=>Promise<Blob>,signal:AbortSignal,options:AvCaptureOptions,deliver:(batch:ProjectAvBatch)=>Promise<T>,ownsDeliveryCleanup=false,begun=performance.now()){
- const {range,bitrate,keyFrameInterval,timeoutMs,maxBytes,progress,audioBitrate=128000,audioChannels,rejectClipping=false,remembered=false,validate}=options;
+ const {range,bitrate,keyFrameInterval,timeoutMs,maxBytes,progress,audioBitrate=128000,audioChannels,rejectClipping=false,validate}=options;
  const capturedRange=range===undefined?undefined:{start:range?.start,end:range?.end};
- if((range!==undefined&&(!range||typeof range!=='object'))||typeof load!=='function'||typeof remembered!=='boolean'||typeof rejectClipping!=='boolean'||(audioChannels!==undefined&&audioChannels!==1&&audioChannels!==2)||!Number.isSafeInteger(audioBitrate)||audioBitrate<6000||audioBitrate>510000||(validate!==undefined&&typeof validate!=='function')||(progress!==undefined&&typeof progress!=='function'))throw Error('Invalid project AV options.');
+ if((range!==undefined&&(!range||typeof range!=='object'))||typeof load!=='function'||typeof rejectClipping!=='boolean'||(audioChannels!==undefined&&audioChannels!==1&&audioChannels!==2)||!Number.isSafeInteger(audioBitrate)||audioBitrate<6000||audioBitrate>510000||(validate!==undefined&&typeof validate!=='function')||(progress!==undefined&&typeof progress!=='function'))throw Error('Invalid project AV options.');
  const native={audio:{Encoder:globalThis.AudioEncoder,Data:globalThis.AudioData},video:{Encoder:globalThis.VideoEncoder,Frame:globalThis.VideoFrame}};
  const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined,replay:Awaited<ReturnType<typeof createVideoFrameReplay>>|undefined;
  const disposeReplay=async()=>{const owned=replay;replay=undefined;await owned?.dispose();};
@@ -34,15 +33,14 @@ async function withProjectAvCapture<T extends object>(project:Project,load:(path
   },{signal:controller.signal,remaining,startFrame:capture.start,endFrame:capture.end+1,
    sampleRate:48000,channelCount:audioChannels,rejectClipping}),stopped]);
   active();
-  const frames=remembered?await Promise.race([prepareRememberedVideoProject(snapshot,'webm',{range:capturedRange as VideoCaptureOptions['range'],bitrate,keyFrameInterval,maxBytes},{signal:controller.signal,validate:active}),stopped]):snapshot;active();
-  const opening=createVideoFrameReplay(frames,{start:capture.start,end:capture.end},{samples:options.samples, signal:controller.signal,timeoutMs:remaining(),validate:active});
+  const opening=createVideoFrameReplay(snapshot,{start:capture.start,end:capture.end},{samples:options.samples, signal:controller.signal,timeoutMs:remaining(),validate:active});
   replay=opening instanceof Promise?await Promise.race([opening,stopped]):opening;active();
   const delivery=deliver({settings:{width:capture.width,height:capture.height,frameCount:capture.count,rate:capture.rate,scale:capture.scale,bitrate:capture.bitrate,keyFrameInterval:capture.keyFrameInterval},channels:mixed.channels,audioBitrate,readFrame:async(index)=>{
    active();const image=await replay!.seek(capture.start+index);active();progress?.(index+1,capture.count);active();return new Uint8Array(image.data);
   },options:{signal:controller.signal,timeoutMs:remaining(),maxBytes:capture.maxBytes},native,active,abort:async(reason)=>{controller.abort(reason);if(timer!==undefined){clearTimeout(timer);timer=undefined;}await disposeReplay();}});
   // The sink branch must await delivery's abort cleanup, even after our deadline.
   const result=ownsDeliveryCleanup?await delivery:await Promise.race([delivery,stopped]);active();
-  return {...result,start:capture.start,end:capture.end,width:capture.width,height:capture.height,remembered,audioStartSample:mixed.startSample,audioEndSample:mixed.endSample,audioPeak:mixed.peak,audioClippedSamples:mixed.clippedSamples,resampling:mixed.resampling};
+  return {...result,start:capture.start,end:capture.end,width:capture.width,height:capture.height,audioStartSample:mixed.startSample,audioEndSample:mixed.endSample,audioPeak:mixed.peak,audioClippedSamples:mixed.clippedSamples,resampling:mixed.resampling};
  }finally{if(timer!==undefined)clearTimeout(timer);signal.removeEventListener('abort',abort);controller.signal.removeEventListener('abort',reject);controller.abort();await disposeReplay();}
 }
 

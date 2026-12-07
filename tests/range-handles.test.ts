@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
-import { rangeHandlePose, rangeHandleTransform, rangePivotDrag } from '../packages/geometry/src/range-handles';
+import { rangeHandlePose, rangePivotDrag } from '../packages/geometry/src/range-handles';
 import { mapPoint } from '../packages/geometry/src/affine';
+const rangeHandleTransform = (...args: Parameters<typeof rangeHandlePose>) => rangeHandlePose(...args).operation;
 const box = { left: 10, top: 20, right: 110, bottom: 70 },
   pivot = { x: 60, y: 45 };
 it('scales about opposite corners or the shared pivot, with proportional and reflected drags', () => {

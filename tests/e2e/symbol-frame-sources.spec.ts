@@ -175,7 +175,6 @@ test('root source Apply Undo and recovery preserve complete inactive symbol-loca
   await d.getByRole('button', { name: 'Apply frame source', exact: true }).click();
   await expect(d.getByRole('status')).toContainText('Frame source applied');
   const saved = await read();
-  expect(saved.schemaVersion).toBe(59);
   expect(saved.symbols).toEqual(p.symbols);
   expect(saved.layers).toEqual(p.layers);
   expect(saved.frameScripts).toEqual([{ frame: 0, source: 'timeline.stop();' }]);

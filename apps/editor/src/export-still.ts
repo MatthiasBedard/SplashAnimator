@@ -1,6 +1,5 @@
 import { movieLayerView, validateProject, type Project } from '@splash/document';
 import { createMovieTreeClock } from '../../../packages/animation/src/movie-tree-clock';
-import { createStageOpacityView } from '../../../packages/animation/src/stage-opacity';
 import { createUpButtonPlayback } from '../../../packages/animation/src/up-button-playback';
 import { groupDrawingPaint } from '../../../packages/geometry/src/symbols';
 import { encodeBmp, encodeTiff } from '../../../packages/export-web/src/still-raster';
@@ -20,7 +19,7 @@ async function vectorPose(project: Project, frame: number, signal: AbortSignal, 
   const prepared = live
     ? await prepareLivePNGFrame(project, frame, 1, { signal, validate: check })
     : undefined;
-  const opacity = createStageOpacityView(prepared ? movieLayerView(prepared.project) : source);
+  const painted = prepared ? movieLayerView(prepared.project) : source;
   const clock = createMovieTreeClock();
   const up = source.symbols?.some((definition) => definition.buttonStates)
     ? createUpButtonPlayback(source)
@@ -33,7 +32,7 @@ async function vectorPose(project: Project, frame: number, signal: AbortSignal, 
     const clocks = clock.sample(source, index, seconds, index);
     const pose = up?.(index, index, seconds, clocks, clock.origins());
     if (index === frame) {
-      display = opacity(frame);
+      display = painted;
       tracks = maskedButtonPose(
         display,
         frame,

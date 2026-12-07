@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { newProject, id, validateProject, migrateProject } from '../packages/document/src';
+import { newProject, id, validateProject } from '../packages/document/src';
 it('validates text spacing and preserves legacy default layout', () => {
   const p = newProject();
   p.layers[0].keys[0].shapes = [
@@ -31,7 +31,6 @@ it('validates text spacing and preserves legacy default layout', () => {
     },
   ];
   expect(() => validateProject(p)).not.toThrow();
-  expect(migrateProject({ ...p, schemaVersion: 3 }).schemaVersion).toBe(59);
   const t = p.layers[0].keys[0].shapes[0].text!;
   t.wordSpacing = Infinity;
   expect(() => validateProject(p)).toThrow('text');

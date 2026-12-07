@@ -1,11 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  MAX_SYMBOL_ARTWORK,
-  validateProject,
-  migrateProject,
-  type Project,
-  type Layer,
-} from '../packages/document/src';
+import { MAX_SYMBOL_ARTWORK, validateProject, type Project, type Layer } from '../packages/document/src';
 import { liveRotationFixture, secondRotationTrack } from './live-motion-rotation-fixture';
 import { splitLiveGroupMotionLayer as split } from '../packages/animation/src/live-group-motion-split';
 import { createMotionFrameSampler, motionProgress } from '../packages/animation/src/motion-frames';
@@ -148,7 +142,7 @@ it('recursively restricts generated explicit partitions after JSON reopening', (
       members[1].y = members[0].y;
     }
   const first = operation(p, 4);
-  let q = migrateProject(JSON.parse(JSON.stringify({ ...p, layers: [first] })));
+  let q = validateProject(JSON.parse(JSON.stringify({ ...p, layers: [first] })));
   for (const at of [2, 8, 12]) {
     const s = q.layers[0].liveMotionSpans!.find((s) => s.start < at && s.end > at)!;
     q = { ...q, layers: [split(q, q.layers[0], s, at, `part${at}`)] };

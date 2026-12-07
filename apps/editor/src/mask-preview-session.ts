@@ -1,7 +1,6 @@
 import { validateProject, type Project } from '../../../packages/document/src';
 import { createUpButtonPlayback } from '../../../packages/animation/src/up-button-playback';
 import { createMovieTreeClock } from '../../../packages/animation/src/movie-tree-clock';
-import { createStageOpacityView } from '../../../packages/animation/src/stage-opacity';
 import {
   detachPresentationData,
   type LayerPresentation,
@@ -34,7 +33,6 @@ export function createMaskPreviewSession(
   let original: Project | undefined = project,
     runtime: Project | undefined;
   let upButtons: ReturnType<typeof createUpButtonPlayback> | undefined;
-  let opacity: ReturnType<typeof createStageOpacityView> | undefined;
   const movies = createMovieTreeClock();
   let cached: MaskSessionFrame | undefined,
     tick = 0,
@@ -56,7 +54,6 @@ export function createMaskPreviewSession(
   runtime = detachPresentationData(project);
   check();
   upButtons = createUpButtonPlayback(runtime, true);
-  opacity = createStageOpacityView(runtime);
   check();
 
   function sample(next: number): MaskSessionFrame {
@@ -73,9 +70,7 @@ export function createMaskPreviewSession(
     const frame = position % source.duration;
     const frames = movies.sample(source, frame, seconds, position),
       origins = movies.origins();
-    const { snapshot, artwork, stateFrames } = upButtons!(frame, position, seconds, frames, origins, opacity);
-    // Opacity changes placement alpha, so its private poses replace the original
-    // artwork bank while reusing the exact same state clock values/origins.
+    const { snapshot, artwork, stateFrames } = upButtons!(frame, position, seconds, frames, origins);
     const presentation = snapshot.presentation(artwork, stateFrames);
     check();
     if (invalid) throw Error('Mask session reentered. Restart the session.');
@@ -125,7 +120,6 @@ export function createMaskPreviewSession(
       cached = undefined;
       runtime = undefined;
       upButtons = undefined;
-      opacity = undefined;
       original = undefined;
       external = undefined;
       movies.reset();

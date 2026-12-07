@@ -625,7 +625,6 @@ test('Delete frames closes painted and empty holds without authoring new keys', 
     else await f.timeline.press('Shift+F5');
   };
   const expected = structuredClone(f.p);
-  expected.schemaVersion = 72;
   expected.layers[3].keys = expected.layers[3].keys.map(key =>
     key.frame > 9 ? { ...key, frame: key.frame - 1 } : key);
   expected.layers[3].keys.push({ frame: 23, shapes: [], endOfLayer: true });
@@ -661,7 +660,6 @@ for (const command of ['Shift+F5', 'context menu'] as const) {
     }
 
     const expected = structuredClone(f.p);
-    expected.schemaVersion = 72;
     expected.layers[3].keys.at(-1)!.endOfLayer = true;
     await expect.poll(f.read).toEqual(expected);
     await expect(page.getByText(/Frame 21\s*\/\s*24/)).toBeVisible();
@@ -715,7 +713,6 @@ for (const command of ['Shift+F5', 'context menu'] as const) {
       track.keys = track.keys.filter(key => key.frame < 2 || key.frame > 5)
         .map(key => ({ ...key, frame: key.frame > 5 ? key.frame - 4 : key.frame }));
       track.keys.push({ frame: expected.duration - 4, shapes: [], endOfLayer: true });
-      expected.schemaVersion = 72;
     }
     await expect.poll(f.read).toEqual(expected);
     await f.timeline.press('Control+z');

@@ -1,13 +1,10 @@
-import { clone, newProject, schemaVersionForSymbols, symbolArtworks, symbolAuthoredLayers, symbolHasLiveMotion, validateButtonSounds, validateProject, type ButtonSounds, type ButtonSoundState, type ButtonStates, type Project, type SymbolDefinition } from '../../../packages/document/src';
+import { clone, newProject, symbolArtworks, symbolAuthoredLayers, symbolHasLiveMotion, validateButtonSounds, validateProject, type ButtonSounds, type ButtonSoundState, type ButtonStates, type Project, type SymbolDefinition } from '../../../packages/document/src';
 import { validateLiveGraphicData } from '../../../packages/document/src/live-motion';
 import { selectionTrajectoryStamp as stamp } from '../../../packages/animation/src/selection-trajectory';
 import { inversePoint, transformVectors, type Matrix } from '../../../packages/geometry/src/affine';
 import type { SymbolEditContext } from '../../../packages/geometry/src/symbol-context';
 import { updateSymbolTimelines } from '../../../packages/geometry/src/symbols';
 import { bakeLiveTweenFrames, rebakeSymbolLiveTweens } from '../../../packages/animation/src/symbol-live-motion';
-import { createLiveMotionSpanSampler, prepareCreateLiveMotionSpans } from '../../../packages/animation/src/live-motion';
-import { requireOwnedMotionInterior, sameMotionArtwork } from '../../../packages/animation/src/motion-ownership';
-import type { LiveMotionSpan } from '../../../packages/document/src/live-motion';
 import { authoringLayerMasks } from './layer-outline';
 import { applyScopedLibraryChanges, assetLibraryHeader, hasLibraryChanges, libraryOps, libraryOrganizationFields, replayLibraryOps, scopedLibraryChanges, sceneScriptsField, symbolLibraryFields, withoutLibraryEntry, type ScopedLibraryChanges } from './symbol-library-draft';
 import { extractEditedSymbolMask, prepareSymbolReferencePass } from './symbol-reference-masks';
@@ -36,7 +33,7 @@ export function setSymbolSceneButtonSound(project: SymbolSceneProject, role: But
   else delete sounds[role];
   const next = Object.keys(sounds).length ? sounds : undefined;
   validateButtonSounds(next, symbolSceneButtonStates(project),
-    new Set(project.assets.filter(asset => asset.audio).map(asset => asset.id)), 76);
+    new Set(project.assets.filter(asset => asset.audio).map(asset => asset.id)));
   if (next) project.symbolSceneButtonSounds = next;
   else delete project.symbolSceneButtonSounds;
 }
@@ -141,10 +138,8 @@ export function composeScopedSymbolProject(enclosing: Project, definitions: read
   const existingIds = new Set(existing.map(definition => definition.id));
   const additions = definitions.filter(definition => !existingIds.has(definition.id));
   const symbols = [...existing.map(definition => replacements.get(definition.id) ?? definition), ...additions];
-  const schemaVersion = schemaVersionForSymbols(symbols, source.schemaVersion);
-  validateProject({ ...source, schemaVersion, assets: [...source.assets, ...assets], symbols });
+  validateProject({ ...source, assets: [...source.assets, ...assets], symbols });
   const candidate = clone(source);
-  candidate.schemaVersion = schemaVersion;
   candidate.assets.push(...clone(assets));
   candidate.symbols = [...(candidate.symbols ?? []), ...clone(additions)];
   updateSymbolTimelines(candidate, definitions.filter(definition => existingIds.has(definition.id)).map(definition => [definition.id, definition]));
@@ -172,49 +167,6 @@ function rebakeDependentLiveTweens(project: Project, edited: ReadonlyMap<string,
   if (symbols.some((definition, i) => definition !== project.symbols![i])) validateProject(project);
 }
 
-const continuityModes = [undefined, 'graphics', 'graphic-with-movies', 'movies', 'movie-trees'] as const;
-/** Older symbols saved each tween as generated keys. Turn each one into a live tween
- * when the live tween draws exactly the same frames; otherwise leave it as it was. */
-export function upgradeSymbolTweens(project: Project): Project {
-  let result = project;
-  for (const layer of project.layers) {
-    for (const span of layer.motionSpans ?? []) {
-      if (!span.autoRefresh) continue;
-      const track = result.layers.find(item => item.id === layer.id)!;
-      const recipe = track.motionSpans?.find(item => item.id === span.id);
-      if (!recipe) continue;
-      let generated: ReturnType<typeof requireOwnedMotionInterior>;
-      try { generated = requireOwnedMotionInterior(track, recipe); } catch { continue; }
-      const owned = new Set(generated);
-      const base = clone(result), next = base.layers.find(item => item.id === layer.id)!;
-      next.keys = next.keys.filter(key => !owned.has(key) && !generated.some(item => item.frame === key.frame));
-      next.motionSpans = next.motionSpans!.filter(item => item.id !== span.id);
-      if (!next.motionSpans.length) delete next.motionSpans;
-      const shared: Partial<typeof recipe> = clone(recipe);
-      delete shared.baseline;
-      delete shared.autoRefresh;
-      const startShapes = next.keys.find(key => key.frame === recipe.start)?.shapes ?? [];
-      for (const mode of continuityModes) {
-        if (mode !== undefined && !startShapes.some(shape => shape.kind === 'symbol')) continue;
-        if (mode === 'graphic-with-movies' && (startShapes.length !== 1 || shared.rotation?.rigidGroups)) continue;
-        const playback = mode === 'graphic-with-movies'
-          ? { symbolContinuity: 'graphics', nestedGraphicMovies: 'single-graphic' } as const
-          : mode ? { symbolContinuity: mode } : {};
-        try {
-          const candidate = prepareCreateLiveMotionSpans(base, [{ layerId: layer.id, span: { ...shared, ...playback } as LiveMotionSpan }]);
-          const live = candidate.layers.find(item => item.id === layer.id)!.liveMotionSpans!.find(item => item.id === span.id)!;
-          const sampler = createLiveMotionSpanSampler(candidate, layer.id, live);
-          try {
-            if (!generated.every(key => sameMotionArtwork(sampler.sample(key.frame), key.shapes))) continue;
-          } finally { sampler.dispose(); }
-          result = candidate;
-          break;
-        } catch { /* This mode does not reproduce the saved frames. */ }
-      }
-    }
-  }
-  return result;
-}
 
 function localSymbolLayers(definition: SymbolDefinition) {
   // Live tweens own their in-between frames here, exactly as on the main timeline.
@@ -262,7 +214,6 @@ export function prepareSymbolScene(project: Project, definition: SymbolDefinitio
     };
   }
   const local: SymbolSceneProject = newProject(definition.name);
-  local.schemaVersion = project.schemaVersion;
   if (definition.timeline?.layerMasks) local.layerMasks = clone(definition.timeline.layerMasks);
   // The shared workspace draws at definition coordinates. Its temporary document still obeys scene limits.
   local.width = Math.min(extent.width, 8192);
@@ -285,8 +236,7 @@ export function prepareSymbolScene(project: Project, definition: SymbolDefinitio
   if (definition.multiFramePivot) local.multiFramePivot = clone(definition.multiFramePivot);
   local.layers = localSymbolLayers(definition);
   validateProject(local);
-  const upgraded = upgradeSymbolTweens(local);
-  return { project: upgraded, extent, stage, original: clone(upgraded) };
+  return { project: local, extent, stage, original: clone(local) };
 }
 
 export function finishSymbolScene(definition: SymbolDefinition, original: Project, edited: Project): SymbolDefinition {
@@ -299,16 +249,10 @@ export function finishSymbolScene(definition: SymbolDefinition, original: Projec
         buttonStates[role] >= 0 && buttonStates[role] < duration)))
     throw Error('Keep all mapped Button state frames within the timeline.');
   const buttonSounds = (edited as SymbolSceneProject).symbolSceneButtonSounds;
-  validateButtonSounds(buttonSounds, buttonStates, new Set(edited.assets.filter(asset => asset.audio).map(asset => asset.id)), 76);
+  validateButtonSounds(buttonSounds, buttonStates, new Set(edited.assets.filter(asset => asset.audio).map(asset => asset.id)));
   const localFields = new Set(['layers', 'layerMasks', 'folders', 'duration', 'frameScripts', 'frameLabels', 'frameComments', 'audioClips', 'multiFramePivot', 'symbolSceneButtonSounds']);
-  if (edited.schemaVersion === 72 && original.schemaVersion < 72 && layers.some(layer => layer.keys.some(key => key.endOfLayer)))
-    localFields.add('schemaVersion');
   const children = scopedNestedDefinitions(original, edited);
-  if (original.schemaVersion < edited.schemaVersion && edited.schemaVersion >= 77) localFields.add('schemaVersion');
   if (children.length) {
-    if (original.schemaVersion === 59 && edited.schemaVersion === 60 &&
-        children.some(d => d.timeline?.layerMasks)) localFields.add('schemaVersion');
-    if (original.schemaVersion < 76 && edited.schemaVersion === 76 && children.some(d => d.buttonSounds)) localFields.add('schemaVersion');
     localFields.add('symbols');
     localFields.add('symbolSceneNestedIds');
   }
@@ -353,7 +297,7 @@ export function finishSymbolScene(definition: SymbolDefinition, original: Projec
   const metadata = { name, visible, locked, ...(endOfLayer ? { endOfLayer } : {}), ...(outline !== undefined ? { outline } : {}), ...(outlineColor !== undefined ? { outlineColor } : {}), ...(folderId !== undefined ? { folderId } : {}) };
   if (definition.baseLayer || endOfLayer || name !== 'Artwork' || !visible || locked || outline !== undefined || outlineColor !== undefined || folderId !== undefined)
     next.baseLayer = metadata;
-  if (definition.timeline || duration > 1 || additional.length || base.motionSpans || base.liveMotionSpans?.length || edited.folders?.length || frameScripts || frameLabels || frameComments || audioClips?.length) {
+  if (definition.timeline || duration > 1 || additional.length || base.liveMotionSpans?.length || edited.folders?.length || frameScripts || frameLabels || frameComments || audioClips?.length) {
     next.timeline = {
       duration, keys: clone(base.keys.slice(1)),
       ...(edited.layerMasks ? { layerMasks: clone(edited.layerMasks) } : {}),
@@ -366,7 +310,6 @@ export function finishSymbolScene(definition: SymbolDefinition, original: Projec
         if (local.liveMotionSpans?.length === 0) delete local.liveMotionSpans;
         return local;
       }) } : {}),
-      ...(base.motionSpans ? { motionSpans: clone(base.motionSpans) } : {}),
       ...(base.liveMotionSpans?.length ? { liveMotionSpans: clone(base.liveMotionSpans) } : {}),
       ...(frameScripts ? { frameScripts: clone(frameScripts) } : {}),
       ...(frameLabels ? { frameLabels: clone(frameLabels) } : {}),

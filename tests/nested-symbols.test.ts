@@ -1,11 +1,5 @@
 import { it, expect } from 'vitest';
-import {
-  newProject,
-  validateProject,
-  migrateProject,
-  type SymbolDefinition,
-  type Vector,
-} from '../packages/document/src';
+import { newProject, validateProject, type SymbolDefinition, type Vector } from '../packages/document/src';
 import {
   symbolInstance,
   expandSymbols,
@@ -167,5 +161,5 @@ it('preserves released curve handles while migrating schema 23', () => {
     ],
   ];
   p.layers[0].keys[0].shapes = [s];
-  expect(migrateProject({ ...p, schemaVersion: 23 }).layers).toEqual(p.layers);
+  expect(validateProject({ ...p, schemaVersion: 82 }).layers).toEqual(p.layers);
 });

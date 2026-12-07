@@ -11,7 +11,6 @@ import { selectionTrajectoryStamp } from '../../../packages/animation/src/select
 import { multiFrameId } from '../../../packages/animation/src/multi-frame';
 import { createLiveMotionSpanSampler } from '../../../packages/animation/src/live-motion';
 import { compileMovieClockPlan } from '../../../packages/animation/src/movie-clock-plan';
-import { refreshChangedBasicMotionSpans } from '../../../packages/animation/src/motion-spans';
 import {
   lassoContains,
   lassoContainsBoundaries,
@@ -132,8 +131,7 @@ function memberMask(
   const member = keyAt(layer, frame), clip = keyAt(source, frame);
   const exposureEnd = layer.keys.find(key => key.frame > member.frame)?.frame ?? project.duration;
   if (clip.frame > member.frame || source.keys.some(key => clip.frame < key.frame && key.frame < exposureEnd) ||
-      source.liveMotionSpans?.length || source.motionSpans?.length ||
-      project.opacityBindings?.some(binding => binding.layerId === source.id)) return;
+      source.liveMotionSpans?.length) return;
   const [shape] = clip.shapes;
   if (clip.shapes.length !== 1 || !solidFill(shape)) return;
   const rectangle = shape.kind === 'rectangle' && !shape.rotation && !shape.transform &&
@@ -142,8 +140,7 @@ function memberMask(
   const bounds = mergeControlBounds(shape);
   if (rectangle && containedByMask(member.shapes, bounds)) return { bounds };
   if (layer.drawingMode === 'merge' && !rectangle) return;
-  if (layer.liveMotionSpans?.length || layer.motionSpans?.length ||
-      project.opacityBindings?.some(binding => binding.layerId === layer.id)) return;
+  if (layer.liveMotionSpans?.length) return;
   try {
     const region = rectangle ? undefined : worldPaint(shape).paint;
     if (region && !region.length) return;
@@ -271,10 +268,8 @@ export type CrossLayerChange =
   /** `strokeMatrix` keeps editable ink widths, as in an active-layer scale or skew. */
   | { kind: 'transform'; matrix: Matrix; strokeMatrix?: Matrix }
   | { kind: 'delete' };
-/** Automatic tween endpoints keep their vector IDs and stacking order for interpolation. */
-export function crossEditMergesPaint(layer: Project['layers'][number], frame: number, kind: string) {
-  return layer.drawingMode === 'merge' && !((kind === 'move' || kind === 'transform') &&
-    layer.motionSpans?.some(span => span.autoRefresh && (span.start === frame || span.end === frame)));
+export function crossEditMergesPaint(layer: Project['layers'][number]) {
+  return layer.drawingMode === 'merge';
 }
 
 /** Render-only proposals replace original layer/key paths immutably, including
@@ -302,20 +297,15 @@ export function previewCurrentLayerChange(
         ),
       );
       if (ids.size) {
-        if (mask && request.kind === 'delete' &&
-            project.opacityBindings?.some(binding => binding.layerId === layer.id))
-          throw Error('Delete masked opacity-bound artwork from its active layer.');
-        if (crossEditMergesPaint(layer, frame, request.kind) && !allowMerge)
+        if (crossEditMergesPaint(layer) && !allowMerge)
           throw Error(
             'Move merged paint on its active layer. Moving it across layers is not available yet.',
           );
         const live = layer.liveMotionSpans?.filter(span => span.start <= key.frame && key.frame <= span.end);
-        const baked = layer.motionSpans?.filter(span => span.start <= key.frame && key.frame <= span.end);
         const endpointBlocked = request.kind === 'delete' ||
           (request.kind === 'move' && !request.x && !request.y) ||
-          frame !== key.frame || !!mask || crossEditMergesPaint(layer, frame, request.kind);
+          frame !== key.frame || !!mask || crossEditMergesPaint(layer);
         if (
-          baked?.some(span => endpointBlocked || (frame !== span.start && frame !== span.end)) ||
           (live?.length && (endpointBlocked || live.some(span =>
             (span.symbolContinuity === 'movie-trees' || span.symbolContinuity === 'movies') &&
             request.kind !== 'move')))
@@ -363,7 +353,7 @@ export function previewCurrentLayerChange(
   for (const layer of layers) {
     const target = targets.get(layer.id);
     const mask = target?.mask;
-    if (foregroundMove && target?.ids.size && crossEditMergesPaint(layer, frame, request.kind) &&
+    if (foregroundMove && target?.ids.size && crossEditMergesPaint(layer) &&
         (request.kind === 'transform' || (request.kind === 'move' && (request.x || request.y))))
       keyAt(layer, frame).shapes.sort((a, b) => Number(target.ids.has(a.id)) - Number(target.ids.has(b.id)));
     if (!target?.ids.size || !mask) continue;
@@ -401,13 +391,6 @@ function checkMovieClockTopology(project: Project, topology: string) {
 }
 
 function prepareEndpointEdits(original: Project, candidate: Project, frame: number, request: CrossLayerChange) {
-  const refresh = request.kind !== 'delete' &&
-    candidate.layers.some((layer, i) => layer !== original.layers[i] &&
-      layer.motionSpans?.some(span => span.start === frame || span.end === frame));
-  if (refresh) {
-    refreshChangedBasicMotionSpans(original, candidate);
-    validateProject(candidate);
-  }
   if (request.kind !== 'delete') return qualifyLiveEndpointEdits(original, candidate, frame);
 }
 
@@ -454,7 +437,7 @@ export function prepareDeferredCurrentLayerChange(
   validateLiveGraphicData(change);
   const requested = new Set(selection), masked = crossLayerMaskTracks(project);
   const held = currentLayerKeys(project, frame).flatMap(({ layer, keys: [key] }) => {
-    if (!crossEditMergesPaint(layer, frame, change.kind)) return [];
+    if (!crossEditMergesPaint(layer)) return [];
     const ids = expandSelection(key.shapes,
       key.shapes.filter((s) => requested.has(multiFrameId(layer.id, key.frame, s.id))).map((s) => s.id), []);
     if (!ids.length) return [];
@@ -595,7 +578,7 @@ export async function prepareMergedCurrentLayerChange(
       .map(({ layer, key: originalKey, keys: [key], mask }) => ({
         layer: layer.id,
         originalKey,
-        merge: crossEditMergesPaint(layer, frame, request.kind),
+        merge: crossEditMergesPaint(layer),
         mask,
         ids: expandSelection(
           key.shapes,

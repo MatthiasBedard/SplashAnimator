@@ -1,8 +1,10 @@
 # Splash Animator project format
 
-The current reader accepts manifest versions through 61. Version 59 includes persistent symbol base-track preferences. Version 60 adds symbol timeline masks. Version 61 stores a scene catalog. The document and manifest have separate version checks in [storage.ts](../packages/document/src/storage.ts), and the embedded document is migrated and validated in [index.ts](../packages/document/src/index.ts).
+The reader accepts schema 82 only, for both the manifest and the embedded document. Older projects are not migrated and do not open. The version checks are in [storage.ts](../packages/document/src/storage.ts), and the document is validated in [index.ts](../packages/document/src/index.ts).
 
-The sections below record historical format changes. Statements about the current version in those sections apply to their original checkpoint.
+Remembered motion recipes (`motionSpans`), root opacity bindings (`opacityBindings`) and every per-version migration were removed in December 2026. Tweens are saved only as live tweens (`liveMotionSpans`).
+
+The sections below record historical format changes. They describe older checkpoints, including fields and migrations that no longer exist.
 
 ## Schema 59: persistent symbol base-track preferences
 

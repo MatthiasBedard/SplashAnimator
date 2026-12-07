@@ -122,21 +122,6 @@ async function setup(page: Page, mode = 'plain') {
       };
     }
   if (['graphic', 'movie', 'button'].includes(mode)) p = livePresentationFixture(mode);
-  if (mode === 'opacity') {
-    p = livePresentationFixture();
-    p.opacityBindings = [
-      {
-        layerId: 'graphic',
-        shapeId: 'instance',
-        start: 1,
-        end: 4,
-        keys: [
-          { frame: 1, opacity: 0.2 },
-          { frame: 4, opacity: 0.8 },
-        ],
-      },
-    ];
-  }
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript((p) => {
@@ -590,17 +575,6 @@ for (const mode of ['affine', 'reflected'])
     expect(await f.read()).toEqual(f.p);
     expect(f.errors).toEqual([]);
   });
-test('independent opacity channel is composed once without resetting the held graphic age', async ({
-  page,
-}) => {
-  const f = await setup(page, 'opacity');
-  await go(page, 2);
-  await ready(page);
-  expect(await pixel(page, f.p, 25, 45)).toEqual([153, 153, 255, 255]);
-  expect(await pixel(page, f.p, 45, 5)).toEqual([255, 0, 0, 255]);
-  expect(await f.read()).toEqual(f.p);
-  expect(f.errors).toEqual([]);
-});
 test('sampled entry clears stale authored fields/selection and rejects context clipboard edits', async ({
   page,
 }) => {

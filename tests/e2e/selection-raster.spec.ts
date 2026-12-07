@@ -305,7 +305,6 @@ for (const operation of ['move', 'scale', 'rotate', 'skew'] as const)
 for (const operation of ['move', 'scale', 'move at a tween key'] as const)
   test(`masked movie clip ${operation} reuses its raster and retains authored symbol data`, async ({ page }) => {
     const f = await setup(page, false, false, false, false, undefined, false, project => {
-      project.schemaVersion = 60;
       const base = {
         id: 'paint', kind: 'rectangle' as const, x: 0, y: 0, width: 160, height: 140,
         rotation: 0, fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [],

@@ -147,55 +147,6 @@ test('insert original and continued distance keys during an accelerating fade an
   expect(f.errors).toEqual([]);
 });
 
-for (const basis of ['plain', 'affine', 'reflected'])
-  test(`recursive original-clock ${basis} preview and insertion retain exact data, stage/PNG pixels, complete selection and history`, async ({
-    page,
-  }) => {
-    const f = await setup(page, recursiveRestrictedArcProject(basis).q),
-      points = probes(f.p);
-    await open(page);
-    await page.getByRole('button', { name: previewName, exact: true }).click();
-    await expect(
-      page.getByRole('img', { name: 'Preserved live group split preview' }),
-    ).toBeVisible();
-    await expect.poll(() => pixels(page, f.p, points, true)).toEqual(points.map((p) => p.color));
-    expect(await f.read()).toEqual(f.p);
-    await insert(page);
-    const out = await f.read();
-    expect(out).toEqual(expected(f.p, out));
-    expect(out.layers[0].keys.map((k) => k.frame)).toEqual([0, 2, 4, 8, 10]);
-    await expect.poll(() => pixels(page, f.p, points)).toEqual(points.map((p) => p.color));
-    await expect(
-      page.getByText('5 vectors selected. Drag or use arrow keys to move together.', {
-        exact: true,
-      }),
-    ).toBeVisible();
-    await undo(page);
-    expect(await f.read()).toEqual(f.p);
-    await undo(page, true);
-    expect(await f.read()).toEqual(out);
-    await page.reload();
-    await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-    expect(await f.read()).toEqual(out);
-    await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
-    await page.getByRole('button', { name: 'Control', exact: true }).click();
-    await page.getByRole('button', { name: 'Show sampled motion on stage', exact: true }).click();
-    let current = 0;
-    for (const frame of [3, 5]) {
-      await page.getByLabel('Timeline frames', { exact: true }).focus();
-      while (current < frame) {
-        await page.keyboard.press('ArrowRight');
-        current++;
-      }
-      const originalPoints = probes(f.p, frame);
-      await expect
-        .poll(() => pixels(page, f.p, originalPoints))
-        .toEqual(originalPoints.map((p) => p.color));
-      expect(await f.read()).toEqual(out);
-    }
-    expect(f.errors).toEqual([]);
-  });
-
 test('successive saved-timing edits reopen independently and retain two separate Undo/Redo records', async ({
   page,
 }) => {
@@ -327,51 +278,6 @@ test('all-track admission is atomic and a failed later track permits a single-tr
   expect(out.layers[1]).toEqual(p.layers[1]);
   await undo(page);
   expect(await f.read()).toEqual(p);
-});
-
-test('two-track original-clock preview retains stable right identities and complete library/settings through one edit', async ({
-  page,
-}) => {
-  const p = recursiveRestrictedArcProject().q;
-  p.layers.push({ ...structuredClone(p.layers[0]), id: 'later', name: 'Later' });
-  const f = await setup(page, p);
-  await open(page);
-  await page.getByLabel('Split live group track Later').check();
-  await page.evaluate(() => {
-    const clone = structuredClone;
-    Object.assign(window, { clockPreviewIds: [] });
-    window.structuredClone = <T>(v: T): T => {
-      const out = clone(v),
-        p = v as Project;
-      if (
-        p?.layers?.every(
-          (l) =>
-            l.liveMotionSpans?.length === 3 &&
-            l.liveMotionSpans.every((s) => s.groupPaths?.every((b) => !!b.restrictedArc)),
-        )
-      )
-        Object.assign(window, { clockPreviewIds: p.layers.map((l) => l.liveMotionSpans![1].id) });
-      return out;
-    };
-  });
-  await page.getByLabel('Group split remembered children').check();
-  await page.getByRole('button', { name: previewName }).click();
-  await expect(page.getByRole('img', { name: 'Preserved live group split preview' })).toBeVisible();
-  const ids = await page.evaluate(
-    () => (window as unknown as { clockPreviewIds: string[] }).clockPreviewIds,
-  );
-  expect(ids).toHaveLength(2);
-  expect(new Set(ids).size).toBe(2);
-  expect(await f.read()).toEqual(p);
-  await insert(page);
-  const out = await f.read();
-  expect(out.layers.map((l) => l.liveMotionSpans![1].id)).toEqual(ids);
-  expect(out).toEqual(expected(p, out, ['track', 'later']));
-  await undo(page);
-  expect(await f.read()).toEqual(p);
-  await undo(page, true);
-  expect(await f.read()).toEqual(out);
-  expect(f.errors).toEqual([]);
 });
 
 test('changed-and-restored policy cancels pending PNG work and permits a fresh preview', async ({

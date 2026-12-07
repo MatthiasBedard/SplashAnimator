@@ -263,20 +263,12 @@ for (const kind of ['missing', 'duplicate', 'getter'])
   });
 
 for (const hook of ['clone', 'serialize'])
-  for (const action of ['tracks', 'source', 'editorFrame', 'tool', 'mode', 'close'])
+  for (const action of ['tracks', 'source', 'editorFrame', 'tool', 'close'])
     test(`live removal ${hook} rejects actual late ${action} and keeps independent history`, async ({
       page,
     }) => {
       const f = await setup(page);
       await f.open();
-      if (action === 'mode') {
-        await page
-          .getByRole('button', { name: 'Control', exact: true })
-          .evaluate((el) => (el as HTMLButtonElement).click());
-        await expect(
-          page.getByRole('button', { name: 'Show sampled motion on stage', exact: true }),
-        ).toBeAttached();
-      }
       await page.evaluate(
         ({ hook, action }) => {
           const w = window as unknown as { liveRemoveHookHit: boolean };
@@ -304,16 +296,6 @@ for (const hook of ['clone', 'serialize'])
             if (action === 'tool')
               for (const label of ['Brush', 'Selection'])
                 (document.querySelector(`[aria-label="${label}"]`) as HTMLButtonElement).click();
-            if (action === 'mode')
-              for (let i = 0; i < 2; i++) {
-                const e = [...document.querySelectorAll('button')].find(
-                  (e) =>
-                    e.textContent === 'Show sampled motion on stage' ||
-                    e.textContent === 'Return to authored stage',
-                );
-                if (!e) throw Error('Missing actual sampled mode control');
-                e.click();
-              }
             if (action === 'close')
               (document.querySelector('[aria-label="Close dialog"]') as HTMLButtonElement).click();
           };

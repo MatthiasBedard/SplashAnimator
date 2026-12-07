@@ -81,7 +81,6 @@ test('shared symbol timeline accepts Library audio drops and shows the local wav
   await verifySymbolLibraryDrop(page);
   const saved = await page.evaluate(() => (JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project));
   expect(saved.audioClips).toBeUndefined();
-  expect(saved.schemaVersion).toBe(77);
   expect(saved.symbols![0].timeline!.audioClips).toEqual([1, 2].map(startFrame => ({
     id: expect.any(String), assetId: 'beep', layerId: '@base', startFrame, offsetSamples: 0, gain: 1,
   })));
@@ -593,7 +592,6 @@ test('symbol clip editor applies independent stereo curves with trims, fades, re
     expect(await read()).toEqual(project);
   }, true);
   const saved = await read();
-  expect(saved.schemaVersion).toBe(80);
   expect(saved.symbols![0].timeline!.audioClips).toEqual([
     { ...project.symbols![0].timeline!.audioClips![0], offsetSamples: 4800, endSamples: 9600,
       repeatCount: 2, fadeInSamples: 3, balance: .5,
@@ -1015,9 +1013,7 @@ test(`HTML publishes a synchronized soundtrack from ${movie ? 'Movie Clips' : 'p
   await expect(audio).toHaveValue('wav');
   if (mode !== 'wav') await audio.selectOption(mode);
   if (mode === 'wav') await settings.getByLabel('HTML audio channels', { exact: true }).selectOption('stereo');
-  const action = settings.getByRole('button', {
-    name: mode === 'wav' ? 'Export HTML animation…' : 'Export remembered HTML animation…', exact: true,
-  });
+  const action = settings.getByRole('button', { name: 'Export HTML animation…', exact: true });
   await expect(action).toBeDisabled();
   await settings.getByLabel(`WAV for ${path}`, { exact: true }).setInputFiles({
     name: 'beep.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),
@@ -1224,7 +1220,6 @@ test('button state sound reuses Library audio and plays on keyboard and pointer 
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await verifyButtonSoundAuthoring(page, await openButtonSoundTools(page));
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
-  expect(saved.schemaVersion).toBe(76);
   expect(saved.symbols?.[0].buttonSounds).toEqual({ down: 'beep' });
   expect(saved.assets).toEqual(project.assets);
   expect(saved.audioClips).toBeUndefined();

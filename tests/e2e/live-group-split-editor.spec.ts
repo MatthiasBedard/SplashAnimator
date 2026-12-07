@@ -1,5 +1,4 @@
 import { build } from 'vite';
-import { livePresentationFixture } from '../live-motion-presentation-fixture';
 import { test, expect, type Page } from '@playwright/test';
 import { liveRotationFixture } from '../live-motion-rotation-fixture';
 import type { LiveMotionSpan } from '../../packages/document/src';
@@ -263,7 +262,6 @@ for (const hook of ['clone', 'serialize'] as const)
     'source',
     'editorFrame',
     'tool',
-    'mode',
     'close',
   ] as const)
     test(`${hook} complete candidate rejects late restored ${action} and preserves history`, async ({
@@ -271,14 +269,6 @@ for (const hook of ['clone', 'serialize'] as const)
     }) => {
       const f = await setup(page);
       await open(page);
-      if (action === 'mode') {
-        await page
-          .getByRole('button', { name: 'Control', exact: true })
-          .evaluate((e: HTMLButtonElement) => e.click());
-        await expect(
-          page.getByRole('button', { name: 'Show sampled motion on stage', exact: true }),
-        ).toBeAttached();
-      }
       await page.evaluate(
         ({ hook, action }) => {
           const win = window as unknown as { splitHookHit: boolean };
@@ -297,16 +287,6 @@ for (const hook of ['clone', 'serialize'] as const)
                 (
                   document.querySelector('[aria-label="' + label + '"]') as HTMLButtonElement
                 ).click();
-            if (action === 'mode')
-              for (let i = 0; i < 2; i++) {
-                const e = [...document.querySelectorAll('button')].find(
-                  (e) =>
-                    e.textContent === 'Show sampled motion on stage' ||
-                    e.textContent === 'Return to authored stage',
-                );
-                if (!e) throw Error('Missing sampled mode control');
-                e.click();
-              }
             if (action === 'frame') {
               const e = document.querySelector(
                 '[aria-label="Live group split frame"]',
@@ -738,53 +718,6 @@ test('stale preview output revokes its URL and fresh retries remain history-free
   expect(await f.read()).toEqual(f.p);
   expect(f.errors).toEqual([]);
 });
-
-test('prepared remembered-child preview preserves exposure origins library and script-free history', async ({
-  page,
-}) => {
-  const p = livePresentationFixture('graphic');
-  p.layers[0].name = 'Main';
-  for (const key of p.layers[0].keys.slice(0, 2)) {
-    key.shapes[0].groups = ['outer'];
-    key.shapes.push({ ...structuredClone(key.shapes[0]), id: 'member', x: key.shapes[0].x + 30 });
-  }
-  Object.assign(p.layers[0].liveMotionSpans![0], {
-    rotation: { direction: 'shortest', turns: 0, rigidGroups: true },
-    path: { startX: 0, startY: 20, endX: 0, endY: 20 },
-  });
-  const f = await setup(page, 'plain', p);
-  await open(page);
-  await page.getByLabel('Live group split frame').fill('3');
-  await page.getByLabel('Group split remembered children').check();
-  await page.getByRole('button', { name: 'Preview preserved live group key', exact: true }).click();
-  await expect(
-    page.getByRole('img', { name: 'Preserved live group split preview', exact: true }),
-  ).toBeVisible();
-  await expect.poll(() => previewPixel(page, 35, 45)).toEqual([0, 0, 255, 255]);
-  await expect.poll(() => previewPixel(page, 55, 25)).toEqual([255, 0, 0, 255]);
-  expect(await f.read()).toEqual(p);
-  await insert(page);
-  const out = await f.read(),
-    capture = captureLiveGroupMotionAuthoringFrame(() => ({ project: p, revision: 0, frame: 2 }));
-  try {
-    expect(out).toEqual(
-      prepareSplitLiveGroupMotionSpans([
-        {
-          owner: capture.resolve('live', 'outer'),
-          rightSpanId: out.layers[0].liveMotionSpans![1].id,
-        },
-      ]),
-    );
-  } finally {
-    capture.dispose();
-  }
-  expect(out.layers[1]).toEqual(p.layers[1]);
-  expect(out.symbols).toEqual(p.symbols);
-  expect(out.frameScripts).toEqual(p.frameScripts);
-  await undo(page);
-  expect(await f.read()).toEqual(p);
-  expect(f.errors).toEqual([]);
-});
 test('cloned raw group track accessors reject without reads and a fresh corrected command succeeds', async ({
   page,
 }) => {
@@ -975,7 +908,7 @@ test.describe('independent restricted banks', () => {
               const views: Uint8ClampedArray[] = [];
               for (const p of [
                 original,
-                api.migrateProject(JSON.parse(JSON.stringify(reopened))),
+                api.validateProject(JSON.parse(JSON.stringify(reopened))),
               ]) {
                 const bitmap = await createImageBitmap(await api.exportPNGFrame(p, frame)),
                   c = document.createElement('canvas');

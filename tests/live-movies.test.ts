@@ -1,11 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { liveMovieFixture, createLiveMovies as create } from './live-movies-fixture';
-import {
-  validateProject,
-  migrateProject,
-  MAX_SYMBOL_ARTWORK,
-  type Project,
-} from '../packages/document/src';
+import { validateProject, MAX_SYMBOL_ARTWORK, type Project } from '../packages/document/src';
 import { symbolInstance } from '../packages/geometry/src/symbols';
 import { matrix, mapPoint } from '../packages/geometry/src/affine';
 import { evaluate } from '../packages/animation/src';
@@ -193,9 +188,8 @@ it('reopens additive schema54 metadata, retains own undefined endpoints and perm
     sampler = createMotionFrameSampler(out, 'track', span);
   expect(Object.hasOwn(sampler.sample(10)[0], 'pivot')).toBe(true);
   sampler.dispose();
-  const reopened = migrateProject(JSON.parse(JSON.stringify(out)));
+  const reopened = validateProject(JSON.parse(JSON.stringify(out)));
   validateProject(reopened);
-  expect(reopened.schemaVersion).toBe(59);
   expect(reopened.layers[0].liveMotionSpans![0].symbolContinuity).toBe('movies');
   reopened.layers[0].keys[2].shapes[0].x = 140;
   const owner = captureLiveMotionTimeline(() => ({ project: reopened, revision: 0 }));

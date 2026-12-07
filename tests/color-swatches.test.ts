@@ -9,7 +9,7 @@ it('collects distinct authored colors across scenes, symbols and animation', () 
   const [layer] = project.layers;
   layer.keys[0].shapes = [paint];
   layer.keys.push({frame:2, shapes:[{...paint, fill:'#abcDEF'}]});
-  layer.motionSpans = [{ id:'tween', start:0, end:2, ease:'linear', baseline:'',
+  layer.liveMotionSpans = [{ id:'tween', start:0, end:2, ease:'linear',
     strokeColorKeys:[{offset:1,color:'#245980'}] }];
   const inactive = newLayer('Inactive');
   inactive.outlineColor = '#ffe8ab';
