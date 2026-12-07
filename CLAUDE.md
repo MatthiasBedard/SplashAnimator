@@ -44,6 +44,7 @@ These failed before the latest changes too (checked in a Linux cloud copy with t
 - Buttons: new buttons (Library ＋ New → New button, or F8 with type Button) get Flash's four labelled frames via `flashButtonStates()` in `packages/geometry/src/symbols.ts`. A button can be motion tweened directly (`graphics` continuity) or inside a tweened movie clip (`movies` continuity). It stays one button for the whole tween:
   - the button plan takes the live tween ranges (`compileGraphicButtonPlan(..., tweens)`), and the live Test Movie session passes them and keeps Over/Down while a tweened button moves;
   - HTML export gives every pose one token (`tweenTokens` in `packages/export-web/src/index.ts`; movie clips on a tweened layer use `tweenMovieButtonSignature`, shared with the script routes), and `button-runtime.ts` carries the state to the pose with the same token;
+  - outside the interactive players a button instance never plays through its frames: `symbolExposures` shows its Up frame unless playback is `single` (how the players ask for a state's frame);
   - scripts address a tweened button as one placement; a hidden tweened button lists its tween-start token and one token per in-between frame (`captureButtonVisibility`), because the step preview renders the tween baked into keys.
 - Cross-layer clipboard: `apps/editor/src/cross-layer-clipboard.ts` (paste goes onto the selected layer; Merge Drawing copies float until deselected).
 - Onion skins: `packages/animation/src/onion.ts` (`live` hook for live tween poses).

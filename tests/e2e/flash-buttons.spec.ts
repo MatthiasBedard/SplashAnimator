@@ -111,6 +111,37 @@ test(`a ${kind} button on a live tween keeps its Over and Down states and clicks
   await expect.poll(() => pixel(175, 150)).toEqual([0, 255, 0, 255]);
 });
 
+test('a placed button shows its Up frame on the stage while the timeline plays, as in Flash', async ({ page }) => {
+  const p = tweenedButton('still');
+  await page.addInitScript(p => localStorage.setItem('splash-recovery-v1', JSON.stringify({ project: p, folder: null, manifest: null })), p);
+  await page.goto('/');
+  const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+  await expect(recover).toBeVisible({ timeout: 30_000 });
+  await recover.click();
+  await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
+  const stage = page.getByLabel('Drawing stage', { exact: true });
+  // The middle of the button, in document coordinates (150, 150).
+  const pixel = () => stage.evaluate((canvas: HTMLCanvasElement, [x, y, w, h]) => [...canvas.getContext('2d')!.getImageData(
+    Math.round(canvas.width / 2 + (x - w / 2) * devicePixelRatio),
+    Math.round(canvas.height / 2 + (y - h / 2) * devicePixelRatio), 1, 1).data], [150, 150, p.width, p.height]);
+  const red = [255, 0, 0, 255];
+  await expect.poll(pixel).toEqual(red);
+  // Frames 1-3 would be the Over, Down and Hit frames if the button played like a graphic.
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  await timeline.focus();
+  for (let frame = 1; frame <= 3; frame++) {
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByLabel('Go to frame', { exact: true })).toHaveValue(String(frame + 1));
+    await expect.poll(pixel).toEqual(red);
+  }
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Enter');
+  for (let i = 0; i < 5; i++) {
+    await page.waitForTimeout(100);
+    expect(await pixel()).toEqual(red);
+  }
+});
+
 test('new buttons get Flash’s Up, Over, Down and Hit frames, from the Library and from a selection', async ({ page }) => {
   const p = newProject();
   p.layers[0].drawingMode = 'object';

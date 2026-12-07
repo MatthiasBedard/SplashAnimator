@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { newProject, validateProject, type Project, type Vector } from '../packages/document/src';
-import { symbolInstance } from '../packages/geometry/src/symbols';
+import { symbolExposures, symbolInstance } from '../packages/geometry/src/symbols';
 import { createGraphicButtonView } from '../packages/animation/src/button-preview';
 import { captureLiveMotionStage } from '../packages/animation/src/live-motion-stage';
 import { liveTweenRanges } from '../packages/animation/src/placement-exposure';
@@ -87,4 +87,16 @@ it('admits a button inside a tweened movie clip and exports it under one token',
   expect(new Set(buttons.map(button => button.token)).size).toBe(1);
   expect(buttons.length).toBeGreaterThan(1);
   expect(buttons[0].poses.hit[0].x).not.toBe(buttons.at(-1)!.poses.hit[0].x);
+});
+
+it('shows a placed button on its Up frame unless a player asks for a state frame', () => {
+  const definition = { ...tweenedButton().symbols![0], buttonStates: { up: 1, over: 2, down: 3, hit: 0 } };
+  const frameShown = (frame: number, playback?: Vector['symbolPlayback']) =>
+    symbolExposures(definition, frame, playback)[0].shapes;
+  const up = frameShown(0, { mode: 'single', firstFrame: 1 });
+  for (const frame of [0, 1, 2, 5])
+    for (const playback of [undefined, { mode: 'loop' as const, firstFrame: 0 }, { mode: 'movie' as const, firstFrame: 2 }])
+      expect(frameShown(frame, playback)).toBe(up);
+  // Players map a state to its frame with single playback.
+  expect(frameShown(0, { mode: 'single', firstFrame: 2 })).toBe(definition.timeline!.keys[1].shapes);
 });
