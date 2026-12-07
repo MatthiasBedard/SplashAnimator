@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { liveGraphicFixture, createLiveGraphics } from '../live-graphics-fixture';
+import { liveGraphicFixture, createLiveGraphics, nestButtonInGraphic } from '../live-graphics-fixture';
 import type { Project } from '../../packages/document/src';
 async function setup(page: Page, mode = 'loop', basis = 'plain', special = '') {
   await page.setViewportSize({ width: 1500, height: 1100 });
@@ -21,7 +21,8 @@ async function setup(page: Page, mode = 'loop', basis = 'plain', special = '') {
   }
   const out = createLiveGraphics(p, span);
   if (special === 'clock') out.layers[0].keys[2].shapes[0].symbolPlayback!.firstFrame = 2;
-  if (special === 'button') out.symbols![0].buttonStates = { up: 0, over: 1, down: 2, hit: 3 };
+  // A tweened graphic cannot hold a button (a tweened button instance itself is allowed).
+  if (special === 'button') nestButtonInGraphic(out);
   if (special === 'locked') out.layers[0].locked = true;
   if (special === 'hidden') out.layers[0].visible = false;
   if (['two', 'laterBad', 'plain', 'group'].includes(special)) {

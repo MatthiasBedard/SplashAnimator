@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { liveGraphicFixture } from './live-graphics-fixture';
+import { liveGraphicFixture, nestButtonInGraphic } from './live-graphics-fixture';
 import { liveCreationIssue } from '../apps/editor/src/live-creation';
 for (const mode of ['default', 'loop', 'once', 'single'])
   for (const basis of ['plain', 'affine', 'reflected'])
@@ -27,7 +27,7 @@ for (const field of [
       last = p.layers[0].keys[2].shapes[0];
     if (field === 'clock') last.symbolPlayback!.firstFrame = 2;
     if (field === 'movie') last.symbolPlayback!.mode = 'movie';
-    if (field === 'button') p.symbols![0].buttonStates = { up: 0, over: 1, down: 2, hit: 3 };
+    if (field === 'button') nestButtonInGraphic(p);
     if (field === 'group') last.groups = ['outer'];
     if (field === 'identity') last.id = 'different';
     if (field === 'locked') p.layers[0].locked = true;

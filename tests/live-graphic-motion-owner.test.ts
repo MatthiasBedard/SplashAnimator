@@ -1,6 +1,6 @@
 import { captureLiveCubicControls } from '../packages/animation/src/live-cubic-controls';
 import { expect, it, vi } from 'vitest';
-import { liveGraphicFixture, createLiveGraphics } from './live-graphics-fixture';
+import { liveGraphicFixture, createLiveGraphics, nestButtonInGraphic } from './live-graphics-fixture';
 import {
   captureLiveGraphicMotionAuthoringFrame as capture,
   prepareSplitLiveGraphicMotionSpans as split,
@@ -170,7 +170,7 @@ for (const failure of ['clock', 'button', 'NaN', 'overflow'])
   it(`rejects original graphic ${failure} before creating handles`, () => {
     const p = fixture();
     if (failure === 'clock') p.layers[0].keys[2].shapes[0].symbolPlayback!.firstFrame = 2;
-    if (failure === 'button') p.symbols![0].buttonStates = { up: 0, over: 1, down: 2, hit: 3 };
+    if (failure === 'button') nestButtonInGraphic(p);
     if (failure === 'NaN') p.symbols![0].width = NaN;
     if (failure === 'overflow') {
       p.layers[0].keys[1].shapes[0].x = 1e308;

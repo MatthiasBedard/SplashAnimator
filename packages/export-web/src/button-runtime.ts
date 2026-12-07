@@ -271,6 +271,10 @@ export function createExportButtonRuntime<Paint>(
     },
     update(indices: number[], expired = new Set<number>()) {
       active = indices;
+      // A button moving on a tween has one entry per pose under one token: keep its state.
+      const follow = (index: number | null) => index === null || active.includes(index) ? index
+        : (active.find((next) => buttons[next].token === buttons[index].token && !expired.has(next)) ?? index);
+      pressed = follow(pressed); over = follow(over); focused = follow(focused);
       if (pressed !== null && (!active.includes(pressed) || expired.has(pressed))) reset();
       if (over !== null && (!active.includes(over) || expired.has(over))) over = null;
       if (focused === null || !active.includes(focused)) focused = active[0] ?? null;

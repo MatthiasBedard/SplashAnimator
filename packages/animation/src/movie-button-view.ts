@@ -180,12 +180,16 @@ export function createMovieButtonViewBank(project: Project) {
 /** Stage routing across graphic and independently clocked movie scopes. */
 export function createInteractiveButtonView(
   project: Project,
-  options: { layerPresentation?: boolean } = {},
+  options: {
+    layerPresentation?: boolean;
+    /** Live tween ranges by layer, when `project` has its live tweens sampled into keys. */
+    tweens?: ReadonlyMap<string, readonly { start: number; end: number }[]>;
+  } = {},
 ) {
   const layerPresentation = options.layerPresentation === true;
   const viewStamp = layerPresentation ? selectionTrajectoryStamp(project) : '';
   if (layerPresentation) validateProject(project);
-  const root = createGraphicButtonView(project);
+  const root = createGraphicButtonView(project, options.tweens);
   const movies = createMovieButtonViewBank(project);
   const children = createButtonChildViewBank(project);
   let capturing: { invalid: boolean } | undefined;

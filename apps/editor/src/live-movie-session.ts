@@ -15,6 +15,7 @@ import {
 } from '../../../packages/animation/src/button-preview';
 import { createButtonExposureRuntime } from '../../../packages/animation/src/button-exposure';
 import { selectionTrajectoryStamp } from '../../../packages/animation/src/selection-trajectory';
+import { liveTweenRanges } from '../../../packages/animation/src/placement-exposure';
 import {
   detachPresentationData,
   type LayerPresentation,
@@ -250,7 +251,10 @@ export function createLiveMovieSession(
       if (!root || root.frame !== frame) {
         root = roots!.sample(frame);
         moviePose = movies!.capture(root.project);
-        view = createInteractiveButtonView(root.project, { layerPresentation: true });
+        view = createInteractiveButtonView(root.project, {
+          layerPresentation: true,
+          tweens: liveTweenRanges(runtime!.layers),
+        });
       }
       roots!.assertFrame(root, frame);
       const { frames, origins } = movies!.sample(moviePose!, frame, seconds, nextPosition);
@@ -277,12 +281,17 @@ export function createLiveMovieSession(
           };
         });
       let discovered = discover();
+      // A button moving on a live tween keeps its token and its Over/Down state, as in Flash.
+      const tweened = (layerId: string) =>
+        runtime!.layers.some((layer) => layer.id === layerId && layer.liveMotionSpans?.some(
+          (span) => span.start <= frame && frame <= span.end));
       const changed = (token: string | null) => {
         if (token === null) return false;
         const button = discovered.buttons.find((b) => b.token === token);
         return (
           !button ||
-          (previousPoses.has(token) && previousPoses.get(token) !== JSON.stringify(button.shape))
+          (previousPoses.has(token) && previousPoses.get(token) !== JSON.stringify(button.shape) &&
+            !tweened(button.layerId))
         );
       };
       if (changed(desired.over) || changed(desired.down)) {

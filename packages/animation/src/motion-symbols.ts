@@ -37,7 +37,8 @@ export function motionSymbolPlayback(symbols: SymbolDefinition[]) {
     }
     const definition = definitions.get(id);
     if (!definition) throw new Error('Motion symbol definition is missing.');
-    if (definition.buttonStates && (!behindMovie || ancestry.length === 0))
+    // A tweened instance may itself be a button (Flash). Below it, a button needs a movie clip.
+    if (definition.buttonStates && ancestry.length > 0 && !behindMovie)
       throw new Error('Motion buttons require a containing movie boundary.');
     const duration = definition.timeline?.duration ?? 1;
     if (!Number.isInteger(duration) || duration < 1 || duration > 10000)
@@ -74,7 +75,10 @@ export function motionSymbolPlayback(symbols: SymbolDefinition[]) {
     // Graphic offsets preserve the resolved exposure; descendant movie identities
     // and their referenced clock plans therefore remain unchanged.
     inspect(shape.symbolId!, [], shape.symbolPlayback?.mode === 'movie');
-    const duration = definitions.get(shape.symbolId!)!.timeline?.duration ?? 1;
+    const definition = definitions.get(shape.symbolId!)!;
+    // A button shows the frame of its state; its playback setting is kept as authored.
+    if (definition.buttonStates) return () => shape.symbolPlayback;
+    const duration = definition.timeline?.duration ?? 1;
     const mode = shape.symbolPlayback?.mode ?? 'loop';
     const authoredFirst = shape.symbolPlayback?.firstFrame ?? 0;
     // Independent movie clocks are keyed by stable instance identity, not key age.

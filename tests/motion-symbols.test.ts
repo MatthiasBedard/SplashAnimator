@@ -311,21 +311,24 @@ it('preserves authored movie-graphic transitions and nested lifetime boundaries'
   }
 });
 
-it('rejects direct buttons, graphic-root cache reuse, changed root mode and malformed mappings atomically', () => {
-  for (const mode of ['direct', 'cache', 'direct-cache', 'target', 'mapping'] as const) {
+it('admits a directly tweened button, as in Flash', () => {
+  const p = fixture();
+  p.symbols![0].buttonStates = { up: 0, over: 1, down: 2, hit: 0 };
+  for (const k of p.layers[0].keys) k.shapes[0].symbolId = 'inner';
+  expect(() => generateMotionFrames(p, [p.layers[0].id], 0, 6, 'linear')).not.toThrow();
+});
+
+it('rejects graphic-root cache reuse, changed root mode and malformed mappings atomically', () => {
+  for (const mode of ['cache', 'target', 'mapping'] as const) {
     const p = fixture();
     p.symbols![0].buttonStates = { up: 0, over: 1, down: 2, hit: 0 };
     for (const k of p.layers[0].keys) k.shapes[0].symbolPlayback = { mode: 'movie', firstFrame: 1 };
-    if (mode === 'direct') for (const k of p.layers[0].keys) k.shapes[0].symbolId = 'inner';
     if (mode === 'target') p.layers[0].keys[1].shapes[0].symbolPlayback!.mode = 'loop';
     if (mode === 'mapping') p.symbols![0].buttonStates!.hit = 3;
-    if (mode === 'cache' || mode === 'direct-cache') {
+    if (mode === 'cache') {
       const layer = clone(p.layers[0]);
       layer.id = 'later';
-      for (const k of layer.keys) {
-        if (mode === 'cache') k.shapes[0].symbolPlayback!.mode = 'loop';
-        else k.shapes[0].symbolId = 'inner';
-      }
+      for (const k of layer.keys) k.shapes[0].symbolPlayback!.mode = 'loop';
       p.layers.push(layer);
     }
     const before = clone(p);

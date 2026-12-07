@@ -1,7 +1,7 @@
 import { exportHTML } from '../../packages/export-web/src';
 import { readFile } from 'node:fs/promises';
 import { test, expect, type Page } from '@playwright/test';
-import { liveGraphicFixture } from '../live-graphics-fixture';
+import { liveGraphicFixture, nestButtonInGraphic } from '../live-graphics-fixture';
 import type { Project } from '../../packages/document/src';
 async function setup(page: Page, mode = 'loop', basis = 'plain', special = '') {
   await page.setViewportSize({ width: 1500, height: 1100 });
@@ -20,7 +20,8 @@ async function setup(page: Page, mode = 'loop', basis = 'plain', special = '') {
   if (special === 'movie')
     for (const key of p.layers[0].keys)
       for (const s of key.shapes) s.symbolPlayback = { mode: 'movie', firstFrame: 1 };
-  if (special === 'button') p.symbols![0].buttonStates = { up: 0, over: 1, down: 2, hit: 3 };
+  // A tweened graphic cannot hold a button (a tweened button instance itself is allowed).
+  if (special === 'button') nestButtonInGraphic(p);
   if (special === 'group')
     for (const key of p.layers[0].keys) for (const s of key.shapes) s.groups = ['outer'];
   if (special === 'identity') last.id = 'other';

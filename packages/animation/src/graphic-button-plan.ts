@@ -10,13 +10,17 @@ export type GraphicButtonNode = {
 };
 type Timeline = {
   duration: number;
-  layers: { id: string; keys: { frame: number; nodes: GraphicButtonNode[] }[] }[];
+  /** `tweens`: live tween ranges of a root layer whose in-between frames were sampled into keys. */
+  layers: { id: string; tweens?: { start: number; end: number }[]; keys: { frame: number; nodes: GraphicButtonNode[] }[] }[];
 };
 export type GraphicButtonPlan = { root: Timeline; definitions: Timeline[] };
 
 /** Shared, serializable graphic topology. Movie and button instances remain leaves. */
 export function compileGraphicButtonPlan(project: Pick<Project, 'layers' | 'symbols' | 'duration'>,
-  budget?: { remaining: number }): GraphicButtonPlan {
+  budget?: { remaining: number },
+  /** Live tween ranges by root layer. A key sampled inside one keeps the tween's exposure, so a
+   * tweened button stays one button for the whole tween, as in Flash. */
+  tweens?: ReadonlyMap<string, readonly { start: number; end: number }[]>): GraphicButtonPlan {
   const sources = new Map(project.symbols?.map((d) => [d.id, d]));
   const indices = new Map<string, number>(),
     depths = new Map<string, number>();
@@ -82,7 +86,9 @@ export function compileGraphicButtonPlan(project: Pick<Project, 'layers' | 'symb
         })),
     };
   }
-  return { root: timeline(project.layers, project.duration, []), definitions };
+  const root = timeline(project.layers, project.duration, []);
+  if (tweens) for (const layer of root.layers) if (tweens.get(layer.id)?.length) layer.tweens = [...tweens.get(layer.id)!];
+  return { root, definitions };
 }
 
 /** Pose discovery only: caller must resolve unwrapped lifetimes before enabling interaction. */
@@ -127,13 +133,14 @@ export function sampleGraphicButtonPlan(
         else high = middle - 1;
       }
       const key = layer.keys[low],
-        path = prefix + (prefix && layer.id !== '@base' ? '/' + layer.id : '');
+        path = prefix + (prefix && layer.id !== '@base' ? '/' + layer.id : ''),
+        tween = layer.tweens?.find((span) => span.start <= key.frame && key.frame < span.end);
       const chain = [
         ...exposures,
         {
           path: prefix + '/' + layer.id,
-          start: key.frame,
-          end: layer.keys[low + 1]?.frame ?? t.duration,
+          start: tween ? tween.start : key.frame,
+          end: tween ? tween.end : (layer.keys[low + 1]?.frame ?? t.duration),
           duration: t.duration,
           frame: f,
         },

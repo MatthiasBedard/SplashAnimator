@@ -1,12 +1,14 @@
 import { test, expect, type Page } from '@playwright/test';
 import { newProject, type Project, type Vector } from '../../packages/document/src';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
+import { exportHTML } from '../../packages/export-web/src';
 
 const square: Vector = { id: 'a', kind: 'rectangle', x: 0, y: 0, width: 100, height: 100, rotation: 0,
   fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [] };
 
-/** A Flash-style button (Up red, Over green, Down blue), still or moving slowly on a live tween. */
-function tweenedButton(kind: 'live' | 'still' = 'live') {
+/** A Flash-style button (Up red, Over green, Down blue), still or moving slowly on a live tween,
+ * directly or inside a movie clip that moves. */
+function tweenedButton(kind: 'live' | 'still' | 'movie' = 'live') {
   const p = newProject();
   p.fps = 12;
   p.duration = 48;
@@ -19,7 +21,14 @@ function tweenedButton(kind: 'live' | 'still' = 'live') {
     ] } }];
   const instance = { ...symbolInstance(p.symbols[0], 100, 100), id: 'button', instanceName: 'Go' };
   p.layers[0].drawingMode = 'object';
-  if (kind === 'live') {
+  if (kind === 'movie') {
+    p.symbols.push({ id: 'm', name: 'Clip', width: 100, height: 100, defaultPlayback: 'movie',
+      shapes: [{ ...symbolInstance(p.symbols[0], 50, 50), id: 'inner', instanceName: 'Go' }] });
+    const clip = { ...symbolInstance(p.symbols[1], 100, 100), id: 'clip', instanceName: 'Clip',
+      symbolPlayback: { mode: 'movie' as const, firstFrame: 0 } };
+    p.layers[0].keys = [{ frame: 0, shapes: [clip] }, { frame: 47, shapes: [{ ...clip, x: 140 }] }];
+    p.layers[0].liveMotionSpans = [{ id: 'move', start: 0, end: 47, ease: 'linear', symbolContinuity: 'movies' }];
+  } else if (kind === 'live') {
     p.layers[0].keys = [{ frame: 0, shapes: [instance] }, { frame: 47, shapes: [{ ...instance, x: 140 }] }];
     p.layers[0].liveMotionSpans = [{ id: 'move', start: 0, end: 47, ease: 'linear', symbolContinuity: 'graphics' }];
   } else p.layers[0].keys = [{ frame: 0, shapes: [instance] }];
@@ -34,9 +43,12 @@ async function testMovie(page: Page, p: Project) {
   await recover.click();
   await page.getByLabel('Drawing stage').focus();
   await page.keyboard.press('Control+Enter');
-  const dialog = page.getByRole('dialog', { name: 'Test movie', exact: true });
-  await expect(page.getByText('WebGL · PixiJS', { exact: true })).toBeVisible();
-  const canvas = dialog.locator('canvas');
+  // A project with live tweens plays in the live Test Movie window.
+  const live = p.layers.some(layer => layer.liveMotionSpans?.length);
+  const dialog = page.getByRole('dialog', { name: live ? 'Test live movie' : 'Test movie', exact: true });
+  if (live) await expect(dialog.getByRole('status', { name: 'Live movie status' })).toContainText('Live movie ready');
+  else await expect(page.getByText('WebGL · PixiJS', { exact: true })).toBeVisible();
+  const canvas = live ? dialog.getByLabel('Live movie interaction', { exact: true }) : dialog.locator('canvas');
   const b = (await canvas.boundingBox())!;
   const at = (x: number, y: number) => ({ x: b.x + (x * b.width) / p.width, y: b.y + (y * b.height) / p.height });
   const pixel = async (x: number, y: number) => {
@@ -55,11 +67,11 @@ async function testMovie(page: Page, p: Project) {
   return { dialog, at, pixel };
 }
 
-for (const kind of ['still', 'live'] as const)
+for (const kind of ['still', 'live', 'movie'] as const)
   test(`a ${kind} button keeps its Over and Down states and clicks once in Test Movie`, async ({ page }) => {
-    // Buttons placed directly on a motion tween aren't supported yet: tween creation and
-    // every player require a containing movie clip. This is the target behaviour (Flash).
-    test.fixme(kind === 'live', 'Direct button tweens need a shared exposure identity in every player.');
+    // As in Flash, a button moving on a motion tween stays one button for the whole tween.
+    test.fixme(kind === 'movie', 'Buttons inside a tweened movie clip need one identity in the movie clip view.');
+
     const { dialog, at, pixel } = await testMovie(page, tweenedButton(kind));
     // The button moves at most 40 px; its middle (150..190, 150) stays inside it.
     const inside = at(170, 150);
@@ -74,6 +86,32 @@ for (const kind of ['still', 'live'] as const)
     await expect(dialog.getByText(/Activations:\s*1/)).toBeVisible();
     await expect.poll(() => pixel(175, 150)).toEqual([0, 255, 0, 255]);
   });
+
+for (const kind of ['live', 'movie'] as const)
+test(`a ${kind} button on a live tween keeps its Over and Down states and clicks once in exported HTML`, async ({ page }) => {
+  test.fixme(kind === 'movie', 'Buttons inside a tweened movie clip need one identity in the movie clip view.');
+  const p = tweenedButton(kind);
+  await page.setContent(exportHTML(p));
+  const canvas = page.locator('canvas');
+  await expect(canvas).toBeVisible();
+  const b = (await canvas.boundingBox())!;
+  const at = (x: number, y: number) => ({ x: b.x + (x * b.width) / p.width, y: b.y + (y * b.height) / p.height });
+  const pixel = (x: number, y: number) => canvas.evaluate((c: HTMLCanvasElement, [x, y, w, h]) =>
+    Array.from(c.getContext('2d')!.getImageData(Math.floor((x * c.width) / w), Math.floor((y * c.height) / h), 1, 1).data),
+  [x, y, p.width, p.height]);
+  // The button moves at most 40 px; its middle (150..190, 150) stays inside it.
+  const inside = at(170, 150);
+  await page.mouse.move(inside.x, inside.y);
+  await expect.poll(() => pixel(175, 150)).toEqual([0, 255, 0, 255]);
+  await page.mouse.down();
+  await expect.poll(() => pixel(175, 150)).toEqual([0, 0, 255, 255]);
+  // Several frames pass while the button is held.
+  await page.waitForTimeout(600);
+  expect(await pixel(175, 150)).toEqual([0, 0, 255, 255]);
+  await page.mouse.up();
+  await expect(canvas).toHaveAttribute('data-activations', '1');
+  await expect.poll(() => pixel(175, 150)).toEqual([0, 255, 0, 255]);
+});
 
 test('new buttons get Flash’s Up, Over, Down and Hit frames, from the Library and from a selection', async ({ page }) => {
   const p = newProject();

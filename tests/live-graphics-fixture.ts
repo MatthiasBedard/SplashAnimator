@@ -7,6 +7,16 @@ import {
 } from '../packages/document/src';
 import { symbolInstance } from '../packages/geometry/src/symbols';
 import { prepareCreateLiveMotionSpans } from '../packages/animation/src/live-motion';
+/** Places a button inside the tweened graphic. A tweened instance may itself be a button,
+ * but a graphic cannot hold one (Flash ignores buttons in graphics), so tweens reject this. */
+export function nestButtonInGraphic(p: Project) {
+  const art = p.symbols![0].shapes.find(shape => shape.kind !== 'symbol')!;
+  const button: SymbolDefinition = { id: 'nested-button', name: 'Button', width: 4, height: 4,
+    shapes: [{ ...art }], buttonStates: { up: 0, over: 0, down: 0, hit: 0 } };
+  p.symbols!.push(button);
+  p.symbols![0].shapes.push({ ...symbolInstance(button, 0, 0), id: 'inner-button' });
+}
+
 export function liveGraphicFixture(mode = 'loop', basis = 'plain') {
   const p = newProject();
   p.width = 240;

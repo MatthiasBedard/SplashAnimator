@@ -68,7 +68,8 @@ export function qualifyLiveGraphicMotion(
       return cached;
     }
     const definition = definitions.get(id);
-    if (!definition || definition.buttonStates)
+    // A button can be the tweened instance itself, as in Flash, but not nested in a graphic.
+    if (!definition || (definition.buttonStates && ancestry.length))
       throw Error('Live graphics require existing non-button definitions.');
     const duration = definition.timeline?.duration ?? 1;
     if (!Number.isSafeInteger(duration) || duration < 1 || duration > 10000)
@@ -106,7 +107,10 @@ export function qualifyLiveGraphicMotion(
     const keyframed = recipe.nestedGraphicMovies === 'keyframed-instances';
     const from = playback(a, keyframed),
       to = playback(b, keyframed),
-      duration = definitions.get(a.symbolId!)!.timeline?.duration ?? 1;
+      definition = definitions.get(a.symbolId!)!,
+      duration = definition.timeline?.duration ?? 1;
+    // A button shows the frame of its state, not a clock, so there is nothing to keep continuous.
+    if (definition.buttonStates) continue;
     // The renderer samples the starting clock until it reaches the exact end
     // key. Owning the cut at the end also preserves it when splitting the span.
     if (from.mode === 'movie' || to.mode === 'movie' || b.symbolPlayback?.keyframeCut) continue;

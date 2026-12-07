@@ -278,6 +278,8 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
   let compiledShapes = 0;
   const exposureSpans = new Map<string, { start: number; end: number }>();
   const rootSources = new WeakMap<object, string>();
+  // Buttons on a baked live tween: one token for the whole tween, one entry (and Hit) per pose.
+  const tweenScopes = new Set<string>(), tweenTokens = new Set<string>();
   const buttonDefinitions = new Map(
     valid.symbols?.filter((d) => d.buttonStates).map((d) => [d.id, d]),
   );
@@ -308,7 +310,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
     for (const track of valid.layers) for (const key of track.keys) key.shapes.forEach(visit);
     for (const id of buttonDefinitions.keys()) if (!descendants.has(id)) buttonDefinitions.delete(id);
     if (hasSymbolMasks && [...descendants.values()].some(Boolean))
-      maskedGraphicSpans = compileGraphicButtonLifetimes(compileGraphicButtonPlan(valid));
+      maskedGraphicSpans = compileGraphicButtonLifetimes(compileGraphicButtonPlan(valid, undefined, bakedTweens));
   }
   const sharedPaint = !movieScripts && !trajectory && !tagRoot && !hasSymbolMasks && !buttonDefinitions.size
     ? createSharedSymbolPaint(valid, count => {
@@ -341,6 +343,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
         if (shape.kind === 'symbol' && buttonDefinitions.has(shape.symbolId!)) {
           const copy = { ...shape };
           const token = JSON.stringify([scope, shape.id, shape.symbolId]);
+          if (tweenScopes.has(scope)) tweenTokens.add(token);
           rootSources.set(copy, token);
           exposureSpans.set(token, { start, end });
           return [copy];
@@ -406,7 +409,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
       return result;
     });
   }
-  const graphicPlan = buttonDefinitions.size && !hasSymbolMasks ? compileGraphicButtonPlan(valid) : null;
+  const graphicPlan = buttonDefinitions.size && !hasSymbolMasks ? compileGraphicButtonPlan(valid, undefined, bakedTweens) : null;
   const advances =
     graphicPlan &&
     [graphicPlan.root, ...graphicPlan.definitions].some((t) =>
@@ -481,9 +484,12 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
           ),
         );
         const expandKey = (index: number, frame: number) => {
-          const key = l.keys[index];
-          return expand(key.shapes, frame - key.frame, l.id + '/' + key.frame,
-            key.frame, l.keys[index + 1]?.frame ?? valid.duration, l.id);
+          const key = l.keys[index],
+            tween = bakedTweens?.get(l.id)?.find(span => span.start <= key.frame && key.frame < span.end),
+            start = tween ? tween.start : key.frame;
+          if (tween) tweenScopes.add(l.id + '/' + start);
+          return expand(key.shapes, frame - key.frame, l.id + '/' + start,
+            start, tween ? tween.end : (l.keys[index + 1]?.frame ?? valid.duration), l.id);
         };
         let cursor = 0;
         const keys = advancing
@@ -578,7 +584,8 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
       // A script target keeps its address when the containing Movie moves.
       // Each compiled pose still owns its own Hit geometry and parent index.
       const parent = childSources.get(s);
-      const cacheKey = trajectory && (parent || movieSources.has(s)) ? JSON.stringify([token, parent, s]) : token;
+      const cacheKey = (trajectory && (parent || movieSources.has(s))) || tweenTokens.has(token)
+        ? JSON.stringify([token, parent, s]) : token;
       let button = buttonCache.get(cacheKey);
       if (button === undefined) {
         button = buttons.length;

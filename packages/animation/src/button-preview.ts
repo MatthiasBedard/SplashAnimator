@@ -198,8 +198,9 @@ export function createRootButtonMoviePlayback() {
 /** Compile once per immutable project revision; sample poses and lifetimes together.
  * The detached project keeps movie paths intact for the existing movie clock.
  */
-export function createGraphicButtonView(project: Project) {
-  const plan = compileGraphicButtonPlan(project);
+/** `tweens`: live tween ranges by layer, for a project whose live tweens were sampled into keys. */
+export function createGraphicButtonView(project: Project, tweens?: ReadonlyMap<string, readonly { start: number; end: number }[]>) {
+  const plan = compileGraphicButtonPlan(project, undefined, tweens);
   const lifetimes = compileGraphicButtonLifetimes(plan);
   const definitions = new Map(project.symbols?.map((d) => [d.id, d]));
   return {

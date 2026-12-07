@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { liveGraphicFixture, createLiveGraphics } from './live-graphics-fixture';
+import { liveGraphicFixture, createLiveGraphics, nestButtonInGraphic } from './live-graphics-fixture';
 import { splitLiveGraphicMotionLayer as split } from '../packages/animation/src/live-graphic-motion-split';
 import { splitLiveMotionLayer as rootSplit } from '../packages/animation/src/live-motion-split';
 import { splitLiveGroupMotionLayer as groupSplit } from '../packages/animation/src/live-group-motion-split';
@@ -234,7 +234,7 @@ for (const failure of [
       layer = p.layers[0],
       span = layer.liveMotionSpans![0];
     if (failure === 'clock') layer.keys[2].shapes[0].symbolPlayback!.firstFrame = 2;
-    if (failure === 'button') p.symbols![0].buttonStates = { up: 0, over: 1, down: 2, hit: 3 };
+    if (failure === 'button') nestButtonInGraphic(p);
     if (failure === 'movie') layer.keys[1].shapes[0].symbolPlayback!.mode = 'movie';
     if (failure === 'plain') delete span.symbolContinuity;
     if (failure === 'occupied') layer.keys.splice(2, 0, { frame: 6, shapes: [] });

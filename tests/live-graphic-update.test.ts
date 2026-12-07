@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { liveGraphicFixture, createLiveGraphics } from './live-graphics-fixture';
+import { liveGraphicFixture, createLiveGraphics, nestButtonInGraphic } from './live-graphics-fixture';
 import {
   prepareUpdateLiveMotionSpans,
   captureLiveMotionTimeline,
@@ -32,7 +32,7 @@ for (const failure of ['clock', 'button', 'later'])
     const { p, span } = liveGraphicFixture(),
       source = createLiveGraphics(p, span);
     if (failure === 'clock') source.layers[0].keys[2].shapes[0].symbolPlayback!.firstFrame = 2;
-    if (failure === 'button') source.symbols![0].buttonStates = { up: 0, over: 1, down: 2, hit: 3 };
+    if (failure === 'button') nestButtonInGraphic(source);
     if (failure === 'later') {
       const later = structuredClone(source.layers[0]);
       later.id = 'later';

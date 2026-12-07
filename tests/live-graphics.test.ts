@@ -2,7 +2,7 @@ import { symbolInstance, updateSymbolTimeline } from '../packages/geometry/src/s
 import { expect, it, vi } from 'vitest';
 import { openProject, validateProject, MAX_SYMBOL_ARTWORK, type Project } from '../packages/document/src';
 import { compileMovieClockPlan } from '../packages/animation/src/movie-clock-plan';
-import { liveGraphicFixture, createLiveGraphics as create } from './live-graphics-fixture';
+import { liveGraphicFixture, createLiveGraphics as create, nestButtonInGraphic } from './live-graphics-fixture';
 import {
   captureLiveMotionTimeline,
   prepareCreateLiveMotionSpans,
@@ -167,7 +167,7 @@ for (const field of ['movie', 'button', 'descendantMovie', 'cycle', 'missing'])
       for (const key of [p.layers[0].keys[1], p.layers[0].keys[2]])
         key.shapes[0].symbolPlayback!.mode = 'movie';
     }
-    if (field === 'button') definition.buttonStates = { up: 0, over: 1, down: 2, hit: 3 };
+    if (field === 'button') nestButtonInGraphic(p);
     if (field === 'descendantMovie' || field === 'cycle' || field === 'missing') {
       const child = {
         ...structuredClone(p.layers[0].keys[1].shapes[0]),
