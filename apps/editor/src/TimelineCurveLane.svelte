@@ -8,6 +8,7 @@
     label,
     disabled = false,
     valueText = (y: number) => `${Math.round(y * 100)}%`,
+    tone = 'tween',
     change,
   }: {
     segments: CurveSegment[];
@@ -16,6 +17,8 @@
     label: string;
     disabled?: boolean;
     valueText?: (y: number) => string;
+    /** Line color family: tween timing (blue) or an effect's timing (orange). */
+    tone?: 'tween' | 'effect';
     /** `final` is false while dragging (preview) and true on release. */
     change: (id: string, points: MotionCurvePoint[], final: boolean) => void;
   } = $props();
@@ -25,6 +28,16 @@
   let selected = $state<{ id: string; index: number } | null>(null);
   let drag: { pointer: number; id: string; index: number; part: 'point' | 'in' | 'out'; moved: boolean } | null = null;
   let svg = $state<SVGSVGElement>();
+  // Value readout shown at once on hover and live while dragging (native titles lag).
+  let hover = $state<{ id: string; index: number } | null>(null);
+  let active = $state<{ id: string; index: number } | null>(null);
+  const tip = $derived(active ?? hover);
+  function tipBox(x: number, y: number, text: string) {
+    const w = Math.ceil(text.length * 6.2) + 12, h = 18;
+    const left = Math.max(1, Math.min(width - w - 1, x - w / 2));
+    const top = y - h - 9 >= 1 ? y - h - 9 : Math.min(height - h - 1, y + 9);
+    return { x: left, y: top, w, h };
+  }
   function withoutDraft(id: string) { const next = { ...drafts }; delete next[id]; return next; }
 
   const shown = (segment: CurveSegment) => drafts[segment.id] ?? segment.points;
@@ -68,6 +81,7 @@
     event.stopPropagation();
     (event.currentTarget as Element).setPointerCapture(event.pointerId);
     selected = { id, index };
+    if (part === 'point') active = { id, index };
     drag = { pointer: event.pointerId, id, index, part, moved: false };
   }
   function addAt(event: PointerEvent, segment: CurveSegment) {
@@ -98,6 +112,10 @@
     if (!drag || event.pointerId !== drag.pointer) return;
     const done = drag;
     drag = null;
+    active = null;
+    // Keep the readout if the pointer was released over the point (no enter event fires then).
+    const under = document.elementFromPoint(event.clientX, event.clientY);
+    hover = under instanceof SVGCircleElement && under.classList.contains('point') && svg?.contains(under) ? { id: done.id, index: done.index } : null;
     const segment = segmentOf(done.id);
     if (done.moved && segment) publish(done.id, shown(segment), true);
     else if (drafts[done.id]) { drafts = withoutDraft(done.id); }
@@ -108,6 +126,7 @@
     const points = shown(segment);
     if (index <= 0 || index >= points.length - 1) return;
     selected = null;
+    hover = null;
     publish(id, removeCurvePoint(points, index), true);
   }
   function key(event: KeyboardEvent, id: string, index: number) {
@@ -125,7 +144,7 @@
   }
 </script>
 
-<svg bind:this={svg} class="curve-lane" {width} {height} role="group" aria-label={label}
+<svg bind:this={svg} class="curve-lane" class:effect={tone === 'effect'} {width} {height} role="group" aria-label={label}
   onpointermove={move} onpointerup={end} onpointercancel={end} onlostpointercapture={end}>
   {#each segments as segment (segment.id)}
     {@const points = shown(segment)}
@@ -155,22 +174,41 @@
           aria-label={`${segment.label} point ${index + 1} of ${points.length}: time ${Math.round(p.x * 100)}%, ${valueText(p.y)}`}
           onpointerdown={event => begin(event, segment.id, index, 'point')}
           onfocus={() => selected = { id: segment.id, index }}
-          ondblclick={() => remove(segment.id, index)}
-          onkeydown={event => key(event, segment.id, index)}><title>{valueText(p.y)}</title></circle>
+          onpointerenter={() => hover = { id: segment.id, index }}
+          onpointerleave={() => { if (hover?.id === segment.id && hover.index === index) hover = null; }}
+          oncontextmenu={event => { event.preventDefault(); event.stopPropagation(); remove(segment.id, index); }}
+          onkeydown={event => key(event, segment.id, index)}></circle>
       {/each}
     </g>
   {/each}
+  {#if tip}
+    {@const tipSegment = segments.find(s => s.id === tip.id)}
+    {@const tipPoint = tipSegment && shown(tipSegment)[tip.index]}
+    {#if tipSegment && tipPoint}
+      {@const text = valueText(tipPoint.y)}
+      {@const box = tipBox(toX(tipSegment, tipPoint.x), toY(tipPoint.y), text)}
+      <g class="tip" data-point-tip aria-hidden="true">
+        <rect x={box.x} y={box.y} width={box.w} height={box.h} rx="3" />
+        <text x={box.x + box.w / 2} y={box.y + box.h / 2}>{text}</text>
+      </g>
+    {/if}
+  {/if}
 </svg>
 
 <style>
-  .curve-lane { display: block; overflow: hidden; touch-action: none; user-select: none; }
-  .span { fill: rgba(96, 165, 250, 0.08); cursor: crosshair; }
+  .curve-lane { display: block; overflow: hidden; touch-action: none; user-select: none;
+    --line: #70c8ff; --span: rgba(96, 165, 250, 0.08); --point: #a4ddff; --point-edge: #163e62; --tip-stroke: #70c8ff; }
+  .curve-lane.effect { --line: #fb923c; --span: rgba(251, 146, 60, 0.08); --point: #fed7aa; --point-edge: #7c2d12; --tip-stroke: #fb923c; }
+  .span { fill: var(--span); cursor: crosshair; }
   .guide { stroke: var(--text-muted, #777); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.6; pointer-events: none; }
-  .curve { fill: none; stroke: #70c8ff; stroke-width: 2; pointer-events: none; }
+  .curve { fill: none; stroke: var(--line); stroke-width: 2; pointer-events: none; }
   .arm { stroke: #ffd45b; stroke-width: 1; pointer-events: none; }
   .handle { fill: #ffd45b; stroke: #3d2f00; cursor: move; }
-  .point { fill: #a4ddff; stroke: #163e62; stroke-width: 1.5; cursor: move; }
+  .point { fill: var(--point); stroke: var(--point-edge); stroke-width: 1.5; cursor: move; }
   .point.fixed { fill: #6b7b8c; cursor: pointer; }
   .point.selected { fill: #ffffff; stroke: #ffd45b; stroke-width: 2; }
   .point:focus-visible { outline: none; stroke: #ffd45b; stroke-width: 3; }
+  .tip { pointer-events: none; }
+  .tip rect { fill: #11151b; stroke: var(--tip-stroke); stroke-width: 1; opacity: 0.95; }
+  .tip text { fill: #f1f5f9; font-size: 11px; dominant-baseline: central; text-anchor: middle; }
 </style>

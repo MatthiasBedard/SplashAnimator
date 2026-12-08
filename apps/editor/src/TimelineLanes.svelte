@@ -76,7 +76,7 @@
         data-lane={lane.kind} data-lane-effect={lane.effect} data-lane-layer={box.row.id} role="group" aria-label={`${box.row.name} ${lane.label}`}>
         {#if isCurveLane(lane)}
           <TimelineCurveLane segments={curveSegments(box.row, lane)} {width} height={laneBox.height - 4}
-            disabled={disabled || box.row.locked || !box.row.visible}
+            disabled={disabled || box.row.locked || !box.row.visible} tone={lane.kind === 'effect' ? 'effect' : 'tween'}
             label={`${box.row.name} ${lane.label} curve`} valueText={valueText(box.row, lane)}
             change={(spanId, points, final) => { if (final) commitEase(box.row.id, spanId, lane, easeOf(points)); }} />
         {:else}

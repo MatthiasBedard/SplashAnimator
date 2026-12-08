@@ -154,4 +154,73 @@ test('effect lane: a symbol blur change gets its own timing curve', async ({ pag
   }).toEqual(['linear', 'expo-in']);
   // The point readout speaks in the effect's own units.
   await expect(page.locator('[data-lane-effect="blur"] circle.point').last()).toHaveAttribute('aria-label', /Blur 20 px/);
+  // Effect lanes draw in orange so they read apart from the blue tween lane.
+  await expect(page.locator('[data-lane-effect="blur"] path.curve')).toHaveCSS('stroke', 'rgb(251, 146, 60)');
+  await expect(page.locator('[data-lane="tween"] path.curve')).toHaveCSS('stroke', 'rgb(112, 200, 255)');
+  // Hovering a point shows its value at once, and dragging updates it live.
+  const end = page.locator('[data-lane-effect="blur"] circle.point').last();
+  const tip = page.locator('[data-lane-effect="blur"] [data-point-tip]');
+  await end.hover();
+  await expect(tip).toHaveText('Blur 20 px', { timeout: 500 });
+  await page.mouse.move(0, 0);
+  await expect(tip).toHaveCount(0);
+  // Back to two points so a click in the middle adds one (Expo is already dense).
+  await template.selectOption('linear');
+  const lane = (await page.locator('[data-lane-effect="blur"] [data-curve-segment="move"] rect.span').boundingBox())!;
+  await page.mouse.move(lane.x + lane.width / 2, lane.y + lane.height / 2);
+  await page.mouse.down();
+  const first = await tip.textContent();
+  await page.mouse.move(lane.x + lane.width / 2, lane.y + lane.height * 0.15, { steps: 3 });
+  await expect(tip).not.toHaveText(first!);
+  await expect(tip).toHaveText(/^Blur \d+ px$/);
+  await page.mouse.up();
+  await page.mouse.move(0, 0);
+  await expect(tip).toHaveCount(0);
+});
+
+test('curve points are removed with a right-click, not a double-click', async ({ page }) => {
+  const read = await setup(page, fixture());
+  await page.getByRole('button', { name: 'Expand Artwork editing lanes', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Tween easing easing template', exact: true }).selectOption('back-out');
+  const count = async () => {
+    const ease = (await read()).layers[0].liveMotionSpans![0].ease;
+    return typeof ease === 'object' && ease.kind === 'curve' ? ease.points.length : 0;
+  };
+  await expect.poll(count).toBeGreaterThan(2);
+  const before = await count();
+  const point = page.locator('[data-lane="tween"] circle.point').nth(1);
+  await point.dblclick();
+  expect(await count()).toBe(before);
+  await point.click({ button: 'right' });
+  await expect.poll(count).toBe(before - 1);
+  // The fixed end points stay.
+  await page.locator('[data-lane="tween"] circle.point').first().click({ button: 'right' });
+  expect(await count()).toBe(before - 1);
+  await expect(page.getByRole('menu')).toHaveCount(0);
+});
+
+test('wheel zoom and middle-button pan also work over the expanded lanes', async ({ page }) => {
+  const p = fixture();
+  p.duration = 200;
+  const read = await setup(page, p);
+  await page.getByRole('button', { name: 'Expand Artwork editing lanes', exact: true }).click();
+  const before = JSON.stringify(await read());
+  const rail = page.getByLabel('Timeline scroll', { exact: true });
+  const lane = (await page.locator('[data-lane="tween"]').boundingBox())!;
+  const cells = async () => Number(await rail.evaluate(element => element.scrollWidth));
+  const wide = await cells();
+  await page.mouse.move(lane.x + 40, lane.y + lane.height / 2);
+  await page.mouse.wheel(0, -100);
+  await expect.poll(cells).toBeGreaterThan(wide);
+  await page.mouse.wheel(0, 100);
+  await expect.poll(cells).toBe(wide);
+
+  await expect(rail).toHaveAttribute('aria-valuenow', '0');
+  await page.mouse.move(lane.x + 400, lane.y + lane.height / 2);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(lane.x + 400 - 18 * 10, lane.y + lane.height / 2, { steps: 4 });
+  await page.mouse.up({ button: 'middle' });
+  await expect(rail).toHaveAttribute('aria-valuenow', '10');
+  // Neither gesture edits the curve.
+  expect(JSON.stringify(await read())).toBe(before);
 });

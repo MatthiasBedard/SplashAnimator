@@ -155,6 +155,7 @@
   const displayedLayerWidth = $derived(Math.max(minLayerWidth, Math.min(maxLayerWidth, resizingWidth ?? layerWidth ?? defaultLayerWidth)));
   const frameMax = $derived(timelineFrameMax(duration, width, cellWidth, frameLimit));
   let canvasFocused = $state(false);
+  let frames = $state<HTMLDivElement>();
   let pan = $state<{ pointer: number; x: number; start: number; surface: HTMLCanvasElement } | null>(null);
   function endPan(event?: PointerEvent) {
     if (!pan || event && event.pointerId !== pan.pointer) return false;
@@ -189,8 +190,15 @@
   const position = $derived(
     `Frame ${frame + 1} of ${duration}. Layer ${activeLayerName}.${frameScript ? ' Frame script attached.' : ''}${selectionDescription}`,
   );
+  /** Middle-button pan from the expanded editing lanes over the frame grid; the
+   * grid canvas handles its own presses. */
+  function framesPointerDown(event: PointerEvent) {
+    if (event.button !== 1 || event.target === canvas) return;
+    pointerDown(event);
+  }
   $effect(() => {
-    const element = canvas;
+    // Wheel zoom works over the frame grid and the expanded lanes alike.
+    const element = frames;
     if (!element) return;
     function wheel(event: WheelEvent) {
       if (!event.deltaY || !element) return;
@@ -282,7 +290,9 @@
     <WorkspaceDivider label="Resize timeline layers" controls={`${id}-layers`} value={displayedLayerWidth}
       min={minLayerWidth} max={maxLayerWidth} defaultValue={defaultLayerWidth} context={String(panelWidth)}
       canStart={()=>!inert && canResizeLayers()} preview={next=>resizingWidth=next} commit={resizeLayers} />
-    <div class="frames" bind:clientWidth={width}>
+    <!-- Middle-button pan only; the grid canvas inside carries the keyboard and ARIA roles. -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="frames" bind:this={frames} bind:clientWidth={width} onpointerdown={framesPointerDown}>
       <canvas
         bind:this={canvas}
         style={`width:100%;height:${height}px;touch-action:none${pan ? ';cursor:grabbing' : ''}`}
