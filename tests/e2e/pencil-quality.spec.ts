@@ -20,6 +20,7 @@ for (const objects of [false, true])
     );
     await page.goto('/');
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+    await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
     await page.getByRole('button', { name: 'Pencil', exact: true }).click();
     await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
     await page.getByLabel('Separate Pencil objects', { exact: true }).setChecked(objects);
@@ -139,6 +140,7 @@ test('subselection edits keep existing merged cubic strokes compact', async ({ p
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   await page.getByRole('button', { name: 'Subselection', exact: true }).click();
   const canvas = page.getByLabel('Drawing stage', { exact: true }),

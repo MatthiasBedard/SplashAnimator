@@ -300,6 +300,7 @@ for (const mode of ['object', 'merge'] as const)
     await expect.poll(f.read).toEqual(q);
     await page.reload();
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+    await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
     await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
     expect(await f.read()).toEqual(q);
     await f.seek(4);
@@ -446,6 +447,7 @@ for (const type of [
     await expect.poll(f.read).toEqual(q);
     await page.reload();
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+    await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
     expect(await f.read()).toEqual(q);
     expect(errors).toEqual([]);
   });
@@ -535,6 +537,7 @@ test('retarget a hole node hint on stage and generate the edited morph', async (
     JSON.stringify({project,folder:null,manifest:null})),p);
   await page.goto('/');
   await page.getByRole('button',{name:'Recover changes',exact:true}).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   const read=()=>page.evaluate(()=>JSON.parse((document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Control',bubbles:true})),localStorage.getItem('splash-recovery-v1'))!).project as Project);
   const timeline=page.getByLabel('Timeline frames',{exact:true});
   await timeline.click({position:{x:9,y:40}});
@@ -585,6 +588,7 @@ async function recoverShapeProject(page: Page) {
   await expect(splash.or(recover).first()).toBeVisible();
   if (await splash.isVisible()) await splash.click();
   await recover.click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
 }
 
 for (const fixture of ['hint-hole','multi-hint','hint-birth','hint-close'] as const) test('edit a live compound shape hint with detached preview, cancel, history and recovery: '+fixture, async ({page}) => {

@@ -177,6 +177,7 @@ for (const basis of ['plain', 'reflected'])
     );
     await page.goto('/');
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+    await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
     await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
     await page.getByRole('button', { name: 'First frame', exact: true }).click();
     await page.getByLabel('Timeline frames', { exact: true }).focus();
@@ -238,6 +239,7 @@ test('unsupported saved movie graph stays noninteractive and metadata-only remov
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('button', { name: 'First frame', exact: true }).click();
   await page.getByLabel('Timeline frames', { exact: true }).focus();
   for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');

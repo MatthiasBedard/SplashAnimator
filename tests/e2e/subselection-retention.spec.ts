@@ -86,6 +86,7 @@ async function setup(page: Page, p: Project) {
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   const canvas = page.getByLabel('Drawing stage', { exact: true });
   await canvas.focus();
