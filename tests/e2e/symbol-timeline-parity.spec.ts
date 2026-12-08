@@ -44,6 +44,7 @@ async function setup(page: Page) {
   await expect(splash.or(recover)).toBeVisible({ timeout: 30_000 });
   if (await splash.isVisible()) await splash.click();
   await recover.click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   const read = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
   const timeline = page.getByLabel('Timeline frames', { exact: true });
@@ -325,6 +326,7 @@ test('Trace bitmap, Embed project font and PNG copy are available inside a symbo
   await expect(splash.or(recover)).toBeVisible({ timeout: 30_000 });
   if (await splash.isVisible()) await splash.click();
   await recover.click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
   const stage = page.getByLabel('Drawing stage', { exact: true });
   const commands = async () => {
@@ -389,6 +391,7 @@ test('Library management works inside a symbol and is saved to the project, as i
   await expect(splash.or(recover)).toBeVisible({ timeout: 30_000 });
   if (await splash.isVisible()) await splash.click();
   await recover.click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
   const library = page.locator('#dock-body-library');
   const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
@@ -468,6 +471,7 @@ test('Export and Visible layers selection work inside a symbol, as on the scene'
   const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
   await expect(recover).toBeVisible({ timeout: 30_000 });
   await recover.click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
   const workspace = page.getByRole('main', { name: 'Symbol editing workspace', exact: true });
   await page.locator('#dock-body-library').getByRole('option', { name: 'Library item Parity clip', exact: true }).dblclick();

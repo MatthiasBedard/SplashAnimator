@@ -203,6 +203,7 @@ test('graphic live recipes remain excluded from generic editing, cubic controls 
   });
   await page.reload();
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Control', exact: true }).click();
   await page.getByRole('button', { name: 'Edit live tween…', exact: true }).click();
   const row = page.getByRole('checkbox', { name: /Edit live tween .*frames 3–11/ });

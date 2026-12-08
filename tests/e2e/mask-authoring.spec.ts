@@ -66,6 +66,7 @@ async function setup(page: Page, p = fixture()) {
   await expect(splash.or(recover)).toBeVisible();
   if (await splash.isVisible()) await splash.click();
   await recover.click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   const canvas = page.getByLabel('Drawing stage', { exact: true });
   const read = () =>
@@ -133,6 +134,7 @@ test('context conversion defaults to the next row, masks pixels and preserves ex
   await expect.poll(f.read).toEqual(q);
   await page.reload();
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await expect(row(page, 'Mask')).toHaveClass(/mask-layer/);
   const dialog = await properties(page);
   await expect(dialog.getByLabel('Layer properties type', { exact: true })).toHaveValue('true');
@@ -163,6 +165,7 @@ test('two masks on the same timeline compose partial alpha and survive history, 
   await expect.poll(f.read).toEqual(chain);
   await page.reload();
   await page.getByRole('button',{name:'Recover changes',exact:true}).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('combobox',{name:'Zoom',exact:true}).selectOption('1');
   await expect.poll(f.pixels).toEqual(colors);
   const out = await context.newPage();

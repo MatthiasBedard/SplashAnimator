@@ -39,6 +39,7 @@ async function setup(page: Page) {
   }, p);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   const read = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
   const row = (name: string) => page.getByRole('group', { name: 'Layer row ' + name, exact: true });
@@ -71,6 +72,7 @@ test('double-click layer name renames in place with selected text, one Undo/Redo
   await expect.poll(f.read).toEqual(expected);
   await page.reload();
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await expect(f.row('Characters')).toBeVisible();
   expect(await f.read()).toEqual(expected);
   expect(f.errors).toEqual([]);

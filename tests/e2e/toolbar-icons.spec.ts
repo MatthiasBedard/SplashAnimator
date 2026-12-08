@@ -12,6 +12,7 @@ async function setup(page: Page, p = newProject()) {
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   const tools = page.getByRole('complementary', { name: 'Drawing tools', exact: true });
   const read = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);

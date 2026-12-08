@@ -9,6 +9,7 @@ test('empty future frame clicks keep the scrolled timeline in place', async ({ p
     JSON.stringify({ project, folder: null, manifest: null })), project);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await expect(page.getByLabel('Drawing stage', { exact: true })).toBeFocused();
   const rail = page.getByLabel('Timeline scroll', { exact: true });
   const frames = page.getByLabel('Timeline frames', { exact: true });
@@ -31,6 +32,7 @@ test('middle drag pans the timeline both ways without editing or moving the play
     JSON.stringify({ project, folder: null, manifest: null })), project);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   const rail = page.getByLabel('Timeline scroll', { exact: true });
   const frames = page.getByLabel('Timeline frames', { exact: true });
   const box = (await frames.boundingBox())!;
@@ -62,6 +64,7 @@ test('wheel zoom keeps the pointed-at frame and moves keyframes at the new scale
   }, project);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   const frames = page.getByLabel('Timeline frames', { exact: true });
   const rail = page.getByLabel('Timeline scroll', { exact: true });
   const playhead = page.locator('.frame-readout');
@@ -116,6 +119,7 @@ test('keyboard scene layer navigation scrolls only at the visible row boundaries
   }, project);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   const scroll = page.getByLabel('Timeline layer scroll', { exact: true });
   const rows = page.locator('.layer-list .layer-row');
@@ -173,6 +177,7 @@ test('native timeline scrollbars independently scroll columns and synchronized l
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   const horizontal = page.getByLabel('Timeline scroll', { exact: true });
   const vertical = page.getByLabel('Timeline layer scroll', { exact: true });
   await expect(horizontal).toHaveAttribute('aria-controls', 'timeline-panel');
@@ -265,6 +270,7 @@ test('short timelines retain native rails without scrolling or changing frame se
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   const h = page.getByLabel('Timeline scroll', { exact: true }),
     v = page.getByLabel('Timeline layer scroll', { exact: true });
   expect(await h.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);

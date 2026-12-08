@@ -18,6 +18,7 @@ async function openTimeline(page: Page, project: Project, bytes?: Uint8Array) {
   }, { project, audio: bytes && [...bytes] });
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
   async function point(frame: number, row: number) {

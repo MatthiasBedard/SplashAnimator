@@ -17,7 +17,8 @@ AGENTS.md above is the working agreement and wins over anything here. This file 
 ## Commands that work well
 - Types: `pnpm check:types` (incremental). Full: `pnpm check` (svelte-check + tsc, a few minutes).
 - Lint: `pnpm lint:changed <paths>`. Linting `App.svelte` directly needs a big stack: `node --stack-size=16000 node_modules/eslint/bin/eslint.js apps/editor/src/App.svelte`.
-- Unit: `pnpm vitest run tests/<file>.test.ts`. The full suite (`pnpm test`) is ~470 files / ~15,250 tests; run it once on final code, not per edit.
+- Unit: `pnpm vitest run tests/<file>.test.ts`. The full suite (`pnpm test`) is ~400 files / ~10,500 tests and takes ~4 min on the 24-thread dev PC; run it once on final code, not per edit.
+- Unit, while editing: `pnpm test:changed` runs only the tests that import files changed since the last commit; `pnpm test:fast` runs everything (~1 min). Both use `--mode fast`, which skips the ~40 tests with a timeout of 60 s or more (the 100,000-shape artwork-budget suites, ~80% of the suite's CPU time). `pnpm vitest related <source files>` and plain `pnpm vitest` (watch) also work. Changing package.json, vitest.config.ts or tests/setup makes `--changed` run everything. The full `pnpm test` is still required before committing.
 - Browser, iterating: `pnpm test:iterate tests/e2e/<file>.spec.ts -g '<case>'`. First page load can take >10 s; tests use `toBeVisible({ timeout: 30_000 })` on the first button.
 - Before committing changes to App.svelte or shared packages: `pnpm check:types`, `pnpm test`, `pnpm test:regression` (AGENTS.md).
 

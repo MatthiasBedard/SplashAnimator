@@ -11,6 +11,7 @@ async function recoverFromStartup(page: Page) {
   await expect(splash.or(recover).first()).toBeVisible();
   if (await splash.isVisible()) await splash.click();
   await recover.click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
 }
 
 async function setup(page: Page, project: Project = newProject()) {
@@ -244,6 +245,7 @@ test('component styles keep header controls compact and canvases interactive', a
   expect(header.x + header.width - exportBox.x - exportBox.width).toBeLessThan(20);
   expect((await recovery.boundingBox())!.width).toBeLessThan(160);
   await recovery.click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
 
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   const layers = (await page.getByRole('group', { name: 'Timeline layers', exact: true }).boundingBox())!;
@@ -652,6 +654,7 @@ test('preferences survive reload independently of recovery and reset restores al
   const saved = await page.evaluate(() => localStorage.getItem('splash-panel-layout-v1'));
   await page.reload();
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('splash-panel-layout-v1'))).toBe(saved);
   await expect(body(page, 'layer')).toBeHidden();
   await expect(body(page, 'defaults')).toBeHidden();

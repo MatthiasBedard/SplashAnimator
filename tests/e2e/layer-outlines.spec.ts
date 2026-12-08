@@ -59,6 +59,7 @@ async function setup(page: Page, p = fixture()) {
   await expect(splash.or(recover)).toBeVisible();
   if (await splash.isVisible()) await splash.click();
   await recover.click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   const canvas = page.getByLabel('Drawing stage', { exact: true });
   const read = () =>
@@ -126,6 +127,7 @@ test('added layers get distinct outline colors that survive reopening', async ({
   expect(new Set(colors).size).toBe(3);
   await page.reload();
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await expect(page.getByRole('group', { name: /^Layer row / })).toHaveCount(layers.length);
   for (const [index, layer] of layers.entries()) {
     const dialog = await properties(page, layer.name);
@@ -168,6 +170,7 @@ test('outline column shows only that layer contours and supports Undo, Redo and 
   await expect.poll(f.read).toEqual(out);
   await page.reload();
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await expect(
     page.getByRole('button', { name: 'Toggle outline Ink', exact: true }),
   ).toHaveAttribute('aria-pressed', 'true');
