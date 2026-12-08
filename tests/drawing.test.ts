@@ -149,6 +149,19 @@ describe('editable paths, fill/stroke hit semantics, and erasure', () => {
     expect(Math.max(...paths[0].map((p) => p.x))).toBeGreaterThan(20);
     expect(Math.min(...paths[0].map((p) => p.x))).toBeLessThan(-20);
   });
+  it('hit tests reuse supplied outline geometry with the same results', () => {
+    const s = shape('rectangle');
+    s.strokeWidth = 2;
+    s.cornerRadius = 30;
+    let reads = 0;
+    const geometry = {
+      paths: (v: Vector) => (reads++, flattenCommands(pathCommands(v))),
+      dabs: (v: Vector) => (reads++, brushDabs(v)),
+    };
+    for (const p of [{ x: 60, y: 70 }, { x: 10, y: 70 }, { x: 10, y: 20 }])
+      expect(hitPart(s, p, 0, geometry)).toBe(hitPart(s, p, 0));
+    expect(reads).toBe(3);
+  });
   it('distinguishes fill from stroke and respects hollow rounded primitives', () => {
     const s = shape('rectangle');
     s.strokeWidth = 2;

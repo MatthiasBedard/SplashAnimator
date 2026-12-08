@@ -1477,3 +1477,66 @@ for (const mode of ['policy', 'source'] as const)
     await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.length).toBe(3);
     expect(f.errors).toEqual([]);
   });
+test('the transform cage follows a floating Visible layers move', async ({ page }) => {
+  const f = await setup(page);
+  await f.pick();
+  const cursorAt = async (x: number, y: number) => {
+    const p = await f.pos(x, y);
+    await page.mouse.move(p.x, p.y);
+    return f.canvas.evaluate((n: HTMLCanvasElement) => getComputedStyle(n).cursor);
+  };
+  const edge = await cursorAt(200, 90);
+  expect(edge).toMatch(/resize/);
+  await f.drag({ x: 60, y: 90 }, { x: 90, y: 100 });
+  // The cage and its handles move with the floating artwork before the move is published.
+  await expect.poll(() => cursorAt(230, 100)).toBe(edge);
+  expect(await cursorAt(200, 90)).not.toBe(edge);
+  expect(f.errors).toEqual([]);
+});
+test('switching to Active layer keeps the active layer part of a Visible layers selection', async ({ page }) => {
+  const f = await setup(page);
+  await page.getByRole('button', { name: '▱ Red', exact: true }).click();
+  await f.pick();
+  await page.getByLabel('Selection layers', { exact: true }).selectOption('active');
+  await expect(page.getByText('1 selected on layer', { exact: true })).toBeVisible();
+  await f.canvas.focus();
+  await page.keyboard.press('ArrowRight');
+  const out = await f.read();
+  expect(out.layers[0].keys[0].shapes[0].x).toBe(41);
+  expect(out.layers.slice(1)).toEqual(f.p.layers.slice(1));
+  expect(f.errors).toEqual([]);
+});
+test('switching to Visible layers keeps an Active layer Merge Drawing paint selection', async ({ page }) => {
+  const f = await setup(page, 'both');
+  await page.getByLabel('Selection layers', { exact: true }).selectOption('active');
+  await page.getByRole('button', { name: '▱ Red', exact: true }).click();
+  await f.drag({ x: 20, y: 50 }, { x: 60, y: 140 });
+  await expect(page.getByText('Paint region ready: copy, cut or move.', { exact: true })).toBeVisible();
+  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  await expect(page.getByText('1 cross-layer members selected', { exact: true })).toBeVisible();
+  await f.canvas.focus();
+  await page.keyboard.press('ArrowRight');
+  const out = await f.read();
+  expect(out.layers[0]).not.toEqual(f.p.layers[0]);
+  expect(out.layers.slice(1)).toEqual(f.p.layers.slice(1));
+  expect(f.errors).toEqual([]);
+});
+test('an Active layer floating move keeps its handles under the pointer', async ({ page }) => {
+  const f = await setup(page);
+  await page.getByLabel('Selection layers', { exact: true }).selectOption('active');
+  await page.getByRole('button', { name: '▱ Red', exact: true }).click();
+  const red = await f.pos(60, 90);
+  await page.mouse.click(red.x, red.y);
+  const cursorAt = async (x: number, y: number) => {
+    const p = await f.pos(x, y);
+    await page.mouse.move(p.x, p.y);
+    return f.canvas.evaluate((n: HTMLCanvasElement) => getComputedStyle(n).cursor);
+  };
+  const edge = await cursorAt(80, 90);
+  expect(edge).toMatch(/resize/);
+  // Away from the pivot at the centre, which a press would move instead.
+  await f.drag({ x: 50, y: 80 }, { x: 80, y: 90 });
+  await expect.poll(() => cursorAt(110, 100)).toBe(edge);
+  expect(await cursorAt(80, 90)).not.toBe(edge);
+  expect(f.errors).toEqual([]);
+});

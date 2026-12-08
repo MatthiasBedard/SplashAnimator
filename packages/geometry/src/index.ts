@@ -17,20 +17,32 @@ export function segmentDistance(p: Point, a: Point, b: Point) {
     t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
   return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t);
 }
-export function hitPart(s: Vector, p: Point, tolerance = 5): 'fill' | 'stroke' | null {
+/** Reusable local geometry of a shape that does not change between hit tests. */
+export type HitGeometry = {
+  /** `flattenCommands(pathCommands(s))` */
+  paths: (s: Vector) => Point[][];
+  /** `brushDabs(s)` */
+  dabs: (s: Vector) => ReturnType<typeof brushDabs>;
+};
+export function hitPart(
+  s: Vector,
+  p: Point,
+  tolerance = 5,
+  geometry?: HitGeometry,
+): 'fill' | 'stroke' | null {
   const q = localPoint(s, p);
   if (s.kind === 'text' || s.kind === 'symbol')
     return q.x >= 0 && q.y >= 0 && q.x <= s.width && q.y <= s.height ? 'fill' : null;
   if (s.kind === 'brush') {
     if (s.fillEnabled === false) return null;
-    for (const d of brushDabs(s)) {
+    for (const d of geometry ? geometry.dabs(s) : brushDabs(s)) {
       const x = (q.x - d.x) * Math.cos(d.angle) + (q.y - d.y) * Math.sin(d.angle),
         y = -(q.x - d.x) * Math.sin(d.angle) + (q.y - d.y) * Math.cos(d.angle);
       if ((x / (d.rx + tolerance)) ** 2 + (y / (d.ry + tolerance)) ** 2 <= 1) return 'fill';
     }
     return null;
   }
-  const paths = flattenCommands(pathCommands(s));
+  const paths = geometry ? geometry.paths(s) : flattenCommands(pathCommands(s));
   if (
     s.strokeWidth &&
     paths.some((points) =>
@@ -50,8 +62,8 @@ export function hitPart(s: Vector, p: Point, tolerance = 5): 'fill' | 'stroke' |
     return 'fill';
   return null;
 }
-export function hit(s: Vector, p: Point, tolerance = 5): boolean {
-  return hitPart(s, p, tolerance) !== null;
+export function hit(s: Vector, p: Point, tolerance = 5, geometry?: HitGeometry): boolean {
+  return hitPart(s, p, tolerance, geometry) !== null;
 }
 /** Split editable centerlines against an eraser capsule, interpolating pressure at each cut. */
 export function eraseStroke(s: Vector, from: Point, to: Point, radius: number): Vector[] {
