@@ -87,9 +87,20 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
     layers.findIndex(layer => layer.id === entry.layerId && hasAnnotationKey(layer, entry.frame));
   const rowTop = (row: number) => rowTops?.[row] ?? 25 + row * 28;
   const inset = (value: number) => value * cellWidth / DEFAULT_FRAME_WIDTH;
-  const tweenSpans = layers.map((layer) =>
-    layer.folderRowId ? [] : layer.liveMotionSpans ?? [],
-  );
+  const tweenSpans = layers.map((layer) => {
+    const spans: { start: number; end: number }[] = layer.folderRowId ? [] : [...(layer.liveMotionSpans ?? [])];
+    // A pending key in tween cells will close a tween to it when it is written, so
+    // draw that arrow too.
+    if (!layer.folderRowId && pendingKey?.layerId === layer.id && pendingKey.frame < duration) {
+      const held = timelineHeldKey(layer, pendingKey.frame);
+      // Frames held after a tween's end key (or an open motion key) are tween cells,
+      // and a key written there extends the motion from that key.
+      if (held && held.frame < pendingKey.frame && held.shapes.length &&
+          (held.openMotionTween || layer.liveMotionSpans?.some(span => span.end === held.frame)))
+        spans.push({ start: held.frame, end: pendingKey.frame });
+    }
+    return spans;
+  });
   for (let i = 0; i < count; i++) {
     const f = i + frameStart,
       x = i * cellWidth;

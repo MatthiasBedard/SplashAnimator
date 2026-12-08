@@ -34,6 +34,10 @@ test('a floating move on a held frame shows its key on the timeline at once', as
   const dot = () => timeline.evaluate((canvas: HTMLCanvasElement, x: number) => Array.from(canvas.getContext('2d')!
     .getImageData(Math.round(x * devicePixelRatio), Math.round((25 + 17) * devicePixelRatio), 1, 1).data), held * 18 + 8 - 3);
   const empty = await dot();
+  // A pixel on the tween arrow line halfway between the open key (10) and the held frame.
+  const arrow = () => timeline.evaluate((canvas: HTMLCanvasElement) => Array.from(canvas.getContext('2d')!
+    .getImageData(Math.round((15 * 18 + 9) * devicePixelRatio), Math.round((25 + 17.5) * devicePixelRatio), 1, 1).data));
+  const noArrow = await arrow();
 
   const stage = (await page.getByLabel('Drawing stage', { exact: true }).boundingBox())!;
   const at = (x: number, y: number) => ({ x: stage.x + stage.width / 2 + x - p.width / 2, y: stage.y + stage.height / 2 + y - p.height / 2 });
@@ -45,10 +49,15 @@ test('a floating move on a held frame shows its key on the timeline at once', as
   // Still floating: the document has no key yet, but the timeline shows one.
   expect((await read()).layers[0].keys.map(k => k.frame)).toEqual([0, 10]);
   await expect.poll(dot).not.toEqual(empty);
+  // The key closes the open motion tween from frame 11, so its arrow shows too.
+  await expect.poll(arrow).not.toEqual(noArrow);
+  const pendingArrow = await arrow();
 
   // Deselecting writes the key where the timeline already showed it.
   const away = at(-60, -60);
   await page.mouse.click(away.x, away.y);
   await expect.poll(async () => (await read()).layers[0].keys.map(k => k.frame)).toEqual([0, 10, held]);
   await expect.poll(dot).not.toEqual(empty);
+  expect((await read()).layers[0].liveMotionSpans!.map(span => [span.start, span.end])).toEqual([[0, 10], [10, held]]);
+  await expect.poll(arrow).toEqual(pendingArrow);
 });
