@@ -41,6 +41,8 @@ export type TimelinePaint = {
     end: number;
   } | null;
   timelineContextCell?: { layerId: string; frame: number } | null;
+  /** A key a floating (not yet committed) move will write; drawn like a filled key. */
+  pendingKey?: { layerId: string; frame: number } | null;
   /** Top of each visible row when expanded layers push later rows down. */
   rowTops?: readonly number[];
 };
@@ -67,6 +69,7 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
     hideGeneratedKeyMarkers,
     timelineDrag,
     timelineContextCell,
+    pendingKey,
     rowTops,
   } = model;
   const c = canvas,
@@ -152,11 +155,12 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
         const generated = hideGeneratedKeyMarkers && tween && 'autoRefresh' in tween &&
           tween.autoRefresh && tween.start < f && f < tween.end;
         const key = held?.frame === f && !generated ? held : undefined;
+        const pending = pendingKey?.layerId === l.id && pendingKey.frame === f;
         ctx.fillStyle = tween || openMotion ? '#000000' : l.visible ? colors.timelineKey : colors.timelineHiddenKey;
-        if (key) {
+        if (key || pending) {
           ctx.beginPath();
           ctx.arc(x + inset(8), y + 17, 3, 0, Math.PI * 2);
-          if (key.shapes.length) ctx.fill();
+          if (pending || key!.shapes.length) ctx.fill();
           else {
             ctx.strokeStyle = colors.timelineEmptyKey;
             ctx.stroke();

@@ -9201,6 +9201,9 @@
     if(f.gesture.kind==='multi-frame')return {...multiOffset};
     const o=ordinaryPreview;return o?.gesture===f.gesture?{x:o.operation[4],y:o.operation[5]}:null;
   });
+  // A moved selection floats until it is deselected and only then writes its key, so
+  // the timeline shows that pending key on the active layer while it floats.
+  const timelinePendingKey=$derived(selectionFloat&&selectionFloat.gesture.kind!=='multi-frame'&&floatShift&&(floatShift.x||floatShift.y)?{layerId,frame}:null);
   function floatingSelection(){
     const f=selectionFloat;
     if(f&&gesture!==f.gesture){selectionFloat=null;return null;}
@@ -16999,7 +17002,7 @@
   function renderTimeline() {
     if(!timelineCanvas || bottomCollapsed || activeBottomTab !== 'workspace')return;
     paintTimeline(timelineCanvas,{width:timelineWidth,height:timelineArtworkHeight,layers:visibleLayers,duration:project.duration,frame,frameLabels:project.frameLabels,frameComments:project.frameComments,frameScripts:project.frameScripts,frameStart,cellWidth,layerId,start:futureTimelineBlock?.start??timelineRangeStart,end:futureTimelineBlock?.end??timelineRangeEnd,selectedTracks:selectedBatchLayers,blockSelected:timelineBlockSelected,multiTrack:dragBatchFrames||timelineBlockSelected,hideGeneratedKeyMarkers:!!scopedSymbol,
-      audioClips:project.audioClips,timelineDrag:timelineDrag?{...timelineDrag,targets:timelineDrag.block?timelineBlockMappings(timelineDrag,expandedLayers).map(m=>m.targetId):undefined}:null,timelineContextCell:(contextMenu?timelineContextCell:null)??futureTimelineCell,rowTops:timelineRowTops});
+      audioClips:project.audioClips,timelineDrag:timelineDrag?{...timelineDrag,targets:timelineDrag.block?timelineBlockMappings(timelineDrag,expandedLayers).map(m=>m.targetId):undefined}:null,timelineContextCell:(contextMenu?timelineContextCell:null)??futureTimelineCell,rowTops:timelineRowTops,pendingKey:timelinePendingKey});
   }
 
   $effect(() => {

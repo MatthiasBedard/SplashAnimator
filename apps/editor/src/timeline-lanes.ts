@@ -1,7 +1,7 @@
 import type { AudioClip, Layer, Project } from '../../../packages/document/src';
 import { hasAudioChannelEnvelopes } from '../../../packages/document/src';
 import type { LiveMotionSpan } from '../../../packages/document/src/live-motion';
-import type { MotionEase } from '../../../packages/document/src/motion-ease';
+import { cloneMotionEase, type MotionEase } from '../../../packages/document/src/motion-ease';
 import { effectTween, effectTweens, type EffectChannel } from '../../../packages/animation/src/effect-tweens';
 
 /** Editing lanes shown under an expanded timeline layer. */
@@ -80,7 +80,12 @@ export function laneEase(span: LiveMotionSpan, lane: TimelineLane): MotionEase {
 /** Live tween change that saves `ease` for this lane. */
 export function laneEaseChange(span: LiveMotionSpan, lane: TimelineLane, ease: MotionEase): Partial<Pick<LiveMotionSpan, 'ease' | 'effectEases'>> {
   if (lane.kind !== 'effect' || lane.effect === undefined) return { ease };
-  return { effectEases: { ...span.effectEases, [lane.effect]: ease } };
+  // Copy the other effects' curves into plain records: the span may be a reactive
+  // proxy, which structuredClone (history, validation) cannot copy.
+  const effectEases: Record<string, MotionEase> = {};
+  for (const [id, value] of Object.entries(span.effectEases ?? {})) effectEases[id] = cloneMotionEase(value);
+  effectEases[lane.effect] = cloneMotionEase(ease);
+  return { effectEases };
 }
 
 export type LaneBox = { lane: TimelineLane; top: number; height: number };

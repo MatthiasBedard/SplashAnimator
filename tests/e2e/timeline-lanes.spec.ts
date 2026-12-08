@@ -224,3 +224,33 @@ test('wheel zoom and middle-button pan also work over the expanded lanes', async
   // Neither gesture edits the curve.
   expect(JSON.stringify(await read())).toBe(before);
 });
+
+test('editing one effect lane keeps the curves other effects already have', async ({ page }) => {
+  const p = newProject();
+  p.duration = 12;
+  const art = { id: 'rect', kind: 'rectangle' as const, x: 0, y: 0, width: 20, height: 20, rotation: 0,
+    fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [] };
+  p.symbols = [{ id: 'graphic', name: 'Graphic', width: 20, height: 20, shapes: [art] }];
+  const actor = { ...art, id: 'actor', kind: 'symbol' as const, symbolId: 'graphic' };
+  p.layers[0].name = 'Actor';
+  p.layers[0].keys = [
+    { frame: 0, shapes: [{ ...actor, instanceBlur: 2, instanceTint: { color: '#ff0000', amount: 0 } }] },
+    { frame: 10, shapes: [{ ...actor, x: 60, instanceBlur: 20, instanceTint: { color: '#ff0000', amount: 1 } }] },
+  ];
+  const tint = { kind: 'curve' as const, points: [{ x: 0, y: 0, ix: 0, iy: 0, ox: 0.2, oy: 0 }, { x: 1, y: 1, ix: -0.2, iy: 0, ox: 0, oy: 0 }] };
+  p.layers[0].liveMotionSpans = [{ id: 'move', start: 0, end: 10, ease: 'linear', symbolContinuity: 'graphics',
+    effectEases: { tint, blur: 'in' } }];
+  const read = await setup(page, p);
+  await page.getByRole('button', { name: 'Expand Actor editing lanes', exact: true }).click();
+  const lane = (await page.locator('[data-lane-effect="blur"] [data-curve-segment="move"] rect.span').boundingBox())!;
+  await page.mouse.move(lane.x + lane.width / 2, lane.y + lane.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(lane.x + lane.width / 2, lane.y + lane.height * 0.3, { steps: 3 });
+  await page.mouse.up();
+  await expect.poll(async () => {
+    const blur = (await read()).layers[0].liveMotionSpans![0].effectEases?.blur;
+    return typeof blur === 'object' && blur.kind === 'curve' ? blur.points.length : 0;
+  }).toBeGreaterThan(2);
+  expect((await read()).layers[0].liveMotionSpans![0].effectEases?.tint).toEqual(tint);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
