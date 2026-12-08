@@ -112,7 +112,24 @@ export function hasKeyableSolidFill(shape: Vector) {
   return ['rectangle', 'ellipse', 'polygon', 'brush'].includes(shape.kind) ||
     ((shape.kind === 'bezier' || shape.kind === 'path') && shape.closed === true);
 }
+/** Effect timing map: plain object, effect-id keys (unknown plugin ids are kept),
+ * at most 64 entries, each a valid easing. */
+export function validateEffectEases(value: unknown): asserts value is Record<string, MotionEase> {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype)
+    throw Error('Effect easing must be a plain record.');
+  const keys = Reflect.ownKeys(value);
+  if (!keys.length || keys.length > 64) throw Error('Effect easing needs 1 to 64 effects.');
+  for (const key of keys) {
+    if (typeof key !== 'string' || !/^[a-z][a-z0-9._-]{0,63}$/.test(key)) throw Error('Choose valid effect ids for effect easing.');
+    const field = Object.getOwnPropertyDescriptor(value, key);
+    if (!field?.enumerable || !('value' in field)) throw Error('Effect easing requires original data values.');
+    validateMotionEase(field.value as MotionEase);
+  }
+}
 export type LiveMotionSpan = Omit<BasicMotionSpan, 'baseline' | 'autoRefresh'> & {
+  /** Timing curve per symbol effect id (built-in or plugin), set from the timeline's
+   * effect lanes. An effect without an entry follows `ease` (Opacity: `opacityEase`). */
+  effectEases?: Readonly<Record<string, MotionEase>>;
   fillKeyEases?: readonly MotionEase[];
   strokeKeyEases?: readonly MotionEase[];
   opacityKeyEases?: readonly MotionEase[];
@@ -143,6 +160,7 @@ const fields = new Set([
   'ease',
   'opacityEase',
   'paintEase',
+  'effectEases',
   'options',
   'path',
   'rotation',
@@ -377,6 +395,7 @@ export function validateLiveMotionSpan(span: LiveMotionSpan, duration: number): 
     validateLiveColorKeys(field.value,span.end-span.start);
   }
   if (span.opacityEase !== undefined) validateMotionEase(span.opacityEase);
+  if (span.effectEases !== undefined) validateEffectEases(span.effectEases);
   if (span.paintEase !== undefined) {
     validateMotionEase(span.paintEase);
     if (span.options?.paint !== true)

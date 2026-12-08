@@ -1,4 +1,4 @@
-import { MAX_AUDIO_FILE_BYTES, MAX_AUDIO_PCM_BYTES } from './audio-limits';
+import { MAX_AUDIO_ENVELOPE_POINTS, MAX_AUDIO_FILE_BYTES, MAX_AUDIO_PCM_BYTES } from './audio-limits';
 import { appendHistory, HISTORY_BYTE_LIMIT, HistoryCapture, HistoryEntry, historyBytes, moveHistory } from './history-storage';
 import {validateSavedLayerMasks} from './layer-masks';
 import { validateBoneAttachment, validateBoneBinding, type BoneAttachment, type BoneBinding } from './bone-binding';
@@ -1442,7 +1442,7 @@ function validateAudioClips(clips:unknown,duration:number,assets:Asset[],layers:
     for(const field of ['volumeEnvelope', ...audioChannelEnvelopeFields] as const){
       const points=clip[field];
       if(points===undefined)continue;
-      assert(Array.isArray(points)&&points.length>=1&&points.length<=8,'audio volume envelope point count');
+      assert(Array.isArray(points)&&points.length>=1&&points.length<=MAX_AUDIO_ENVELOPE_POINTS,'audio volume envelope point count');
       let previous=-1;
       for(const point of points){
         assert(point&&typeof point==='object'&&!Array.isArray(point)&&Number.isSafeInteger(point.sample)&&point.sample>previous&&point.sample>=0&&point.sample<end-clip.offsetSamples&&typeof point.gain==='number'&&Number.isFinite(point.gain)&&point.gain>=0&&point.gain<=1,'audio volume envelope points must be ordered within the trimmed source, with volume from 0% to 100%');

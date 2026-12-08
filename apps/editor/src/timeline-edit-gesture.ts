@@ -11,6 +11,10 @@ type View = {
   rows: readonly Row[];
   visible: readonly Row[];
   rowCount: number;
+  /** Visible row index under a canvas-relative y; lanes map to their layer when `owner`. */
+  rowAt?: (y: number, owner: boolean) => number;
+  /** Bottom of the last visible row, including expanded lanes. */
+  rowBottom?: number;
   frameStart: number;
   layerStart: number;
   cellWidth: number;
@@ -59,7 +63,8 @@ export function timelineBlockMappings(drag: EditorTimelineDrag, rows: readonly R
 }
 
 function selectBlock<Prior>(block: Block<Prior>, view: View, rect: DOMRect, x: number, y: number): BlockSelection | undefined {
-  const row = Math.max(0, Math.min(view.visible.length - 1, Math.floor((y - rect.top - 25) / 28)));
+  const raw = view.rowAt ? view.rowAt(y - rect.top, true) : Math.floor((y - rect.top - 25) / 28);
+  const row = Math.max(0, Math.min(view.visible.length - 1, raw < 0 && view.rowAt ? (y - rect.top < 25 ? 0 : view.visible.length - 1) : raw));
   const hit = view.visible[row];
   if (!hit || hit.folderRowId) return;
   const first = view.rows.findIndex(item => item.id === block.row);
@@ -78,7 +83,7 @@ function selectBlock<Prior>(block: Block<Prior>, view: View, rect: DOMRect, x: n
 
 function movePosition(drag: EditorTimelineDrag, view: View, rect: DOMRect, x: number, y: number, horizontal: boolean, clampX: boolean) {
   if (drag.cross) {
-    const row = view.visible[Math.floor((y - rect.top - 25) / 28)];
+    const row = view.visible[view.rowAt ? view.rowAt(y - rect.top, false) : Math.floor((y - rect.top - 25) / 28)];
     drag.target = row && !row.folderRowId ? row.id : null;
   }
   if (horizontal) {
@@ -200,7 +205,7 @@ export function createTimelineEditGesture<Prior>(host: Host<Prior>) {
     session.time = time;
     const frame = timelineScrollStep(view.frameStart, session.x - rect.left, rect.width, view.project.duration, view.cellWidth);
     const y = session.y - rect.top;
-    const bottom = session.intent.kind === 'select' ? rect.height : 25 + view.rowCount * 28;
+    const bottom = session.intent.kind === 'select' ? rect.height : view.rowBottom ?? 25 + view.rowCount * 28;
     const direction = y < 39 ? -1 : y > bottom - 14 ? 1 : 0;
     const canScrollRows = session.intent.kind === 'select' || session.intent.move.cross;
     const layer = canScrollRows && direction

@@ -1,15 +1,17 @@
 <script lang="ts">
  import { tick } from 'svelte';
+ import { MAX_AUDIO_ENVELOPE_POINTS } from '../../../packages/document/src/audio-limits';
  type Point={sample:number;gain:number};
  let {points,span,clipNumber,disabled=false,mode='volume',add,change}:{points:Point[];span:number;clipNumber:number;disabled?:boolean;mode?:'volume'|'balance'|'left volume'|'right volume';add?:(sample:number)=>number|undefined;change:(index:number,sample:number,gain:number)=>void}=$props();
  const balanced=$derived(mode==='balance');
+ const maxPoints=$derived(balanced?8:MAX_AUDIO_ENVELOPE_POINTS);
  const percent=(gain:number)=>Math.round((balanced?gain*2-1:gain)*100);
  let plot=$state<HTMLDivElement>();
  let drag:{pointer:number;index:number;x:number;y:number;sample:number;gain:number}|undefined;
- const valid=$derived(Number.isSafeInteger(span)&&span>0&&points.length<=8&&points.every((p,i)=>Number.isSafeInteger(p.sample)&&p.sample>=0&&p.sample<span&&(!i||p.sample>points[i-1].sample)&&Number.isFinite(p.gain)&&p.gain>=0&&p.gain<=1));
+ const valid=$derived(Number.isSafeInteger(span)&&span>0&&points.length<=maxPoints&&points.every((p,i)=>Number.isSafeInteger(p.sample)&&p.sample>=0&&p.sample<span&&(!i||p.sample>points[i-1].sample)&&Number.isFinite(p.gain)&&p.gain>=0&&p.gain<=1));
  const extent=$derived(Math.max(1,span-1));
  const line=$derived(valid?(points.length?`M0,${100-points[0].gain*100} `+points.map(p=>`L${p.sample/extent*1000},${100-p.gain*100}`).join(' ')+` L1000,${100-points[points.length-1].gain*100}`:'M0,0 L1000,0'):'');
- const canAdd = $derived(!!add && !disabled && valid && points.length < Math.min(8, span));
+ const canAdd = $derived(!!add && !disabled && valid && points.length < Math.min(maxPoints, span));
  async function addOnCurve(event: MouseEvent) {
   if (!canAdd || !plot || drag) return;
   const bounds = plot.getBoundingClientRect();

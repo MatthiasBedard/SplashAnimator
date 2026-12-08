@@ -2119,6 +2119,9 @@
   } from '../../../packages/animation/src/folders';
   let selectedFolder = $state(''),
     collapsedFolders = $state<string[]>([]);
+  // Layers whose editing lanes (tween, sound, effects) are open, and each lane's height.
+  let timelineExpandedLayers = $state<string[]>([]);
+  let timelineLaneHeights = $state<Record<string, number>>({});
   let folderDraft = $state<{ id?: string; name: string; parent: string; message: string }>();
   function openFolderDialog(id?: string, parent?: string) {
     if (busy || playing || preview || modal || gesture || timelineDrag) return;
@@ -2451,6 +2454,12 @@
   import CanvasResizeOverlay, { type CanvasResizeBounds } from './CanvasResizeOverlay.svelte';
   import InlineLayerName from './InlineLayerName.svelte';
   import TimelineLayerControls from './TimelineLayerControls.svelte';
+  import TimelineLanes from './TimelineLanes.svelte';
+  import TimelineLaneHeader from './TimelineLaneHeader.svelte';
+  import type {AudioGainPoint} from '../../../packages/document/src';
+  import {clampLaneHeight,isCurveLane,laneEase,laneEaseChange,laneSpans,layoutTimelineRows,timelineLanes,timelineRowAt,TIMELINE_LANE_HEIGHT,type TimelineLane} from './timeline-lanes';
+  import {MOTION_EASE_TEMPLATES,motionEaseTemplate,motionEaseTemplateOf,type MotionEaseTemplate} from '../../../packages/document/src/motion-ease-presets';
+  import {MAX_AUDIO_ENVELOPE_POINTS} from '../../../packages/document/src/audio-limits';
   import {paintTimeline} from './timeline-paint';
   import { canvasTheme } from './canvas-theme';
   import {DEFAULT_FRAME_WIDTH} from './timeline-zoom';
@@ -4508,8 +4517,12 @@
       ? timelineAudioImportLocation : null);
   const layerWaveformsAvailable=$derived(project.audioClips?.some(clip => clip.layerId !== undefined));
   const timelineArtworkHeight=$derived(workspace.timelineContent-timelineAudioLaneHeight);
-  const timelineArtworkRows=$derived(Math.max(1,Math.floor((timelineArtworkHeight-25)/28)));
-  const visibleLayers = $derived(expandedLayers.slice(layerStart, layerStart + timelineArtworkRows));
+  const timelineLayout=$derived(layoutTimelineRows(expandedLayers,layerStart,timelineArtworkHeight,row=>timelineLanes(project,row),
+    new Set(timelineExpandedLayers),(row,lane)=>timelineLaneHeights[`${row.id}:${lane.key}`]??TIMELINE_LANE_HEIGHT));
+  const timelineArtworkRows=$derived(Math.max(1,expandedLayers.length-timelineLayout.layerMax));
+  const visibleLayers = $derived(timelineLayout.rows.map(box=>box.row));
+  const timelineRowTops=$derived(timelineLayout.rows.map(box=>box.top));
+  const timelineRowBottoms=$derived(timelineLayout.rows.map(box=>box.lanes.at(-1)?(box.lanes.at(-1)!.top+box.lanes.at(-1)!.height):box.top+28));
   $effect(() => {
     const last = Math.max(0, expandedLayers.length - timelineArtworkRows);
     if (layerStart > last) layerStart = last;
@@ -6906,6 +6919,103 @@
       modal='timelineTween';
     }catch(cause){error=String(cause);}
   }
+  // ── Timeline editing lanes (tween easing, sound volume, effect timing) ──
+  function timelineLaneBlocked(){return !!(modal||busy||gesture||timelineDrag||playing||preview||penDraft||pendingDrawingJobs||liveCurveConfig||multiFrameArtworkMode);}
+  function toggleTimelineLanes(id:string){
+    timelineExpandedLayers=timelineExpandedLayers.includes(id)?timelineExpandedLayers.filter(item=>item!==id):[...timelineExpandedLayers,id];
+  }
+  function resizeTimelineLane(id:string,key:string,height:number){
+    timelineLaneHeights={...timelineLaneHeights,[`${id}:${key}`]:clampLaneHeight(height)};
+  }
+  /** Publish one live tween field change as a single undo step. */
+  function publishTimelineLaneSpan(track:string,spanId:string,changes:UpdateLiveMotionRequest['changes'],label:string){
+    if(timelineLaneBlocked())return;
+    try{
+      const source=project,symbolScope=scopedSymbol;
+      const snapshot=structuredClone($state.snapshot(source)) as Project;
+      const candidate=prepareUpdateLiveMotionSpans(snapshot,[{layerId:track,spanId,changes}]);
+      validateProject(candidate);
+      if(symbolScope){
+        const draft=captureSymbolDraft(symbolScope);
+        const drafts=symbolDraftStack({...draft,state:{...draft.state,project:candidate,dirty:true}});
+        composeScopedSymbolProject(drafts.at(-1)!.scope.source.project,
+          [...finishSymbolDraftStack(drafts).values()],symbolDraftAssets(drafts),symbolDraftLibrary(drafts));
+      }
+      if(project!==source||scopedSymbol!==symbolScope)throw Error('The timeline changed. Try the edit again.');
+      const before=structuredClone(snapshot);
+      project=candidate;error='';
+      changed(before,label);
+    }catch(cause){error=String(cause);}
+  }
+  function commitTimelineLaneEase(track:string,spanId:string,lane:TimelineLane,ease:MotionEase){
+    const span=project.layers.find(item=>item.id===track)?.liveMotionSpans?.find(item=>item.id===spanId);
+    if(!span)return;
+    publishTimelineLaneSpan(track,spanId,laneEaseChange(span,lane,ease),lane.kind==='tween'?'Edit tween easing curve':`Edit ${lane.label.toLowerCase()} timing`);
+  }
+  /** Span the template dropdown acts on: the one under the playhead, else the first. */
+  function timelineLaneSpan(layer:Project['layers'][number],lane:TimelineLane){
+    const spans=laneSpans(layer,lane);
+    return spans.find(span=>span.start<=frame&&frame<=span.end)??spans[0];
+  }
+  function chooseTimelineLaneTemplate(layer:Project['layers'][number],lane:TimelineLane,template:string){
+    const span=timelineLaneSpan(layer,lane);
+    if(!span||!MOTION_EASE_TEMPLATES.some(item=>item.id===template))return;
+    const label=MOTION_EASE_TEMPLATES.find(item=>item.id===template)!.label;
+    publishTimelineLaneSpan(layer.id,span.id,laneEaseChange(span,lane,motionEaseTemplate(template as MotionEaseTemplate)),
+      `Set ${lane.kind==='tween'?'tween easing':lane.label.toLowerCase()+' timing'} to ${label}`);
+  }
+  function timelineLaneTemplate(layer:Project['layers'][number],lane:TimelineLane){
+    const span=timelineLaneSpan(layer,lane);
+    return span?motionEaseTemplateOf(laneEase(span,lane)):'linear';
+  }
+  function commitTimelineLaneEnvelope(clipId:string,field:'volumeEnvelope'|'leftVolumeEnvelope'|'rightVolumeEnvelope',points:AudioGainPoint[]){
+    if(timelineLaneBlocked())return;
+    edit(field==='volumeEnvelope'?'Edit volume curve':field==='leftVolumeEnvelope'?'Edit left volume curve':'Edit right volume curve',()=>{
+      const clip=project.audioClips?.find(item=>item.id===clipId);
+      if(!clip)throw Error('The sound clip is no longer on this timeline.');
+      const next=points.slice(0,MAX_AUDIO_ENVELOPE_POINTS).map(({sample,gain})=>({sample,gain}));
+      // Split channels keep both lines; an emptied channel line plays at full volume.
+      if(next.length)clip[field]=next;
+      else if(field==='volumeEnvelope')delete clip[field];
+      else clip[field]=[{sample:0,gain:1}];
+      validateProject(project);
+    },true);
+  }
+  /** Linked edits one volume line for both channels; Split gives each channel its own. */
+  function setTimelineAudioSplit(track:string,split:boolean){
+    if(timelineLaneBlocked())return;
+    edit(split?'Split sound channels':'Link sound channels',()=>{
+      for(const clip of project.audioClips??[]){
+        if(clip.layerId!==track)continue;
+        if(split){
+          if(clip.leftVolumeEnvelope&&clip.rightVolumeEnvelope)continue;
+          const base=clip.volumeEnvelope?.map(p=>({...p}))??[{sample:0,gain:1}];
+          clip.leftVolumeEnvelope=clip.leftVolumeEnvelope??base.map(p=>({...p}));
+          clip.rightVolumeEnvelope=clip.rightVolumeEnvelope??base.map(p=>({...p}));
+          delete clip.volumeEnvelope;
+        }else{
+          const left=clip.leftVolumeEnvelope??[],right=clip.rightVolumeEnvelope??[],own=clip.volumeEnvelope??[];
+          const level=(points:readonly AudioGainPoint[],sample:number)=>{
+            if(!points.length)return 1;
+            if(sample<=points[0].sample)return points[0].gain;
+            for(let i=1;i<points.length;i++)if(sample<points[i].sample){const a=points[i-1],b=points[i];return a.gain+(b.gain-a.gain)*(sample-a.sample)/(b.sample-a.sample);}
+            return points[points.length-1].gain;
+          };
+          // Average the two channel lines (times any linked line) at every point either has.
+          const samples=[...new Set([...left,...right,...own].map(p=>p.sample))].sort((a,b)=>a-b).slice(0,MAX_AUDIO_ENVELOPE_POINTS);
+          const merged=samples.map(sample=>({sample,gain:Math.round(level(own,sample)*(level(left,sample)+level(right,sample))/2*1000)/1000}));
+          delete clip.leftVolumeEnvelope;delete clip.rightVolumeEnvelope;
+          if(merged.length&&merged.some(p=>p.gain!==1))clip.volumeEnvelope=merged;else delete clip.volumeEnvelope;
+        }
+      }
+      validateProject(project);
+    },true);
+  }
+  function timelineLaneOptions(lane:TimelineLane){
+    if(isCurveLane(lane))return MOTION_EASE_TEMPLATES.map(item=>({value:item.id,label:item.label}));
+    if(lane.kind==='volume'||lane.kind==='volume-left')return [{value:'linked',label:'L + R linked'},{value:'split',label:'L / R split'}];
+    return [];
+  }
   function maskOwner(id:string){return project.layerMasks?.find(m=>m.maskLayerId===id||m.layerIds.includes(id));}
   function toggleLayerMask(){edit('Edit layer properties',()=>{project=prepareMaskLayer(project,layerId,!project.layerMasks?.some(m=>m.maskLayerId===layerId));},true);}
   function dropMaskLayer(e:DragEvent,id:string){e.preventDefault();e.stopPropagation();const drag=hierarchyDrag;hierarchyDrag=null;if(!drag||drag.kind!=='layer'||drag.projectId!==project.id||drag.revision!==historyTick||busy||gesture||timelineDrag)return;const mask=maskOwner(id);if(mask)edit('Edit layer properties',()=>{
@@ -7073,7 +7183,7 @@
         };
         return;
       }
-      const row = visibleLayers[Math.floor((e.clientY - box.top - 25) / 28)];
+      const row = visibleLayers[timelineRowAt(timelineRowTops, timelineRowBottoms, e.clientY - box.top)];
       if (!row || row.folderRowId) return;
       timelineAt=cell;
       timelineContextCell={layerId:row.id,frame:cell};
@@ -10683,7 +10793,7 @@
   }
   function timelineAudioDropLayer(e:DragEvent, at: number){
     const y=e.clientY-timelineCanvas.getBoundingClientRect().top;
-    const row=y<25?activeLayer:visibleLayers[Math.floor((y-25)/28)];
+    const row=y<25?activeLayer:visibleLayers[timelineRowAt(timelineRowTops,timelineRowBottoms,y)];
     return row && !('folderRowId' in row && row.folderRowId) && canPlaceAudioAt(row, at) ? row.id : undefined;
   }
   function placeLibraryAudio(assetIds:string[],at=frame,owner=layerId,
@@ -11669,7 +11779,7 @@
   const timelineEdit=createTimelineEditGesture<PriorTimelineSelection>({
     surface:()=>timelineCanvas,
     read:()=>({project,revision:historyTick,layer:layerId,rows:expandedLayers,visible:visibleLayers,
-      rowCount:timelineArtworkRows,frameStart,layerStart,cellWidth,frameLimit:scopedSymbol?10000:100000}),
+      rowCount:timelineArtworkRows,rowAt:(y,owner)=>timelineRowAt(timelineRowTops,timelineRowBottoms,y,owner?'owner':'skip'),rowBottom:Math.min(timelineArtworkHeight,timelineLayout.bottom),frameStart,layerStart,cellWidth,frameLimit:scopedSymbol?10000:100000}),
     beginSelection:row=>{layerId=row;groupScope=[];},
     select:selection=>{
       if (frame !== selection.frame) liveStageSerial++;
@@ -15109,7 +15219,7 @@
       return;
     }
     const cell = Math.max(0, frameStart + Math.floor((e.clientX - r.left) / cellWidth));
-    const hit = visibleLayers[Math.floor((e.clientY - r.top - 25) / 28)];
+    const hit = visibleLayers[timelineRowAt(timelineRowTops, timelineRowBottoms, e.clientY - r.top)];
     if (!hit || cell >= (scopedSymbol ? 10000 : 100000)) return;
     if (hit.folderRowId) {
       timelineBlockSelected = false;
@@ -16753,7 +16863,7 @@
   function renderTimeline() {
     if(!timelineCanvas || bottomCollapsed || activeBottomTab !== 'workspace')return;
     paintTimeline(timelineCanvas,{width:timelineWidth,height:timelineArtworkHeight,layers:visibleLayers,duration:project.duration,frame,frameLabels:project.frameLabels,frameComments:project.frameComments,frameScripts:project.frameScripts,frameStart,cellWidth,layerId,start:futureTimelineBlock?.start??timelineRangeStart,end:futureTimelineBlock?.end??timelineRangeEnd,selectedTracks:selectedBatchLayers,blockSelected:timelineBlockSelected,multiTrack:dragBatchFrames||timelineBlockSelected,hideGeneratedKeyMarkers:!!scopedSymbol,
-      audioClips:project.audioClips,timelineDrag:timelineDrag?{...timelineDrag,targets:timelineDrag.block?timelineBlockMappings(timelineDrag,expandedLayers).map(m=>m.targetId):undefined}:null,timelineContextCell:(contextMenu?timelineContextCell:null)??futureTimelineCell});
+      audioClips:project.audioClips,timelineDrag:timelineDrag?{...timelineDrag,targets:timelineDrag.block?timelineBlockMappings(timelineDrag,expandedLayers).map(m=>m.targetId):undefined}:null,timelineContextCell:(contextMenu?timelineContextCell:null)??futureTimelineCell,rowTops:timelineRowTops});
   }
 
   $effect(() => {
@@ -18039,15 +18149,22 @@
           {/if}
         {/snippet}
         {#snippet frameOverlay(width)}
+          {#if timelineLayout.rows.some(box => box.lanes.length)}
+            <TimelineLanes rows={timelineLayout.rows} {project} {frameStart} {cellWidth} {width} {frame} fps={project.fps}
+              disabled={pendingDrawingJobs || playing || !!preview}
+              commitEase={commitTimelineLaneEase} commitEnvelope={commitTimelineLaneEnvelope}
+              resize={(id, key, height) => resizeTimelineLane(id, key, height)} />
+          {/if}
           {#if layerWaveformsAvailable}
             <TimelineLayerAudio documentOwner={history} refresh={layerAudioRefresh} showStereo={showStereoWaveforms} {project} folder={timelineAudioOwner.projectFolder ?? timelineAudioFolder} {width}
-              height={timelineArtworkHeight} {frame} {frameStart} {cellWidth}
+              height={timelineArtworkHeight} {frame} {frameStart} {cellWidth} rowTops={timelineRowTops}
               layerIds={visibleLayers.map(layer => layer.folderRowId ? null : layer.id)}
               label={scopedSymbol ? 'Symbol timeline layer audio waveforms' : 'Timeline layer audio waveforms'} />
           {/if}
         {/snippet}
         {#snippet rows()}
-            {#each visibleLayers as layer}
+            {#each visibleLayers as layer, rowIndex}
+              {@const rowLanes = layer.folderRowId ? [] : timelineLanes(project, layer)}
               {@const depth = layer.folderRowId ? folderPath(project, layer.folderRowId).length - 1 : folderPath(project, layer.folderId).length}
               {@const rename = timelineRename?.kind === (layer.folderRowId ? 'folder' : 'layer') &&
                 timelineRename.item.id === (layer.folderRowId ?? layer.id) ? timelineRename : null}
@@ -18117,12 +18234,33 @@
                       frameAnchorLayer = layerId;
                     }}>{layer.name}</button>{/if}
                 {:else}
+                  {#if rowLanes.length}<button type="button" class="lane-toggle" aria-expanded={timelineExpandedLayers.includes(layer.id)}
+                    aria-label={`${timelineExpandedLayers.includes(layer.id) ? 'Collapse' : 'Expand'} ${layer.name} editing lanes`}
+                    title={`Show or hide ${rowLanes.map(lane => lane.label.toLowerCase()).join(', ')}`}
+                    onclick={() => toggleTimelineLanes(layer.id)}>{timelineExpandedLayers.includes(layer.id) ? '▾' : '▸'}</button>
+                  {/if}
                   <TimelineLayerControls {shortcutTitle} renameShortcut={shortcutAria(shortcutOverrides,'renameLayer',macShortcuts)} isRenameKey={event=>shortcutForKey(event,shortcutOverrides)==='renameLayer'} {layer} current={layer.id===layerId} icon={project.layerMasks?.some(m=>m.maskLayerId===layer.id)?'◩':maskOwner(layer.id)?'↳':layer.collisionLayer?'⬡':layer.guideLayer?'⌁':'▱'} tween={tweenLayerLabel(layer)} renaming={!!rename} name={rename?.name ?? layer.name}
                   select={()=>{layerId=layer.id;selected=[];}} rename={()=>beginTimelineRename('layer',layer.id)} commit={(name,restore)=>{if(rename)closeTimelineRename(rename,restore,name);}} cancel={restore=>{if(rename)closeTimelineRename(rename,restore);}}
                   toggle={kind=>toggleLayerOption(layer,kind)}/>
 
                 {/if}
-              </div>{/each}
+              </div>
+              {#each timelineLayout.rows[rowIndex]?.row === layer ? timelineLayout.rows[rowIndex].lanes : [] as laneBox (laneBox.lane.key)}
+                {@const lane = laneBox.lane}
+                {#if isCurveLane(lane)}
+                  <TimelineLaneHeader label={lane.label} height={laneBox.height} {depth} choiceLabel="Easing template"
+                    choice={timelineLaneTemplate(layer, lane)}
+                    options={[...timelineLaneOptions(lane), ...(timelineLaneTemplate(layer, lane) === 'custom' ? [{value:'custom',label:'Custom',disabled:true}] : [])]}
+                    disabled={layer.locked || !layer.visible}
+                    choose={value => chooseTimelineLaneTemplate(layer, lane, value)}
+                    resize={height => resizeTimelineLane(layer.id, lane.key, height)} />
+                {:else}
+                  <TimelineLaneHeader label={lane.label} height={laneBox.height} {depth} choiceLabel="Channels"
+                    choice={lane.kind === 'volume' ? 'linked' : 'split'} options={timelineLaneOptions(lane)}
+                    choose={value => setTimelineAudioSplit(layer.id, value === 'split')}
+                    resize={height => resizeTimelineLane(layer.id, lane.key, height)} />
+                {/if}
+              {/each}{/each}
         {/snippet}
       </TimelinePanel>
       {/snippet}

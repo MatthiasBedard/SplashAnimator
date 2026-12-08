@@ -1,5 +1,5 @@
 import type { AudioGainPoint } from '../../document/src';
-import { MAX_AUDIO_PCM_BYTES } from '../../document/src/audio-limits';
+import { MAX_AUDIO_ENVELOPE_POINTS, MAX_AUDIO_PCM_BYTES } from '../../document/src/audio-limits';
 
 export const audioExportSampleRates: readonly number[] = [8000, 11025, 16000, 22050, 44100, 48000, 96000];
 export const MAX_TIMELINE_MIX_SAMPLES = 300_000_000;
@@ -63,7 +63,7 @@ export interface TimelinePcmClip {
 
 function gainPoints(points: readonly AudioGainPoint[] | undefined, span: number) {
   if (points === undefined) return [];
-  if (!Array.isArray(points) || points.length < 1 || points.length > 8)
+  if (!Array.isArray(points) || points.length < 1 || points.length > MAX_AUDIO_ENVELOPE_POINTS)
     throw Error('Invalid audio volume envelope.');
   let previous = -1;
   return Array.from(points, (point: AudioGainPoint) => {

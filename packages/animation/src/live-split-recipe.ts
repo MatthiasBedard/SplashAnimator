@@ -12,6 +12,7 @@ import { affinePose, motionProgress, resolveAutomaticGradientPairs } from './mot
 import { motionRotationDelta } from './motion-rotation';
 import { matchStraightMotionNodes } from './motion-resample';
 import { shiftMotionContourStart } from './motion-nodes';
+import { keyframeSplitEases } from './motion-keyframe-ease';
 
 /** Shared steps of splitting a live tween at a frame. The root, Graphic, Movie Clip,
  * Movie Clip tree and group splits all derive their two halves the same way; each
@@ -215,12 +216,16 @@ export function applyLiveSplitParts(
   } = {},
 ) {
   const { eases, opacityEases, paintEases, options, rotations, paths, correspondences } = parts;
+  // Effect lanes split like the main timing; a curve that cannot be renormalized is kept whole.
+  const fraction = (at - span.start) / (span.end - span.start);
+  const effectEases = Object.entries(span.effectEases ?? {}).map(([id, ease]) => [id, keyframeSplitEases(ease, fraction, true)] as const);
   for (let i = 0; i < 2; i++) {
     const half = halves[i];
     half.ease = structuredClone(eases[i]) as LiveMotionSpan['ease'];
     if (opacityEases)
       half.opacityEase = structuredClone(opacityEases[i]) as LiveMotionSpan['opacityEase'];
     if (paintEases) half.paintEase = structuredClone(paintEases[i]) as LiveMotionSpan['paintEase'];
+    if (effectEases.length) half.effectEases = Object.fromEntries(effectEases.map(([id, pair]) => [id, structuredClone(pair[i])]));
     if (options[i] !== undefined) half.options = structuredClone(options[i]);
     if (rotations[i] !== undefined) half.rotation = structuredClone(rotations[i]);
     if (paths[i] !== undefined) half.path = structuredClone(paths[i]) as LiveMotionSpan['path'];
