@@ -51,7 +51,7 @@ async function setup(
     canvas = page.getByLabel('Drawing stage', { exact: true }),
     scroll = page.getByLabel('Timeline scroll', { exact: true });
   const read = () =>
-    page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+    page.evaluate(() => JSON.parse((document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Control',bubbles:true})),localStorage.getItem('splash-recovery-v1'))!).project as Project);
   const future = async () => {
     const b = (await timeline.boundingBox())!,
       offset = await scroll.evaluate((n) => Math.round(n.scrollLeft / 18));

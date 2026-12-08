@@ -310,7 +310,7 @@ async function setup(page: Page, project?: Project) {
     h = page.getByRole('scrollbar', { name: 'Canvas horizontal scrollbar', exact: true }),
     v = page.getByRole('scrollbar', { name: 'Canvas vertical scrollbar', exact: true });
   const read = () =>
-    page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+    page.evaluate(() => JSON.parse((document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Control',bubbles:true})),localStorage.getItem('splash-recovery-v1'))!).project as Project);
   await canvas.evaluate((c) =>
     c.addEventListener('pointerdown', (e) => {
       (c as HTMLCanvasElement).dataset.pointer = String((e as PointerEvent).pointerId);

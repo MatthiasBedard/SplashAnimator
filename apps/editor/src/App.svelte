@@ -2734,7 +2734,7 @@
   function joinedAnchorSets(originals:Vector[],sets:AnchorSets):AnchorSets{const joined=Object.fromEntries(Object.entries(sets).map(([id,indices])=>[id,joinedAnchorIndices(originals.find(s=>s.id===id)!,indices)]));return activeLayer.drawingMode==='merge'?connectedAnchorSets(originals,joined,true):joined;}
 
   function applyAnchorEdits(edits:Vector[]){for(const next of edits){if(ordinaryNodePreview){if(!ordinaryNodePreview.edits.has(next.id))throw Error('Anchor artwork changed.');ordinaryNodePreview.edits.set(next.id,next);}else{const index=shapes.findIndex(s=>s.id===next.id);if(index<0)throw Error('Anchor artwork changed.');shapes[index]=next;}}}
-  $effect(()=>{const context=anchorContext();if(context!==nodeSetContext){acrossNodeSets={};nodeSetContext=context;nodeIndices=[];nodeSelection=null;}if(Object.keys(acrossNodeSets).some(id=>!selected.includes(id)))acrossNodeSets={};});
+  $effect(()=>{const context=anchorContext();if(context!==nodeSetContext){acrossNodeSets={};nodeSetContext=context;nodeIndices=[];nodeSelection=null;}if(Object.keys(acrossNodeSets).some(id=>!selectedIds().has(id)))acrossNodeSets={};});
   let insertionPercent = $state(50);
   $effect(() => {
     if (nodeOwner !== primary?.id) {
@@ -2784,7 +2784,7 @@
     const openStroke = !stroke.closed && !stroke.contours &&
       (stroke.kind === 'line' || stroke.kind === 'path' || stroke.kind === 'bezier');
     if (activeLayer.drawingMode !== 'merge' || (!openStroke && stroke.fillEnabled !== false) || !stroke.strokeWidth ||
-        stroke.drawingMode === 'object' || !directMember(stroke) || selected.includes(stroke.id)) return false;
+        stroke.drawingMode === 'object' || !directMember(stroke) || selectedIds().has(stroke.id)) return false;
     const artwork = anchorArtwork();
     if (!artwork.some(shape => shape.fillEnabled !== false && shape.drawingMode !== 'object')) return false;
     const attachment = captureAttachedFillEdit(artwork, [stroke.id]);
@@ -2828,9 +2828,6 @@
     const chosen = new Set(selected), originals = key.shapes.filter(shape => chosen.has(shape.id));
     const cage = g.transform?.free?.frame ?? selectionTransformFrame(originals,
       displayedSymbolArtwork(g.before, originals, [{ layer, keys: [key] }], frame));
-    if (layer.liveMotionSpans?.length &&
-        !(g.kind === 'move' && keepsTweenPaintContours()) &&
-        !originals.some(shape => shape.kind === 'symbol')) return;
     if(cage)ordinaryPreview={snap:{selected:chosen},gesture:g,source:project,signature:projectRenderSignature,revision:historyTick,context:ordinaryTransformKey(),originals,frame:cage,pivot:{...selectionPivot},operation:[1,0,0,1,0,0]};
   }
   function ordinaryPreviewCurrent(owner:OrdinaryPreview){return project===owner.source&&projectRenderSignature===owner.signature&&historyTick===owner.revision&&ordinaryTransformKey()===owner.context;}
@@ -3144,6 +3141,10 @@
     frame = $state(0),
     selected = $state<string[]>([]),
     tool = $state<Tool>('select');
+  // Membership tests against the proxied selection array cost one proxy read per id; large
+  // selections checked shape by shape made every redraw quadratic.
+  let selectedIdCache:{source:string[];ids:Set<string>}|undefined;
+  function selectedIds(){const source=selected;if(selectedIdCache?.source!==source)selectedIdCache={source,ids:new Set(source)};return selectedIdCache.ids;}
   let fill = $state('#6d5efc'),
     stroke = $state('#292444'),
     // Flash Color panel styles for new artwork: gradients are fitted to each new shape.
@@ -3394,7 +3395,7 @@
   const pickedTweenRoots = $derived.by(() => tweenPick?.source === project && tweenPick.revision === historyTick &&
     tweenPick.at === frame && tweenPick.layer === layerId && liveActiveInterior &&
     (crossLayerMode ? multiSelection?.includes(multiFrameId(layerId, frame, tweenPick.roots[0].id)) :
-      selected.includes(tweenPick.roots[0].id)) ? tweenPick.roots : undefined);
+      selectedIds().has(tweenPick.roots[0].id)) ? tweenPick.roots : undefined);
   const shapes = $derived(liveActiveInterior ? pickedTweenRoots ?? [] : keyAt(activeLayer, frame).shapes);
   function keepsTweenPaintContours() {
     if (activeLayer.drawingMode !== 'merge' || !selected.length) return false;
@@ -3417,11 +3418,11 @@
   let groupScope = $state<string[]>([]);
   let clipboardDepth = 0;
   const groupedSelection = $derived(
-    shapes.some((s) => selected.includes(s.id) && !!s.groups?.[groupScope.length]),
+    shapes.some((s) => selectedIds().has(s.id) && !!s.groups?.[groupScope.length]),
   );
   const selectedUnitCount = $derived(
     new Set(
-      shapes.filter((s) => selected.includes(s.id)).map((s) => selectionUnit(s, groupScope.length)),
+      shapes.filter((s) => selectedIds().has(s.id)).map((s) => selectionUnit(s, groupScope.length)),
     ).size,
   );
   /** A single ungrouped object selected in Visible unlocked layers mode. */
@@ -3439,7 +3440,7 @@
   const crossText = $derived(crossInspectorSelection?.shape.kind === 'text' ? crossInspectorSelection : undefined);
   const crossSymbol = $derived(crossInspectorSelection?.shape.kind === 'symbol' ? crossInspectorSelection : undefined);
   const primary = $derived(
-    stageTextPreview ?? crossText?.shape ?? (groupedSelection ? undefined : nodeDisplayShapes.find((s) => tool==='subselect' && selected.includes(nodeOwner) ? s.id===nodeOwner : selected.includes(s.id))),
+    stageTextPreview ?? crossText?.shape ?? (groupedSelection ? undefined : nodeDisplayShapes.find((s) => tool==='subselect' && selectedIds().has(nodeOwner) ? s.id===nodeOwner : selectedIds().has(s.id))),
   );
   const inspectorObject = $derived(stageTextPreview ?? crossInspectorSelection?.shape ?? primary);
   const inspectorLayer = $derived(crossInspectorSelection?.layer ?? activeLayer);
@@ -3496,7 +3497,7 @@
               at === undefined ? 0 : at - key.frame, at === undefined ? undefined : authoringMovieFrames));
     return artwork;
   }
-  const ordinaryTransformMembers = $derived(shapes.filter(shape => selected.includes(shape.id)));
+  const ordinaryTransformMembers = $derived(shapes.filter(shape => selectedIds().has(shape.id)));
   const ordinarySymbolArtwork = $derived(displayedSymbolArtwork(project, ordinaryTransformMembers,
     [{ layer: activeLayer, keys: [keyAt(activeLayer, frame)] }], frame));
   const selectionBounds = $derived.by(() => {
@@ -3536,7 +3537,7 @@
     if((picked?.kind==='rotate'||picked?.kind==='skew')&&selectionTransformMode==='free'&&!forceSkew&&
       paintRegion.length&&!regionContains(paintRegion,p)&&retainedRegionInkHit(p))return null;
     if(picked?.kind==='skew'&&frame&&paintRegion.length&&selectionTransformMode==='free'&&!forceSkew){const q=inversePoint(frame.basis,p);if(q.x>frame.box.left&&q.x<frame.box.right&&q.y>frame.box.top&&q.y<frame.box.bottom&&regionContains(paintRegion,p))return null;}
-    if(!paintRegion.length&&thinLineOnCageEdge(picked,p,selectionTransformMode,forceSkew,()=>shapes.filter(s=>selected.includes(s.id))))return null;
+    if(!paintRegion.length&&thinLineOnCageEdge(picked,p,selectionTransformMode,forceSkew,()=>shapes.filter(s=>selectedIds().has(s.id))))return null;
     return picked;
   }
   const nodeChoiceStamp=$derived(JSON.stringify([nodeOwner,nodeIndices,nodeSelection,acrossNodeSets]));
@@ -3578,7 +3579,7 @@
   const selectionPivot = $derived.by(() => {
     if(ordinaryPreview)return mapPoint(ordinaryPreview.operation,ordinaryPreview.pivot);
     if(paintTransformBase){const pivot=paintTransformState?.selection===paintRegion?paintTransformState.pivot:framePoint(paintTransformBase,'');return paintDisplayOperation?mapPoint(paintDisplayOperation,pivot):pivot;}
-    const members = shapes.filter((s) => selected.includes(s.id));
+    const members = shapes.filter((s) => selectedIds().has(s.id));
     if (members.length === 1 && members[0].kind === 'symbol') return worldPoint(members[0], symbolLocalPivot(members[0]));
     const points = members.map((s) => (s.pivot ? worldPoint(s, s.pivot) : null));
     if (
@@ -3630,7 +3631,7 @@
     edit(label, () => {
       try {
         transformSelectionVectors(
-          shapes.filter((s) => selected.includes(s.id)),
+          shapes.filter((s) => selectedIds().has(s.id)),
           operation,
           strokeOperation,
         );
@@ -3679,7 +3680,7 @@
       return;
     }
     edit('Move transform pivot', () => {
-      for (const s of shapes.filter((s) => selected.includes(s.id)))
+      for (const s of shapes.filter((s) => selectedIds().has(s.id)))
         s.pivot = p ? localPoint(s, p) : undefined;
     });
   }
@@ -3864,7 +3865,7 @@
       status = 'Finish or cancel the pen path before entering a group.';
       return;
     }
-    const members = shapes.filter((s) => selected.includes(s.id));
+    const members = shapes.filter((s) => selectedIds().has(s.id));
     const group = members[0]?.groups?.[groupScope.length];
     if (!group || members.some((s) => s.groups?.[groupScope.length] !== group) || gesture || busy)
       return;
@@ -5410,7 +5411,7 @@
     return drop.layer === activeLayer && drop.frame === frame &&
       drop.scope.length === groupScope.length && drop.scope.every((id, index) => id === groupScope[index]) &&
       (drop.selection.kind === 'region' ? drop.selection.region === paintRegion
-        : drop.selection.kind === 'node-edit' ? tool === 'subselect' && drop.selection.selected.some(id => selected.includes(id))
+        : drop.selection.kind === 'node-edit' ? tool === 'subselect' && drop.selection.selected.some(id => selectedIds().has(id))
         : samePaintIds(drop.selection.selected, selected));
   }
   /** A cross-layer move or transform holds one deferred cut per Merge Drawing layer. A later
@@ -6101,7 +6102,7 @@
       for (const layer of project.layers.filter((l) => l.visible&&!l.liveMotionSpans?.some(span=>span.start<frame&&frame<span.end)))
         for (const shape of keyAt(layer, frame).shapes) {
           if (
-            (snapCache?snapCache.selected.has(shape.id):selected.includes(shape.id)) &&
+            (snapCache?snapCache.selected.has(shape.id):selectedIds().has(shape.id)) &&
             (moving.length || gesture?.kind === 'resize' || gesture?.kind === 'node')
           )
             continue;
@@ -6308,7 +6309,7 @@
   }
   function toggleSelectionUnit(id: string) {
     const unit = expandSelection(shapes, [id], groupScope);
-    selected = selected.includes(id)
+    selected = selectedIds().has(id)
       ? selected.filter(member => !unit.includes(member))
       : [...new Set([...selected, ...unit])];
   }
@@ -7111,7 +7112,7 @@
     } else if (surface === 'canvas' && !keyboardOrigin) {
       const p = stagePointer(e);
       const shape = [...shapes].reverse().find((s) => inScope(s, groupScope) && stageArtworkHit(s, activeLayer, p, 5 / zoom));
-      if (shape && !(paintRegion.length && regionContains(paintRegion,p)) && !selected.includes(shape.id) && !activeLayer.locked && activeLayer.visible) {
+      if (shape && !(paintRegion.length && regionContains(paintRegion,p)) && !selectedIds().has(shape.id) && !activeLayer.locked && activeLayer.visible) {
         selected = expandSelection(shapes, [shape.id], groupScope);
         paintRegion = [];
       }
@@ -7214,7 +7215,7 @@
             !bitmap.dataUrl ||
             !shapes.some(
               (s) =>
-                selected.includes(s.id) &&
+                selectedIds().has(s.id) &&
                 (s.closed || ['rectangle', 'ellipse', 'polygon', 'brush', 'text'].includes(s.kind)),
             ),
           run: () => useBitmap(asset.id, false),
@@ -7813,6 +7814,7 @@
   });
 
   function downAuthored(e:PointerEvent,temporarySelect:boolean){
+    if(floatingSelection()){if(resumeSelectionFloat(e))return;flushSelectionFloat();}
     if (liveTweenMove || beginLiveTweenMove(e, temporarySelect)) return;
     if (liveInputBlocked() && tool !== 'hand' && tool !== 'zoom') {
       e.preventDefault();
@@ -8291,7 +8293,7 @@
       if(handle&&frame){
         selectionTransformHover=handle;
         const region=paintRegion.length?{selection:paintRegion,frame:clone(frame),pivot:{...selectionPivot}}:undefined;
-        gesture={before,start:pickup,last:pickup,kind:'resize',basePan:pan,transform:{handle:handle.kind==='rotate'?'rotate':handle.handle,bounds:{...selectionBounds},pivot:{...selectionPivot},originals:clone(shapes.filter(s=>selected.includes(s.id))),free:{frame:clone(frame),hit:handle,key:ordinaryTransformKey(),...(region?{region}:{})}}};
+        gesture={before,start:pickup,last:pickup,kind:'resize',basePan:pan,transform:{handle:handle.kind==='rotate'?'rotate':handle.handle,bounds:{...selectionBounds},pivot:{...selectionPivot},originals:clone(shapes.filter(s=>selectedIds().has(s.id))),free:{frame:clone(frame),hit:handle,key:ordinaryTransformKey(),...(region?{region}:{})}}};
         if (tool === 'select' && !region && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
           const picked = stagePick(pickup, true, 0, false);
           if (picked?.layer.id === layerId) gesture.shiftSelection = {
@@ -8310,7 +8312,7 @@
       !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey
       ? stagePick(p, true, 4 / zoom, true)
       : undefined;
-    const lassoWholeShape = lassoWholePick?.layer.id === layerId && selected.includes(lassoWholePick.shape.id)
+    const lassoWholeShape = lassoWholePick?.layer.id === layerId && selectedIds().has(lassoWholePick.shape.id)
       ? lassoWholePick.shape
       : undefined;
     if (tool === 'select' || temporarySelect || lassoWholeShape) {
@@ -8338,7 +8340,7 @@
           return;
         }
         if (e.shiftKey) toggleSelectionUnit(found.id);
-        else if (!selected.includes(found.id)) selected = expandSelection(shapes, [found.id], groupScope);
+        else if (!selectedIds().has(found.id)) selected = expandSelection(shapes, [found.id], groupScope);
         try {
           const original = keyAt(before.layers.find(l => l.id === layerId)!, frame);
           const strokeJunctions = activeLayer.drawingMode === 'merge'
@@ -8776,7 +8778,7 @@
     }
     if (g.kind === 'move') {
       const originalKey = keyAt(g.before.layers.find(l => l.id === layerId)!, frame);
-      const originals = originalKey.shapes.filter(s => selected.includes(s.id));
+      const originals = originalKey.shapes.filter(s => selectedIds().has(s.id));
       const offset = { x: p.x - g.start.x, y: p.y - g.start.y };
       const held = moveNeedsKey(g.before.layers.find(l => l.id === layerId)!, frame);
       if (held && !originals.length) return;
@@ -8800,7 +8802,7 @@
       try { applyAnchorEdits(g.strokeJunctions?.prepare(delta) ?? []); }
       catch (cause) { cancelGesture(); error=String(cause); return; }
       shapes
-        .filter((s) => selected.includes(s.id))
+        .filter((s) => selectedIds().has(s.id))
         .forEach((s) => {
           const original = originals.find((o) => o.id === s.id)!;
           s.x = original.x + delta.x;
@@ -8854,7 +8856,7 @@
         h = t.handle;
       if (h === 'pivot') {
         const target = snapPosition(p, e.altKey);
-        for (const s of shapes.filter((s) => selected.includes(s.id)))
+        for (const s of shapes.filter((s) => selectedIds().has(s.id)))
           s.pivot = localPoint(s, target);
       } else {
         let op: Matrix;
@@ -8981,6 +8983,188 @@
     }
     g.last = p;
   }
+  // Publishes a cached selection preview (pointer or keyboard). Returns whether a held
+  // frame became a key, or null after cancelling the gesture on failure.
+  function publishOrdinaryPreview(g:EditorGesture,detached?:()=>Project):boolean|null{
+    let preparedHeldMove=false;
+    const owner=ordinaryPreview;
+    if(owner?.gesture!==g)return false;
+    try{
+      const admit = () => {
+        if (!ordinaryPreviewCurrent(owner)) throw Error('The original selection changed before release.');
+      };
+      admit();
+      const moved = owner.operation.some((n,i)=>n!==[1,0,0,1,0,0][i]);
+      const key = keyAt(activeLayer, frame);
+      const heldSymbolTransform = g.kind === 'resize' && owner.originals.length === 1 && owner.originals[0].kind === 'symbol';
+      if (moved && moveNeedsKey(activeLayer, frame) && (g.kind === 'move' || heldSymbolTransform)) {
+        const offset = { x: owner.operation[4], y: owner.operation[5] };
+        moveHeldSelection(g.before, offset, owner.junctionEdits?.values(), admit, heldSymbolTransform ? owner.operation : undefined);
+        preparedHeldMove = true;
+      } else if (moved) {
+        const result=clone(owner.originals);
+        if(g.kind==='move')for(const s of result){s.x+=owner.operation[4];s.y+=owner.operation[5];}
+        else transformSelectionVectors(result, owner.operation,
+          keepsFreeTransformStroke(g.transform?.free?.hit) ? originalStrokeBasis : undefined);
+        const replacements=new Map([
+          ...(owner.junctionEdits ?? []),
+          ...result.map(s => [s.id, s] as const),
+        ]);
+        const art = key.shapes.map(s => replacements.get(s.id) ?? s);
+        const moving=new Set(result.map(s=>s.id));
+        const reorder = g.kind==='move' && activeLayer.drawingMode==='merge' && !keepsTweenPaintContours();
+        if(reorder) art.sort((a,b)=>Number(moving.has(a.id))-Number(moving.has(b.id)));
+        // Validate one detached copy of the whole candidate. The same checks run
+        // through the reactive proxy cost several times more on large projects.
+        const plain = detached?.() ?? $state.snapshot(project) as Project;
+        const plainLayer = plain.layers.find(l => l.id === layerId)!;
+        const keyIndex = activeLayer.keys.indexOf(key);
+        if (keyIndex < 0 || plainLayer.keys[keyIndex]?.frame !== key.frame) throw Error('The original selection changed before release.');
+        const plainArt = plainLayer.keys[keyIndex].shapes.map(s => replacements.get(s.id) ?? s);
+        if(reorder) plainArt.sort((a,b)=>Number(moving.has(a.id))-Number(moving.has(b.id)));
+        const layer = { ...plainLayer, keys: plainLayer.keys.map((k, i) => i === keyIndex ? { ...k, shapes: plainArt } : k) };
+        const candidate = { ...plain, layers: plain.layers.map(l => l.id === layerId ? layer : l) };
+        validateLiveGraphicData(candidate);validateProject(candidate);
+        if (activeLayer.liveMotionSpans?.some(span => span.start === frame || span.end === frame)) {
+          // The sampler owns detached project data, including symbol definitions.
+          sampleMovedTweenEndpoints(clone(candidate), layerId, frame);
+        }
+        admit();
+        key.shapes = art;
+      }
+      ordinaryPreview=null;if(moved)error='';
+    }catch(cause){cancelGesture();error=String(cause);return null;}
+    return preparedHeldMove;
+  }
+  // A moved selection floats as its cached preview until something needs the document.
+  // Drags and arrow nudges only move the cached image; the move is published once, when
+  // the selection is dropped by another click, key, command, view change or focus loss.
+  let selectionFloat=$state.raw<{gesture:EditorGesture;capture?:HistoryCapture<Project>;revision:number;keyboard:boolean}|null>(null);
+  // Where the floating artwork is drawn, relative to its document position.
+  const floatShift=$derived.by(()=>{
+    const f=selectionFloat;if(!f)return null;
+    if(f.gesture.kind==='multi-frame')return {...multiOffset};
+    const o=ordinaryPreview;return o?.gesture===f.gesture?{x:o.operation[4],y:o.operation[5]}:null;
+  });
+  function floatingSelection(){
+    const f=selectionFloat;
+    if(f&&gesture!==f.gesture){selectionFloat=null;return null;}
+    return f;
+  }
+  function nudgeSelectionPreview(delta:Point){
+    const n=floatingSelection();
+    if(n){
+      if(stageDispatch.pointer!==undefined)return true;
+      const g=n.gesture,owner=ordinaryPreview;
+      if(g.kind==='multi-frame'){
+        if(multiContext&&!crossContextCurrent(multiContext)){flushSelectionFloat();return false;}
+        multiOffset={x:multiOffset.x+delta.x,y:multiOffset.y+delta.y};
+      }else if(owner?.gesture===g&&ordinaryPreviewCurrent(owner)){
+        const x=owner.operation[4]+delta.x,y=owner.operation[5]+delta.y;
+        const junctionEdits=g.strokeJunctions?.prepare({x,y});
+        ordinaryPreview={...owner,operation:[1,0,0,1,x,y],junctionEdits:junctionEdits&&new Map(junctionEdits.map(s=>[s.id,s]))};
+      }else{flushSelectionFloat();return false;}
+      return true;
+    }
+    if(gesture||busy||liveVisibleInterior||liveInputBlocked())return false;
+    const revision=historyTick,origin={x:0,y:0};
+    if(crossLayerMode){
+      if(!multiFrame||!multiSelection?.length||crossLayerJob||multiOperation)return false;
+      multiContext={layers:[...multiLayers],start:rangeStart,end:rangeEnd,signature:projectRenderSignature,selection:JSON.stringify(multiSelection),
+        cross:{source:project,revision,policy:crossLayerPolicy,view:crossLayerView()}};
+      multiOffset={x:0,y:0};
+      gesture={before:project,start:origin,last:origin,kind:'multi-frame',basePan:pan};
+      // Only selections the cached raster can draw float; others publish each press.
+      if(!crossMoveRasterOwner()){gesture=null;multiContext=null;return false;}
+      selectionFloat={gesture,revision,keyboard:true};
+      return nudgeSelectionPreview(delta);
+    }
+    if(multiFrame||!selected.length)return false;
+    const capture=new HistoryCapture<Project>(projectRenderSignature),before=capture.snapshot;
+    try{
+      const original=keyAt(before.layers.find(l=>l.id===layerId)!,frame);
+      const strokeJunctions=activeLayer.drawingMode==='merge'?captureStrokeMoveJunctions(original.shapes,new Set(selected)):undefined;
+      gesture={before,start:origin,last:origin,kind:'move',basePan:pan,strokeJunctions};
+      beginOrdinaryPreview();
+    }catch{ordinaryPreview=null;}
+    if(!gesture||ordinaryPreview?.gesture!==gesture){gesture=null;ordinaryPreview=null;return false;}
+    selectionFloat={gesture,capture,revision,keyboard:true};
+    return nudgeSelectionPreview(delta);
+  }
+  // A released drag keeps floating instead of publishing.
+  function floatSelectionRelease(g:EditorGesture){
+    const owner=ordinaryPreview;
+    if(g.kind==='move'&&owner?.gesture===g&&!g.heldMoveOffset&&(owner.operation[4]||owner.operation[5])&&ordinaryPreviewCurrent(owner)){
+      if(!floatingSelection())selectionFloat={gesture:g,revision:historyTick,keyboard:false};
+    }else if(g.kind==='multi-frame'&&crossLayerMode&&(multiOffset.x||multiOffset.y)&&!multiOperation&&crossMoveRasterOwner()){
+      if(!floatingSelection()){
+        const context=multiContext;
+        if(!context||!crossContextCurrent(context)||context.signature!==JSON.stringify(project)||context.selection!==JSON.stringify(multiSelection)||
+          context.start!==rangeStart||context.end!==rangeEnd||JSON.stringify(context.layers)!==JSON.stringify(multiLayers))return false;
+        multiContext={...context,signature:projectRenderSignature};
+        selectionFloat={gesture:g,revision:historyTick,keyboard:false};
+      }
+    }else return false;
+    stageDispatch.release();snapLines={};
+    return true;
+  }
+  // A plain press on the floating artwork picks it up again where it is drawn.
+  function resumeSelectionFloat(e:PointerEvent){
+    const f=floatingSelection();
+    if(!f||!e.isPrimary||e.button!==0||e.shiftKey||e.altKey||e.ctrlKey||e.metaKey||tool!=='select')return false;
+    const g=f.gesture,p=point(e),radius=4/zoom;
+    let offset:Point,hit=false;
+    if(g.kind==='multi-frame'){
+      const chosen=crossMoveRasterOwner()?.chosen;if(!chosen)return false;
+      offset={...multiOffset};const q={x:p.x-offset.x,y:p.y-offset.y};
+      hit=project.layers.some(layer=>{const ids=chosen.get(layer.id);return !!ids&&keyAt(layer,frame).shapes.some(s=>ids.has(s.id)&&stageArtworkHit(s,layer,q,radius));});
+    }else{
+      const owner=ordinaryPreview;if(owner?.gesture!==g||!ordinaryPreviewCurrent(owner))return false;
+      offset={x:owner.operation[4],y:owner.operation[5]};const q={x:p.x-offset.x,y:p.y-offset.y};
+      hit=keyAt(activeLayer,frame).shapes.some(s=>owner.snap.selected.has(s.id)&&stageArtworkHit(s,activeLayer,q,radius));
+    }
+    if(!hit||!stageDispatch.capture(e.pointerId))return false;
+    e.preventDefault();canvas.focus({preventScroll:true});
+    g.start={x:p.x-offset.x,y:p.y-offset.y};g.last=p;
+    return true;
+  }
+  function floatKeyCapture(e:KeyboardEvent){
+    if(!floatingSelection()||e.key==='Shift')return;
+    const target=e.target;
+    if(!(e.key.startsWith('Arrow')&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&(target===canvas||target===document.body)))flushSelectionFloat();
+  }
+  function flushSelectionFloat(){
+    const n=selectionFloat;selectionFloat=null;
+    if(!n||gesture!==n.gesture)return;
+    const g=n.gesture;
+    if(stageDispatch.pointer!==undefined)stageDispatch.release();
+    if(g.kind==='multi-frame'){
+      const context=multiContext,delta={...multiOffset};
+      gesture=null;multiOffset={x:0,y:0};multiContext=null;snapLines={};
+      if(!context||!crossContextCurrent(context)||context.signature!==projectRenderSignature||context.selection!==JSON.stringify(multiSelection)){
+        status='Cross-layer selection changed; move cancelled.';return;
+      }
+      if(delta.x||delta.y)void publishCrossLayerChange({kind:'move',x:delta.x,y:delta.y},context);
+      return;
+    }
+    const owner=ordinaryPreview,moved=!!owner&&(owner.operation[4]!==0||owner.operation[5]!==0);
+    // The source is unchanged (admission checks the signature), so a detached copy of it
+    // replaces a slower snapshot of the reactive project.
+    const capture=n.capture,heldMove=publishOrdinaryPreview(g,capture?()=>JSON.parse(capture.json) as Project:()=>clone(g.before));
+    if(heldMove===null)return;
+    gesture=null;snapLines={};
+    if(!moved)return;
+    const before=capture??g.before,label=n.keyboard?'Nudge selection':'Move selection';
+    if(keepsTweenPaintContours()){
+      try{validateLiveGraphicData(project);validateProject(project);}
+      catch(cause){project=g.before;error=String(cause);return;}
+      changed(before,n.keyboard?label:'Move tween endpoint artwork');return;
+    }
+    changed(before,label);
+    const key=keyAt(activeLayer,frame);
+    if(activeLayer.drawingMode==='merge'&&historyTick!==n.revision&&selected.length&&!(heldMove&&(key.openMotionTween||tweenOwnsPaintKey(activeLayer,frame))))
+      holdPaintDrop({kind:'objects',selected:[...selected]},keyAt(g.before.layers.find(layer=>layer.id===layerId)!,frame).shapes);
+  }
   function upAuthored(e:PointerEvent){
     if (liveTweenMove) { updateLiveTweenMove(e, true); return; }
     if (zoomPress) { updateZoomPress(e, true); return; }
@@ -9007,6 +9191,7 @@
       if (current) toggleSelectionUnit(pick.id);
       return;
     }
+    if(floatSelectionRelease(g))return;
     if(ordinaryNodePreview?.gesture===g){
       const owner=ordinaryNodePreview;
       try{
@@ -9027,54 +9212,7 @@
         error = '';
       } catch (cause) { cancelGesture(); error = String(cause); return; }
     }
-    if(ordinaryPreview?.gesture===g){
-      const owner=ordinaryPreview;
-      try{
-        const admit = () => {
-          if (!ordinaryPreviewCurrent(owner)) throw Error('The original selection changed before release.');
-        };
-        admit();
-        const moved = owner.operation.some((n,i)=>n!==[1,0,0,1,0,0][i]);
-        const key = keyAt(activeLayer, frame);
-        const heldSymbolTransform = g.kind === 'resize' && owner.originals.length === 1 && owner.originals[0].kind === 'symbol';
-        if (moved && moveNeedsKey(activeLayer, frame) && (g.kind === 'move' || heldSymbolTransform)) {
-          const offset = { x: owner.operation[4], y: owner.operation[5] };
-          moveHeldSelection(g.before, offset, owner.junctionEdits?.values(), admit, heldSymbolTransform ? owner.operation : undefined);
-          preparedHeldMove = true;
-        } else if (moved) {
-          const result=clone(owner.originals);
-          if(g.kind==='move')for(const s of result){s.x+=owner.operation[4];s.y+=owner.operation[5];}
-          else transformSelectionVectors(result, owner.operation,
-            keepsFreeTransformStroke(g.transform?.free?.hit) ? originalStrokeBasis : undefined);
-          const replacements=new Map([
-            ...(owner.junctionEdits ?? []),
-            ...result.map(s => [s.id, s] as const),
-          ]);
-          const art = key.shapes.map(s => replacements.get(s.id) ?? s);
-          const moving=new Set(result.map(s=>s.id));
-          const reorder = g.kind==='move' && activeLayer.drawingMode==='merge' && !keepsTweenPaintContours();
-          if(reorder) art.sort((a,b)=>Number(moving.has(a.id))-Number(moving.has(b.id)));
-          // Validate one detached copy of the whole candidate. The same checks run
-          // through the reactive proxy cost several times more on large projects.
-          const plain = $state.snapshot(project) as Project;
-          const plainLayer = plain.layers.find(l => l.id === layerId)!;
-          const keyIndex = activeLayer.keys.indexOf(key);
-          if (keyIndex < 0 || plainLayer.keys[keyIndex]?.frame !== key.frame) throw Error('The original selection changed before release.');
-          const plainArt = plainLayer.keys[keyIndex].shapes.map(s => replacements.get(s.id) ?? s);
-          if(reorder) plainArt.sort((a,b)=>Number(moving.has(a.id))-Number(moving.has(b.id)));
-          const layer = { ...plainLayer, keys: plainLayer.keys.map((k, i) => i === keyIndex ? { ...k, shapes: plainArt } : k) };
-          const candidate = { ...plain, layers: plain.layers.map(l => l.id === layerId ? layer : l) };
-          validateLiveGraphicData(candidate);validateProject(candidate);
-          if (activeLayer.liveMotionSpans?.some(span => span.start === frame || span.end === frame)) {
-            // The sampler owns detached project data, including symbol definitions.
-            sampleMovedTweenEndpoints(clone(candidate), layerId, frame);
-          }
-          admit();
-          key.shapes = art;
-        }
-        ordinaryPreview=null;if(moved)error='';
-      }catch(cause){cancelGesture();error=String(cause);return;}
-    }
+    if(ordinaryPreview?.gesture===g){const held=publishOrdinaryPreview(g);if(held===null)return;preparedHeldMove||=held;}
     snapLines = {};
     if (g.kind === 'multi-select') {
       const context = multiContext;
@@ -9613,7 +9751,7 @@
       return;
     }
     clipboardDepth = groupScope.length;
-    clearCrossClipboard();clipboard = clone(shapes.filter((s) => selected.includes(s.id)));
+    clearCrossClipboard();clipboard = clone(shapes.filter((s) => selectedIds().has(s.id)));
     if (cut && clipboard.length) removeSelection();
   }
   function duplicateSelection(paste = false, inPlace = false) {
@@ -9633,7 +9771,7 @@
     }
     const revision = historyTick;
     edit(paste ? (inPlace ? 'Paste in place' : 'Paste shapes') : 'Duplicate shapes', () => {
-      const copies = (paste ? pastedTracks : [shapes.filter((s) => selected.includes(s.id))]).flatMap(source => copyVectors(
+      const copies = (paste ? pastedTracks : [shapes.filter((s) => selectedIds().has(s.id))]).flatMap(source => copyVectors(
         source,
         paste ? pastedDepth : groupScope.length,
         groupScope,
@@ -10173,7 +10311,7 @@
   }
   function joinSelectedBezier() {
     if (activeLayer.locked || activeLayer.drawingMode === 'merge' || selected.length !== 2) return;
-    const members = shapes.filter((s) => selected.includes(s.id));
+    const members = shapes.filter((s) => selectedIds().has(s.id));
     if (
       members.length !== 2 ||
       !members.every(directMember) ||
@@ -10320,7 +10458,7 @@
     !foregroundBusy && !playing && !preview && !symbolEditing && !multiFrame &&
     !fitCandidate && !fitPending && !liveCurveConfig && !modal &&
     !liveInputBlocked() && !activeLayer.locked && activeLayer.visible &&
-    (paintRegion.length > 0 || shapes.some((s) => selected.includes(s.id) && canSmoothVector(s))),
+    (paintRegion.length > 0 || shapes.some((s) => selectedIds().has(s.id) && canSmoothVector(s))),
   );
   async function smoothSelectedArtwork() {
     // Read nonreactive pointer-gesture ownership at activation instead of caching
@@ -10837,7 +10975,7 @@
   }
   function canFillScopedLibraryBitmap() {
     if (!selected.length || paintRegion.length) return false;
-    const picks = shapes.filter(shape => selected.includes(shape.id));
+    const picks = shapes.filter(shape => selectedIds().has(shape.id));
     return picks.length === selected.length && picks.every(shape => directMember(shape) && acceptsLibraryBitmapFill(shape));
   }
   function applyLibraryBitmapPaint(shape: Vector, bitmap: NonNullable<Vector['bitmap']>) {
@@ -10846,7 +10984,7 @@
     shape.bitmap = { ...bitmap, width: Math.max(1, shape.width), height: Math.max(1, shape.height) };
   }
   function useBitmap(assetId: string, place: boolean) {
-    if (!place && shapes.some((s) => selected.includes(s.id) && s.kind === 'symbol')) {
+    if (!place && shapes.some((s) => selectedIds().has(s.id) && s.kind === 'symbol')) {
       status = 'Break apart the symbol before changing its paint.';
       return;
     }
@@ -10886,7 +11024,7 @@
         selected = [s.id];
         tool = 'select';
       } else {
-        for (const s of shapes.filter(s => selected.includes(s.id) && acceptsLibraryBitmapFill(s)))
+        for (const s of shapes.filter(s => selectedIds().has(s.id) && acceptsLibraryBitmapFill(s)))
           applyLibraryBitmapPaint(s, mapping);
       }
       validateProject(project);
@@ -14797,7 +14935,7 @@
     if(crossLayerMode&&e.target===canvas&&tool==='select'){
       if(shortcut==='all'){e.preventDefault();setCrossLayerSelection(crossLayerIds());return;}
       if(!cmd&&['delete','backspace'].includes(key)){e.preventDefault();deleteMultipleFrames();return;}
-      if(!cmd&&key.startsWith('arrow')){e.preventDefault();const step=e.shiftKey?10:1;moveMultipleFrames(key==='arrowleft'?-step:key==='arrowright'?step:0,key==='arrowup'?-step:key==='arrowdown'?step:0);return;}
+      if(!cmd&&key.startsWith('arrow')){e.preventDefault();const step=e.shiftKey?10:1,dx=key==='arrowleft'?-step:key==='arrowright'?step:0,dy=key==='arrowup'?-step:key==='arrowdown'?step:0;if(!nudgeSelectionPreview({x:dx,y:dy}))moveMultipleFrames(dx,dy);return;}
       if(key==='escape'){e.preventDefault();if(gesture)cancelGesture();else setCrossLayerSelection([]);return;}
       if(clipboardAction){
         e.preventDefault();if(shortcut==='paste')duplicateSelection(true);else copySelection(shortcut==='cut');return;
@@ -14911,6 +15049,7 @@
           if(attachedFill)applyAnchorEdits(attachedFill.prepare(shapes));
         });return;
       }
+      if (nudgeSelectionPreview({x:key==='arrowleft'?-n:key==='arrowright'?n:0,y:key==='arrowup'?-n:key==='arrowdown'?n:0})) return;
       const preserveContours = keepsTweenPaintContours();
       const deferPaint = !preserveContours && activeLayer.drawingMode === 'merge';
       const revision = historyTick;
@@ -15610,12 +15749,41 @@
       groupScope,
     ]),
   );
+  /** A Visible-layers move draws from the same cached layer images as an
+   * active-layer move: the selected members of each layer are rasterized once
+   * per gesture and translated by the drag offset. Checked once per gesture
+   * against the same preview the uncached path uses; selections it would
+   * refuse, masked layers and in-between frames keep the uncached path. */
+  let crossMoveOutline:{owner:object;zoom:number;paint:{picked:Vector[];lassoed:Vector[]};picked:Path2D;lassoed:Path2D}|null=null;
+  let crossMoveRaster:{gesture:EditorGesture;source:Project;signature:string;revision:number;selection:string[];at:number;chosen:Map<string,Set<string>>|null}|null=null;
+  function crossMoveRasterOwner(){
+    const g=gesture,selection=multiSelection;
+    if(!crossLayerMode||!g||g.kind!=='multi-frame'||!selection?.length||crossLayerJob||liveVisibleInterior||multiOperation)return null;
+    const c=crossMoveRaster;
+    if(c&&c.gesture===g&&c.source===project&&c.signature===projectRenderSignature&&c.revision===historyTick&&c.selection===selection&&c.at===frame)return c.chosen?c:null;
+    let chosen:Map<string,Set<string>>|null=null;
+    try{
+      const members:[string,Set<string>][]=[];
+      previewCurrentLayerChange(project,frame,selection,{kind:'move',x:1,y:1},shape=>({...shape}),true,true);
+      const requested=new Set(selection);
+      for(const {layer,keys:[key],mask} of currentLayerKeys(project,frame)){
+        const ids=new Set(expandSelection(key.shapes,key.shapes.filter(shape=>requested.has(multiFrameId(layer.id,key.frame,shape.id))).map(shape=>shape.id),[]));
+        if(!ids.size)continue;
+        if(mask||key.frame!==keyAt(layer,frame).frame)throw Error('Uncached cross-layer move.');
+        members.push([layer.id,ids]);
+      }
+      if(members.length)chosen=new Map(members);
+    }catch{chosen=null;}
+    crossMoveRaster={gesture:g,source:project,signature:projectRenderSignature,revision:historyTick,selection,at:frame,chosen};
+    return chosen?crossMoveRaster:null;
+  }
   function paintSelectionRaster(ctx:CanvasRenderingContext2D, alphaOnly=false){
     const owner=regionPreviewActive()?regionDragSource:pendingRegionMove;
     const ordinary=ordinaryPreview&&ordinaryPreviewCurrent(ordinaryPreview)?ordinaryPreview:null;
     const nodes=ordinaryNodePreview&&ordinaryNodeCurrent(ordinaryNodePreview)?ordinaryNodePreview:null;
     const regionOwner=owner&&regionFeedbackCurrent(owner)?owner:null;
-    if(!ordinary&&!nodes&&!regionOwner){if(selectionRasterKey.length)clearSelectionRaster();return false;}
+    const cross=!ordinary&&!nodes&&!regionOwner?crossMoveRasterOwner():null;
+    if(!ordinary&&!nodes&&!regionOwner&&!cross){if(selectionRasterKey.length)clearSelectionRaster();return false;}
     // Ordinary transforms already own a detached before-image. Their source
     // admission guarantees it still matches the authored scene during preview.
     const source=ordinary?.gesture.before??project, masks=stageMasks;
@@ -15626,7 +15794,7 @@
       : regionOwner === pendingRegionMove ? pendingRegionMove?.strokeOperation : undefined;
     const split=strokeOperation && regionOwner===pendingRegionMove ? pendingRegionMove?.preview : undefined;
     const clocks=authoringMovieFrames;
-    const key=[project,projectRenderSignature,historyTick,frame,layerId,ordinarySelectionStamp,ordinary?.gesture??nodes?.gesture,regionOwner?.selection,strokeOperation,split,bitmapRevision,clocks,zoom,viewRotation,viewAspect,viewShear,origin.x,origin.y,viewWidth,viewHeight,dpr,tool,alphaOnly];
+    const key=[project,projectRenderSignature,historyTick,frame,layerId,ordinarySelectionStamp,ordinary?.gesture??nodes?.gesture??cross?.gesture,cross?.chosen,regionOwner?.selection,strokeOperation,split,bitmapRevision,clocks,zoom,viewRotation,viewAspect,viewShear,origin.x,origin.y,viewWidth,viewHeight,dpr,tool,alphaOnly];
     if(key.length!==selectionRasterKey.length||key.some((v,i)=>v!==selectionRasterKey[i])){
       const parts=new SvelteMap<string,SelectionRasterPart[]>(),view=visibleStageBounds;
       const chosen=nodes?new Set(nodes.edits.keys()):new Set(selected);
@@ -15663,11 +15831,12 @@
           moving, composite:true, bounds:rasterize?selectionSymbolRasterBounds(items,2/scale):null,
           paint:dest=>paintSymbolItems(dest,items,(surface,s)=>paint(surface,s,layer),bitmapPixels),
         });
-        if(layer.id!==layerId && grouped?.some(item=>item.kind==='masked-symbol'||!!item.groupBlur)){
+        const crossIds=cross?.chosen?.get(layer.id),member=cross?!!crossIds:layer.id===layerId;
+        if(!member && grouped?.some(item=>item.kind==='masked-symbol'||!!item.groupBlur)){
           parts.set(layer.id,[groupedPart(grouped,false)]);continue;
         }
-        if(layer.id!==layerId){parts.set(layer.id,[{moving:false,bounds:rendered.some(s=>s.blendMode||s.kind==='text')?null:view,paint:target=>rendered.forEach(s=>paint(target,s,layer))}]);continue;}
-        if(regionOwner){
+        if(!member){parts.set(layer.id,[{moving:false,bounds:rendered.some(s=>s.blendMode||s.kind==='text')?null:view,paint:target=>rendered.forEach(s=>paint(target,s,layer))}]);continue;}
+        if(regionOwner&&!cross){
           const eligible=currentRegionMask()?.pieces??new Set(shapes.filter(regionMember).filter(s=>s.kind!=='text').map(s=>s.id)),bounds=paintRegionBounds(paintRegion);
           const moving=split?.inside??rendered.filter(s=>eligible.has(s.id)), padding=2/scale;
           const movingBounds=rendered.some(s=>s.blendMode)?null:regionClip
@@ -15692,7 +15861,7 @@
           ]);
         }else{
           const key=keyAt(layer,frame);
-          const runs=selectionRasterRuns(key.shapes,chosen,ordinary?.gesture.strokeJunctions?.ids,
+          const runs=crossIds?selectionRasterRuns(key.shapes,crossIds,undefined,crossEditMergesPaint(layer),undefined):selectionRasterRuns(key.shapes,chosen,ordinary?.gesture.strokeJunctions?.ids,
             ordinary?.gesture.kind==='move'&&layer.drawingMode==='merge'&&!keepsTweenPaintContours(),
             strokeOperation ? isEditableInk : undefined);
           parts.set(layer.id,runs.map(run=>{
@@ -15715,7 +15884,7 @@
       selectionRaster.prepare(parts,{scale,x:origin.x*dpr,y:origin.y*dpr,reservedPixels:(masks.length?6:referenceMasks?5:2)*ctx.canvas.width*ctx.canvas.height+project.assets.reduce((n,a)=>n+(a.bitmap?a.bitmap.width*a.bitmap.height:0),0)},outline);
       selectionRasterKey=key;
     }
-    const operation=ordinary?.operation??regionTransformOperation??displayedDropTransform??[1,0,0,1,regionPreviewActive()?regionDragOffset.x:displayedDropOffset.x,regionPreviewActive()?regionDragOffset.y:displayedDropOffset.y] as Matrix;
+    const operation=cross?[1,0,0,1,multiOffset.x,multiOffset.y] as Matrix:ordinary?.operation??regionTransformOperation??displayedDropTransform??[1,0,0,1,regionPreviewActive()?regionDragOffset.x:displayedDropOffset.x,regionPreviewActive()?regionDragOffset.y:displayedDropOffset.y] as Matrix;
     compositeLayerMasks(ctx,source.layers,masks,(target,id)=>selectionRaster.paintLayer(target,id,operation),source.assets.reduce((n,a)=>n+(a.bitmap?a.bitmap.width*a.bitmap.height:0),0));
     return true;
   }
@@ -16264,7 +16433,7 @@
     // These tool outlines are hidden during cached manipulation. Test that
     // before membership filtering, which is quadratic for a large selection.
     for (const s of !stageText && tool !== 'select' && tool !== 'subselect' && !ordinaryPreview
-      ? shapes.filter((s) => selected.includes(s.id)) : []) {
+      ? shapes.filter((s) => selectedIds().has(s.id)) : []) {
       ctx.save();
       ctx.transform(...matrix(s));
       ctx.strokeStyle = '#877aff';
@@ -16285,13 +16454,18 @@
     }
     if(ordinaryPreview)selectionRaster.paintOutline(ctx,ordinaryPreview.operation);
     if (tool === 'select' && activeLayer.drawingMode === 'merge' && !ordinaryPreview && !ordinaryNodePreview)
-      strokeSelectedPaint(ctx, shapes.filter((s) => selected.includes(s.id)));
+      strokeSelectedPaint(ctx, shapes.filter((s) => selectedIds().has(s.id)));
     // Selected Merge Drawing paint across visible layers, split as on the active layer into
     // picked objects and paint taken by a marquee or lasso.
-    const crossPaint = { picked: [] as Vector[], lassoed: [] as Vector[] };
-    if (crossLayerMode && tool === 'select' && !playing) {
+    let crossPaint = { picked: [] as Vector[], lassoed: [] as Vector[] };
+    // A cached Visible-layers move outlines the original members at the drag
+    // offset, collecting them and their outline paths once per gesture.
+    const crossMoveOwner = crossMoveRasterOwner(), crossCachedMove = crossMoveOwner ? multiOffset : null;
+    const crossOutline = crossMoveOwner && crossMoveOutline?.owner === crossMoveOwner && crossMoveOutline.zoom === zoom ? crossMoveOutline : null;
+    if (crossOutline) crossPaint = crossOutline.paint;
+    else if (crossLayerMode && tool === 'select' && !playing) {
       try {
-        const source = crossLayerDisplaySource(project), chosen = new Set(multiSelection ?? crossLayerIds(project)), region = new Set(crossRegionMembers);
+        const source = crossCachedMove ? project : crossLayerDisplaySource(project), chosen = new Set(multiSelection ?? crossLayerIds(project)), region = new Set(crossRegionMembers);
         for (const { layer, keys: [key] } of currentLayerKeys(source, frame)) {
           if (layer.drawingMode !== 'merge') continue;
           for (const shape of key.shapes) {
@@ -16301,7 +16475,19 @@
         }
       } catch { /* The cage still shows the selection when its members cannot be resolved. */ }
     }
-    strokeSelectedPaint(ctx, crossPaint.picked);
+    if (crossMoveOwner && !crossOutline && crossLayerMode && tool === 'select' && !playing)
+      crossMoveOutline = { owner: crossMoveOwner, zoom, paint: crossPaint, picked: worldOutlinePath(crossPaint.picked), lassoed: worldOutlinePath(crossPaint.lassoed) };
+    const cachedOutline = crossMoveOwner && crossMoveOutline?.owner === crossMoveOwner ? crossMoveOutline : null;
+    const strokeCrossPaint = (members: Vector[], region: boolean) => {
+      if (!crossCachedMove || !cachedOutline) { strokeSelectedPaint(ctx, members, region); return; }
+      ctx.save();
+      ctx.translate(crossCachedMove.x, crossCachedMove.y);
+      ctx.strokeStyle = region ? '#b9a5ff' : '#877aff'; ctx.lineWidth = 1 / zoom;
+      if (region) ctx.setLineDash([4 / zoom, 3 / zoom]);
+      ctx.stroke(region ? cachedOutline.lassoed : cachedOutline.picked);
+      ctx.restore();
+    };
+    strokeCrossPaint(crossPaint.picked, false);
     const paintTransformCage=(frame:TransformFrame,worldPivot:Point,editable:boolean,mode:TransformMode)=>{
       ctx.save();
       const cage=deformedStageView?projectedTransformFrame(frame):frame;
@@ -16378,7 +16564,7 @@
       ctx.stroke();
       ctx.setLineDash([]);
     }
-    if (!visibleLasso.length) strokeSelectedPaint(ctx, crossPaint.lassoed, true);
+    if (!visibleLasso.length) strokeCrossPaint(crossPaint.lassoed, true);
     if (paintRegion.length && !visibleLasso.length) {
       const owner=regionPreviewActive()?regionDragSource:pendingRegionMove;
       if(owner&&regionFeedbackCurrent(owner))selectionRaster.paintOutline(ctx,paintDisplayOperation??[1,0,0,1,0,0]);
@@ -16429,7 +16615,7 @@
         ctx.restore();
       }
     }
-    const nodeDisplays=penDraft?[penDraft]:tool==='subselect'?nodeDisplayShapes.filter(s=>selected.includes(s.id)&&directMember(s)).map(subselectionOutline).filter((s):s is Vector=>!!s):[];
+    const nodeDisplays=penDraft?[penDraft]:tool==='subselect'?nodeDisplayShapes.filter(s=>selectedIds().has(s.id)&&directMember(s)).map(subselectionOutline).filter((s):s is Vector=>!!s):[];
     const nodeSets=activeAnchorSets();
     if (nodeDisplays.length) {
       const nodeRect = tool==='subselect' && !penDraft && nodeDisplays.length ? canvas.getBoundingClientRect() : null;
@@ -16976,7 +17162,7 @@
 </script>
 
 {#if crossGroupDraft}<CrossLayerGroup project={crossGroupDraft.project} frame={crossGroupDraft.frame} preferred={crossGroupDraft.preferred} selection={crossGroupDraft.selection} maskedLayer={crossGroupDraft.maskedLayer} apply={async(request,admit)=>{await publishCrossLayerChange(request,undefined,admit);}} cancel={dismissCrossLayerGroup}/>{/if}
-<svelte:window onclickcapture={preventDropdownLabelActivation} onpointerdowncapture={dismissOutsideApplicationMenu} ondragover={preventFileDropNavigation} ondrop={preventFileDropNavigation} onblur={()=>{endRegrab();timelineEdit.cancel();endTimelineScrub();spaceHand=false;temporarySelectionHeld=false;hoverShift=false;canvasTouch.end();endCanvasPan();stageDispatch.blurAuthored();cancelHierarchyDrag();}} onkeydown={keyboard} onpaste={pasteCanvasArtwork} onkeyup={(e) => {hoverAlt=e.altKey;hoverShift=e.shiftKey;if(e.key===' ')spaceHand=false;if(!e.ctrlKey&&!e.metaKey)temporarySelectionHeld=false;}} />
+<svelte:window onclickcapture={preventDropdownLabelActivation} onpointerdowncapture={(e)=>{if(e.target!==canvas||!e.isPrimary||e.button!==0||e.shiftKey||e.altKey||e.ctrlKey||e.metaKey||tool!=='select'||temporaryHand)flushSelectionFloat();dismissOutsideApplicationMenu(e);}} onkeydowncapture={floatKeyCapture} onwheelcapture={flushSelectionFloat} ondblclickcapture={flushSelectionFloat} onresize={flushSelectionFloat} ondragover={preventFileDropNavigation} ondrop={preventFileDropNavigation} onblur={()=>{flushSelectionFloat();endRegrab();timelineEdit.cancel();endTimelineScrub();spaceHand=false;temporarySelectionHeld=false;hoverShift=false;canvasTouch.end();endCanvasPan();stageDispatch.blurAuthored();cancelHierarchyDrag();}} onkeydown={keyboard} onpaste={pasteCanvasArtwork} onkeyup={(e) => {hoverAlt=e.altKey;hoverShift=e.shiftKey;if(e.key===' ')spaceHand=false;if(!e.ctrlKey&&!e.metaKey)temporarySelectionHeld=false;}} />
 <ColorPickerHost {projectColors} />
 {#if modal === 'symbolButtonPreview' && symbolButtonPreview}
   <SymbolButtonPreview definition={symbolButtonPreview.definition} assets={project.assets}
@@ -18019,7 +18205,7 @@
               type="number"
               step="1"
               {disabled}
-              value={Math.round(artwork[field as 'x'] * 100) / 100}
+              value={Math.round((artwork[field as 'x'] + (floatShift && (field === 'x' || field === 'y') ? floatShift[field as 'x'] : 0)) * 100) / 100}
               onchange={event => setShape(field as 'x', event.currentTarget.value)}
             /></label>
           {/each}

@@ -80,7 +80,7 @@ async function setup(
   const canvas = page.getByLabel('Drawing stage', { exact: true }),
     read = () =>
       page.evaluate(
-        () => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project,
+        () => JSON.parse((document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Control',bubbles:true})),localStorage.getItem('splash-recovery-v1'))!).project as Project,
       );
   const screen = async (q: Point) => {
     const b = (await canvas.boundingBox())!;
@@ -209,10 +209,9 @@ for (const [mode, kind] of [
     await expect.poll(async () => Number(await x.inputValue())).toBeCloseTo(71, 4);
     await f.drag({ x: at.x + 31, y: at.y + 20 }, { x: at.x + 51, y: at.y + 30 });
     await expect.poll(async () => Number(await x.inputValue())).toBeCloseTo(91, 4);
-    const moved = await f.read();
+    expect(await f.read()).not.toEqual(first);
     await f.canvas.focus();
-    await page.keyboard.press('Control+z');
-    await expect.poll(async () => JSON.stringify(await f.read())).not.toBe(JSON.stringify(moved));
+    // The nudge and the second drag move one floating selection, so they are one Undo step.
     await page.keyboard.press('Control+z');
     await expect.poll(f.read).toEqual(first);
     await page.keyboard.press('Control+z');

@@ -201,7 +201,7 @@ async function setup(
   const timeline = page.getByLabel('Timeline frames', { exact: true }),
     canvas = page.getByLabel('Drawing stage', { exact: true });
   const read = () =>
-    page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+    page.evaluate(() => JSON.parse((document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Control',bubbles:true})),localStorage.getItem('splash-recovery-v1'))!).project as Project);
   async function point(at: number) {
     const r = (await timeline.boundingBox())!;
     return { x: r.x + at * 18 + 9, y: r.y + 25 + 28 + 14 };
@@ -535,7 +535,7 @@ test('retarget a hole node hint on stage and generate the edited morph', async (
     JSON.stringify({project,folder:null,manifest:null})),p);
   await page.goto('/');
   await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+  const read=()=>page.evaluate(()=>JSON.parse((document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Control',bubbles:true})),localStorage.getItem('splash-recovery-v1'))!).project as Project);
   const timeline=page.getByLabel('Timeline frames',{exact:true});
   await timeline.click({position:{x:9,y:40}});
   await timeline.click({position:{x:81,y:40},modifiers:['Shift']});

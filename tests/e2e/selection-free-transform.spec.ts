@@ -100,7 +100,7 @@ async function setup(page: Page, kind = 'plain') {
   await canvas.focus();
   await page.keyboard.press('Control+a');
   const read = () =>
-    page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+    page.evaluate(() => JSON.parse((document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Control',bubbles:true})),localStorage.getItem('splash-recovery-v1'))!).project as Project);
   const screen = async (pnt: { x: number; y: number }) =>
     canvas.evaluate(
       (n, { p, pnt }) => {

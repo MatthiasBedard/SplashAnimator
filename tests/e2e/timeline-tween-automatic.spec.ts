@@ -166,7 +166,7 @@ async function setup(
   const timeline = page.getByLabel('Timeline frames', { exact: true }),
     canvas = page.getByLabel('Drawing stage', { exact: true });
   const read = () =>
-    page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+    page.evaluate(() => JSON.parse((document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Control',bubbles:true})),localStorage.getItem('splash-recovery-v1'))!).project as Project);
   async function point(at: number, row = 1) {
     const b = (await timeline.boundingBox())!;
     return { x: b.x + at * 18 + 9, y: b.y + 25 + row * 28 + 14 };

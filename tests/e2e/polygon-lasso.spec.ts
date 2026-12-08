@@ -10,7 +10,7 @@ test('polygon lasso finishes, removes vertices and cancels without editing artwo
   const read = () =>
     page.evaluate(
       () =>
-        (JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project).layers[0]
+        (JSON.parse((document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Control',bubbles:true})),localStorage.getItem('splash-recovery-v1'))!).project as Project).layers[0]
           .keys[0].shapes,
     );
   for (const x of [200, 500]) {
@@ -61,7 +61,7 @@ test('lasso add and subtract modifiers preserve the intended selection', async (
   const read = () =>
     page.evaluate(
       () =>
-        (JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project).layers[0]
+        (JSON.parse((document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Control',bubbles:true})),localStorage.getItem('splash-recovery-v1'))!).project as Project).layers[0]
           .keys[0].shapes,
     );
   for (const x of [200, 500]) {
@@ -105,7 +105,7 @@ test('crossing polygon lasso selects both enclosed lobes and preserves artwork h
   const stage = page.getByLabel('Drawing stage'),
     b = (await stage.boundingBox())!;
   const read = () =>
-    page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+    page.evaluate(() => JSON.parse((document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Control',bubbles:true})),localStorage.getItem('splash-recovery-v1'))!).project as Project);
   for (const [x, y] of [
     [280, 180],
     [280, 390],

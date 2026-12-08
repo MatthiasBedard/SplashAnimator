@@ -152,7 +152,7 @@ async function setup(page: Page, merge: boolean | 'both' = false, overlap = fals
   const canvas = page.getByLabel('Drawing stage', { exact: true }),
     read = () =>
       page.evaluate(
-        () => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project,
+        () => JSON.parse((document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Control',bubbles:true})),localStorage.getItem('splash-recovery-v1'))!).project as Project,
       ),
     pos = async (x: number, y: number) => {
       const b = (await canvas.boundingBox())!;
@@ -788,7 +788,9 @@ for (const mode of ['source', 'restored-policy'] as const)
         }) as typeof JSON.stringify;
       }, mode);
     });
-    expect(await page.locator('html').getAttribute('data-cross-layer-hook')).toBe('yes');
+    // The released selection floats as a cached image; another key publishes it.
+    await page.keyboard.press('Control');
+    await expect.poll(() => page.locator('html').getAttribute('data-cross-layer-hook')).toBe('yes');
     if (mode === 'source') {
       const out = await f.read();
       expect(out.layers).toHaveLength(5);

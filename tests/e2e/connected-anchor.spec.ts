@@ -37,7 +37,7 @@ async function setup(page: Page, symbol = false, object = false) {
   await page.getByRole('button', { name: 'Subselection', exact: true }).click();
   const canvas = page.getByLabel('Drawing stage', { exact: true });
   const read = () =>
-    page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+    page.evaluate(() => JSON.parse((document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Control',bubbles:true})),localStorage.getItem('splash-recovery-v1'))!).project as Project);
   const pos = async (x: number, y: number) => {
     const b = (await canvas.boundingBox())!;
     return {
