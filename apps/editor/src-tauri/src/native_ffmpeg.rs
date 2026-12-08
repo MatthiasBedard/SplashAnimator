@@ -567,9 +567,16 @@ fn probe_encoders(program: &Path, cancel: &AtomicBool, required: &[(char, &str)]
 }
 
 fn new_stage() -> Result<TempDir> {
+    // macOS reaches its temporary folder through a system symlink
+    // (/var -> /private/var), which the staged-path guards refuse. Stage under
+    // the physical location instead. Windows keeps its plain temp path, since
+    // canonical Windows paths carry a \\?\ prefix.
+    let parent = std::env::temp_dir();
+    #[cfg(unix)]
+    let parent = parent.canonicalize().map_err(err)?;
     tempfile::Builder::new()
         .prefix("splash-ffmpeg-")
-        .tempdir()
+        .tempdir_in(parent)
         .map_err(err)
 }
 
