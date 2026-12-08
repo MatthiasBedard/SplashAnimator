@@ -73,9 +73,15 @@ beforeEach(async () => {
   lastYield = now();
 });
 
+// The fast tier (`vitest --mode fast`, see vitest.config.ts) skips the long
+// tests. They are few but take most of the suite's CPU time; the full run
+// (`pnpm test`) keeps them.
+const skipLong = process.env.SPLASH_SKIP_LONG_TESTS === '1';
+
 beforeEach((context) => {
   const task = context.task;
   if ((task.timeout ?? 0) < 60_000) return;
+  if (skipLong) return context.skip('long test: run pnpm test to include it');
   const body = getFn(task);
   setFn(task, async () => {
     await drainProgressReplies();

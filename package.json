@@ -13,6 +13,8 @@
     "check": "svelte-check --tsconfig tsconfig.json && tsc --noEmit",
     "check:types": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/splash-types.tsbuildinfo",
     "test": "vitest run",
+    "test:fast": "vitest run --mode fast",
+    "test:changed": "vitest run --mode fast --changed",
     "test:e2e": "playwright test",
     "test:merge-drawing": "vitest run tests/brush-commit.test.ts tests/brush-overpaint.test.ts tests/brush-drop-join.test.ts tests/merge-fail-drop.test.ts tests/curve-error.test.ts tests/long-brush.test.ts tests/round-brush-trace.test.ts tests/simplify-error.test.ts tests/stroke-optimize.test.ts tests/clip-paint.test.ts tests/ink-paint-partition.test.ts tests/stroke-drop.test.ts tests/geometry-worker.test.ts tests/crosshatched-paint.test.ts tests/pencil-crossing-sequence.test.ts tests/join-recolored-fills.test.ts tests/merge-drawing-cycle.test.ts tests/saved-mixed-drawing.test.ts tests/another-merge-fail.test.ts tests/broken-pencil.test.ts tests/broken-fill-join.test.ts tests/compound-fit.test.ts tests/attached-fill.test.ts && pnpm test:production --workers=1 tests/e2e/brush-pencil-crossings.spec.ts tests/e2e/bucket.spec.ts tests/e2e/move-selection-retention.spec.ts",
     "test:iterate": "playwright test --config playwright.iteration.config.ts",

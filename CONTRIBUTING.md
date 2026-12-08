@@ -32,12 +32,15 @@ Run from the repository root using the Node and pnpm versions in [package.json](
 ```sh
 pnpm check
 pnpm lint:changed
+pnpm test:changed
 pnpm exec vitest run tests/<relevant-test>.test.ts
 pnpm exec playwright install chromium
 pnpm test:iterate tests/e2e/<relevant-spec>.spec.ts
 pnpm test:licensing tests/e2e/export-window.spec.ts
 cargo test --locked --manifest-path apps/editor/src-tauri/Cargo.toml
 ```
+
+`pnpm test:changed` runs only the unit tests affected by uncommitted changes and `pnpm test:fast` runs the whole unit suite; both skip the few artwork-budget tests that declare a timeout of 60 s or more. Run the full `pnpm test` before committing.
 
 The focused browser runner uses port 1423 and an isolated project folder. Use `pnpm test:production` for changes that need verification against rebuilt bundles. The production browser suite uses port 1422.
 
