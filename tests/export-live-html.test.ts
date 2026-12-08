@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { htmlPayload } from './html-payload';
 import { exportHTML, exportWebFolder } from '../packages/export-web/src';
 import { htmlEventAudio, type HTMLSoundtrack } from '../packages/export-web/src/html-soundtrack';
 import { compileMovieClockPlan } from '../packages/animation/src/movie-clock-plan';
@@ -10,7 +11,7 @@ import { liveMovieTreesFixture } from './live-movie-trees-fixture';
 import { pcm16WavFixture } from './wav-fixture';
 
 function compiled(html: string) {
-  return JSON.parse(html.slice(html.indexOf('const p=') + 8, html.indexOf(',c=document.querySelector')));
+  return htmlPayload(html);
 }
 
 it('reuses matching WAV files across Stream and Event playback while retaining each cue', () => {

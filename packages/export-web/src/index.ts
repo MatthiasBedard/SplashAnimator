@@ -35,6 +35,7 @@ import { resolveExportPaintAssets } from './paint-assets';
 import { validateLiveGraphicData, validateLiveMotionData } from '../../document/src/live-motion';
 import { MAX_HTML_COMPILED_SHAPES, prepareLiveHTMLTimeline } from './live-timeline';
 import { createSharedSymbolPaint } from './shared-symbol-paint';
+import { compactAnimationPaint, expandAnimationPaint } from './compact-paint';
 import { addWebMedia, createWindowResolutionPainter, webCanvasLayout, webDataScript, webPlayerScript, type WebCanvasSizing, type WebFolderFiles } from './web-folder';
 import { matrix, multiply } from '../../geometry/src/affine';
 import { paintBoxBlur } from '../../stage/src/box-blur';
@@ -892,8 +893,10 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
       })),
     })),...(spawnLayer?[spawnLayer]:[])],
   };
-  const data = webFiles ? 'animation' : JSON.stringify(compiled).replace(/</g, '\\u003c');
-  if (webFiles) webFiles.set('data/animation.js', webDataScript('animation', compiled));
+  // Baked frames share their geometry; the player expands it on load.
+  const packed = compactAnimationPaint(compiled);
+  const data = webFiles ? 'animation' : JSON.stringify(packed).replace(/</g, '\\u003c');
+  if (webFiles) webFiles.set('data/animation.js', webDataScript('animation', packed));
   const textData = textValues && JSON.stringify(textValues).replace(/</g, '\\u003c');
   const dynamicText = !!textData || !!textTrack;
   const heldPNG = captureFrame === 'sequence' && !trajectory && !dynamicText &&
@@ -999,7 +1002,7 @@ function paint(ctx,shape,layout,image,richPaint,textOwner){
 }` : ''}
 const layout=${wrapText.toString()};
 ${movieArtwork.some((s) => s.text?.runs?.length) || p.layers.some((l) => l.keys.some((k) => k.shapes.some((s) => s.text?.runs?.length))) ? `const richRuntime=(${createRichTextRuntime.toString()})();const richResolve=(${createBidiTextRuntime.toString()})((${bidiFactory.toString()})(),richRuntime.canonicalTextRuns);const richPaint=(${createRichPainter.toString()})(richRuntime,richResolve,fontFamilies);` : 'const richPaint=undefined;'}
-const p=${data},c=document.querySelector('canvas'),x=c.getContext('2d');x.scale(${output.width/p.width},${output.height/p.height});let start;const images=Object.create(null);
+const p=${data},c=document.querySelector('canvas'),x=c.getContext('2d');(${expandAnimationPaint.toString()})(p);x.scale(${output.width/p.width},${output.height/p.height});let start;const images=Object.create(null);
 ${stops.length ? `const frameStops=(${createFrameStopCursor.toString()})(p.stopFrames,p.duration);` : ''}
 const makeButtonExposures=(${createButtonExposureRuntime.toString()});
 const crossedEntry=(${crossedButtonEntry.toString()});

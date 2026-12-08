@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { htmlPayload } from './html-payload';
 import { newProject, validateProject, type Project, type Vector } from '../packages/document/src';
 import { symbolExposures, symbolInstance } from '../packages/geometry/src/symbols';
 import { createGraphicButtonView } from '../packages/animation/src/button-preview';
@@ -63,7 +64,7 @@ it('keeps one button identity for every frame of a live tween in the sampled sta
 
 it('exports one button token and exposure for the whole tween, with a Hit pose per frame', () => {
   const html = exportHTML(tweenedButton());
-  const data = JSON.parse(html.slice(html.indexOf('const p=') + 8, html.indexOf(',c=document.querySelector')));
+  const data = htmlPayload(html);
   const buttons = data.buttons as { token: string; exposure: { start: number; end: number }; poses: { hit: { x: number }[] } }[];
   // Frames 0-46 are the tween; the end key at 47 starts its own exposure.
   const tween = buttons.filter(button => button.exposure.start === 0);
@@ -81,7 +82,7 @@ it('admits a button inside a tweened movie clip and exports it under one token',
     { start: 0, end: 47, kind: 'motion', affine: false, createEndpoints: false, ease: 'linear' });
   expect(tweened.layers[0].liveMotionSpans).toMatchObject([{ start: 0, end: 47 }]);
   const html = exportHTML(tweenedButton(true));
-  const data = JSON.parse(html.slice(html.indexOf('const p=') + 8, html.indexOf(',c=document.querySelector')));
+  const data = htmlPayload(html);
   const buttons = data.buttons as { token: string; poses: { hit: { x: number }[] } }[];
   // One button for the clip's whole tween, with the Hit geometry of each pose.
   expect(new Set(buttons.map(button => button.token)).size).toBe(1);
