@@ -34,7 +34,7 @@ it('detaches volume point records before the worker and bounds their clone size'
  expect(payload.clips[0].volumeEnvelope[0].gain).toBe(.5);
  worker.onmessage!({data:{ok:true,result:mixTimelinePcm(payload.clips,payload.options)}});
  expect((await pending).channels[0]).toEqual(new Float32Array([.25,0,0,0]));expect(worker.terminate).toHaveBeenCalledOnce();
- await expect(mixTimelinePcmAsync([{...clips()[0],volumeEnvelope:Array(9).fill({sample:0,gain:1})}],options)).rejects.toThrow(/envelope/);
+ await expect(mixTimelinePcmAsync([{...clips()[0],volumeEnvelope:Array(33).fill({sample:0,gain:1})}],options)).rejects.toThrow(/envelope/);
  expect(FakeWorker.instances).toHaveLength(1);
 });
 it('snapshots balance without mutating or detaching source channels',async()=>{

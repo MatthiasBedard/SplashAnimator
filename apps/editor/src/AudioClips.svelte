@@ -8,6 +8,7 @@
  import {sceneSoundtrackClips} from '../../../packages/audio/src/graphic-symbol-audio';
  import AudioPreview from './AudioPreview.svelte';
  import AudioEnvelope from './AudioEnvelope.svelte';
+ import {MAX_AUDIO_ENVELOPE_POINTS} from '../../../packages/document/src/audio-limits';
  import AudioSourceTrim from './AudioSourceTrim.svelte';
  type GainField = 'volumeEnvelope' | typeof audioChannelEnvelopeFields[number];
  const channelEnvelopes = [
@@ -203,7 +204,7 @@
  function addEnvelopePoint(clip:AudioClip,field:GainField='volumeEnvelope',at?:number){
    const audio=assets.find(asset=>asset.id===clip.assetId)?.audio;
    const span=(clip.endSamples??audio?.frames??0)-clip.offsetSamples,points=clip[field]??[];
-   if(!Number.isSafeInteger(span)||span<1||points.length>=8)return;
+   if(!Number.isSafeInteger(span)||span<1||points.length>=MAX_AUDIO_ENVELOPE_POINTS)return;
    if (points.some(({ sample, gain }, index) => !Number.isSafeInteger(sample) ||
        sample <= (points[index - 1]?.sample ?? -1) || sample >= span ||
        !Number.isFinite(gain) || gain < 0 || gain > 1)) {
@@ -596,7 +597,7 @@
                <section class="settings-card">
                  <h4>Volume curve</h4>
                  <div class="toolbar">
-                   <button aria-label={'Add clip '+(i+1)+' envelope point'} disabled={(clip.volumeEnvelope?.length??0)>=8||!audio||(clip.endSamples??audio.frames)<=clip.offsetSamples}
+                   <button aria-label={'Add clip '+(i+1)+' envelope point'} disabled={(clip.volumeEnvelope?.length??0)>=MAX_AUDIO_ENVELOPE_POINTS||!audio||(clip.endSamples??audio.frames)<=clip.offsetSamples}
                      onclick={()=>addEnvelopePoint(clip)}>Add volume point</button>
                  </div>
                  {#if audio}
@@ -618,7 +619,7 @@
                    {@const span = (clip.endSamples ?? audio.frames) - clip.offsetSamples}
                    <fieldset>
                      <legend>{name} channel</legend>
-                     <button disabled={(clip[field]?.length ?? 0) >= 8 || span <= 0} onclick={() => addEnvelopePoint(clip, field)}>
+                     <button disabled={(clip[field]?.length ?? 0) >= MAX_AUDIO_ENVELOPE_POINTS || span <= 0} onclick={() => addEnvelopePoint(clip, field)}>
                        Add clip {i + 1} {mode} point
                      </button>
                      <AudioEnvelope {mode} points={clip[field] ?? []} {span} clipNumber={i + 1} disabled={locked}

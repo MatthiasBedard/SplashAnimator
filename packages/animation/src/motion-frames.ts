@@ -439,6 +439,7 @@ function prepare(
   opacityEase?: MotionEase,
   paintEase?: MotionEase,
   strokeColor = false,
+  effectEases: Readonly<Record<string, MotionEase>> = {},
 ): Layer['keys'] {
   paintEase=capturePaintEase(paintEase,paint);
   if (typeof strokeColor !== 'boolean') throw new Error('Stroke color interpolation requires a boolean.');
@@ -704,7 +705,8 @@ function prepare(
         if (![result.pivot.x,result.pivot.y].every(Number.isFinite)) throw new Error('Interpolated saved pivot exceeds numeric limits.');
       }
       if (symbolClocks[i]) result.symbolPlayback = symbolClocks[i]!(frame - start);
-      if (shape.kind === 'symbol') sampleSymbolEffects(result, shape, target, t, mixColor);
+      if (shape.kind === 'symbol') sampleSymbolEffects(result, shape, target, t, mixColor,
+        id => Object.hasOwn(effectEases, id) ? motionProgress(raw, effectEases[id]) : t);
       if (strokeWidth) result.strokeWidth = shape.strokeWidth * (1 - t) + target.strokeWidth * t;
       if (nodes) interpolateMotionNodes(result, shape, target, t);
       if (primitives && primitiveGeometry(shape)) {
@@ -979,7 +981,7 @@ function prepareNumericProperty(
     }else shape[property]=numericKeyAt(points,offset,false,intervalEases);
   };
 }
-export type MotionFrameRecipe=Pick<LiveMotionSpan,'guide'|'nestedGraphicMovies'|'start'|'end'|'ease'|'options'|'path'|'rotation'|'correspondence'|'opacityEase'|'paintEase'|'symbolContinuity'|'groupPaths'|'gradientColorTracks'|'sxKeyEases'|'syKeyEases'|'shearKeyEases'|'fillKeyEases'|'strokeKeyEases'|'rotationKeyEases'|'opacityKeyEases'|'xKeyEases'|'yKeyEases'|'shearKeys'|'rotationKeys'|'scaleXKeys'|'scaleYKeys'|'opacityKeys'|'xKeys'|'yKeys'|'strokeColorKeys'|'fillColorKeys'>;
+export type MotionFrameRecipe=Pick<LiveMotionSpan,'guide'|'nestedGraphicMovies'|'start'|'end'|'ease'|'options'|'path'|'rotation'|'correspondence'|'opacityEase'|'paintEase'|'effectEases'|'symbolContinuity'|'groupPaths'|'gradientColorTracks'|'sxKeyEases'|'syKeyEases'|'shearKeyEases'|'fillKeyEases'|'strokeKeyEases'|'rotationKeyEases'|'opacityKeyEases'|'xKeyEases'|'yKeyEases'|'shearKeys'|'rotationKeys'|'scaleXKeys'|'scaleYKeys'|'opacityKeys'|'xKeys'|'yKeys'|'strokeColorKeys'|'fillColorKeys'>;
 export interface MotionFrameSampler {
  sample(frame:number):Vector[];
  dispose():void;
@@ -1038,6 +1040,9 @@ export function createMotionFrameSampler(project:Pick<Project,'layers'|'duration
  const graphicStamp=layerRecipe.guide!==undefined||continuity?.value!==undefined||groupField?.value!==undefined||hasColorKeys||hasNumericKeys?selectionTrajectoryStamp({project,layerId,layerRecipe}):undefined;
  const opacityEase=captureOpacityEase(layerRecipe.opacityEase);
  const paintEase=capturePaintEase(layerRecipe.paintEase,layerRecipe.options?.paint??false);
+ const effectEases=Object.fromEntries(Object.entries(layerRecipe.effectEases??{}).map(([id,ease])=>[id,captureOpacityEase(ease)!]));
+ // The Opacity effect lane times the shared alpha channel.
+ const opacityTiming=Object.hasOwn(effectEases,'opacity')?effectEases.opacity:opacityEase;
  const recipe=structuredClone({symbolContinuity:layerRecipe.symbolContinuity,start:layerRecipe.start,end:layerRecipe.end,ease:layerRecipe.ease,
   options:layerRecipe.options,path:layerRecipe.path,rotation:layerRecipe.rotation,correspondence:layerRecipe.correspondence,groupPaths:groupField?.value as readonly GroupMotionPath[]|undefined});
  const {start,end,ease,options={},correspondence,rotation={direction:'shortest',turns:0}}=recipe;
@@ -1076,7 +1081,7 @@ export function createMotionFrameSampler(project:Pick<Project,'layers'|'duration
   options.primitives??false,options.gradientGeometry??false,rotation,options.strokeWidth??false,options.gradientBasis??false,
   options.gradientStops??false,options.contourContacts?'contacts':options.contourEdges?'edges':options.contourAreas??false,
   correspondence?.start??0,correspondence?.reverse??false,correspondence?.order,options.gradientPremultiplied??false,
-  motionSymbolPlayback(project.symbols??[]),correspondence?.nodes??false,options.curveTangents??false,options.curveSelfContacts??false,undefined,sample=>{evaluate=sample},options.pivots??false,options.defaultPivots??false,opacityEase,paintEase,options.strokeColor??false);
+  motionSymbolPlayback(project.symbols??[]),correspondence?.nodes??false,options.curveTangents??false,options.curveSelfContacts??false,undefined,sample=>{evaluate=sample},options.pivots??false,options.defaultPivots??false,opacityTiming,paintEase,options.strokeColor??false,effectEases);
  const groupPlans=(recipe.groupPaths??[]).map(binding=>prepareIndependentGroupPath(layer,recipe,binding));
  if(groupField?.value!==undefined&&selectionTrajectoryStamp(recipe.groupPaths)!==selectionTrajectoryStamp(groupField.value))throw Error('Independent group path clone changed.');
  const endpoints=keys;

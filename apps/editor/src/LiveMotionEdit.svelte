@@ -3,7 +3,7 @@
   import { untrack, onDestroy } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import { keyAt, type Project, type MotionSpanOptions } from '../../../packages/document/src';
-  import type { MotionEase } from '../../../packages/document/src/motion-ease';
+  import { cloneMotionEase, type MotionEase } from '../../../packages/document/src/motion-ease';
   import type { MotionPath } from '../../../packages/document/src/motion-path';
   import { supportsPlacementChannel, validateLiveMotionData, liveNumericChannels, liveColorChannels, hasKeyableSolidFill } from '../../../packages/document/src/live-motion';
   import { liveGroupHeaderChange, type LiveGroupHeaderPatch } from './live-group-edit';
@@ -74,7 +74,7 @@
   );
   type ChannelMode = 'keep' | 'set' | 'inherit';
   const copyEase = (value: MotionEase): MotionEase =>
-    typeof value === 'object' ? { ...value } : value;
+    cloneMotionEase(value);
   let opacityMode = $state<ChannelMode>('keep'),
     paintMode = $state<ChannelMode>('keep');
   let opacityEase = $state<MotionEase>(
@@ -364,7 +364,7 @@
             bankMode === 'set' ? { ...bankPoints } : undefined,
             bankMode === 'set' || bankMode === 'timing' ? copyEase(bankEase) : undefined,
           );
-        if (changeEase) changes.ease = typeof ease === 'object' ? { ...ease } : ease;
+        if (changeEase) changes.ease = cloneMotionEase(ease);
         if (gradientDraft.action !== 'keep' || gradientTiming.offset>=0) {
           if (r!==colorRecord || (gradientDraft.action!=='keep' && i!==gradientDraft.owner) || (gradientTiming.offset>=0 && i!==gradientTiming.owner) || !gradientStops[gradientStop])
             throw Error('Select the gradient stop again for this tween.');

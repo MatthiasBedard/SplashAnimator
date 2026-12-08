@@ -9,14 +9,16 @@
       : mode as MotionEase;
   }
   function control(key: 'x1' | 'y1' | 'x2' | 'y2', number: number) {
-    if (typeof value === 'object') value = { ...value, [key]: number } as CubicMotionEase;
+    if (typeof value === 'object' && value.kind === 'cubic') value = { ...value, [key]: number } as CubicMotionEase;
   }
 </script>
 
-<label>Easing<select aria-label={label} value={typeof value === 'object' ? 'custom' : value} onchange={(e) => choose(e.currentTarget.value)}>
-  <option value="linear">Linear</option><option value="in">Ease in</option><option value="out">Ease out</option><option value="in-out">Ease in and out</option><option value="custom">Custom cubic curve</option>
+<label>Easing<select aria-label={label} value={typeof value === 'object' ? value.kind === 'curve' ? 'curve' : 'custom' : value} onchange={(e) => choose(e.currentTarget.value)}>
+  <option value="linear">Linear</option><option value="in">Ease in</option><option value="out">Ease out</option><option value="in-out">Ease in and out</option><option value="custom">Custom cubic curve</option>{#if typeof value === 'object' && value.kind === 'curve'}<option value="curve" disabled>Timeline curve</option>{/if}
 </select></label>
-{#if typeof value === 'object'}
+{#if typeof value === 'object' && value.kind === 'curve'}
+  <small>This tween uses a curve drawn in the timeline. Expand the layer in the timeline to edit it, or choose another easing here to replace it.</small>
+{:else if typeof value === 'object'}
   <fieldset>
     <legend>Custom easing controls</legend>
     {#each ['x1', 'y1', 'x2', 'y2'] as key}

@@ -16,7 +16,7 @@ import { sameMotionArtwork } from './motion-ownership';
  * Check the rational frame fraction by cross multiplication, including at non-dyadic cuts. */
 function certifySolidColor(from:string, to:string, promoted:string, ease:LiveMotionSpan['ease'], offset:number, duration:number) {
   if (from === to) return;
-  const linear = ease === 'linear' || (typeof ease === 'object' && ease.x1 === ease.y1 && ease.x2 === ease.y2);
+  const linear = ease === 'linear' || (typeof ease === 'object' && ease.kind === 'cubic' && ease.x1 === ease.y1 && ease.x2 === ease.y2);
   if (!linear) throw Error('Changing solid colors require linear paint timing for an original-distance split.');
   const first = colorChannels(from), last = colorChannels(to), middle = colorChannels(promoted);
   for (let i=0; i<first.length; i++) {

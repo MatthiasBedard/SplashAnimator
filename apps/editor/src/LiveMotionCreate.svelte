@@ -2,7 +2,7 @@
   import { untrack, onDestroy } from 'svelte';
   import type { Project, MotionSpanOptions } from '../../../packages/document/src';
   import type { MotionRotation } from '../../../packages/document/src/motion-rotation';
-  import type { MotionEase } from '../../../packages/document/src/motion-ease';
+  import { cloneMotionEase, type MotionEase } from '../../../packages/document/src/motion-ease';
   import MotionEasing from './MotionEasing.svelte';
   import { graphicGroupOptions, liveCreationIssue, type LiveCreationInput } from './live-creation';
   let {
@@ -109,7 +109,7 @@
       start: start - 1,
       end: end - 1,
       tracks: [...chosen],
-      ease: typeof ease === 'object' ? { ...ease } : ease,
+      ease: cloneMotionEase(ease),
       ...(settings.length ? { options: Object.fromEntries(settings.map((k) => [k, true])) } : {}),
       ...(motionMode === 'graphics' || motionMode === 'movies' || motionMode === 'movie-trees'
         ? { symbolContinuity: motionMode }

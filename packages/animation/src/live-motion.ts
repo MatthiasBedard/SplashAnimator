@@ -7,7 +7,7 @@ import {
   type Keyframe,
   type LiveMotionSpan,
 } from '../../document/src';
-import { validatePositionEaseArray, allIntervalTimingFields, validateLiveMotionData, validateLiveGraphicData, validateGradientColorTracks, validateLiveNumericKeys, liveNumericChannels, validateLiveColorKeys, liveColorChannels } from '../../document/src/live-motion';
+import { validatePositionEaseArray, allIntervalTimingFields, validateLiveMotionData, validateLiveGraphicData, validateGradientColorTracks, validateLiveNumericKeys, liveNumericChannels, validateLiveColorKeys, liveColorChannels, validateEffectEases } from '../../document/src/live-motion';
 import { validateMotionRotation } from '../../document/src/motion-rotation';
 import { validateMotionEase } from '../../document/src/motion-ease';
 import { validateMotionPath, type MotionPath } from '../../document/src/motion-path';
@@ -35,7 +35,7 @@ export type UpdateLiveMotionRequest = {
   changes: Partial<
     Pick<
       LiveMotionSpan,
-      'sxKeyEases' | 'syKeyEases' | 'shearKeyEases' | 'strokeKeyEases' | 'fillKeyEases' | 'rotationKeyEases' | 'opacityKeyEases' | 'xKeyEases' | 'yKeyEases' | 'ease' | 'options' | 'opacityEase' | 'paintEase' | 'path' | 'guide' | 'rotation' | 'groupPaths' | 'gradientColorTracks' | 'shearKeys' | 'rotationKeys' | 'scaleXKeys' | 'scaleYKeys' | 'opacityKeys' | 'xKeys' | 'yKeys' | 'strokeColorKeys' | 'fillColorKeys'
+      'sxKeyEases' | 'syKeyEases' | 'shearKeyEases' | 'strokeKeyEases' | 'fillKeyEases' | 'rotationKeyEases' | 'opacityKeyEases' | 'xKeyEases' | 'yKeyEases' | 'ease' | 'options' | 'opacityEase' | 'paintEase' | 'effectEases' | 'path' | 'guide' | 'rotation' | 'groupPaths' | 'gradientColorTracks' | 'shearKeys' | 'rotationKeys' | 'scaleXKeys' | 'scaleYKeys' | 'opacityKeys' | 'xKeys' | 'yKeys' | 'strokeColorKeys' | 'fillColorKeys'
     >
   >;
 };
@@ -434,6 +434,7 @@ export function prepareUpdateLiveMotionSpans(
         }
         validateMotionPath(path as unknown as MotionPath);
       }
+      if (Object.hasOwn(changes, 'effectEases') && changes.effectEases !== undefined) validateEffectEases(changes.effectEases);
       for (const channel of ['opacityEase', 'paintEase'] as const)
         if (Object.hasOwn(changes, channel)) {
           const value = changes[channel];
@@ -441,7 +442,7 @@ export function prepareUpdateLiveMotionSpans(
             value &&
             typeof value === 'object' &&
             Reflect.ownKeys(value).some(
-              (k) => !['kind', 'x1', 'y1', 'x2', 'y2'].includes(k as string),
+              (k) => !(value.kind === 'curve' ? ['kind', 'points', 'preset'] : ['kind', 'x1', 'y1', 'x2', 'y2']).includes(k as string),
             )
           )
             throw Error('Unknown live motion channel easing control.');
@@ -490,6 +491,7 @@ export function prepareUpdateLiveMotionSpans(
             k !== 'options' &&
             k !== 'opacityEase' &&
             k !== 'paintEase' &&
+            k !== 'effectEases' &&
             k !== 'path' && k !== 'guide' &&
             k !== 'groupPaths' &&
             k !== 'sxKeyEases' && k !== 'syKeyEases' && k !== 'shearKeyEases' && k !== 'fillKeyEases' && k !== 'strokeKeyEases' && k !== 'opacityKeyEases' && k !== 'rotationKeyEases' && k !== 'xKeyEases' && k !== 'yKeyEases' && k !== 'gradientColorTracks' && k !== 'shearKeys' && k !== 'rotationKeys' && k !== 'scaleXKeys' && k !== 'scaleYKeys' && k !== 'opacityKeys' && k !== 'xKeys' && k !== 'yKeys' && k !== 'strokeColorKeys' && k !== 'fillColorKeys' &&
@@ -504,6 +506,10 @@ export function prepareUpdateLiveMotionSpans(
         throw Error('Choose distinct existing live motion spans on visible unlocked root tracks.');
       seen.add(token);
       if (Object.hasOwn(changes, 'ease')) span.ease = changes.ease!;
+      if (Object.hasOwn(changes, 'effectEases')) {
+        if (changes.effectEases === undefined) delete span.effectEases;
+        else span.effectEases = structuredClone(changes.effectEases);
+      }
       for (const channel of ['opacityEase', 'paintEase'] as const)
         if (Object.hasOwn(changes, channel)) {
           if (changes[channel] === undefined) delete span[channel];

@@ -5,8 +5,8 @@
  import {audioDirectory} from './storage';
  import {preferWaveformRange,waveformRenderStart} from './waveform-render-start.svelte';
  import {audioWaveformPaths,boundLayerWaveformClip,skippedTimelineAudioStarts,timelineWaveformSampleRate,waveformClipSamples,waveformProjectRange,waveformRepeatMarks,waveformSilenceReason,waveformStopMarkers} from './audio-waveform';
- let {project,documentOwner,folder=null,loadAudio,width,height,frame,frameStart,cellWidth,layerIds,refresh=0,rowOrigin=25,rowStep=28,label='Timeline layer audio waveforms',showStereo=false}:{
-   project:Project;documentOwner:object;folder?:string|null;loadAudio?:(path:string,signal:AbortSignal)=>Promise<Uint8Array>;width:number;height:number;frame:number;frameStart:number;cellWidth:number;layerIds:(string|null)[];refresh?:number;rowOrigin?:number;rowStep?:number;label?:string;showStereo?:boolean;
+ let {project,documentOwner,folder=null,loadAudio,width,height,frame,frameStart,cellWidth,layerIds,refresh=0,rowOrigin=25,rowStep=28,rowTops,label='Timeline layer audio waveforms',showStereo=false}:{
+   project:Project;documentOwner:object;folder?:string|null;loadAudio?:(path:string,signal:AbortSignal)=>Promise<Uint8Array>;width:number;height:number;frame:number;frameStart:number;cellWidth:number;layerIds:(string|null)[];refresh?:number;rowOrigin?:number;rowStep?:number;rowTops?:readonly number[];label?:string;showStereo?:boolean;
  }=$props();
  type PaintedRow = Awaited<ReturnType<typeof audioWaveformPaths>> & {first:number};
  const paths = new SvelteMap<string,PaintedRow>();
@@ -156,7 +156,7 @@
  {@const paint = paths.get(row.id)}
  {@const offset = paint ? (paint.first-frameStart)*cellWidth : 0}
  {@const failure = failures.get(row.id) ?? globalFailure}
- <g transform={`translate(0,${rowOrigin+row.index*rowStep})`} data-layer-audio={row.id} aria-label={`${row.name}${row.clips.length ? ': ' + row.clips.map(clip=>clip.name).join(', ') : ''}${failure ? '. Audio unavailable. ' + failure : ''}`}>
+ <g transform={`translate(0,${rowTops?.[row.index]??rowOrigin+row.index*rowStep})`} data-layer-audio={row.id} aria-label={`${row.name}${row.clips.length ? ': ' + row.clips.map(clip=>clip.name).join(', ') : ''}${failure ? '. Audio unavailable. ' + failure : ''}`}>
   {#if failure}<title>{failure}</title>{/if}
   <path d={row.clips.filter(clip=>!clip.silence).map(clip=>clip.path).join('')} class="bounds"/>
   <path d={row.clips.filter(clip=>clip.silence).map(clip=>clip.path).join('')} class="silent-bounds" data-layer-audio-silent/>

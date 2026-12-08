@@ -41,6 +41,8 @@ export type TimelinePaint = {
     end: number;
   } | null;
   timelineContextCell?: { layerId: string; frame: number } | null;
+  /** Top of each visible row when expanded layers push later rows down. */
+  rowTops?: readonly number[];
 };
 /** Shared scene/definition timeline raster: dimensions, keys, tweens and playhead stay identical. */
 export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
@@ -65,6 +67,7 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
     hideGeneratedKeyMarkers,
     timelineDrag,
     timelineContextCell,
+    rowTops,
   } = model;
   const c = canvas,
     dpr = displayPixelRatio();
@@ -79,6 +82,7 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
   const count = Math.ceil(width / cellWidth);
   const annotationRow = (entry: { frame: number; layerId?: string }) =>
     layers.findIndex(layer => layer.id === entry.layerId && hasAnnotationKey(layer, entry.frame));
+  const rowTop = (row: number) => rowTops?.[row] ?? 25 + row * 28;
   const inset = (value: number) => value * cellWidth / DEFAULT_FRAME_WIDTH;
   const tweenSpans = layers.map((layer) =>
     layer.folderRowId ? [] : layer.liveMotionSpans ?? [],
@@ -91,7 +95,7 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
     ctx.fillStyle = colors.timelineRulerText;
     if (f === 0 || (f + 1) % 5 === 0) ctx.fillText(String(f + 1), x + 2, 16);
     layers.forEach((l, row) => {
-      const y = 25 + row * 28;
+      const y = rowTop(row);
       const held = f < duration && !l.folderRowId ? timelineHeldKey(l, f) : undefined;
       const tween = held && timelineTweenCell(l, f, held.frame)?.span;
       const openMotion = held?.shapes.length && held.openMotionTween;
@@ -171,7 +175,7 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
     for (const span of spans) {
       const start = (span.start - frameStart) * cellWidth + inset(12),
         end = (span.end - frameStart) * cellWidth + inset(3),
-        y = 25 + row * 28 + 17.5;
+        y = rowTop(row) + 17.5;
       ctx.strokeStyle = '#000000';
       ctx.fillStyle = '#000000';
       ctx.lineWidth = 1.5;
@@ -215,7 +219,7 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
       const next = Math.min(nextKey?.frame ?? duration, nextLabel);
       const right = Math.min(width, (next - frameStart) * cellWidth);
       if (right <= 0) continue;
-      const top = 25 + row * 28;
+      const top = rowTop(row);
       const textLeft = left + 9, clipLeft = Math.max(0, textLeft);
       if (clipLeft < right) {
         ctx.save();
@@ -256,7 +260,7 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
     if (row < 0) continue;
     const sharesAudio = compact && audioStarts.get(row)?.has(at);
     if (sharesAudio) compactScriptCells.add(`${row}:${at}`);
-    const top = 25 + row * 28 + (sharesAudio ? 0 : 2);
+    const top = rowTop(row) + (sharesAudio ? 0 : 2);
     const left = (at - frameStart) * cellWidth + Math.max(0, cellWidth - 8);
     ctx.fillStyle = '#164e63';
     ctx.fillRect(left, top, 7, 9);
@@ -267,7 +271,7 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
     for (const at of starts) {
       const aboveAudio = compactScriptCells.has(`${row}:${at}`);
       const left = (at - frameStart) * cellWidth + (compact ? 2 : 1);
-      const top = 25 + row * 28 + (aboveAudio ? 9 : 2);
+      const top = rowTop(row) + (aboveAudio ? 9 : 2);
       const size = compact ? 5 : 8;
       ctx.save();
       ctx.translate(left, top);
@@ -300,6 +304,6 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
     const sharesAudio = audioStarts.get(row)?.has(at);
     const besideAudio = compactScriptCells.has(`${row}:${at}`);
     const top = sharesAudio ? 11 : cellWidth < 14 ? 12 : 2;
-    ctx.fillRect(left + (besideAudio ? 0 : 2), 25 + row * 28 + top, besideAudio ? 2 : Math.min(6, cellWidth - 3), 3);
+    ctx.fillRect(left + (besideAudio ? 0 : 2), rowTop(row) + top, besideAudio ? 2 : Math.min(6, cellWidth - 3), 3);
   }
 }

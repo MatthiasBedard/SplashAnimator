@@ -1,5 +1,5 @@
 import { symbolPlacementFields, allIntervalTimingFields, intervalKeys } from '../../document/src/live-motion';
-import { validateMotionEase } from '../../document/src/motion-ease';
+import { splitMotionCurve, validateMotionEase } from '../../document/src/motion-ease';
 import type { BasicMotionSpan } from '../../document/src';
 
 /** Splitting a live tween keeps each half's keys and easing on its own timeline. */
@@ -41,6 +41,7 @@ export function splitSimpleMotionEase(ease: Ease, fraction: number): [Ease, Ease
     throw new Error('Choose an interior split fraction.');
   const quadratic = (linear: number): Ease => ({ kind: 'cubic', x1: 1 / 3, x2: 2 / 3,
     y1: linear / 3, y2: (1 + linear) / 3 });
+  if (typeof ease === 'object' && ease.kind === 'curve') return splitMotionCurve(ease, fraction);
   if (typeof ease === 'object') {
     if (ease.x1 === ease.y1 && ease.x2 === ease.y2) return ['linear', 'linear'];
     const sample = (u: number) => 3 * (1-u)**2 * u * ease.x1 + 3 * (1-u) * u*u * ease.x2 + u**3;

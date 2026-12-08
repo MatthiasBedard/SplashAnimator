@@ -1,10 +1,10 @@
 import {audioSampleRange,type TimelinePcmClip,type TimelinePcmOptions,mixTimelinePcm,MAX_TIMELINE_MIX_SAMPLES} from './pcm';
-import { MAX_AUDIO_PCM_BYTES } from '../../document/src/audio-limits';
+import { MAX_AUDIO_ENVELOPE_POINTS, MAX_AUDIO_PCM_BYTES } from '../../document/src/audio-limits';
 import type { AudioGainPoint } from '../../document/src';
 
 function snapshotGainPoints(points: readonly AudioGainPoint[] | undefined) {
   if (points === undefined) return;
-  if (!Array.isArray(points) || points.length < 1 || points.length > 8)
+  if (!Array.isArray(points) || points.length < 1 || points.length > MAX_AUDIO_ENVELOPE_POINTS)
     throw Error('Invalid audio volume envelope.');
   return Array.from(points, (point: AudioGainPoint) => {
     if (!point || typeof point !== 'object' || Array.isArray(point))
