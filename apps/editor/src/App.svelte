@@ -13608,6 +13608,9 @@
   let htmlOpusBitrate = $state(defaultOpusBitrate);
   let htmlRejectClipping = $state(false);
   let htmlCanvasSizing = $state<WebCanvasSizing>('fit');
+  // Web data size: decimal places kept for path coordinates, and whether repeated artwork is stored once.
+  let htmlCoordinatePrecision = $state<'exact' | '3' | '2'>('3');
+  let htmlShareArtwork = $state(true);
   let stillFrame = $state(1);
   let stillFormat = $state<StillFormat>('png');
   let stillTransparent = $state(false);
@@ -14539,6 +14542,7 @@
   // and the final publication check.
   async function downloadConfiguredHTML() {
     const format = htmlAudioFormat, sizing = htmlCanvasSizing;
+    const precision = htmlCoordinatePrecision, shareArtwork = htmlShareArtwork;
     const includeButtonSounds = htmlIncludeButtonSounds && htmlButtonAssets.length > 0;
     const loopMovieAudio = format === 'wav-loop';
     const independentEvents = format === 'wav-events' || loopMovieAudio, includeMovieAudio = htmlUseMovieAudio;
@@ -14557,6 +14561,7 @@
       if (htmlAudioExport !== job || modal !== 'export' || project !== original ||
           projectFolder !== folder || manifest !== savedManifest || historyTick !== revision ||
           projectRenderSignature !== signature || htmlAudioFormat !== format || htmlUseMovieAudio !== includeMovieAudio || htmlAudioFiles !== files || htmlCanvasSizing !== sizing ||
+          htmlCoordinatePrecision !== precision || htmlShareArtwork !== shareArtwork ||
           (htmlIncludeButtonSounds && htmlButtonAssets.length > 0) !== includeButtonSounds ||
           (format !== 'none' && (htmlRejectClipping !== rejectClipping || htmlAudioChannels !== channels)) ||
           (format === 'opus' && htmlOpusBitrate !== opusBitrate))
@@ -14586,7 +14591,8 @@
       active();
       const moviePlayer=usesMovieClipScripts(snapshot) ? await (await import('./standalone-script-export')).buildMovieClipPlayer(snapshot,job.signal,active) : undefined;
       active();
-      const webFiles = exportWebFolder(snapshot, soundtrack, sizing, buttonSounds, moviePlayer);
+      const webFiles = exportWebFolder(snapshot, soundtrack, sizing, buttonSounds, moviePlayer,
+        { decimals: precision === 'exact' ? undefined : Number(precision), shareArtwork });
       const name = snapshot.name.replace(/[^a-zA-Z0-9 _-]/g, '_');
       const published = await publishWebFolder(name, webFiles, () => {
         active();
@@ -21223,6 +21229,13 @@
                 <option value="actual">Actual size</option>
               </select></label>
               <p>{htmlCanvasSizing==='device' ? 'Redraw at the browser’s display resolution as the window resizes. The stage keeps its aspect ratio.' : htmlCanvasSizing==='fit' ? 'Scale up or down to fit the window.' : htmlCanvasSizing==='shrink' ? 'Scale down on smaller windows only.' : 'Use the project dimensions and scroll if needed.'}</p>
+              <label>Coordinate precision<select aria-label="HTML coordinate precision" disabled={busy} bind:value={htmlCoordinatePrecision}>
+                <option value="exact">Exact</option>
+                <option value="3">0.001 pixel</option>
+                <option value="2">0.01 pixel</option>
+              </select></label>
+              <label><input type="checkbox" disabled={busy} bind:checked={htmlShareArtwork}/>Store repeated artwork once</label>
+              <p>Rounding shortens every path coordinate. Storing repeated artwork once keeps tweens small, because a tween repeats its shapes on every frame.</p>
               <label>{htmlButtonAssets.length ? 'Timeline audio' : 'Audio'}<select aria-label="HTML audio format" disabled={busy||!offlineHasSoundtrack} bind:value={htmlAudioFormat}>
                 <option value="none">{htmlButtonAssets.length ? 'No timeline audio' : 'No audio'}</option>
                 <option value="opus" disabled={!htmlOpusAvailable}>{independentAudioAvailable ? 'Mixed Opus (bake Event sounds into soundtrack)' : 'Opus (smaller file)'}</option>

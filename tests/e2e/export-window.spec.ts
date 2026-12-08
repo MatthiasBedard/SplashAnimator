@@ -1257,6 +1257,46 @@ for (const entry of ['shortcut', 'dialog'] as const) {
   });
 }
 
+test('HTML data options choose coordinate precision and whether repeated artwork is stored once', async ({ page, context }) => {
+  await setup(page, true);
+  const exported = async (precision: string, share: boolean) => {
+    const dialog = await openHtmlShortcut(page);
+    await expect(dialog.getByLabel('HTML coordinate precision')).toHaveValue('3');
+    await expect(dialog.getByLabel('Store repeated artwork once')).toBeChecked();
+    await dialog.getByLabel('HTML coordinate precision').selectOption(precision);
+    await dialog.getByLabel('Store repeated artwork once').setChecked(share);
+    const downloading = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Export HTML animation…', exact: true }).click();
+    return readWebDownload(await downloading);
+  };
+  const shared = String((await exported('3', true)).get('data/animation.js'));
+  expect(shared).toContain('"$ref"');
+  const files = await exported('exact', false);
+  const full = String(files.get('data/animation.js'));
+  expect(full).not.toContain('"$ref"');
+  expect(full.length).toBeGreaterThan(shared.length);
+
+  // The unshared export plays its tween too.
+  const player = await context.newPage();
+  const errors: string[] = [];
+  player.on('pageerror', cause => errors.push(String(cause)));
+  await player.addInitScript(() => {
+    const frames: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = callback => frames.push(callback);
+    Object.assign(window, { exportFrames: frames });
+  });
+  await openWebExport(player, files, true);
+  await player.waitForFunction(() =>
+    (window as unknown as {exportFrames: FrameRequestCallback[]}).exportFrames.length > 0);
+  const pixel = (ms: number, x: number) => player.evaluate(({ ms, x }) => {
+    (window as unknown as {exportFrames: FrameRequestCallback[]}).exportFrames.shift()!(ms);
+    return Array.from(document.querySelector('canvas')!.getContext('2d')!.getImageData(x, 15, 1, 1).data);
+  }, { ms, x });
+  expect(await pixel(0, 15)).toEqual([255, 0, 0, 255]);
+  expect(await pixel(200, 50)).toEqual([255, 0, 0, 255]);
+  expect(errors).toEqual([]);
+});
+
 test('File is compact and Export groups every existing format with retained settings and no document changes', async ({
   page,
 }) => {

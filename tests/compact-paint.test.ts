@@ -69,3 +69,17 @@ it('restores fields a later shape lacks or adds, and writes unrelated shapes in 
   expect(expanded.shapes[2]).toMatchObject({ id: 'b', fill: '#fff', y: 9, commands: expanded.shapes[0].commands });
   expect(json).toContain('"$del":["stroke"]');
 });
+
+it('keeps full precision or every shape in full when those options are chosen', () => {
+  const data = frames(4);
+  const exact = JSON.parse(JSON.stringify(compactAnimationPaint(data, { shareArtwork: true })));
+  expandAnimationPaint(exact);
+  expect(exact.layers[0].keys[1].shapes[0].maskLayers[0].shapes[0]).toMatchObject({ x: 1 / 3, commands });
+  const hundredths = JSON.stringify(compactAnimationPaint(data, { decimals: 2, shareArtwork: true }));
+  expect(hundredths).toContain('"commands":[["M",10.12,20.99]');
+  const unshared = JSON.stringify(compactAnimationPaint(data, { decimals: 3, shareArtwork: false }));
+  expect(unshared).not.toMatch(/\$ref|\$def/);
+  expect(unshared.match(/"commands"/g)).toHaveLength(4);
+  expect(unshared).not.toContain('contours');
+  expect(() => compactAnimationPaint(data, { decimals: 1.5, shareArtwork: true })).toThrow('precision');
+});

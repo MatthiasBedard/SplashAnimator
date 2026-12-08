@@ -11,17 +11,17 @@
  * `points`): the player paints and hit-tests from `commands` only.
  */
 
+export type WebDataOptions = {
+  /** Decimal places kept for path coordinates and x/y; undefined keeps full precision. */
+  decimals?: number;
+  /** Write repeated geometry once and later shapes as references. */
+  shareArtwork: boolean;
+};
+export const defaultWebDataOptions: WebDataOptions = { decimals: 3, shareArtwork: true };
+
 type Fields = Record<string, unknown>;
 type Template = { index: number; fields: Map<string, string> };
 
-/** Path coordinates and positions are written to a thousandth of a pixel. */
-const roundCoordinate = (value: unknown) =>
-  typeof value === 'number' && Number.isFinite(value) ? Math.round(value * 1000) / 1000 || 0 : value;
-
-const roundCommands = (commands: unknown) =>
-  Array.isArray(commands)
-    ? commands.map((command) => (Array.isArray(command) ? command.map(roundCoordinate) : command))
-    : commands;
 
 const SOURCE_GEOMETRY = new Set(['contours', 'nodes', 'points']);
 
@@ -30,8 +30,18 @@ function isPaint(value: object): value is Fields & { commands: unknown[]; kind: 
   return Array.isArray(fields.commands) && typeof fields.kind === 'string';
 }
 
-export function compactAnimationPaint<T>(data: T): T {
+export function compactAnimationPaint<T>(data: T, options: WebDataOptions = defaultWebDataOptions): T {
   const templates = new Map<string, Template>();
+  const { decimals, shareArtwork } = options;
+  if (decimals !== undefined && !(Number.isInteger(decimals) && decimals >= 0 && decimals <= 10))
+    throw Error('Web export coordinate precision must be 0 to 10 decimal places.');
+  const scale = decimals === undefined ? 0 : 10 ** decimals;
+  const roundCoordinate = (value: unknown) =>
+    scale && typeof value === 'number' && Number.isFinite(value) ? Math.round(value * scale) / scale || 0 : value;
+  const roundCommands = (commands: unknown) =>
+    scale && Array.isArray(commands)
+      ? commands.map((command) => (Array.isArray(command) ? command.map(roundCoordinate) : command))
+      : commands;
 
   function compactShape(source: Fields): Fields {
     const shape: Fields = {};
@@ -47,6 +57,7 @@ export function compactAnimationPaint<T>(data: T): T {
         );
       else shape[key] = value;
     }
+    if (!shareArtwork) return shape;
     const fields = new Map<string, string>();
     for (const [key, value] of Object.entries(shape)) {
       const json = JSON.stringify(value);
