@@ -112,4 +112,19 @@ describe('plain-http fallbacks', async () => {
     const digest = await bare.subtle.digest('SHA-256', new TextEncoder().encode('abc'));
     expect(hex(new Uint8Array(digest))).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
   });
+  it('takes the host confirming its own edit while busy, but holds back other changes', () => {
+    const host = new HostDocument('d', project()), client = new ClientDocument('d', project(), 0);
+    const moved = clone(project());
+    moved.layers[0].keys[0].shapes[0].x = 40;
+    const edit = client.nextEdit(moved)!;
+    const merged = host.merge(project(), edit.ops, noCheck);
+    const echo = { t: 'update' as const, doc: 'd', rev: merged.rev, ops: merged.ops, origin: 'me', seq: edit.seq };
+    expect(client.settle(moved, echo, 'me')).toBe(true);
+    expect(client.waiting).toBe(false);
+    const renamed = clone(moved);
+    renamed.layers[0].name = 'Ink';
+    const other = host.merge(merged.project, diffProjects(merged.project, renamed), noCheck);
+    expect(client.settle(moved, { t: 'update', doc: 'd', rev: other.rev, ops: other.ops, origin: 'host' }, 'me')).toBe(false);
+    expect(client.receive(moved, { t: 'update', doc: 'd', rev: other.rev, ops: other.ops, origin: 'host' }, 'me')).toEqual(renamed);
+  });
 });

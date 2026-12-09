@@ -38,6 +38,8 @@ export type SharedDocument = { id: string; name: string; project: Project };
 
 /** What the desktop editor gives the host. */
 export type HostEditor = {
+  /** Call sync again soon: it had to wait for the editor to settle. */
+  retry(): void;
   /** Open documents with their main-timeline projects, or undefined while that is not settled (a drag, a symbol draft). */
   documents(): SharedDocument[] | undefined;
   /** Whether a browser edit can be applied now. */
@@ -121,7 +123,7 @@ export class RemoteHost {
     } else if (message.t === 'edit') {
       this.queue.push({ ...message, client });
       this.queue.sort((a, b) => a.ts - b.ts);
-      this.sync();
+      if (!this.sync()) this.editor.retry();
     } else if (message.t === 'save') {
       void this.editor.save(message.doc).then(
         error => this.send({ t: 'saved', doc: message.doc, error }, client),
@@ -133,11 +135,14 @@ export class RemoteHost {
     }
   }
 
-  /** Share local edits and apply waiting browser edits. Call after every editor change. */
-  sync() {
-    if (!this.status.running) return;
+  /**
+   * Share local edits and apply waiting browser edits. Call after every editor change.
+   * Returns false when something had to wait for the editor to settle: call again soon.
+   */
+  sync(): boolean {
+    if (!this.status.running) return true;
     const documents = this.editor.documents();
-    if (!documents) return;
+    if (!documents) return false;
     const before = [...this.docs.keys()].join('\u0000');
     for (const doc of documents) {
       const shared = this.docs.get(doc.id);
@@ -151,7 +156,8 @@ export class RemoteHost {
     for (const id of [...this.docs.keys()]) if (!documents.some(doc => doc.id === id)) this.docs.delete(id);
     if ([...this.docs.keys()].join('\u0000') !== before)
       this.send({ t: 'documents', documents: documents.map(({ id, name }) => ({ id, name })) });
-    if (!this.queue.length || !this.editor.canAdopt()) return;
+    if (!this.queue.length) return true;
+    if (!this.editor.canAdopt()) return false;
     // Earliest first; each edit lands on top of everything before it.
     const queue = this.queue;
     this.queue = [];
@@ -170,11 +176,14 @@ export class RemoteHost {
         this.send({ t: 'snapshot', doc: this.remoteDocument(current), reason: `The PC could not apply an edit: ${String(cause)}` }, edit.client);
       }
     }
+    return true;
   }
 }
 
 /** What the browser editor gives the client. */
 export type ClientEditor = {
+  /** Call sync again soon: it had to wait for the editor to settle. */
+  retry(): void;
   /** Documents the client shows, or undefined while edits are not settled. */
   documents(): SharedDocument[] | undefined;
   canAdopt(): boolean;
@@ -240,7 +249,7 @@ export class RemoteClient {
       for (const doc of message.documents) if (!this.docs.has(doc.id)) this.send({ t: 'resync', doc: doc.id });
     } else if (message.t === 'update' || message.t === 'snapshot') {
       this.updates.push(message);
-      this.sync();
+      if (!this.sync()) this.editor.retry();
     } else if (message.t === 'saved') this.editor.saved(message.doc, message.error);
     else if (message.t === 'audio') {
       const pending = this.audio.get(message.req);
@@ -251,8 +260,16 @@ export class RemoteClient {
   }
 
   /** Send local edits and show waiting host updates. Call after every editor change. */
-  sync() {
-    if (!this.connected) return;
+  sync(): boolean {
+    if (!this.connected) return true;
+    if (this.updates.length && !this.editor.canAdopt()) {
+      // Busy here: still take confirmations that leave the shown project as it is.
+      for (let update = this.updates[0]; update?.t === 'update'; update = this.updates[0]) {
+        const local = this.editor.documents()?.find(doc => doc.id === update.doc);
+        if (!local || !this.docs.get(update.doc)?.settle(local.project, update, this.id)) break;
+        this.updates.shift();
+      }
+    }
     if (this.updates.length && this.editor.canAdopt()) {
       const updates = this.updates;
       this.updates = [];
@@ -274,10 +291,12 @@ export class RemoteClient {
         if (JSON.stringify(next) !== JSON.stringify(local.project)) this.editor.adopt(update.doc, next, 'Update from PC');
       }
     }
-    for (const doc of this.editor.documents() ?? []) {
+    const documents = this.editor.documents();
+    for (const doc of documents ?? []) {
       const edit = this.docs.get(doc.id)?.nextEdit(doc.project);
       if (edit) this.send(edit);
     }
+    return !!documents && !this.updates.length;
   }
 
   save(doc: string) { this.send({ t: 'save', doc }); }
