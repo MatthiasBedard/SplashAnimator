@@ -50,6 +50,41 @@ describe('bucket enclosure discovery', () => {
     expect(fill([s], 50, 50, 8)).toHaveLength(0);
     expect(fill([s], 50, 50, 16)).toHaveLength(1);
   });
+  it('bridges a path end that stops short of another line', () => {
+    const lid = path([{ x: -20, y: 0 }, { x: 120, y: 0 }]),
+      cup = path([{ x: 0, y: 8 }, { x: 0, y: 100 }, { x: 100, y: 100 }, { x: 100, y: 8 }]);
+    expect(fill([lid, cup], 50, 50, 7)).toHaveLength(0);
+    const result = fill([lid, cup], 50, 50, 8);
+    expect(result).toHaveLength(1);
+    for (const p of [{ x: 50, y: 2 }, { x: 2, y: 98 }, { x: 98, y: 98 }, { x: 50, y: 50 }])
+      expect(hit(result[0], p, 0)).toBe(true);
+    expect(hit(result[0], { x: 110, y: 50 }, 0)).toBe(false);
+  });
+  it('bridges the end of a filled brush outline that stops short of a line', () => {
+    const lid = path([{ x: -20, y: 0 }, { x: 120, y: 0 }]);
+    const ring = [[0, 10], [0, 100], [100, 100], [100, 10], [96, 10], [96, 96], [4, 96], [4, 10], [0, 10]];
+    const brush: Vector = { ...path(ring.map(([x, y]) => ({ x, y }))), kind: 'polygon', fillEnabled: true,
+      fill: '#000000', strokeWidth: 0, closed: true };
+    expect(fill([lid, brush], 50, 50, 9)).toHaveLength(0);
+    const result = fill([lid, brush], 50, 50, 12);
+    expect(result.filter(s => s.fill === '#00ff00')).toHaveLength(1);
+    const painted = result.find(s => s.fill === '#00ff00')!;
+    for (const p of [{ x: 50, y: 4 }, { x: 6, y: 94 }, { x: 50, y: 50 }]) expect(hit(painted, p, 0)).toBe(true);
+    expect(hit(painted, { x: 2, y: 50 }, 0)).toBe(false);
+  });
+  it('keeps the corners where separate curved paths already meet', () => {
+    const curve = (x0: number, y0: number, x1: number, y1: number) =>
+      path(Array.from({ length: 41 }, (_, i) => {
+        const t = i / 40, bend = Math.sin(t * Math.PI) * 3;
+        return { x: x0 + (x1 - x0) * t + (y1 - y0 ? bend : 0), y: y0 + (y1 - y0) * t + (x1 - x0 ? bend : 0) };
+      }));
+    const sides = [curve(0, 0, 100, 0), curve(100, 0, 100, 100), curve(100, 100, 0, 100), curve(0, 100, 0, 0)];
+    const closedFill = fill(sides, 50, 50, 0), gapFill = fill(sides, 50, 50, 20);
+    expect(closedFill).toHaveLength(1);
+    expect(gapFill).toHaveLength(1);
+    for (const p of [{ x: 1.5, y: 1.5 }, { x: 98.5, y: 1.5 }, { x: 98.5, y: 98.5 }, { x: 1.5, y: 98.5 }])
+      expect(hit(gapFill[0], p, 0)).toBe(hit(closedFill[0], p, 0));
+  });
   it('keeps inner islands as holes and selects only the clicked face', () => {
     const outer = box(),
       inner = box(20);

@@ -16,6 +16,7 @@ import { clone, id, type Point, type Vector } from '@splash/document';
 import { containsPoint, worldPaths, normalizeVector, pathCommands } from './drawing';
 import { matrix, mapPoint, inversePoint } from './affine';
 import { polygonVectors } from './strokes';
+import { gapBridges, type GapContour } from './bucket-gaps';
 
 // Straight-edge planar arrangement. Curves are flattened at a documented 0.25px tolerance.
 // All heavy intersection work runs in a worker in the editor; this pure module is fixture-testable.
@@ -411,13 +412,15 @@ function arrangeMergeVectors(
   const needsSegments = !!bucket || input.some((s) => s.strokeWidth && s.kind !== 'brush');
   const fills: Fill[] = [],
     strokeCovers: { fill: Fill; order: number }[] = [],
-    segments: Segment[] = [];
+    segments: Segment[] = [],
+    contours: GapContour[] = [];
   const add = (
     points: Point[],
     order: number,
     stroke?: Vector,
     traces?: WeakMap<Point, CurveTrace>,
   ) => {
+    const from = segments.length;
     for (let i = 1; i < points.length; i++)
       if (Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y) > EPS)
         segments.push({
@@ -428,6 +431,7 @@ function arrangeMergeVectors(
           order,
           curve: traces?.get(points[i]),
         });
+    if (segments.length > from) contours.push({ from, to: segments.length });
   };
   input.forEach((s, order) => {
     if (s.kind === 'text') {
@@ -590,6 +594,12 @@ function arrangeMergeVectors(
       used.add(p.a);
       used.add(p.b);
     }
+    // Ends that stop short of a line rather than of another end, including the tips
+    // of filled Brush outlines.
+    const paired = new Set([...used].map((i) => `${Math.round(loose[i].x * 1e6)},${Math.round(loose[i].y * 1e6)}`));
+    const traced = segments.length;
+    for (const bridge of gapBridges(segments.slice(0, traced), contours.slice(), bucket.gap, paired))
+      add(bridge, input.length, bucket.paint);
   }
   // Sweep along the less crowded axis. Only overlapping edge bounds need exact
   // intersection tests; total artwork size is not a reason to reject a stroke.
