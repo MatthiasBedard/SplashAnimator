@@ -65,6 +65,7 @@ export default defineConfig({
     'opus.spec.ts',
     'project-av.spec.ts',
     'autosave-background.spec.ts',
+    'view-menu-toggles.spec.ts',
   ],
   retries: process.env.CI ? 1 : 0,
   workers: process.env.CI ? 1 : 2,

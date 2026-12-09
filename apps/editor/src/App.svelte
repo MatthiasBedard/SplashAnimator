@@ -17750,7 +17750,7 @@
                 onclick={joinSelectedBezier}>Join Bezier endpoints</button
               >
             {:else if name === 'Window'}
-              <button aria-pressed={!!panelLayout.sceneAudioVisible} onclick={toggleSceneAudio}><span aria-hidden="true">{panelLayout.sceneAudioVisible ? '✓' : '　'} </span>Scene Audio</button>
+              <button aria-pressed={!!panelLayout.sceneAudioVisible} onclick={toggleSceneAudio}>Scene Audio<span class="menu-check" aria-hidden="true">{panelLayout.sceneAudioVisible ? '✓' : '　'}</span></button>
               {#if desktop}<button onclick={() => { menu = ''; helpDialog = 'plugins'; }}>Plugins…</button>{/if}
               <button disabled={documentActionBlocked()} onclick={event => openSceneManager(event.currentTarget)}>Scenes…</button>
               <button title={shortcutTitle('Script Editor','script')} disabled={busy} onclick={showScriptEditor}>Script Editor{#if shortcutLabel('script')} <kbd aria-hidden="true">{shortcutLabel('script')}</kbd>{/if}</button>
@@ -17762,7 +17762,7 @@
               {/if}
               <button disabled={documentActionBlocked()} onclick={()=>{menu='';workspaceManagerOpen=true;}}>Workspaces…</button>
               <hr />
-              {#each PANEL_CATALOG as [id,label]}<button aria-pressed={!panelLayout.hidden.includes(id)} onclick={()=>{panelLayout=togglePanel(panelLayout,id,'hidden');if(!panelLayout.hidden.includes(id))panelLayout={...panelLayout,sidebarVisible:true,sidebarCollapsed:false};}}><span aria-hidden="true">{panelLayout.hidden.includes(id)?'　':'✓'} </span>{label}</button>{/each}
+              {#each PANEL_CATALOG as [id,label]}<button aria-pressed={!panelLayout.hidden.includes(id)} onclick={()=>{panelLayout=togglePanel(panelLayout,id,'hidden');if(!panelLayout.hidden.includes(id))panelLayout={...panelLayout,sidebarVisible:true,sidebarCollapsed:false};}}>{label}<span class="menu-check" aria-hidden="true">{panelLayout.hidden.includes(id)?'　':'✓'}</span></button>{/each}
               <hr />
               <button onclick={()=>panelLayout={...panelLayout,sidebarVisible:true,sidebarCollapsed:false,hidden:[],sceneAudioVisible:true}}>Show all panels</button>
               <button onclick={()=>panelLayout={...panelLayout,collapsed:[]}}>Expand all panels</button>
@@ -17771,7 +17771,7 @@
               <button disabled={!canRotateStageView} onclick={()=>rotateStageView(stageRotation-15)}>Rotate stage view left</button>
               <button disabled={!canRotateStageView} onclick={()=>rotateStageView(stageRotation+15)}>Rotate stage view right</button>
               <button disabled={!canRotateStageView||stageRotation===0} onclick={()=>rotateStageView(0)}>Reset stage view rotation</button>
-              <button aria-pressed={rulersVisible} onclick={()=>rulersVisible=!rulersVisible}><span aria-hidden="true">{rulersVisible ? '✓' : '　'} </span>Show rulers</button>
+              <button aria-pressed={rulersVisible} onclick={()=>rulersVisible=!rulersVisible}>Show rulers<span class="menu-check" aria-hidden="true">{rulersVisible ? '✓' : '　'}</span></button>
               <label
                 >Angle increment<select aria-label="Angle increment" bind:value={angleIncrement}>
                   <option value={0}>Tool defaults (drawing 45° / rotation 15°)</option>
@@ -17837,14 +17837,14 @@
                 }}>Reset grid settings</button
               >
 
-              <button aria-pressed={snapGrid} onclick={() => (snapGrid = !snapGrid)}><span aria-hidden="true">{snapGrid ? '✓' : '　'} </span>Snap to grid</button>
-              <button aria-pressed={snapObjects} onclick={() => (snapObjects = !snapObjects)}><span aria-hidden="true">{snapObjects ? '✓' : '　'} </span>Snap to objects</button>
-              <button aria-pressed={snapGuides} onclick={() => (snapGuides = !snapGuides)}><span aria-hidden="true">{snapGuides ? '✓' : '　'} </span>Snap to guides</button>
+              <button aria-pressed={snapGrid} onclick={() => (snapGrid = !snapGrid)}>Snap to grid<span class="menu-check" aria-hidden="true">{snapGrid ? '✓' : '　'}</span></button>
+              <button aria-pressed={snapObjects} onclick={() => (snapObjects = !snapObjects)}>Snap to objects<span class="menu-check" aria-hidden="true">{snapObjects ? '✓' : '　'}</span></button>
+              <button aria-pressed={snapGuides} onclick={() => (snapGuides = !snapGuides)}>Snap to guides<span class="menu-check" aria-hidden="true">{snapGuides ? '✓' : '　'}</span></button>
               <button aria-pressed={guidesVisible} onclick={() => (guidesVisible = !guidesVisible)}
-                ><span aria-hidden="true">{guidesVisible ? '✓' : '　'} </span>Show guides</button
+                >Show guides<span class="menu-check" aria-hidden="true">{guidesVisible ? '✓' : '　'}</span></button
               >
               <button aria-pressed={guidesLocked} onclick={() => (guidesLocked = !guidesLocked)}
-                ><span aria-hidden="true">{guidesLocked ? '✓' : '　'} </span>Lock guides</button
+                >Lock guides<span class="menu-check" aria-hidden="true">{guidesLocked ? '✓' : '　'}</span></button
               >
               <button
                 disabled={guidesLocked || !project.guides?.length}
@@ -17863,12 +17863,12 @@
                 onclick={() => {
                   grid = !grid;
                   menu = '';
-                }}><span aria-hidden="true">{grid ? '✓' : '　'} </span>Show grid</button
+                }}>Show grid<span class="menu-check" aria-hidden="true">{grid ? '✓' : '　'}</span></button
               ><button aria-pressed={onion} title={shortcutTitle('Toggle onion skin','onion')}
                 onclick={() => {
                   onion = !onion;
                   menu = '';
-                }}><span aria-hidden="true">{onion ? '✓' : '　'} </span>Show onion skin{#if shortcutLabel('onion')} <kbd aria-hidden="true">{shortcutLabel('onion')}</kbd>{/if}</button
+                }}>Show onion skin{#if shortcutLabel('onion')} <kbd aria-hidden="true">{shortcutLabel('onion')}</kbd>{/if}<span class="menu-check" aria-hidden="true">{onion ? '✓' : '　'}</span></button
               >
             {:else if name === 'Insert'}<button title={shortcutTitle('Insert frame','frame')}
                 onclick={() => {
