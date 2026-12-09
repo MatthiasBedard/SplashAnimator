@@ -2,8 +2,8 @@ import { clone, type BezierNode, type Point, type Vector } from '@splash/documen
 import { validateLiveGraphicData } from '../../document/src/live-motion';
 import { matrix, inversePoint } from './affine';
 import { worldPaths } from './drawing';
-import { fitPolyline } from './curve-fit';
-import { fitBrushContoursWithCorners, fitCompoundContours } from './compound-fit';
+import { fitFreehand } from './curve-fit';
+import { fitBrushContoursByRing, fitBrushContoursWithCorners, fitCompoundContours } from './compound-fit';
 import { simplifyBrushSamples } from './brush-simplify';
 
 // Independent of smoothing strength: optimization approximates already-smoothed
@@ -59,7 +59,7 @@ export function optimizeNewStroke(source: Vector): Vector {
   try {
     const paths = worldPaths(source, flattenTolerance);
     if (paths.length !== 1 || paths[0].length < 3) return result;
-    const fit = fitPolyline(paths[0], fitTolerance, false, fitTolerance);
+    const fit = fitFreehand(paths[0], fitTolerance, fitTolerance);
     if (fit.nodes.length >= anchors(source)) return result;
     const node = localNode(source);
     result.kind = 'bezier';
@@ -94,11 +94,15 @@ export function optimizeNewPaint(shapes: Vector[]): Vector[] {
   try {
     const paths = shapes.map((s) => worldPaths(s, flattenTolerance));
     const input = paths.flat();
-    let fitted;
+    let fitted: { nodes: BezierNode[] }[];
     try {
       fitted = fitCompoundContours(input, fitTolerance, 0, true, fitTolerance).rings;
     } catch {
-      fitted = fitBrushContoursWithCorners(input, fitTolerance);
+      try {
+        fitted = fitBrushContoursWithCorners(input, fitTolerance);
+      } catch {
+        try { fitted = fitBrushContoursByRing(input, fitTolerance); console.log('BYRING ok', fitted.reduce((n,r)=>n+r.nodes.length,0), input.reduce((n,r)=>n+r.length,0)); } catch (e) { console.log('BYRING fail', String(e)); throw e; }
+      }
     }
     let ring = 0;
     const result = shapes.map((source, i) => {
@@ -111,7 +115,8 @@ export function optimizeNewPaint(shapes: Vector[]): Vector[] {
       return original;
     validateLiveGraphicData(result);
     return result;
-  } catch {
+  } catch (e) {
+    console.log('OPT fail', String(e));
     return original;
   }
 }

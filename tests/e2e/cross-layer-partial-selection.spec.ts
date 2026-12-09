@@ -25,7 +25,15 @@ async function open(page: Page, project: Project) {
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
-  const canvas = page.getByLabel('Drawing stage', { exact: true }), box = (await canvas.boundingBox())!;
+  const canvas = page.getByLabel('Drawing stage', { exact: true });
+  // A reloaded editor sizes its stage a moment after the project opens. Measure it once it is settled.
+  let box = (await canvas.boundingBox())!;
+  await expect.poll(async () => {
+    const before = box;
+    await page.waitForTimeout(100);
+    box = (await canvas.boundingBox())!;
+    return box.y === before.y && box.height === before.height;
+  }).toBe(true);
   const at = (x: number, y: number) => [box.x + box.width / 2 - 200 + x, box.y + box.height / 2 - 140 + y] as const;
   const read = () => page.evaluate(() =>
     (JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project).layers.map(l => l.keys[0].shapes));

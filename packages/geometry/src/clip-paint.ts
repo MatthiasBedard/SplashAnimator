@@ -83,9 +83,13 @@ export function prepareEditorPaintSelection(
     const whole = omitted.length ? recoverWhole() : undefined;
     if (whole) return { mask, footprint: [], whole };
     try {
+      // Joining thousands of overlapping pieces into one outline can take longer than the
+      // selection itself; very dense paint keeps its pieces' own outlines instead.
+      if (selectionEdges(parts) > SELECTION_OUTLINE_EDGES) throw new DenseSelectionOutline();
       return { mask, cutCandidates, footprint: unionSelectionParts(parts), ...(omitted.length ? { omitted } : {}) };
     } catch (error) {
-      if (!(error instanceof UnresolvedPaintContour) && !boundedSelectionFault(error)) throw error;
+      if (!(error instanceof UnresolvedPaintContour) && !(error instanceof DenseSelectionOutline) &&
+        !boundedSelectionFault(error)) throw error;
       const enclosed = omitted.length ? undefined : recoverWhole();
       if (enclosed) return { mask, footprint: [], whole: enclosed };
       // Every part already passed its own clip. Keep these results for bounds
@@ -95,6 +99,14 @@ export function prepareEditorPaintSelection(
       return { mask, cutCandidates, footprint, separate: true, ...(omitted.length ? { omitted } : {}) };
     }
   });
+}
+/** Most piece edges joined into one selection outline. */
+const SELECTION_OUTLINE_EDGES = 50_000;
+class DenseSelectionOutline extends Error {}
+function selectionEdges(parts: PaintRegion[]) {
+  let edges = 0;
+  for (const part of parts) for (const polygon of part) for (const ring of polygon) edges += ring.length;
+  return edges;
 }
 function rectangleMask(mask: PaintRegion, bounds: NonNullable<ReturnType<typeof paintRegionBounds>>) {
   const ring = mask[0]?.[0];

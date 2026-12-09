@@ -2,6 +2,14 @@ import { measureCurveJoins, smoothCurveJoins } from './curve-joins';
 import type { Point, BezierNode } from '@splash/document';
 export type Cubic = [Point, Point, Point, Point];
 export const CURVE_FIT_WORK_LIMIT = 200000;
+/** Fitting work for a dense input: the fixed limit, or more for a long stroke. */
+export const curveFitWork = (samples: number) => Math.max(CURVE_FIT_WORK_LIMIT, 64 * samples);
+/** Fit any length of open freehand input: long input is fitted in windows. */
+export function fitFreehand(input: Point[], tolerance: number, cornerTolerance = 0): CurveFit {
+  return input.length <= FIT_WINDOW_SAMPLES
+    ? fitPolyline(input, tolerance, false, cornerTolerance)
+    : fitPolyline(input, tolerance, false, cornerTolerance, { workLimit: curveFitWork(input.length) });
+}
 const FIT_WINDOW_SAMPLES = 8192;
 const mix = (a: Point, b: Point, t: number): Point => ({
   x: a.x + (b.x - a.x) * t,
@@ -100,7 +108,7 @@ export function fitPolyline(
   if (
     !Number.isSafeInteger(workLimit) ||
     workLimit <= 0 ||
-    workLimit > CURVE_FIT_WORK_LIMIT ||
+    workLimit > curveFitWork(input.length) ||
     input.length > (dense ? workLimit : FIT_WINDOW_SAMPLES) ||
     (windowSamples !== undefined && (!Number.isSafeInteger(windowSamples) || windowSamples < 2))
   )

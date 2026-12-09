@@ -193,15 +193,23 @@ it('preserves hole nesting and ring order while reducing compound paint, includi
   valid([out]);
 });
 
-it('retains ambiguous touching compound geometry and complete over-budget strokes without discarding ink', () => {
+it('retains ambiguous touching compound geometry without discarding ink', () => {
   const b = brush(),
     painted = mergeVectors([b]);
   const same = clone(painted[0]);
   same.id = 'touching';
   expect(optimizeNewPaint([...painted, same])).toEqual([...painted, same]);
+});
+
+// Changed on purpose: a stroke past the standard fitting window used to be left unoptimized.
+it('optimizes a stroke of any length and keeps its exact ends', () => {
   const long = ink();
   long.points = Array.from({ length: 8200 }, (_, x) => ({ x: x / 50, y: Math.sin(x / 400) }));
-  expect(optimizeNewStroke(long)).toEqual(long);
+  const result = optimizeNewStroke(long);
+  expect(result.kind).toBe('bezier');
+  expect(result.nodes!.length).toBeLessThan(long.points.length / 10);
+  expect(worldPaths(result, 0.025)[0][0]).toMatchObject(worldPaths(long)[0][0]);
+  expect(worldPaths(result, 0.025)[0].at(-1)).toMatchObject(worldPaths(long)[0].at(-1)!);
 });
 
 it('separate pressure Brush objects reduce only redundant center/radius samples and retain pen metadata', () => {

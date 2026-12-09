@@ -2,7 +2,7 @@ import type { Point, Vector } from '@splash/document';
 import { mapPoint, matrix } from './affine';
 import { containsPoint, worldPaths } from './drawing';
 import { PATH_SIMPLIFICATION_WORK_LIMIT, preparePathSimplification } from './path-edit';
-import { prepareSmallerBrushContourFit } from './contour-fit';
+import { prepareBrushContourFitByRing, prepareSmallerBrushContourFit } from './contour-fit';
 import { CURVE_FIT_WORK_LIMIT } from './curve-fit';
 import { STANDARD_COMPOUND_SAMPLE_LIMIT } from './compound-fit';
 
@@ -176,17 +176,18 @@ function finishBrushCandidate(
         }, 0),
       );
     const sourceWinding = source.map(winding);
+    const reduce = (allowance: number) => halves.map((ring, index) => {
+      const reduced = ring.flatMap(simplify => simplify(allowance / 2).slice(0, -1));
+      // A tiny hole or island can simplify down to its chord. Keep that
+      // ring intact so it does not veto fitting the rest of the stroke.
+      return reduced.length < 3 ? source[index] : reduced;
+    });
     // Consider the same cumulative levels as the slider increases. A rejected
     // stronger fit must not replace an accepted simpler contour with more nodes.
     for (let step = 1; step <= level && simplificationWork >= 0; step++) {
       const allowance = allowanceAt(step);
       try {
-        const rings = halves.map((ring, index) => {
-          const reduced = ring.flatMap(simplify => simplify(allowance / 2).slice(0, -1));
-          // A tiny hole or island can simplify down to its chord. Keep that
-          // ring intact so it does not veto fitting the rest of the stroke.
-          return reduced.length < 3 ? source[index] : reduced;
-        });
+        const rings = reduce(allowance);
         if (
           rings.some(
             (r, i) =>
@@ -203,6 +204,21 @@ function finishBrushCandidate(
         if (fit) {
           best = fit.shape;
           bestCount = fit.fittedAnchors;
+        }
+      } catch {
+        /* Keep original paint when topology cannot be certified. */
+      }
+    }
+    // A long, self-crossing stroke can be too large for the joint fit, or have one ring it
+    // cannot fit. Simplify it at the chosen level one ring at a time rather than not at all.
+    if (best === s && simplificationWork >= 0) {
+      const allowance = allowanceAt(level);
+      try {
+        const rings = reduce(allowance);
+        if (rings.every((r, i) => winding(r) === sourceWinding[i])) {
+          const fit = prepareBrushContourFitByRing({ ...s, contours: rings }, allowance / 2, bestCount,
+            source.map(ring => ring.map(p => mapPoint(basis, p))));
+          if (fit) best = fit.shape;
         }
       } catch {
         /* Keep original paint when topology cannot be certified. */

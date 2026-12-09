@@ -69,6 +69,7 @@ export default defineConfig({
     'menu-stacking.spec.ts',
     'view-menu-toggles.spec.ts',
     'selection-modes-transform.spec.ts',
+    'stage-pan-reuse.spec.ts',
     'selection-stroke-scale-cache.spec.ts',
   ],
   retries: process.env.CI ? 1 : 0,
