@@ -8,9 +8,14 @@ export type BackdropView = {
   scaleKey: string;
   /** Repaint a raster that is only an approximation of the current view. */
   settle: boolean;
+  /** Most extra device pixels kept around the viewport so a pan can reuse them. */
+  marginPixels?: number;
+  /** Paints what must show at once, such as the document's page, under a raster that is
+   * drawn shifted or scaled and may not cover the whole view yet. */
+  underlay?: () => void;
 };
-/** Most extra device pixels kept around the viewport so a pan can reuse them. */
-const MARGIN_PIXELS = 24 * 1024 * 1024;
+/** Default most extra device pixels kept around the viewport so a pan can reuse them. */
+export const BACKDROP_MARGIN_PIXELS = 24 * 1024 * 1024;
 
 /** One viewport-sized raster. The scene and source keys are compared separately.
  * A null scene key bypasses reuse for transient previews. Failed paints never cache.
@@ -94,14 +99,16 @@ export class StageBackdrop {
         const [p, q, r, s, t, u] = camera, [ia, ib, ic, id, ie, iff] = inverse;
         const relative: Matrix = [p * ia + r * ib, q * ia + s * ib, p * ic + r * id, q * ic + s * id,
           p * ie + r * iff + t, q * ie + s * iff + u];
+        view!.underlay?.();
         this.blit(target, [relative[0], relative[1], relative[2], relative[3],
           relative[4] - this.margin * (relative[0] + relative[2]), relative[5] - this.margin * (relative[1] + relative[3])]);
         return false;
       }
     }
-    // The margin grows the raster by at most MARGIN_PIXELS and at most half the viewport.
+    // The margin grows the raster by at most the margin pixels and at most half the viewport.
+    const marginPixels = Math.max(0, view?.marginPixels ?? BACKDROP_MARGIN_PIXELS);
     const margin = camera ? Math.max(0, Math.floor(Math.min(Math.max(width, height) / 2,
-      (Math.sqrt((width + height) ** 2 + 4 * MARGIN_PIXELS) - (width + height)) / 4))) : 0;
+      (Math.sqrt((width + height) ** 2 + 4 * marginPixels) - (width + height)) / 4))) : 0;
     const canvas = (this.canvas ??= document.createElement('canvas'));
     if (canvas.width !== width + 2 * margin || canvas.height !== height + 2 * margin) {
       canvas.width = width + 2 * margin;

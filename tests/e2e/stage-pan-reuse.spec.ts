@@ -74,3 +74,41 @@ test('a zoom settles to the same stage as a fresh paint of the zoomed view', asy
   await page.waitForTimeout(300);
   expect(differing(zoomed, await f.pixels())).toBe(0);
 });
+
+test('a zoom out shows the whole page at once while the artwork catches up', async ({ page }) => {
+  // A long redraw delay keeps the scaled image on screen long enough to look at it.
+  await page.addInitScript(() => localStorage.setItem('splash-editor-preferences-v1', JSON.stringify({ viewSettleDelay: 2000 })));
+  const p = newProject();
+  p.width = 4000; p.height = 3000;
+  p.layers = [newLayer('Ink')];
+  p.layers[0].drawingMode = 'object';
+  p.layers[0].keys = [{ frame: 0, shapes: Array.from({ length: 300 }, (_, i) => stroke(i)) }];
+  await page.addInitScript(p => {
+    if (sessionStorage.getItem('seeded')) return;
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project: p, folder: null, manifest: null }));
+    sessionStorage.setItem('seeded', 'yes');
+  }, p);
+  await page.goto('/');
+  const splash = page.getByRole('button', { name: 'Open editor', exact: true });
+  const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+  await expect(splash.or(recover)).toBeVisible({ timeout: 30_000 });
+  if (await splash.isVisible()) await splash.click();
+  await recover.click();
+  await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
+  const canvas = page.getByLabel('Drawing stage', { exact: true });
+  const box = (await canvas.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  // Let the view at 100% settle, so the cached image covers only part of the page.
+  await page.waitForTimeout(2500);
+  await page.keyboard.down('Control');
+  for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 100);
+  await page.keyboard.up('Control');
+  const alpha = () => canvas.evaluate((n: HTMLCanvasElement) =>
+    Array.from(n.getContext('2d')!.getImageData(0, 0, n.width, n.height).data.filter((_, i) => i % 4 === 3)));
+  const during = await alpha();
+  await page.waitForTimeout(2500);
+  const settled = await alpha();
+  // Every pixel of the page that shows once the view settles already showed during the zoom.
+  expect(settled.filter(a => a === 255).length).toBeGreaterThan(during.length / 20);
+  expect(settled.filter((a, i) => a === 255 && during[i] === 0).length).toBe(0);
+});

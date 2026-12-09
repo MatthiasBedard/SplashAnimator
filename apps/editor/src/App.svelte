@@ -65,7 +65,8 @@
   import PreferencesWindow from './PreferencesWindow.svelte';
   import CodeEditorPreferences from './CodeEditorPreferences.svelte';
   import { CANVAS_ZOOM_CEILING, CANVAS_ZOOM_FLOOR, EDITOR_PREFERENCES_CONTEXT, EDITOR_PREFERENCES_KEY,
-    SNAP_DISTANCE_MAX, SNAP_DISTANCE_MIN, loadEditorPreferences, normalizeEditorPreferences, type TouchMode } from './editor-preferences';
+    SNAP_DISTANCE_MAX, SNAP_DISTANCE_MIN, VIEW_SETTLE_DELAY_MIN, VIEW_SETTLE_DELAY_MAX, VIEW_CACHE_MARGIN_MIN, VIEW_CACHE_MARGIN_MAX,
+    SELECTION_OUTLINE_CACHE_MIN, SELECTION_OUTLINE_CACHE_MAX, editorPreferenceDefaults, loadEditorPreferences, normalizeEditorPreferences, type TouchMode } from './editor-preferences';
   import { exportShortcuts, loadShortcuts, shortcutDisplay, shortcutAria, shortcutForKey, shortcutTooltip, isTimelineNavigationKey, shortcutText, SHORTCUTS_KEY, toolShortcut, type ShortcutAction, type ShortcutOverrides } from './editor-shortcuts';
   import { BOTTOM_DOCK_HEADER_HEIGHT, workspaceSizing, DEFAULT_WORKSPACE_SIZES, type WorkspaceSizeKey } from './workspace-sizes';
   import {PANEL_CATALOG,PANEL_LAYOUT_KEY,loadPanelLayout,defaultPanelLayout,togglePanel,activatePanel} from './panel-layout';
@@ -81,6 +82,10 @@
   let minCanvasZoom = $state(initialPreferences.minCanvasZoom);
   let maxCanvasZoom = $state(initialPreferences.maxCanvasZoom);
   let maxBlur = $state(initialPreferences.maxBlur);
+  let viewCache = $state(initialPreferences.viewCache);
+  let viewSettleDelay = $state(initialPreferences.viewSettleDelay);
+  let viewCacheMargin = $state(initialPreferences.viewCacheMargin);
+  let selectionOutlineCacheFrom = $state(initialPreferences.selectionOutlineCacheFrom);
   let collapsedEffects = $state<SymbolEffectId[]>([]);
   function currentEditorPreferences() {
     return normalizeEditorPreferences({
@@ -90,6 +95,7 @@
       pressureOpacity, contactOpacityMinimum, contactOpacityResponse,
       stabilization, brushSmoothing, brushOptimize, pencilSmoothing, pencilOptimize, removeCoveredStrokes,
       selectionLayers, selectionGesture, heldFrameMove, autosaveSeconds,
+      viewCache, viewSettleDelay, viewCacheMargin, selectionOutlineCacheFrom,
     });
   }
   setContext(EDITOR_PREFERENCES_CONTEXT, currentEditorPreferences);
@@ -6124,6 +6130,12 @@
     input.value = String(next);
     return next;
   }
+  /** A whole number within the input's own min and max, or the current value. */
+  function integerPreference(input: HTMLInputElement, current: number) {
+    const next = Math.round(preferenceNumber(input, current, Number(input.min), Number(input.max)));
+    input.value = String(next);
+    return next;
+  }
   function snapDistancePreference(input: HTMLInputElement) {
     snapDistance = Math.round(preferenceNumber(input, snapDistance, SNAP_DISTANCE_MIN, SNAP_DISTANCE_MAX));
     input.value = String(snapDistance);
@@ -7351,6 +7363,9 @@
   let contextMenu = $state<EditorContextMenu<ContextEntry> | null>(null);
   let timelineContextCell=$state<{layerId:string;frame:number}|null>(null);
   let timelineBlockSelected=$state(false);
+  // Playback moves only the playhead: a frame range anchored before Play would otherwise grow
+  // with every played frame.
+  $effect.pre(() => { if (playing) untrack(() => { frameAnchor = null; timelineBlockSelected = false; }); });
   let futureTimelinePick = $state.raw<{
     source: Project; revision: number; playhead: number; layerId: string; frame: number;
   } | null>(null);
@@ -16872,7 +16887,7 @@
     backdropSettleTimer = setTimeout(() => {
       backdropSettling = true;
       try { render(); } finally { backdropSettling = false; }
-    }, 150);
+    }, viewSettleDelay);
   }
   // Outlines of selected Merge Drawing paint that is not moving, transforming or being lassoed.
   // A large selection's outlines are drawn once into their own layer, which follows pan and zoom
@@ -16919,7 +16934,7 @@
         target.restore();
       }
     };
-    if (selected.length + (multiSelection?.length ?? 0) + paintRegion.length < 64 && !(crossLayerMode && multiSelection === null)) {
+    if (!viewCache || (selected.length + (multiSelection?.length ?? 0) + paintRegion.length < selectionOutlineCacheFrom && !(crossLayerMode && multiSelection === null))) {
       selectionOutlines.clear();
       paint(ctx);
       return;
@@ -16929,7 +16944,7 @@
       scene.setTransform(dpr, 0, 0, dpr, offset, offset);
       scene.transform(...camera.matrix);
       paint(scene);
-    }, undefined, { camera: deviceCamera(dpr), scaleKey: base, settle: backdropSettling });
+    }, undefined, { camera: deviceCamera(dpr), scaleKey: base, settle: backdropSettling, marginPixels: viewCacheMargin * 1e6 });
     if (!exact) scheduleBackdropSettle();
   }
   /** The stage camera in device pixels. */
@@ -16972,7 +16987,18 @@
         } finally { backdropPaintBounds = null; }
       },
       projectRenderSignature,
-      sceneKey === null ? undefined : { camera: deviceCamera(dpr), scaleKey: backdropScaleKey(dpr)!, settle },
+      sceneKey === null ? undefined : { camera: deviceCamera(dpr), scaleKey: backdropScaleKey(dpr)!,
+        // With the view cache off, every pan and zoom draws the scene exactly.
+        settle: settle || !viewCache, marginPixels: viewCacheMargin * 1e6,
+        // A zoom out shows the earlier image scaled down, which may not reach the edges of
+        // the page: show the whole page at once and let the artwork catch up.
+        underlay: () => {
+          if (scopedSymbol?.stage) return;
+          ctx.save();
+          ctx.fillStyle = project.background;
+          ctx.fillRect(0, 0, displayedCanvasSize.width, displayedCanvasSize.height);
+          ctx.restore();
+        } },
     );
     // A pan by part of a pixel or a zoom showed the previous raster moved or scaled: paint
     // the scene exactly once the view has rested.
@@ -17892,6 +17918,28 @@
           </select>
         </label>
         <p class="hint">Saves a recovery snapshot of a project that has a folder, without changing the saved project. It only writes after a change.</p>
+      </div>
+    {/snippet}
+    {#snippet performance()}
+      <div class="preference-fields">
+        <label>Reuse the drawn stage while panning and zooming <input type="checkbox" bind:checked={viewCache} /></label>
+        <p class="hint">Panning and zooming show the image already drawn, moved or scaled, and draw the view sharply once it stops. Turn off to draw every step exactly, which is slower with dense artwork.</p>
+        <label>Sharpen the view after it rests for (ms) <input aria-label="View redraw delay" type="number" step="10"
+          min={VIEW_SETTLE_DELAY_MIN} max={VIEW_SETTLE_DELAY_MAX} value={viewSettleDelay} disabled={!viewCache}
+          onchange={e => viewSettleDelay = integerPreference(e.currentTarget, viewSettleDelay)} /></label>
+        <p class="hint">Shorter shows sharp artwork sooner; longer keeps pans and zooms smooth for longer with dense artwork.</p>
+        <label>Area drawn around the view (megapixels) <input aria-label="Area drawn around the view" type="number" step="1"
+          min={VIEW_CACHE_MARGIN_MIN} max={VIEW_CACHE_MARGIN_MAX} value={viewCacheMargin} disabled={!viewCache}
+          onchange={e => viewCacheMargin = integerPreference(e.currentTarget, viewCacheMargin)} /></label>
+        <p class="hint">A larger area lets you pan further before the stage is drawn again, and uses more memory. At most half the view's size is added on each side.</p>
+        <label>Reuse selection outlines from (selected items) <input aria-label="Reuse selection outlines from" type="number" step="1"
+          min={SELECTION_OUTLINE_CACHE_MIN} max={SELECTION_OUTLINE_CACHE_MAX} value={selectionOutlineCacheFrom} disabled={!viewCache}
+          onchange={e => selectionOutlineCacheFrom = integerPreference(e.currentTarget, selectionOutlineCacheFrom)} /></label>
+        <p class="hint">Large selections draw their outlines once and move them with the view.</p>
+        <button type="button" onclick={() => {
+          viewCache = editorPreferenceDefaults.viewCache; viewSettleDelay = editorPreferenceDefaults.viewSettleDelay;
+          viewCacheMargin = editorPreferenceDefaults.viewCacheMargin; selectionOutlineCacheFrom = editorPreferenceDefaults.selectionOutlineCacheFrom;
+        }}>Restore defaults</button>
       </div>
     {/snippet}
     {#snippet touch()}
