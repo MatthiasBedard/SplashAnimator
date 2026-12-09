@@ -10,9 +10,11 @@ export { expect };
 
 /** Editor workflows start by clicking the same control a user uses to dismiss the splash. */
 export async function openEditorAtStartup(context: BrowserContext) {
-  await context.addInitScript(testLicense => {
+  // The regression runner may move to another port (SPLASH_REGRESSION_PORT); license that one too.
+  const ports = ['1420', '1422', '1423', process.env.SPLASH_REGRESSION_PORT].filter(Boolean);
+  await context.addInitScript(({ testLicense, ports }) => {
     if (window !== window.top) return;
-    if (testLicense && location.hostname === '127.0.0.1' && ['1420', '1422', '1423'].includes(location.port))
+    if (testLicense && location.hostname === '127.0.0.1' && ports.includes(location.port))
       localStorage.setItem('splash-license-v1', testLicense);
     const openWhenReady = () => {
       const button = document.querySelector('#startup-screen[data-ready]')?.shadowRoot
@@ -27,7 +29,7 @@ export async function openEditorAtStartup(context: BrowserContext) {
       if (!document.getElementById('startup-screen')) observer.disconnect();
     }, { once: true });
     openWhenReady();
-  }, process.env.SPLASH_TEST_LICENSE);
+  }, { testLicense: process.env.SPLASH_TEST_LICENSE, ports });
 }
 
 export const test = base.extend<{ keepStartupScreen: boolean }>({

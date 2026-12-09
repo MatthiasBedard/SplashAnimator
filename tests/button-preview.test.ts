@@ -1,4 +1,5 @@
 import * as previewPlans from '../packages/animation/src/symbol-preview-clock';
+import { htmlPayload } from './html-payload';
 import { exportHTML } from '../packages/export-web/src';
 import { createButtonExposureRuntime } from '../packages/animation/src/button-exposure';
 import { expect, it, vi } from 'vitest';
@@ -408,9 +409,7 @@ it('keeps one-frame graphic track identities and visibility consistent in stage 
   expect(pickRootButton(stage, { x: 190, y: 60 })?.token).toBe(stage[1].token);
   expect(pickRootButton(stage, { x: 270, y: 60 })).toBeUndefined();
   const html = exportHTML(p);
-  const data = JSON.parse(
-    html.slice(html.indexOf('const p=') + 8, html.indexOf(',c=document.querySelector')),
-  );
+  const data = htmlPayload(html);
   expect(data.buttons.map((b: { instanceId: string }) => b.instanceId)).toEqual(
     stage.map((b) => b.shape.id),
   );
@@ -422,12 +421,7 @@ it('keeps one-frame graphic track identities and visibility consistent in stage 
   instance.symbolPlayback = { mode: 'movie', firstFrame: 0 };
   expect(rootButtons(p, 0)).toEqual([]);
   const movieHTML = exportHTML(p);
-  const movieData = JSON.parse(
-    movieHTML.slice(
-      movieHTML.indexOf('const p=') + 8,
-      movieHTML.indexOf(',c=document.querySelector'),
-    ),
-  );
+  const movieData = htmlPayload(movieHTML);
   expect(movieData.buttons.map((b: { instanceId: string }) => b.instanceId)).toEqual(
     stage.map((b) => b.shape.id),
   );

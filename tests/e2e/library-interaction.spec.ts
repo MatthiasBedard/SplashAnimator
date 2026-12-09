@@ -61,6 +61,7 @@ async function setup(page: Page, used = false, duration = 48) {
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   const library = page.locator('#dock-body-library'),
     list = library.getByRole('listbox', { name: 'Library items', exact: true });
   const row = (name: string) =>

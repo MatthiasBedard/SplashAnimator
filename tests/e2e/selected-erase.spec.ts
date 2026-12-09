@@ -62,6 +62,7 @@ test(`repeated curved erasure keeps remote ellipse handles and exact history in 
     JSON.stringify({ project: p, folder: null, manifest: null })), project);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   await page.getByRole('button', { name: 'Eraser', exact: true }).click();
   await page.getByLabel('Eraser diameter', { exact: true }).fill('28');

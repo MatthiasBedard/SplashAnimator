@@ -30,6 +30,7 @@ async function setup(page: Page) {
   }, project);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   const read = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
@@ -107,6 +108,7 @@ test('the bottom dock collapses to its tabs and restores the timeline layout', a
   await collapse.click();
   await page.reload();
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await expect(expand).toBeVisible();
   await timelineTab.click();
   await expect(collapse).toHaveAttribute('aria-expanded', 'true');
@@ -135,6 +137,7 @@ for (const [key, dx, dy, initial, final] of [
     expect(await f.size(key)).toBe(final);
     await page.reload();
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+    await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
     await expect.poll(() => f.size(key)).toBe(final);
     expect(await f.read()).toEqual(f.project);
   });

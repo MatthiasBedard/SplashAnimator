@@ -26,6 +26,7 @@ async function setup(page: Page, symbol = false, object = false) {
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   if (symbol) {
     await page
       .getByRole('option', { name: 'Library item Joined strokes', exact: true })

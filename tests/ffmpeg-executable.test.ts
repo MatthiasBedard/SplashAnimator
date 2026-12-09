@@ -169,7 +169,12 @@ it('rejects a file changed by original option getters before any native open', a
   const open = vi.spyOn(fs, 'open');
   const raw = {
     get validate() {
+      const { mtime } = fsNative.statSync(path);
       fsNative.writeFileSync(path, new Uint8Array(body.length).fill(9));
+      // A same-size rewrite can land in the same timestamp tick on a fast
+      // runner (seen on Windows CI). Give it a clearly different time, as any
+      // real replacement of the program would have.
+      fsNative.utimesSync(path, mtime, new Date(mtime.getTime() + 2_000));
       return () => {};
     },
   };

@@ -22,6 +22,7 @@ test('Shift constrains a reflected Subselection tangent to the configured stage 
     JSON.stringify({ project: data, folder: null, manifest: null })), project);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   const view = page.getByRole('button', { name: 'View', exact: true });
   await view.click();
@@ -320,6 +321,7 @@ test('rotation uses custom angles, restores tool defaults and cancels without ch
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   const canvas = page.getByLabel('Drawing stage'),
     box = (await canvas.boundingBox())!;

@@ -1,4 +1,5 @@
 import { createExportButtonMovieRuntime } from '../packages/export-web/src/button-movie-runtime';
+import { htmlPayload } from './html-payload';
 import { createMovieTreeRuntime } from '../packages/animation/src/movie-tree-clock';
 import { createMovieClock } from '../packages/animation/src/movie-clock';
 import { it, expect } from 'vitest';
@@ -48,7 +49,7 @@ it('pools transformed effect variants for one original exposure and retains the 
     {frame:1,tick:4,placementTransforms:[]},
   ];
   const html=exportScriptReplayHTML(p,poses);
-  const compiled=JSON.parse(html.slice(html.indexOf('const p=')+8,html.indexOf(',c=document.querySelector')));
+  const compiled=htmlPayload(html);
   expect(compiled.transformVariants).toHaveLength(1);
   const [variant]=compiled.transformVariants[0];
   expect(variant.blurRadius).toBe(2);
@@ -94,7 +95,7 @@ it('checks replay spawn ownership, original origins and limits before compiling 
   expect(()=>exportScriptReplayHTML(p,[first,unreadable])).toThrow('Invalid replay spawned artwork field.');
   const before=clone(p);
   const html=exportScriptReplayHTML(p,[first,create,remove,later]);
-  const compiled=JSON.parse(html.slice(html.indexOf('const p=')+8,html.indexOf(',c=document.querySelector')));
+  const compiled=htmlPayload(html);
   expect(compiled.layers.at(-1)).toMatchObject({id:'@script-graphics',keys:[{frame:0,shapes:[]}]});
   expect(compiled.spawnVariants).toHaveLength(1);
   expect(compiled.spawnVariants[0][0]).toMatchObject({x:10,y:12,fill:'#ff0000'});
@@ -127,9 +128,7 @@ it('shares one movie definition across held frames and changing placements', () 
   layer.keys = Array.from({ length: 200 }, (_, frame) => ({ frame, shapes: [clone(instance)] }));
   layer.keys[199].shapes[0].x = 100;
   const html = exportHTML(p);
-  const data = JSON.parse(
-    html.slice(html.indexOf('const p=') + 8, html.indexOf(',c=document.querySelector')),
-  );
+  const data = htmlPayload(html);
   expect(data.movieFrames).toHaveLength(0);
   expect(data.sharedArtwork).toHaveLength(1);
   expect(data.sharedArtwork[0].frames).toEqual(Array(100).fill(0));
@@ -206,9 +205,7 @@ it.each([false, true])(
       p.layers[0].keys[0].shapes = [symbolInstance(wrapper, 100, 0)];
     }
     const html = exportHTML(p);
-    const data = JSON.parse(
-      html.slice(html.indexOf('const p=') + 8, html.indexOf(',c=document.querySelector')),
-    );
+    const data = htmlPayload(html);
     expect(data.buttons).toHaveLength(1);
     expect(data.buttons[0].poses.over[0].bitmap.assetId).toBe('image');
     expect(data.assets).toHaveLength(1);
@@ -260,9 +257,7 @@ it.each([2, 128])('exported state plans pool %i instances and keep clocks indepe
     symbolInstance(button, i * 25, 0),
   );
   const html = exportHTML(p);
-  const data = JSON.parse(
-    html.slice(html.indexOf('const p=') + 8, html.indexOf(',c=document.querySelector')),
-  );
+  const data = htmlPayload(html);
   expect(data.buttonPlans).toHaveLength(1);
   expect(data.buttons.map((b: { plans: number }) => b.plans)).toEqual(Array(count).fill(0));
   expect(Object.keys(data.buttonPlans[0])).toEqual(['0', '1']);
@@ -411,9 +406,7 @@ it('keeps exported static-container sibling clocks isolated across skipped root 
   p.layers.push({ ...clone(p.layers[0]), id: 'whole', keys: [{ frame: 0, shapes: [whole] }] });
   const before = clone(p);
   const html = exportHTML(p);
-  const data = JSON.parse(
-    html.slice(html.indexOf('const p=') + 8, html.indexOf(',c=document.querySelector')),
-  );
+  const data = htmlPayload(html);
   const clocks = createMovieTreeRuntime(data.clockPlan, createMovieClock);
   const marker = (layer: number) => data.layers[layer].keys[0].shapes[1];
   const key = (layer: number) => data.layers[layer].id + '/' + marker(layer).id + '/leaf';
@@ -498,9 +491,7 @@ it.each([false, true])(
     );
     const before = structuredClone(p),
       html = exportHTML(p);
-    const data = JSON.parse(
-      html.slice(html.indexOf('const p=') + 8, html.indexOf(',c=document.querySelector')),
-    );
+    const data = htmlPayload(html);
     expect(data.buttonPlans).toHaveLength(2);
     expect(data.buttons.map((b: { plans: number }) => b.plans)).toEqual([0, 1, 0, 1, 0, 1, 0, 1]);
     const factory: typeof createExportButtonMovieRuntime = serialized
@@ -585,9 +576,7 @@ it('compiles nested button leaves once per mapped state while pooling definition
   p.layers[0].keys[0].shapes = [symbolInstance(parent, 10, 10), symbolInstance(parent, 80, 10)];
   const before = clone(p),
     html = exportHTML(p);
-  const data = JSON.parse(
-    html.slice(html.indexOf('const p=') + 8, html.indexOf(',c=document.querySelector')),
-  );
+  const data = htmlPayload(html);
   expect(data.buttons).toHaveLength(4);
   expect(data.buttonPlans).toHaveLength(2);
   for (const index of [0, 2]) {

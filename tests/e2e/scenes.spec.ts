@@ -8,6 +8,7 @@ async function recover(page: Page) {
   await expect(splash.or(button).first()).toBeVisible();
   if (await splash.isVisible()) await splash.click();
   await button.click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
 }
 
 test('manages separate scene timelines with keyboard access, undo and recovery', async ({ page }) => {

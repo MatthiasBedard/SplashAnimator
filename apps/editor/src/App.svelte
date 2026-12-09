@@ -88,7 +88,7 @@
       pressureSize, minimumSize, brushResponse, tiltNib, twistNib, brushScreenSize, brushSize,
       pressureOpacity, contactOpacityMinimum, contactOpacityResponse,
       stabilization, brushSmoothing, brushOptimize, pencilSmoothing, pencilOptimize, removeCoveredStrokes,
-      selectionLayers, selectionGesture, heldFrameMove,
+      selectionLayers, selectionGesture, heldFrameMove, autosaveSeconds,
     });
   }
   setContext(EDITOR_PREFERENCES_CONTEXT, currentEditorPreferences);
@@ -989,7 +989,7 @@
   import {captureLiveMovieMotionAuthoringFrame,prepareSplitLiveMovieMotionSpans} from '../../../packages/animation/src/live-movie-motion-owner';
   import {captureLiveGraphicMotionAuthoringFrame,prepareSplitLiveGraphicMotionSpans} from '../../../packages/animation/src/live-graphic-motion-owner';
   import {captureLiveGroupMotionAuthoringFrame,prepareSplitLiveGroupMotionSpans,prepareRestrictedArcLiveGroupMotionSpans,prepareRecursiveRestrictedArcLiveGroupMotionSpans} from '../../../packages/animation/src/live-group-motion-owner';
-  import {createLiveStagePainter,type LiveStageTranslation} from "./live-stage-paint";
+  import {createLiveStagePainter,type LiveStageTranslation,type LiveStagePlacements} from "./live-stage-paint";
   import {captureLiveMotionAuthoringFrame,prepareSplitLiveMotionSpans} from "../../../packages/animation/src/live-motion-owner";
   import type { HTMLSoundtrack } from '../../../packages/export-web/src/html-soundtrack';
   import type { HTMLAudioChannels } from './export-html-audio';
@@ -2381,23 +2381,33 @@
     beginStageText(shape,p);
     return true;
   }
-  function stageTextCurrent(session:StageTextSession){
-    if(stageText!==session||projectFolder!==session.folder||manifest!==session.manifest||JSON.stringify(selected)!==JSON.stringify([session.shape.id])||project!==session.source||historyTick!==session.revision||frame!==session.at||layerId!==session.layer||JSON.stringify(groupScope)!==session.scope||busy||playing||activeLayer.locked||!activeLayer.visible||selectionTrajectoryStamp(project)!==session.signature)throw Error('The original text source or editing context changed. Copy unfinished text before cancelling and reopening.');
+  /** The edit can still be placed: its editor is the open one, in the same document, and nothing is busy. */
+  function stageTextOpen(session:StageTextSession){
+    if(stageText!==session||projectFolder!==session.folder||manifest!==session.manifest||busy||playing)throw Error('The text editor closed or the document is busy. Try again.');
   }
+  // Finishing places the text in the document as it is now, so other edits made while typing,
+  // such as a Properties change, are kept and leaving the text field can never get stuck.
   function finishStageText(shape:Vector,admit:()=>void):string|null{
     try{
       const session=stageText;if(!session)throw Error('Text editor closed.');
-      const input=selectionTrajectoryStamp(shape),originalHistory=history;
-      const active=()=>{admit();stageTextCurrent(session);validateLiveGraphicData(shape);if(history!==originalHistory||selectionTrajectoryStamp(shape)!==input)throw Error('Text input or history changed during preparation.');};
+      const input=selectionTrajectoryStamp(shape),originalHistory=history,source=project,revision=historyTick;
+      const active=()=>{admit();stageTextOpen(session);if(project!==source||historyTick!==revision)throw Error('The document changed while the text was being placed. Try again.');validateLiveGraphicData(shape);if(history!==originalHistory||selectionTrajectoryStamp(shape)!==input)throw Error('Text input or history changed during preparation.');};
       active();const before=clone(project),candidate=clone(project);active();
-      const target=candidate.layers.find(l=>l.id===session.layer)!,key=keyAt(target,session.at);
-      if(session.owner){const index=key.shapes.findIndex(v=>v.id===session.owner);if(index<0)throw Error('Original text object disappeared.');if(shape.text!.content)key.shapes[index]=clone(shape);else key.shapes.splice(index,1);}
-      else if(shape.text!.content){let at=key.shapes.length;if(groupScope.length){const last=[...key.shapes].reverse().findIndex(v=>inScope(v,groupScope));if(last>=0)at=key.shapes.length-last;}key.shapes.splice(at,0,clone(shape));}
+      const content=shape.text!.content,target=candidate.layers.find(l=>l.id===session.layer);
+      if(!target||target.locked||!target.visible||session.at>=candidate.duration){
+        stageText=null;stageTextPreview=null;selected=[];
+        error=content?'The text’s layer was removed, hidden or locked while editing, so the text was not placed.':'';return null;
+      }
+      const key=keyAt(target,session.at),index=session.owner?key.shapes.findIndex(v=>v.id===session.owner):-1;
+      if(index>=0){if(content)key.shapes[index]=clone(shape);else key.shapes.splice(index,1);}
+      else if(content){let at=key.shapes.length;if(groupScope.length){const last=[...key.shapes].reverse().findIndex(v=>inScope(v,groupScope));if(last>=0)at=key.shapes.length-last;}key.shapes.splice(at,0,clone(shape));}
       const prepared=validateProject(candidate),output=selectionTrajectoryStamp(prepared),recovery=JSON.stringify({project:prepared,folder:projectFolder,manifest});
       const changed=JSON.stringify(before)!==JSON.stringify(prepared),commit=changed?history.prepareRecord(before,session.owner?'Edit text':'Create text'):undefined;
       active();if(selectionTrajectoryStamp(prepared)!==output)throw Error('Prepared text changed before publication.');
       if(changed){commit!();project=prepared;historyTick++;dirty=true;status=session.owner?'Edit text':'Create text';try{writeProjectRecovery(recovery);}catch{status='Recovery cache is full; save the project folder.';}}
-      textDefaults={...clone(shape.text!),content:'',runs:[]};delete textDefaults.background;delete textDefaults.border;stageText=null;stageTextPreview=null;selected=shape.text!.content?[shape.id]:[];error='';return null;
+      // The finished text stays selected when it is on the layer and frame being shown.
+      const shown=content&&layerId===session.layer&&keyAt(activeLayer,frame).shapes.some(v=>v.id===shape.id);
+      textDefaults={...clone(shape.text!),content:'',runs:[]};delete textDefaults.background;delete textDefaults.border;stageText=null;stageTextPreview=null;selected=shown?[shape.id]:[];error='';return null;
     }catch(cause){return String(cause);}
   }
 
@@ -2558,7 +2568,8 @@
     selectMatchingPaint,
     type PaintPart,
   } from '../../../packages/document/src/paint-selection';
-  import { loadProject, saveProjectWithReceipt } from '../../../packages/document/src/storage';
+  import { loadProject, saveProjectWithReceipt, writeProjectRevision } from '../../../packages/document/src/storage';
+  import { encodeAutosave } from './autosave-encode';
   import {
     inScope,
     selectionUnit,
@@ -2663,6 +2674,7 @@
   let brushPaintMode = $state<BrushPaintMode>('normal');
   let removeCoveredStrokes = $state(initialPreferences.removeCoveredStrokes);
   let heldFrameMove = $state(initialPreferences.heldFrameMove);
+  let autosaveSeconds = $state(initialPreferences.autosaveSeconds);
   import {
     addGradientStop,
     editGradientStop,
@@ -3400,8 +3412,11 @@
     ),
   );
   const activeLayer = $derived(project.layers.find((l) => l.id === layerId) ?? project.layers[0]);
-  const liveActiveInterior=$derived(!!activeLayer.liveMotionSpans?.some(span=>span.start<frame&&frame<span.end));
-  const liveVisibleInterior=$derived(project.layers.some(layer=>layer.visible&&layer.liveMotionSpans?.some(span=>span.start<frame&&frame<span.end)));
+  /** A layer showing a live tween's sampled in-between pose on frame `at`. Its artwork is read-only
+   * there: picking, snapping and both selection modes skip it, and a click on it picks the tween. */
+  function tweenInterior(layer:Project['layers'][number],at=frame){return !!layer.liveMotionSpans?.some(span=>span.start<at&&at<span.end);}
+  const liveActiveInterior=$derived(tweenInterior(activeLayer));
+  const liveVisibleInterior=$derived(project.layers.some(layer=>layer.visible&&tweenInterior(layer)));
   function liveInputBlocked(){return liveActiveInterior||liveRangeBlocked;}
   // Sampled roots are selection data. They never become authored artwork on a click.
   let tweenPick = $state.raw<{ source: Project; revision: number; at: number; layer: string; roots: Vector[] }>();
@@ -6117,7 +6132,7 @@
     } else if (snapObjects) {
       targets.x.push(0, authoringExtent.width / 2, authoringExtent.width);
       targets.y.push(0, authoringExtent.height / 2, authoringExtent.height);
-      for (const layer of project.layers.filter((l) => l.visible&&!l.liveMotionSpans?.some(span=>span.start<frame&&frame<span.end)))
+      for (const layer of project.layers.filter((l) => l.visible&&!tweenInterior(l)))
         for (const shape of keyAt(layer, frame).shapes) {
           if (
             (snapCache?snapCache.selected.has(shape.id):selectedIds().has(shape.id)) &&
@@ -6201,7 +6216,7 @@
     const masked = new Set(stageMasks.flatMap(mask => [mask.maskLayerId, ...mask.layerIds]));
     return source.layers.flatMap(layer => {
       if (!layer.visible || masked.has(layer.id) || (groupScope.length && layer.id !== layerId) ||
-          layer.liveMotionSpans?.some(span => span.start < frame && frame < span.end)) return [];
+          tweenInterior(layer)) return [];
       return keyAt(layer, frame).shapes.filter(shape => inScope(shape, groupScope) && !exclude?.has(shape.id));
     });
   }
@@ -6341,7 +6356,7 @@
     const layers=project.layers;
     for (let index=layers.length-1;index>=0;index--) {
       const layer=layers[index];
-      if(layer.liveMotionSpans?.some(span=>span.start<frame&&frame<span.end))continue;
+      if(tweenInterior(layer))continue;
       if (groupScope.length && layer.id !== layerId) continue;
       if (!layer.visible || (editable && layer.locked)) continue;
       if (layer.id!==layerId && project.layerMasks?.some(m=>m.maskLayerId===layer.id)) continue;
@@ -10311,8 +10326,9 @@
     }, true);
   }
   function setText(patch: Partial<NonNullable<Vector['text']>>) {
-    if(stageText&&stageTextEditor){stageTextEditor.properties(patch);return;}
-    if (!primary?.text || inspectorLocked) return;
+    // Checked and clamped the same way for text being typed on the stage and for a selected
+    // text object: an unchecked value left the stage editor holding text it could not place.
+    if (!stageText && (!primary?.text || inspectorLocked)) return;
     if (patch.wrapWidth !== undefined) {
       if (!Number.isFinite(patch.wrapWidth)) return;
       patch.wrapWidth = Math.max(0, Math.min(100000, patch.wrapWidth));
@@ -10334,6 +10350,7 @@
       if (!Number.isFinite(patch.wordSpacing)) return;
       patch.wordSpacing = Math.max(-20, Math.min(200, patch.wordSpacing));
     }
+    if(stageText){stageTextEditor?.properties(patch);return;}
     edit('Edit text', () => {
       const s = primary!;
       if (patch.content !== undefined && s.text?.runs?.length && patch.runs === undefined)
@@ -12115,7 +12132,7 @@
     const wholeObjects=()=>{const previous=multiSelection;multiSelection=selectMultiFrames(project,multiLayers,rangeStart,rangeEnd,ring,previous,mode);
       markCrossRegionMembers(multiSelection??crossLayerIds(),mode==='replace'?[]:previous??crossLayerIds());centerMultiPivot();};
     const paintTracks=(source:Project)=>currentLayerKeys(source,frame).filter(({layer,keys:[key],mask})=>
-      layer.drawingMode==='merge'&&!mask&&!tweenOwnsPaintKey(layer,key.frame)&&key.shapes.some(s=>!s.groups?.length));
+      layer.drawingMode==='merge'&&!tweenInterior(layer)&&!mask&&!tweenOwnsPaintKey(layer,key.frame)&&key.shapes.some(s=>!s.groups?.length));
     // A click, like a marquee too small to enclose anything, only changes whole selections.
     const xs=ring.map(p=>p.x),ys=ring.map(p=>p.y);
     if(Math.max(...xs)-Math.min(...xs)<=1/zoom||Math.max(...ys)-Math.min(...ys)<=1/zoom){wholeObjects();return;}
@@ -12148,7 +12165,7 @@
       // Pieces of an earlier split are carried by its masks; everything else stays whole.
       const previousWhole=previous.filter(id=>!split?.created.has((JSON.parse(id) as [string,number,string])[2]));
       const kept=new Set(previousWhole),tracks=crossedTracks(base,split?.masks),paintLayers=new Set(tracks.map(t=>t.layer.id));
-      const objects=selectCurrentLayers(base,at,ring,previousWhole,mode,authoringMovieFrames).filter(id=>{
+      const objects=withoutTweenInteriors(base,selectCurrentLayers(base,at,ring,previousWhole,mode,authoringMovieFrames),previousWhole).filter(id=>{
         const [layer,,shape]=JSON.parse(id) as [string,number,string];
         if(!paintLayers.has(layer)||kept.has(id))return true;
         const track=tracks.find(t=>t.layer.id===layer)!,picked=track.keys[0].shapes.find(s=>s.id===shape);
@@ -12302,7 +12319,15 @@
   }
   function multiFrameKeys(...args:Parameters<typeof legacyMultiFrameKeys>){return crossLayerMode?currentLayerKeys(args[0],args[2]):legacyMultiFrameKeys(...args);}
   function multiFrameMembers(...args:Parameters<typeof legacyMultiFrameMembers>){return crossLayerMode?currentLayerMembers(args[0],args[2],args[4]??null):legacyMultiFrameMembers(...args);}
-  function selectMultiFrames(...args:Parameters<typeof legacySelectMultiFrames>){return crossLayerMode?selectCurrentLayers(args[0],args[2],args[4],args[5],args[6],authoringMovieFrames):legacySelectMultiFrames(...args);}
+  function selectMultiFrames(...args:Parameters<typeof legacySelectMultiFrames>){return crossLayerMode?withoutTweenInteriors(args[0],selectCurrentLayers(args[0],args[2],args[4],args[5],args[6],authoringMovieFrames),args[5]):legacySelectMultiFrames(...args);}
+  /** A Visible-layers marquee or lasso skips layers on a tween's in-between frame, as picking
+   * does: their stored key is not what the stage shows. Picks kept from before stay. */
+  function withoutTweenInteriors(source:Project,ids:string[],previous:readonly string[]|null){
+    const sampled=new Set(source.layers.filter(layer=>tweenInterior(layer)).map(layer=>layer.id));
+    if(!sampled.size)return ids;
+    const kept=new Set(previous??[]);
+    return ids.filter(id=>kept.has(id)||!sampled.has((JSON.parse(id) as [string,number,string])[0]));
+  }
   function deleteMultiFrames(...args:Parameters<typeof legacyDeleteMultiFrames>){return crossLayerMode?prepareCurrentLayerChange(args[0],args[2],args[4]??crossLayerIds(args[0]),{kind:'delete'}):legacyDeleteMultiFrames(...args);}
   function translateMultiFrames(...args:Parameters<typeof legacyTranslateMultiFrames>){return crossLayerMode?prepareCurrentLayerChange(args[0],args[2],args[6]??crossLayerIds(args[0]),{kind:'move',x:args[4],y:args[5]}):legacyTranslateMultiFrames(...args);}
   function transformMultiFrames(...args:Parameters<typeof legacyTransformMultiFrames>){return crossLayerMode?prepareCurrentLayerChange(args[0],args[2],args[5]??crossLayerIds(args[0]),{kind:'transform',matrix:args[4]}):legacyTransformMultiFrames(...args);}
@@ -12697,7 +12722,10 @@
     if (multiSelection === null) return rangeGhosts;
     return expandSymbols(project, legacyMultiFrameMembers(project, multiLayers, rangeStart, rangeEnd, multiSelection), 0);
   });
-  const liveRangeBlocked=$derived((multiFrame||frameAnchor!==null)&&project.layers.some(layer=>(multiFrame?multiLayers:selectedBatchLayers.length?selectedBatchLayers:[layerId]).includes(layer.id)&&layer.liveMotionSpans?.some(span=>rangeStart<span.end&&rangeEnd>span.start)));
+  // Visible layers mode edits the current frame only, as the active layer does: picking skips
+  // layers on a tween's in-between frame, so only a range chosen on the timeline is checked.
+  const rangeLayersEdit=$derived(multiFrame&&!crossLayerMode);
+  const liveRangeBlocked=$derived((rangeLayersEdit||frameAnchor!==null)&&project.layers.some(layer=>(rangeLayersEdit?multiLayers:selectedBatchLayers.length?selectedBatchLayers:[layerId]).includes(layer.id)&&layer.liveMotionSpans?.some(span=>rangeStart<span.end&&rangeEnd>span.start)));
 
   function selectBatchLayers(ids: string[]) {
     batchProject = project.id;
@@ -13408,6 +13436,8 @@
     const origin = fileCommandOrigin();
     if (penDraft) await finishPen();
     menu = '';
+    // Never write the folder while a background snapshot is still writing it.
+    if (autosaveJob) await autosaveJob;
     if (busy) return;
     if (!projectFolder && !as) {
       saveAs(origin);
@@ -13487,25 +13517,43 @@
       if (saved && closeAfterSave === owner) { closeAfterSave = null; finishDocumentClose(owner); }
     }
   }
-  async function autosave() {
-    if (!license.canSaveNow() || !dirty || !projectFolder || documentActionBlocked()) return;
-    busy = true;
-    try {
-      const receipt = await saveProjectWithReceipt(
-        directory(projectFolder),
-        clone(project),
-        autosaveManifest,
-        true,
-      );
-      autosaveManifest = receipt.manifest;
-      status = receipt.warning ?? 'Recovery snapshot saved · project has unsaved changes';
-    } catch (e) {
-      error = `Autosave failed: ${String(e)}`;
-    } finally {
-      busy = false;
-    }
+  // Autosave runs in the background. It used to mark the whole editor busy, which made the
+  // workspace inert and disabled its controls for the length of every write, every 15 s
+  // while the project had unsaved changes, even when nothing had changed since the last
+  // snapshot. Now it writes only after a change, and a manual save waits for it instead.
+  let autosaveJob: Promise<void> | null = null;
+  let autosaved: { document: string; folder: string; signature: string } | null = null;
+  function autosave() {
+    if (autosaveJob || !license.canSaveNow() || !dirty || !projectFolder || documentActionBlocked()) return;
+    const owner = activeDocument, folder = projectFolder, signature = projectRenderSignature, expected = autosaveManifest;
+    if (autosaved?.document === owner && autosaved.folder === folder && autosaved.signature === signature) return;
+    let job: Promise<void> | undefined = undefined;
+    job = (async () => {
+      try {
+        // The worker parses, checks and formats the snapshot; only the file writes happen here.
+        const receipt = await writeProjectRevision(directory(folder), await encodeAutosave(signature), expected);
+        // A save, document switch or another snapshot in the meantime owns the manifest now.
+        if (activeDocument !== owner || projectFolder !== folder || autosaveManifest !== expected) return;
+        autosaveManifest = receipt.manifest;
+        autosaved = { document: owner, folder, signature };
+        status = receipt.warning ?? 'Recovery snapshot saved · project has unsaved changes';
+      } catch (e) {
+        if (activeDocument === owner) error = `Autosave failed: ${String(e)}`;
+      } finally {
+        if (autosaveJob === job) autosaveJob = null;
+      }
+    })();
+    autosaveJob = job;
   }
+  $effect(() => {
+    const seconds = autosaveSeconds;
+    if (!seconds) return;
+    const timer = setInterval(() => void autosave(), seconds * 1000);
+    return () => clearInterval(timer);
+  });
   async function restore() {
+    // Read a snapshot only once a background one has finished writing it.
+    if (autosaveJob) await autosaveJob;
     if (!recovery || documentActionBlocked()) return;
     const r = recovery;
     const origin = recoveryAction;
@@ -13623,6 +13671,9 @@
   let htmlOpusBitrate = $state(defaultOpusBitrate);
   let htmlRejectClipping = $state(false);
   let htmlCanvasSizing = $state<WebCanvasSizing>('fit');
+  // Web data size: decimal places kept for path coordinates, and whether repeated artwork is stored once.
+  let htmlCoordinatePrecision = $state<'exact' | '3' | '2'>('3');
+  let htmlShareArtwork = $state(true);
   let stillFrame = $state(1);
   let stillFormat = $state<StillFormat>('png');
   let stillTransparent = $state(false);
@@ -14554,6 +14605,7 @@
   // and the final publication check.
   async function downloadConfiguredHTML() {
     const format = htmlAudioFormat, sizing = htmlCanvasSizing;
+    const precision = htmlCoordinatePrecision, shareArtwork = htmlShareArtwork;
     const includeButtonSounds = htmlIncludeButtonSounds && htmlButtonAssets.length > 0;
     const loopMovieAudio = format === 'wav-loop';
     const independentEvents = format === 'wav-events' || loopMovieAudio, includeMovieAudio = htmlUseMovieAudio;
@@ -14572,6 +14624,7 @@
       if (htmlAudioExport !== job || modal !== 'export' || project !== original ||
           projectFolder !== folder || manifest !== savedManifest || historyTick !== revision ||
           projectRenderSignature !== signature || htmlAudioFormat !== format || htmlUseMovieAudio !== includeMovieAudio || htmlAudioFiles !== files || htmlCanvasSizing !== sizing ||
+          htmlCoordinatePrecision !== precision || htmlShareArtwork !== shareArtwork ||
           (htmlIncludeButtonSounds && htmlButtonAssets.length > 0) !== includeButtonSounds ||
           (format !== 'none' && (htmlRejectClipping !== rejectClipping || htmlAudioChannels !== channels)) ||
           (format === 'opus' && htmlOpusBitrate !== opusBitrate))
@@ -14601,7 +14654,8 @@
       active();
       const moviePlayer=usesMovieClipScripts(snapshot) ? await (await import('./standalone-script-export')).buildMovieClipPlayer(snapshot,job.signal,active) : undefined;
       active();
-      const webFiles = exportWebFolder(snapshot, soundtrack, sizing, buttonSounds, moviePlayer);
+      const webFiles = exportWebFolder(snapshot, soundtrack, sizing, buttonSounds, moviePlayer,
+        { decimals: precision === 'exact' ? undefined : Number(precision), shareArtwork });
       const name = snapshot.name.replace(/[^a-zA-Z0-9 _-]/g, '_');
       const published = await publishWebFolder(name, webFiles, () => {
         active();
@@ -16023,19 +16077,35 @@
     if(c&&c.gesture===g&&c.source===project&&c.signature===projectRenderSignature&&c.revision===historyTick&&c.selection===selection&&c.at===frame)return c.chosen?c:null;
     let chosen:Map<string,Set<string>>|null=null;
     try{
-      const members:[string,Set<string>][]=[];
       previewCurrentLayerChange(project,frame,selection,{kind:'move',x:1,y:1},shape=>({...shape}),true,true);
-      const requested=new Set(selection);
-      for(const {layer,keys:[key],mask} of currentLayerKeys(project,frame)){
-        const ids=new Set(expandSelection(key.shapes,key.shapes.filter(shape=>requested.has(multiFrameId(layer.id,key.frame,shape.id))).map(shape=>shape.id),[]));
-        if(!ids.size)continue;
-        if(mask||key.frame!==keyAt(layer,frame).frame)throw Error('Uncached cross-layer move.');
-        members.push([layer.id,ids]);
-      }
-      if(members.length)chosen=new Map(members);
+      const members=crossMovedMembers(project,selection);
+      if(members.some(({masked,held})=>masked||held))throw Error('Uncached cross-layer move.');
+      if(members.length)chosen=new Map(members.map(({layer,ids})=>[layer,ids]));
     }catch{chosen=null;}
     crossMoveRaster={gesture:g,source:project,signature:projectRenderSignature,revision:historyTick,selection,at:frame,chosen};
     return chosen?crossMoveRaster:null;
+  }
+  /** The artwork a Visible-layers move or transform carries on each layer: the picked shapes
+   * with their groups, as the active layer's selection expands them. */
+  function crossMovedMembers(source:Project,selection:readonly string[]){
+    const requested=new Set(selection),members:{layer:string;ids:Set<string>;masked:boolean;held:boolean}[]=[];
+    for(const {layer,keys:[key],mask} of currentLayerKeys(source,frame)){
+      const ids=new Set(expandSelection(key.shapes,key.shapes.filter(shape=>requested.has(multiFrameId(layer.id,key.frame,shape.id))).map(shape=>shape.id),[]));
+      if(ids.size)members.push({layer:layer.id,ids,masked:!!mask,held:key.frame!==keyAt(layer,frame).frame});
+    }
+    return members;
+  }
+  /** Artwork the sampled stage of a tween's in-between frame draws moved, for a tween symbol
+   * dragged on its own layer or a selection dragged or transformed in either selection mode. */
+  function liveStagePlacements():LiveStagePlacements{
+    const tween=liveTweenMove?.translation;
+    if(tween)return liveTweenMove?.handle?.hit.kind!=='pivot'&&(tween.operation||tween.offset.x||tween.offset.y)?[tween]:[];
+    const feedback=crossLayerFeedback(),selection=multiSelection;
+    if(!feedback||feedback.kind==='delete'||!selection?.length||crossLayerJob)return [];
+    try{
+      const offset=feedback.kind==='move'?{x:feedback.x,y:feedback.y}:{x:0,y:0},operation=feedback.kind==='transform'?feedback.matrix:undefined;
+      return crossMovedMembers(project,selection).map(({layer,ids})=>({layerId:layer,ids,offset,operation}));
+    }catch{return [];}
   }
   function paintSelectionRaster(ctx:CanvasRenderingContext2D, alphaOnly=false){
     const owner=regionPreviewActive()?regionDragSource:pendingRegionMove;
@@ -16216,7 +16286,7 @@
     ctx.shadowBlur = 0;
     if(liveCurveHooks?.scene(ctx,1/zoom))return;
     if (!alphaOnly) paintStageDecorations(ctx);
-    if(liveVisibleInterior){if(liveStageReady&&liveStagePainter){try{const translation=liveTweenMove?.translation;liveStagePainter.paint(ctx,frame,1/zoom,liveTweenMove?.handle?.hit.kind!=='pivot'&&translation&&(translation.operation||translation.offset.x||translation.offset.y)?translation:undefined);}catch(cause){liveStageReady=false;liveStageMessage=String(cause);}}return;}
+    if(liveVisibleInterior){if(liveStageReady&&liveStagePainter){try{liveStagePainter.paint(ctx,frame,1/zoom,liveStagePlacements());}catch(cause){liveStageReady=false;liveStageMessage=String(cause);}}return;}
     if(paintSelectionRaster(ctx,alphaOnly))return;
     const movingRegion = pendingRegionMove?.preview;
     const affineRegion=regionTransformOperation??displayedDropTransform;
@@ -17398,7 +17468,6 @@
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    const timer = setInterval(() => void autosave(), 15000);
     const unload = (e: BeforeUnloadEvent) => {
       if (dirty || scopedSymbol?.source.dirty || openDocuments.some(entry => entry.state?.dirty)) {
         refreshDocumentRecovery();
@@ -17413,7 +17482,6 @@
       observer.disconnect();
       cancelAnimationFrame(raf);
       stopTimelineAudio();
-      clearInterval(timer);
       window.removeEventListener('beforeunload', unload);
       canvas.removeEventListener('wheel', wheelZoom);
       audioExportJob?.abort();appAudioExport?.abort();htmlAudioExport?.abort();pngExport?.abort();pngExport=null;gifExport?.abort();gifExport=null;
@@ -17484,6 +17552,15 @@
           </select>
         </label>
         <p class="hint">Inside a tween, moving artwork always adds a keyframe.</p>
+        <label>Autosave
+          <select aria-label="Autosave" bind:value={autosaveSeconds}>
+            <option value={0}>Off</option>
+            <option value={15}>Every 15 seconds</option>
+            <option value={60}>Every minute</option>
+            <option value={300}>Every 5 minutes</option>
+          </select>
+        </label>
+        <p class="hint">Saves a recovery snapshot of a project that has a folder, without changing the saved project. It only writes after a change.</p>
       </div>
     {/snippet}
     {#snippet touch()}
@@ -17688,7 +17765,7 @@
                 onclick={joinSelectedBezier}>Join Bezier endpoints</button
               >
             {:else if name === 'Window'}
-              <button aria-pressed={!!panelLayout.sceneAudioVisible} onclick={toggleSceneAudio}><span aria-hidden="true">{panelLayout.sceneAudioVisible ? '✓' : '　'} </span>Scene Audio</button>
+              <button aria-pressed={!!panelLayout.sceneAudioVisible} onclick={toggleSceneAudio}>Scene Audio<span class="menu-check" aria-hidden="true">{panelLayout.sceneAudioVisible ? '✓' : '　'}</span></button>
               {#if desktop}<button onclick={() => { menu = ''; helpDialog = 'plugins'; }}>Plugins…</button>{/if}
               <button disabled={documentActionBlocked()} onclick={event => openSceneManager(event.currentTarget)}>Scenes…</button>
               <button title={shortcutTitle('Script Editor','script')} disabled={busy} onclick={showScriptEditor}>Script Editor{#if shortcutLabel('script')} <kbd aria-hidden="true">{shortcutLabel('script')}</kbd>{/if}</button>
@@ -17700,7 +17777,7 @@
               {/if}
               <button disabled={documentActionBlocked()} onclick={()=>{menu='';workspaceManagerOpen=true;}}>Workspaces…</button>
               <hr />
-              {#each PANEL_CATALOG as [id,label]}<button aria-pressed={!panelLayout.hidden.includes(id)} onclick={()=>{panelLayout=togglePanel(panelLayout,id,'hidden');if(!panelLayout.hidden.includes(id))panelLayout={...panelLayout,sidebarVisible:true,sidebarCollapsed:false};}}><span aria-hidden="true">{panelLayout.hidden.includes(id)?'　':'✓'} </span>{label}</button>{/each}
+              {#each PANEL_CATALOG as [id,label]}<button aria-pressed={!panelLayout.hidden.includes(id)} onclick={()=>{panelLayout=togglePanel(panelLayout,id,'hidden');if(!panelLayout.hidden.includes(id))panelLayout={...panelLayout,sidebarVisible:true,sidebarCollapsed:false};}}>{label}<span class="menu-check" aria-hidden="true">{panelLayout.hidden.includes(id)?'　':'✓'}</span></button>{/each}
               <hr />
               <button onclick={()=>panelLayout={...panelLayout,sidebarVisible:true,sidebarCollapsed:false,hidden:[],sceneAudioVisible:true}}>Show all panels</button>
               <button onclick={()=>panelLayout={...panelLayout,collapsed:[]}}>Expand all panels</button>
@@ -17709,7 +17786,7 @@
               <button disabled={!canRotateStageView} onclick={()=>rotateStageView(stageRotation-15)}>Rotate stage view left</button>
               <button disabled={!canRotateStageView} onclick={()=>rotateStageView(stageRotation+15)}>Rotate stage view right</button>
               <button disabled={!canRotateStageView||stageRotation===0} onclick={()=>rotateStageView(0)}>Reset stage view rotation</button>
-              <button aria-pressed={rulersVisible} onclick={()=>rulersVisible=!rulersVisible}>Show rulers</button>
+              <button aria-pressed={rulersVisible} onclick={()=>rulersVisible=!rulersVisible}>Show rulers<span class="menu-check" aria-hidden="true">{rulersVisible ? '✓' : '　'}</span></button>
               <label
                 >Angle increment<select aria-label="Angle increment" bind:value={angleIncrement}>
                   <option value={0}>Tool defaults (drawing 45° / rotation 15°)</option>
@@ -17775,23 +17852,14 @@
                 }}>Reset grid settings</button
               >
 
-              <button aria-pressed={snapGrid} onclick={() => (snapGrid = !snapGrid)}>
-                Snap to grid
-                {#if snapGrid}<span aria-hidden="true">✓</span>{/if}
-              </button>
-              <button aria-pressed={snapObjects} onclick={() => (snapObjects = !snapObjects)}>
-                Snap to objects
-                {#if snapObjects}<span aria-hidden="true">✓</span>{/if}
-              </button>
-              <button aria-pressed={snapGuides} onclick={() => (snapGuides = !snapGuides)}>
-                Snap to guides
-                {#if snapGuides}<span aria-hidden="true">✓</span>{/if}
-              </button>
+              <button aria-pressed={snapGrid} onclick={() => (snapGrid = !snapGrid)}>Snap to grid<span class="menu-check" aria-hidden="true">{snapGrid ? '✓' : '　'}</span></button>
+              <button aria-pressed={snapObjects} onclick={() => (snapObjects = !snapObjects)}>Snap to objects<span class="menu-check" aria-hidden="true">{snapObjects ? '✓' : '　'}</span></button>
+              <button aria-pressed={snapGuides} onclick={() => (snapGuides = !snapGuides)}>Snap to guides<span class="menu-check" aria-hidden="true">{snapGuides ? '✓' : '　'}</span></button>
               <button aria-pressed={guidesVisible} onclick={() => (guidesVisible = !guidesVisible)}
-                >Show guides</button
+                >Show guides<span class="menu-check" aria-hidden="true">{guidesVisible ? '✓' : '　'}</span></button
               >
               <button aria-pressed={guidesLocked} onclick={() => (guidesLocked = !guidesLocked)}
-                >Lock guides</button
+                >Lock guides<span class="menu-check" aria-hidden="true">{guidesLocked ? '✓' : '　'}</span></button
               >
               <button
                 disabled={guidesLocked || !project.guides?.length}
@@ -17806,16 +17874,16 @@
                   fit();
                   menu = '';
                 }}>Fit stage</button
-              ><button
+              ><button aria-pressed={grid}
                 onclick={() => {
                   grid = !grid;
                   menu = '';
-                }}>{grid ? 'Hide' : 'Show'} grid</button
-              ><button title={shortcutTitle('Toggle onion skin','onion')}
+                }}>Show grid<span class="menu-check" aria-hidden="true">{grid ? '✓' : '　'}</span></button
+              ><button aria-pressed={onion} title={shortcutTitle('Toggle onion skin','onion')}
                 onclick={() => {
                   onion = !onion;
                   menu = '';
-                }}>{onion ? 'Disable' : 'Enable'} onion skin{#if shortcutLabel('onion')} <kbd aria-hidden="true">{shortcutLabel('onion')}</kbd>{/if}</button
+                }}>Show onion skin{#if shortcutLabel('onion')} <kbd aria-hidden="true">{shortcutLabel('onion')}</kbd>{/if}<span class="menu-check" aria-hidden="true">{onion ? '✓' : '　'}</span></button
               >
             {:else if name === 'Insert'}<button title={shortcutTitle('Insert frame','frame')}
                 onclick={() => {
@@ -20577,6 +20645,13 @@
                 <option value="actual">Actual size</option>
               </select></label>
               <p>{htmlCanvasSizing==='device' ? 'Redraw at the browser’s display resolution as the window resizes. The stage keeps its aspect ratio.' : htmlCanvasSizing==='fit' ? 'Scale up or down to fit the window.' : htmlCanvasSizing==='shrink' ? 'Scale down on smaller windows only.' : 'Use the project dimensions and scroll if needed.'}</p>
+              <label>Coordinate precision<select aria-label="HTML coordinate precision" disabled={busy} bind:value={htmlCoordinatePrecision}>
+                <option value="exact">Exact</option>
+                <option value="3">0.001 pixel</option>
+                <option value="2">0.01 pixel</option>
+              </select></label>
+              <label><input type="checkbox" disabled={busy} bind:checked={htmlShareArtwork}/>Store repeated artwork once</label>
+              <p>Rounding shortens every path coordinate. Storing repeated artwork once keeps tweens small, because a tween repeats its shapes on every frame.</p>
               <label>{htmlButtonAssets.length ? 'Timeline audio' : 'Audio'}<select aria-label="HTML audio format" disabled={busy||!offlineHasSoundtrack} bind:value={htmlAudioFormat}>
                 <option value="none">{htmlButtonAssets.length ? 'No timeline audio' : 'No audio'}</option>
                 <option value="opus" disabled={!htmlOpusAvailable}>{independentAudioAvailable ? 'Mixed Opus (bake Event sounds into soundtrack)' : 'Opus (smaller file)'}</option>

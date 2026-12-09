@@ -12,6 +12,7 @@ for (const command of ['Shift+F5','menu'] as const) test(`${command} removes hel
     }
   },p);
   await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   const timeline=page.getByLabel('Timeline frames',{exact:true});
   const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
   const point=async(frame:number,row=0)=>{const box=(await timeline.boundingBox())!;return {x:box.x+frame*18+9,y:box.y+39+row*28};};

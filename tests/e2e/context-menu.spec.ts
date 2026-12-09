@@ -8,6 +8,7 @@ test('empty space below the first layer opens layer actions and can add a layer'
   ), project);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes' }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   const list = page.getByRole('group', { name: 'Timeline layers', exact: true });
   const row = list.locator('.layer-row').first();
   const box = (await row.boundingBox())!;
@@ -42,6 +43,7 @@ test('canvas context actions select artwork, undo, navigate and dismiss safely',
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes' }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   const canvas = page.getByLabel('Drawing stage'),
     b = (await canvas.boundingBox())!,
     x = b.x + b.width / 2,
@@ -86,6 +88,7 @@ test('timeline context menu preserves ranges and inserts at the clicked frame', 
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes' }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   const canvas = page.getByLabel('Timeline frames'),
     b = (await canvas.boundingBox())!;
   await page.mouse.click(b.x + 27, b.y + 40);
@@ -126,6 +129,7 @@ test('a keyboard-selected scene frame range can be picked up and moved by draggi
   }, project);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   const grid = page.getByLabel('Timeline frames', { exact: true });
   const box = (await grid.boundingBox())!;
   await grid.press('ArrowRight');
@@ -158,6 +162,7 @@ test('a scene ruler menu with only a disabled command can be dismissed by keyboa
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes' }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   const timeline = page.getByLabel('Timeline frames');
   const box = (await timeline.boundingBox())!;
   await timeline.focus();
@@ -193,6 +198,7 @@ test('keyboard context menu focus remains visible in forced colors', async ({ pa
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes' }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.emulateMedia({ forcedColors: 'active' });
   const palette = await page.evaluate(() => {
     const probe = document.createElement('span');
@@ -252,6 +258,7 @@ test('layer and folder context actions target the clicked row', async ({ page })
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes' }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Folder row Artwork', exact: true })).toBeVisible();
   await page
     .getByRole('group', { name: 'Layer row Layer 1', exact: true })
@@ -355,6 +362,7 @@ test('keyboard canvas menus retain Bezier selection and expose path actions with
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes' }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   const canvas = page.getByLabel('Drawing stage');
   await canvas.focus();
   await page.keyboard.press('Control+a');

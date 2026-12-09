@@ -56,6 +56,7 @@ async function setup(page: Page, audio = false) {
   }, p);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   const library = page.locator('#dock-body-library');
   await expect(library).toBeVisible();
   const read = () =>
@@ -204,6 +205,7 @@ test('nested folders organize both item kinds and survive recovery with exact ar
   expect(await f.items()).toEqual(['Bitmap asset Apple']);
   await page.reload();
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   expect(await f.read()).toEqual(out);
   await page.getByLabel('Library folder', { exact: true }).selectOption(child);
   await expect(page.getByRole('group', { name: 'Symbol Aardvark', exact: true })).toBeVisible();
@@ -461,6 +463,7 @@ test('editable stable linkage names are unique, searchable and undoable without 
   expect(await f.items()).toEqual(['Symbol Aardvark']);
   await page.reload();
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   expect((await f.read()).libraryLinks).toEqual(linked.libraryLinks);
 });
 async function dropFiles(

@@ -199,6 +199,23 @@ test('curve points are removed with a right-click, not a double-click', async ({
   await expect(page.getByRole('menu')).toHaveCount(0);
 });
 
+test('right-clicking anywhere in the expanded lanes opens no menu', async ({ page }) => {
+  const read = await setup(page, fixture());
+  await page.getByRole('button', { name: 'Expand Artwork editing lanes', exact: true }).click();
+  await page.getByRole('button', { name: 'Expand Sound editing lanes', exact: true }).click();
+  const before = JSON.stringify(await read());
+  for (const kind of ['tween', 'volume']) {
+    const lane = page.locator(`[data-lane="${kind}"]`).first();
+    await expect(lane).toBeVisible();
+    const box = (await lane.boundingBox())!;
+    for (const x of [30, box.width / 2, box.width - 10]) {
+      await page.mouse.click(box.x + x, box.y + box.height / 2, { button: 'right' });
+      await expect(page.getByRole('menu')).toHaveCount(0);
+    }
+  }
+  expect(JSON.stringify(await read())).toBe(before);
+});
+
 test('wheel zoom and middle-button pan also work over the expanded lanes', async ({ page }) => {
   const p = fixture();
   p.duration = 200;
@@ -222,6 +239,29 @@ test('wheel zoom and middle-button pan also work over the expanded lanes', async
   await page.mouse.up({ button: 'middle' });
   await expect(rail).toHaveAttribute('aria-valuenow', '10');
   // Neither gesture edits the curve.
+  expect(JSON.stringify(await read())).toBe(before);
+});
+
+test('middle-button drag also scrolls a tall timeline up and down', async ({ page }) => {
+  const p = fixture();
+  p.duration = 200;
+  for (let i = 0; i < 30; i++) p.layers.push(newLayer(`Extra ${i + 1}`, p.layers));
+  const read = await setup(page, p);
+  const before = JSON.stringify(await read());
+  const rows = page.getByLabel('Timeline layer scroll', { exact: true });
+  const rail = page.getByLabel('Timeline scroll', { exact: true });
+  await expect(rows).toHaveAttribute('aria-valuenow', '0');
+  const grid = (await page.getByLabel('Timeline frames', { exact: true }).boundingBox())!;
+  const x = grid.x + 300, y = grid.y + grid.height - 20;
+  await page.mouse.move(x, y);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(x - 18 * 4, y - 28 * 3, { steps: 4 });
+  await expect(rows).toHaveAttribute('aria-valuenow', '3');
+  await expect(rail).toHaveAttribute('aria-valuenow', '4');
+  await page.mouse.move(x - 18 * 4, y + 28 * 5, { steps: 4 });
+  await page.mouse.up({ button: 'middle' });
+  // It stops at the first layer.
+  await expect(rows).toHaveAttribute('aria-valuenow', '0');
   expect(JSON.stringify(await read())).toBe(before);
 });
 

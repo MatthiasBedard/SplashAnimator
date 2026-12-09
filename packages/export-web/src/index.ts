@@ -35,6 +35,8 @@ import { resolveExportPaintAssets } from './paint-assets';
 import { validateLiveGraphicData, validateLiveMotionData } from '../../document/src/live-motion';
 import { MAX_HTML_COMPILED_SHAPES, prepareLiveHTMLTimeline } from './live-timeline';
 import { createSharedSymbolPaint } from './shared-symbol-paint';
+import { compactAnimationPaint, expandAnimationPaint, type WebDataOptions } from './compact-paint';
+export { defaultWebDataOptions, type WebDataOptions } from './compact-paint';
 import { addWebMedia, createWindowResolutionPainter, webCanvasLayout, webDataScript, webPlayerScript, type WebCanvasSizing, type WebFolderFiles } from './web-folder';
 import { matrix, multiply } from '../../geometry/src/affine';
 import { paintBoxBlur } from '../../stage/src/box-blur';
@@ -109,10 +111,10 @@ export function exportHTMLWithAudio(project: Project, soundtrack?: HTMLSoundtrac
   return html;
 }
 /** Package the standalone player and its referenced media for static hosting. */
-export function exportWebFolder(project: Project, soundtrack?: HTMLSoundtrack, sizing: WebCanvasSizing = 'fit', buttonSounds?: HTMLButtonSounds, moviePlayer?:string): WebFolderFiles {
+export function exportWebFolder(project: Project, soundtrack?: HTMLSoundtrack, sizing: WebCanvasSizing = 'fit', buttonSounds?: HTMLButtonSounds, moviePlayer?:string, dataOptions?: WebDataOptions): WebFolderFiles {
   const files: WebFolderFiles = new Map();
   const html = compileHTML(project, undefined, false, 1, undefined, undefined, undefined,
-    undefined, false, !!moviePlayer, soundtrack, { files, sizing, buttonSounds }, undefined, !!moviePlayer);
+    undefined, false, !!moviePlayer, soundtrack, { files, sizing, buttonSounds, dataOptions }, undefined, !!moviePlayer);
   files.set('index.html', moviePlayer ? html.replace('</html>',()=>moviePlayer+'</html>') : html);
   return files;
 }
@@ -121,7 +123,7 @@ export function exportWebFolder(project: Project, soundtrack?: HTMLSoundtrack, s
 function compileHTML(project: Project, captureFrame: number | 'sequence' | undefined, transparentCapture: boolean,
   captureScale: number, presentation?: readonly PresentationPose[], textValues?: Record<string, string>,
   replayText?: readonly ReplayTextChange[], replayWave?:Uint8Array, replayCapture = false, interactiveArtwork = false,
-  soundtrack?: HTMLSoundtrack, web?: { files: WebFolderFiles; sizing: WebCanvasSizing; buttonSounds?: HTMLButtonSounds }, embeddedButtonSounds?: HTMLButtonSounds, movieScripts = false): string {
+  soundtrack?: HTMLSoundtrack, web?: { files: WebFolderFiles; sizing: WebCanvasSizing; buttonSounds?: HTMLButtonSounds; dataOptions?: WebDataOptions }, embeddedButtonSounds?: HTMLButtonSounds, movieScripts = false): string {
   const webFiles = web?.files;
   validateLiveMotionData(project);
   const authored = validateProject(project);
@@ -892,8 +894,10 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
       })),
     })),...(spawnLayer?[spawnLayer]:[])],
   };
-  const data = webFiles ? 'animation' : JSON.stringify(compiled).replace(/</g, '\\u003c');
-  if (webFiles) webFiles.set('data/animation.js', webDataScript('animation', compiled));
+  // Baked frames share their geometry; the player expands it on load.
+  const packed = compactAnimationPaint(compiled, web?.dataOptions);
+  const data = webFiles ? 'animation' : JSON.stringify(packed).replace(/</g, '\\u003c');
+  if (webFiles) webFiles.set('data/animation.js', webDataScript('animation', packed));
   const textData = textValues && JSON.stringify(textValues).replace(/</g, '\\u003c');
   const dynamicText = !!textData || !!textTrack;
   const heldPNG = captureFrame === 'sequence' && !trajectory && !dynamicText &&
@@ -999,7 +1003,7 @@ function paint(ctx,shape,layout,image,richPaint,textOwner){
 }` : ''}
 const layout=${wrapText.toString()};
 ${movieArtwork.some((s) => s.text?.runs?.length) || p.layers.some((l) => l.keys.some((k) => k.shapes.some((s) => s.text?.runs?.length))) ? `const richRuntime=(${createRichTextRuntime.toString()})();const richResolve=(${createBidiTextRuntime.toString()})((${bidiFactory.toString()})(),richRuntime.canonicalTextRuns);const richPaint=(${createRichPainter.toString()})(richRuntime,richResolve,fontFamilies);` : 'const richPaint=undefined;'}
-const p=${data},c=document.querySelector('canvas'),x=c.getContext('2d');x.scale(${output.width/p.width},${output.height/p.height});let start;const images=Object.create(null);
+const p=${data},c=document.querySelector('canvas'),x=c.getContext('2d');(${expandAnimationPaint.toString()})(p);x.scale(${output.width/p.width},${output.height/p.height});let start;const images=Object.create(null);
 ${stops.length ? `const frameStops=(${createFrameStopCursor.toString()})(p.stopFrames,p.duration);` : ''}
 const makeButtonExposures=(${createButtonExposureRuntime.toString()});
 const crossedEntry=(${crossedButtonEntry.toString()});

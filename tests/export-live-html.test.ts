@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { htmlPayload } from './html-payload';
 import { exportHTML, exportWebFolder } from '../packages/export-web/src';
 import { htmlEventAudio, type HTMLSoundtrack } from '../packages/export-web/src/html-soundtrack';
 import { compileMovieClockPlan } from '../packages/animation/src/movie-clock-plan';
@@ -10,7 +11,7 @@ import { liveMovieTreesFixture } from './live-movie-trees-fixture';
 import { pcm16WavFixture } from './wav-fixture';
 
 function compiled(html: string) {
-  return JSON.parse(html.slice(html.indexOf('const p=') + 8, html.indexOf(',c=document.querySelector')));
+  return htmlPayload(html);
 }
 
 it('reuses matching WAV files across Stream and Event playback while retaining each cue', () => {
@@ -160,4 +161,20 @@ it('checks the generated shape budget before allocating the frame range', () => 
   layer.liveMotionSpans![0].end = project.duration - 1;
   expect(() => exportHTML(project)).toThrow('one million compiled shapes');
   expect(layer.keys).toHaveLength(2);
+});
+
+it('applies the web folder coordinate precision and artwork sharing options', () => {
+  const project = newProject();
+  project.duration = 3;
+  const shape = { id: 's', kind: 'polygon' as const, x: 0.123456, y: 0, width: 10, height: 10, rotation: 0, fill: '#ff0000',
+    stroke: '#000000', strokeWidth: 0, points: [], closed: true,
+    contours: [[{ x: 0.123456, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10.987654 }]] };
+  project.layers[0].keys = [0, 1, 2].map(frame => ({ frame, shapes: [{ ...shape, x: frame + 0.123456 }] }));
+  const data = (options?: Parameters<typeof exportWebFolder>[5]) =>
+    String(exportWebFolder(project, undefined, 'fit', undefined, undefined, options).get('data/animation.js'));
+  expect(data()).toContain('"$ref"');
+  expect(data()).toContain('"x":1.123');
+  expect(data({ shareArtwork: false })).not.toContain('"$ref"');
+  expect(data({ shareArtwork: false })).toContain('"x":1.123456');
+  expect(data({ decimals: 2, shareArtwork: true })).toMatch(/"x":1.12[,}]/);
 });

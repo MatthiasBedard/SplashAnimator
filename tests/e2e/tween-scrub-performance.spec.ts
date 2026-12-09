@@ -14,6 +14,7 @@ test('long nested timeline scrubbing skips full-scene encoding and paints exact 
   await page.addInitScript(raw => localStorage.setItem('splash-recovery-v1', raw), raw);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   const stage = page.getByLabel('Drawing stage', { exact: true });
   const timeline = page.getByLabel('Timeline frames', { exact: true });
@@ -112,6 +113,7 @@ test('nested movie clocks preserve playback ages without resampling an unchanged
   }, raw);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   const stage = page.getByLabel('Drawing stage', { exact: true });
   const timeline = page.getByLabel('Timeline frames', { exact: true });
@@ -297,6 +299,7 @@ test('dense motion-symbol native scrubbing retains exact poses and reports repea
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   const timeline = page.getByLabel('Timeline frames', { exact: true }),
     canvas = page.getByLabel('Drawing stage', { exact: true });

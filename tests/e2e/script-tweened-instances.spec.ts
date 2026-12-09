@@ -23,6 +23,7 @@ async function setup(page: Page, sources: string[], button = false) {
   const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
   await expect(recover).toBeVisible({ timeout: 30_000 });
   await recover.click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   return errors;
 }
 async function preview(page: Page) {
@@ -102,6 +103,7 @@ test('a button inside a tweened movie clip keeps one script state for the whole 
     localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null })), p);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Control', exact: true }).click();
   await page.getByRole('button', { name: 'Preview saved scripts…', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Preview saved scripts', exact: true });

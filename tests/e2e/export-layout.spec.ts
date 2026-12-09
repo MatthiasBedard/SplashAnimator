@@ -16,6 +16,8 @@ test('export setup and dismissal stay accessible across window sizes', async ({ 
   const close = dialog.getByRole('button', { name: 'Close export', exact: true });
   await format.selectOption('html');
   await expect(dialog.getByLabel('HTML canvas size')).toBeVisible();
+  await expect(dialog.getByLabel('HTML coordinate precision')).toBeVisible();
+  await expect(dialog.getByLabel('Store repeated artwork once')).toBeChecked();
   await dialog.screenshot({ path: testInfo.outputPath('html.png') });
 
   for (const width of [1280, 390]) {

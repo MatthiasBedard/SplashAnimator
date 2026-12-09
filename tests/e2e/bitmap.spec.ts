@@ -41,6 +41,7 @@ test('copy selection to system PNG preserves transparency, group pixels and clip
   }, p);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   await page.bringToFront();
   const stage = page.getByLabel('Drawing stage', { exact: true });
@@ -114,6 +115,7 @@ test('system clipboard PNG creates one bitmap transaction and protects the desti
   }, p);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.bringToFront();
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
   const paste = async () => {
@@ -231,6 +233,7 @@ test('bitmap library decodes, previews, renames, downloads and restores assets w
   expect((await read()).assets[0].bitmap!.name).toBe('Red tile');
   await page.reload();
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await openLibraryRecord(page);
   await expect(page.getByRole('img', { name: 'Red tile', exact: true })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
@@ -298,6 +301,7 @@ for (const { width, height, exceedsOldSourceLimit } of [
     await page.reload();
     await openEditor();
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+    await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
     await row.click();
     await expect(image).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);

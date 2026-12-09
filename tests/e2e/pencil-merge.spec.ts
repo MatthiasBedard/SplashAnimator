@@ -15,6 +15,7 @@ test('default Pencil produces compact curves and intersects existing strokes as 
   }, original);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Pencil', exact: true }).click();
   await page.getByLabel('Drawing stroke', { exact: true }).fill('#ff0000');
   await page.getByLabel('Drawing stroke width', { exact: true }).fill('4');
@@ -74,6 +75,7 @@ test('explicit Object drawing preserves merged artwork and keeps new crossing ob
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Pencil', exact: true }).click();
   await expect(page.getByLabel('Drawing mode', { exact: true })).toHaveValue('merge');
   await page.getByLabel('Separate Pencil objects', { exact: true }).check();
@@ -142,6 +144,7 @@ for (const fail of [false, true])
     );
     await page.goto('/');
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+    await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
     await page.getByRole('button', { name: 'Pencil', exact: true }).click();
     const canvas = page.getByLabel('Drawing stage', { exact: true }),
       box = (await canvas.boundingBox())!;
@@ -185,6 +188,7 @@ test('turning Object drawing off merges new strokes with existing compatible Pen
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Pencil', exact: true }).click();
   const objects = page.getByLabel('Separate Pencil objects', { exact: true });
   await objects.check();
@@ -229,6 +233,7 @@ test('a default Pencil click does not convert the layer or create a history edit
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Pencil', exact: true }).click();
   await page.getByLabel('Drawing stage', { exact: true }).click({ position: { x: 200, y: 150 } });
   await expect(page.getByText('Pencil stroke too short.', { exact: true })).toBeVisible();

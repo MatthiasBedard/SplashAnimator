@@ -18,6 +18,7 @@ for (const axis of ['x', 'y'] as const)
     );
     await page.goto('/');
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+    await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
     const canvas = page.getByLabel('Drawing stage', { exact: true });
     const read = () =>
       page.evaluate(
@@ -161,6 +162,7 @@ test('View hides both rulers without moving artwork or retaining invisible guide
   );
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   const canvas = page.getByLabel('Drawing stage', { exact: true }),
     b = (await canvas.boundingBox())!;
   const read = () =>

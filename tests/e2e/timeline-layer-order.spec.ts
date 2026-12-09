@@ -46,6 +46,7 @@ async function setup(page: Page, p = fixture()) {
   }, p);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   const row = (name: string) => page.getByRole('group', { name: 'Layer row ' + name, exact: true }),
     read = () =>
@@ -99,6 +100,7 @@ test('native layer dragging reorders the stack, visible paint and complete timel
   await expect.poll(f.read).toEqual(expected);
   await page.reload();
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await expect.poll(f.read).toEqual(expected);
   expect(f.errors).toEqual([]);
 });
@@ -166,6 +168,7 @@ test('folder edges reorder sibling rows and the center still accepts members', a
   await expect.poll(f.read).toEqual(moved);
   await page.reload();
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await expect.poll(order).toEqual(['red', 'empty', 'green', 'art', 'blue']);
   await page.getByRole('button', { name: 'Toggle folder Art', exact: true }).click();
   await f.row('Green').dragTo(art, { targetPosition: { x: 60, y: 25 } });

@@ -46,6 +46,7 @@ async function setup(
   }, p);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   const timeline = page.getByLabel('Timeline frames', { exact: true }),
     canvas = page.getByLabel('Drawing stage', { exact: true }),
@@ -324,6 +325,7 @@ test('scrolling past the old duration exposes future columns and the inserted ke
   await f.history(out);
   await page.reload();
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   expect(await f.read()).toEqual(out);
 });
 
@@ -514,6 +516,7 @@ for (const kind of ['motion', 'shape'] as const)
       await f.history(out);
       await page.reload();
       await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+      await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
       expect(await f.read()).toEqual(out);
     });
 

@@ -15,6 +15,7 @@ test(`canvas paste${inPlace?' in place':''} floats until deselection and ${sameC
   await page.addInitScript(project=>localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null})),p);
   await page.goto('/');
   await page.getByRole('button',{name:'Recover changes',exact:true}).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('combobox',{name:'Zoom',exact:true}).selectOption('1');
   const stage=page.getByLabel('Drawing stage',{exact:true});
   const box=(await stage.boundingBox())!;
@@ -50,6 +51,7 @@ test('canvas Ctrl+V pastes external plain text and images on a Merge layer', asy
   await page.addInitScript(project => localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null })), p);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   const stage = page.getByLabel('Drawing stage', { exact: true });
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
   const content = 'One line\nTwo & <strong>literal</strong>';
@@ -169,6 +171,7 @@ test('system artwork JSON roundtrips through external text with fresh IDs and on
   }, p);
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   const stage = page.getByLabel('Drawing stage', { exact: true });
   const box = (await stage.boundingBox())!;
