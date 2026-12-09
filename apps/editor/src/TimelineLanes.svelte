@@ -68,12 +68,14 @@
   const playhead = $derived((frame - frameStart + 0.5) * cellWidth);
 </script>
 
+<!-- Lanes have no context menu for now; right-clicking a curve point still deletes it. -->
 <div class="timeline-lanes" aria-label="Expanded layer lanes">
   {#each rows as box (box.row.id)}
     {#each box.lanes as laneBox (laneBox.lane.key)}
       {@const lane = laneBox.lane}
       <div class="lane" style:top={`${laneBox.top}px`} style:height={`${laneBox.height}px`}
-        data-lane={lane.kind} data-lane-effect={lane.effect} data-lane-layer={box.row.id} role="group" aria-label={`${box.row.name} ${lane.label}`}>
+        data-lane={lane.kind} data-lane-effect={lane.effect} data-lane-layer={box.row.id} role="group" aria-label={`${box.row.name} ${lane.label}`}
+        oncontextmenu={event => { event.preventDefault(); event.stopPropagation(); }}>
         {#if isCurveLane(lane)}
           <TimelineCurveLane segments={curveSegments(box.row, lane)} {width} height={laneBox.height - 4}
             disabled={disabled || box.row.locked || !box.row.visible} tone={lane.kind === 'effect' ? 'effect' : 'tween'}

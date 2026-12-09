@@ -199,6 +199,23 @@ test('curve points are removed with a right-click, not a double-click', async ({
   await expect(page.getByRole('menu')).toHaveCount(0);
 });
 
+test('right-clicking anywhere in the expanded lanes opens no menu', async ({ page }) => {
+  const read = await setup(page, fixture());
+  await page.getByRole('button', { name: 'Expand Artwork editing lanes', exact: true }).click();
+  await page.getByRole('button', { name: 'Expand Sound editing lanes', exact: true }).click();
+  const before = JSON.stringify(await read());
+  for (const kind of ['tween', 'volume']) {
+    const lane = page.locator(`[data-lane="${kind}"]`).first();
+    await expect(lane).toBeVisible();
+    const box = (await lane.boundingBox())!;
+    for (const x of [30, box.width / 2, box.width - 10]) {
+      await page.mouse.click(box.x + x, box.y + box.height / 2, { button: 'right' });
+      await expect(page.getByRole('menu')).toHaveCount(0);
+    }
+  }
+  expect(JSON.stringify(await read())).toBe(before);
+});
+
 test('wheel zoom and middle-button pan also work over the expanded lanes', async ({ page }) => {
   const p = fixture();
   p.duration = 200;
