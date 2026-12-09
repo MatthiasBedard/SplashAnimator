@@ -88,7 +88,7 @@
       pressureSize, minimumSize, brushResponse, tiltNib, twistNib, brushScreenSize, brushSize,
       pressureOpacity, contactOpacityMinimum, contactOpacityResponse,
       stabilization, brushSmoothing, brushOptimize, pencilSmoothing, pencilOptimize, removeCoveredStrokes,
-      selectionLayers, selectionGesture, heldFrameMove,
+      selectionLayers, selectionGesture, heldFrameMove, autosaveSeconds,
     });
   }
   setContext(EDITOR_PREFERENCES_CONTEXT, currentEditorPreferences);
@@ -2568,7 +2568,8 @@
     selectMatchingPaint,
     type PaintPart,
   } from '../../../packages/document/src/paint-selection';
-  import { loadProject, saveProjectWithReceipt } from '../../../packages/document/src/storage';
+  import { loadProject, saveProjectWithReceipt, writeProjectRevision } from '../../../packages/document/src/storage';
+  import { encodeAutosave } from './autosave-encode';
   import {
     inScope,
     selectionUnit,
@@ -2673,6 +2674,7 @@
   let brushPaintMode = $state<BrushPaintMode>('normal');
   let removeCoveredStrokes = $state(initialPreferences.removeCoveredStrokes);
   let heldFrameMove = $state(initialPreferences.heldFrameMove);
+  let autosaveSeconds = $state(initialPreferences.autosaveSeconds);
   import {
     addGradientStop,
     editGradientStop,
@@ -13419,6 +13421,8 @@
     const origin = fileCommandOrigin();
     if (penDraft) await finishPen();
     menu = '';
+    // Never write the folder while a background snapshot is still writing it.
+    if (autosaveJob) await autosaveJob;
     if (busy) return;
     if (!projectFolder && !as) {
       saveAs(origin);
@@ -13498,25 +13502,43 @@
       if (saved && closeAfterSave === owner) { closeAfterSave = null; finishDocumentClose(owner); }
     }
   }
-  async function autosave() {
-    if (!license.canSaveNow() || !dirty || !projectFolder || documentActionBlocked()) return;
-    busy = true;
-    try {
-      const receipt = await saveProjectWithReceipt(
-        directory(projectFolder),
-        clone(project),
-        autosaveManifest,
-        true,
-      );
-      autosaveManifest = receipt.manifest;
-      status = receipt.warning ?? 'Recovery snapshot saved · project has unsaved changes';
-    } catch (e) {
-      error = `Autosave failed: ${String(e)}`;
-    } finally {
-      busy = false;
-    }
+  // Autosave runs in the background. It used to mark the whole editor busy, which made the
+  // workspace inert and disabled its controls for the length of every write, every 15 s
+  // while the project had unsaved changes, even when nothing had changed since the last
+  // snapshot. Now it writes only after a change, and a manual save waits for it instead.
+  let autosaveJob: Promise<void> | null = null;
+  let autosaved: { document: string; folder: string; signature: string } | null = null;
+  function autosave() {
+    if (autosaveJob || !license.canSaveNow() || !dirty || !projectFolder || documentActionBlocked()) return;
+    const owner = activeDocument, folder = projectFolder, signature = projectRenderSignature, expected = autosaveManifest;
+    if (autosaved?.document === owner && autosaved.folder === folder && autosaved.signature === signature) return;
+    let job: Promise<void> | undefined = undefined;
+    job = (async () => {
+      try {
+        // The worker parses, checks and formats the snapshot; only the file writes happen here.
+        const receipt = await writeProjectRevision(directory(folder), await encodeAutosave(signature), expected);
+        // A save, document switch or another snapshot in the meantime owns the manifest now.
+        if (activeDocument !== owner || projectFolder !== folder || autosaveManifest !== expected) return;
+        autosaveManifest = receipt.manifest;
+        autosaved = { document: owner, folder, signature };
+        status = receipt.warning ?? 'Recovery snapshot saved · project has unsaved changes';
+      } catch (e) {
+        if (activeDocument === owner) error = `Autosave failed: ${String(e)}`;
+      } finally {
+        if (autosaveJob === job) autosaveJob = null;
+      }
+    })();
+    autosaveJob = job;
   }
+  $effect(() => {
+    const seconds = autosaveSeconds;
+    if (!seconds) return;
+    const timer = setInterval(() => void autosave(), seconds * 1000);
+    return () => clearInterval(timer);
+  });
   async function restore() {
+    // Read a snapshot only once a background one has finished writing it.
+    if (autosaveJob) await autosaveJob;
     if (!recovery || documentActionBlocked()) return;
     const r = recovery;
     const origin = recoveryAction;
@@ -17431,7 +17453,6 @@
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    const timer = setInterval(() => void autosave(), 15000);
     const unload = (e: BeforeUnloadEvent) => {
       if (dirty || scopedSymbol?.source.dirty || openDocuments.some(entry => entry.state?.dirty)) {
         refreshDocumentRecovery();
@@ -17446,7 +17467,6 @@
       observer.disconnect();
       cancelAnimationFrame(raf);
       stopTimelineAudio();
-      clearInterval(timer);
       window.removeEventListener('beforeunload', unload);
       canvas.removeEventListener('wheel', wheelZoom);
       audioExportJob?.abort();appAudioExport?.abort();htmlAudioExport?.abort();pngExport?.abort();pngExport=null;gifExport?.abort();gifExport=null;
@@ -17517,6 +17537,15 @@
           </select>
         </label>
         <p class="hint">Inside a tween, moving artwork always adds a keyframe.</p>
+        <label>Autosave
+          <select aria-label="Autosave" bind:value={autosaveSeconds}>
+            <option value={0}>Off</option>
+            <option value={15}>Every 15 seconds</option>
+            <option value={60}>Every minute</option>
+            <option value={300}>Every 5 minutes</option>
+          </select>
+        </label>
+        <p class="hint">Saves a recovery snapshot of a project that has a folder, without changing the saved project. It only writes after a change.</p>
       </div>
     {/snippet}
     {#snippet touch()}

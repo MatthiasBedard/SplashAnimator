@@ -34,19 +34,24 @@ function manifestPath(autosave: boolean) {
   return autosave ? '.splash/autosaves/latest.json' : 'project.json';
 }
 
-async function writeVisualAssets(store: DirectoryStore, assets: Project['assets']) {
-  for (const asset of assets) {
-    const dataUrl = asset.bitmap?.dataUrl ?? asset.font?.dataUrl;
-    if (!dataUrl) continue;
+/** One saved revision as plain files, ready to write. Building it reads nothing from disk,
+ * so it can run in a worker; writing it is the only part that needs the store. */
+export type EncodedRevision = {
+  assets: { path: string; payload: string; font: boolean }[];
+  files: { path: string; content: string }[];
+  manifestPath: string;
+  manifest: string;
+};
 
-    const payload = JSON.stringify({ dataUrl });
-    if (!(await store.exists(asset.path))) {
-      await store.writeNew(asset.path, payload);
+async function writeVisualAssets(store: DirectoryStore, assets: EncodedRevision['assets']) {
+  for (const { path, payload, font } of assets) {
+    if (!(await store.exists(path))) {
+      await store.writeNew(path, payload);
       continue;
     }
     // Asset paths can be shared by more than one saved revision.
-    if ((await store.read(asset.path)) !== payload) {
-      const kind = asset.font ? 'Font' : 'Bitmap';
+    if ((await store.read(path)) !== payload) {
+      const kind = font ? 'Font' : 'Bitmap';
       throw new Error(`${kind} asset conflict; original asset preserved.`);
     }
   }
@@ -79,9 +84,29 @@ export async function saveProjectWithReceipt(
   expected: string | null,
   autosave = false,
 ): Promise<{ manifest: string; warning: string | null }> {
+  return writeProjectRevision(store, encodeProjectRevision(project, autosave), expected);
+}
+
+export async function writeProjectRevision(
+  store: DirectoryStore,
+  encoded: EncodedRevision,
+  expected: string | null,
+): Promise<{ manifest: string; warning: string | null }> {
+  await writeVisualAssets(store, encoded.assets);
+  for (const file of encoded.files) await store.writeNew(file.path, file.content);
+  // A failed publication leaves the previous manifest pointing at its complete revision.
+  const receipt = await store.commit(encoded.manifestPath, encoded.manifest, expected);
+  return { manifest: encoded.manifest, warning: receipt?.warning ?? null };
+}
+
+export function encodeProjectRevision(project: Project, autosave = false): EncodedRevision {
   const valid = validateProject(project);
   const revision = id();
-  await writeVisualAssets(store, valid.assets);
+  const assets: EncodedRevision['assets'] = [];
+  for (const asset of valid.assets) {
+    const dataUrl = asset.bitmap?.dataUrl ?? asset.font?.dataUrl;
+    if (dataUrl) assets.push({ path: asset.path, payload: JSON.stringify({ dataUrl }), font: !!asset.font });
+  }
 
   const { layers, scenes, ...document } = valid;
   document.assets = document.assets.map(visualAssetMetadata);
@@ -113,21 +138,17 @@ export async function saveProjectWithReceipt(
   }));
   const json = (v: unknown) => JSON.stringify(v, null, 2) + '\n';
   const { activeId, entries } = projectScenes(valid);
-  await store.writeNew(
-    manifest.scene,
-    json({
+  const files = [{
+    path: manifest.scene,
+    content: json({
       id: activeId,
       name: entries.find((entry) => entry.id === activeId)!.name,
       timeline: manifest.timeline,
     }),
-  );
-  if (manifest.sceneCatalog) await store.writeNew(manifest.sceneCatalog, json(scenes));
-  await store.writeNew(manifest.timeline, json(timeline));
-  await store.writeNew(manifest.vectors, json(vectors));
-  const content = json(manifest);
-  // A failed publication leaves the previous manifest pointing at its complete revision.
-  const receipt = await store.commit(manifestPath(autosave), content, expected);
-  return { manifest: content, warning: receipt?.warning ?? null };
+  }];
+  if (manifest.sceneCatalog) files.push({ path: manifest.sceneCatalog, content: json(scenes) });
+  files.push({ path: manifest.timeline, content: json(timeline) }, { path: manifest.vectors, content: json(vectors) });
+  return { assets, files, manifestPath: manifestPath(autosave), manifest: json(manifest) };
 }
 function validateManifest(raw: string): Manifest {
   const m = JSON.parse(raw) as Manifest;

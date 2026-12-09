@@ -1,6 +1,8 @@
 import { MAX_BLUR_RADIUS } from '../../../packages/document/src/blur';
 
 export type TouchMode = 'pan' | 'tool' | 'ignore';
+export const AUTOSAVE_CHOICES = [0, 15, 60, 300] as const;
+export type AutosaveSeconds = (typeof AUTOSAVE_CHOICES)[number];
 export const EDITOR_PREFERENCES_CONTEXT = Symbol('editor preferences');
 export const EDITOR_PREFERENCES_KEY = 'splash-editor-preferences-v1';
 export const CANVAS_ZOOM_FLOOR = 0.001;
@@ -45,6 +47,8 @@ export const editorPreferenceDefaults = {
   // or edits the keyframe that frame shows ('source'). Inside a tween a move
   // always adds a keyframe.
   heldFrameMove: 'key' as 'key' | 'source',
+  // Seconds between recovery snapshots of a project with a folder; 0 turns autosave off.
+  autosaveSeconds: 15 as AutosaveSeconds,
   // Saved preferences without this marker were written while the default was off for a while;
   // they drop that value once.
   paintCoversLines: true as const,
@@ -86,6 +90,8 @@ export function normalizeEditorPreferences(value: unknown): EditorPreferences {
     selectionLayers: data.selectionLayers === 'visible' ? 'visible' : 'active',
     selectionGesture: data.selectionGesture === 'lasso' || data.selectionGesture === 'polygon' ? data.selectionGesture : 'box',
     heldFrameMove: data.heldFrameMove === 'source' ? 'source' : 'key',
+    autosaveSeconds: (AUTOSAVE_CHOICES as readonly unknown[]).includes(data.autosaveSeconds)
+      ? data.autosaveSeconds as AutosaveSeconds : defaults.autosaveSeconds,
     paintCoversLines: true,
   };
 }

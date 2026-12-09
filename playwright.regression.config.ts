@@ -64,6 +64,7 @@ export default defineConfig({
     'av-download.spec.ts',
     'opus.spec.ts',
     'project-av.spec.ts',
+    'autosave-background.spec.ts',
   ],
   retries: process.env.CI ? 1 : 0,
   workers: process.env.CI ? 1 : 2,
