@@ -153,6 +153,20 @@ test('a browser on the LAN edits the open project live, both ways', async ({ pla
       await expect.poll(async () => await instance(from) === await instance(to), { timeout: 5_000 }).toBe(true);
     }
 
+    // An edit from the tablet that arrives mid-drag on the PC lands once the drag ends.
+    const shapeCount = async (p: Page) => (await project(p)).layers[0].keys[0].shapes.length;
+    const count = await shapeCount(pc);
+    await pc.getByRole('button', { name: 'Selection', exact: true }).click();
+    const stagePc = (await pc.getByLabel('Drawing stage', { exact: true }).boundingBox())!;
+    await pc.mouse.move(stagePc.x + 20, stagePc.y + stagePc.height - 20);
+    await pc.mouse.down();
+    await pc.mouse.move(stagePc.x + 40, stagePc.y + stagePc.height - 30, { steps: 3 });
+    await drawRectangle(page, 250);
+    await expect.poll(() => shapeCount(page)).toBe(count + 1);
+    await pc.waitForTimeout(500);
+    await pc.mouse.up();
+    await expect.poll(() => shapeCount(pc), { timeout: 5_000 }).toBe(count + 1);
+
     // Take down closes the connection.
     await pc.getByRole('button', { name: 'Window', exact: true }).click();
     await pc.getByRole('button', { name: /^Web Server…/ }).click();

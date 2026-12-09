@@ -5957,6 +5957,17 @@
     });
     return next;
   }
+  // Some editor state (the stage gesture) isn't reactive, so a sync that had to wait
+  // retries shortly instead of waiting for the next reactive change.
+  let remoteRetry: ReturnType<typeof setTimeout> | undefined;
+  function syncRemote() {
+    clearTimeout(remoteRetry);
+    remoteRetry = undefined;
+    const host = remoteHost?.sync() ?? true, client = remoteClient?.sync() ?? true;
+    if (!host || !client) retryRemoteSync();
+  }
+  function retryRemoteSync() { remoteRetry ??= setTimeout(syncRemote, 150); }
+  onDestroy(() => clearTimeout(remoteRetry));
   function sharedDocuments(): SharedDocument[] | undefined {
     const floated = floatedSelectionProject();
     if (floated === null || (gesture && !floated) || busy || penDraft || pendingDrawingJobs || timelineDrag || exportScope ||
@@ -6014,6 +6025,7 @@
     return doc === activeDocument ? projectFolder : openDocuments.find(entry => entry.id === doc)?.state?.projectFolder ?? null;
   }
   const remoteHost: RemoteHost | undefined = desktop ? new RemoteHost({
+    retry: retryRemoteSync,
     documents: sharedDocuments,
     canAdopt: () => !remoteAdoptBlocked(),
     adopt: adoptRemoteProject,
@@ -6035,6 +6047,7 @@
     changed: next => { webServerStatus = next; },
   }) : undefined;
   const remoteClient: RemoteClient | undefined = !desktop && !android && remoteKey ? new RemoteClient({
+    retry: retryRemoteSync,
     documents: sharedDocuments,
     canAdopt: () => !remoteAdoptBlocked(),
     open(doc: RemoteDocument, first) {
@@ -6068,7 +6081,7 @@
     // Any committed edit, document switch or end of a drag shares changes and applies waiting ones.
     void historyTick; void activeDocument; void openDocuments; void project.name; void documentActionBlocked(); void remoteAdoptBlocked();
     void selectionFloat; void ordinaryPreview; // a dropped selection floats until it is deselected
-    untrack(() => { remoteHost?.sync(); remoteClient?.sync(); });
+    untrack(syncRemote);
   });
   onMount(() => {
     void remoteHost?.refresh().catch(console.warn);
