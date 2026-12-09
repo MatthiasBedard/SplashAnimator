@@ -1,3 +1,4 @@
+import '../../../packages/document/src/insecure-context';
 import { showSplashScreenEvent, showStartup } from './SplashScreen/display';
 import { writable, type Readable } from 'svelte/store';
 import { license } from './license.svelte';

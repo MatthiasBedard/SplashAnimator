@@ -147,3 +147,21 @@ export function admitSymbolStageContext(
       'Original stage ancestry or captured context changed. Cancel and reopen symbol editing.',
     );
 }
+
+/** The stage context the captured path resolves to in `project` now: the surrounding
+ * stage artwork shown while editing in place. Another device's edit can change it. */
+export function resolveSymbolStageContext(project: Project, path: SymbolStagePath): SymbolEditContext {
+  const layer = project.layers.find((l) => l.id === path.layerId),
+    instance = layer && keyAt(layer, path.frame).shapes.find((s) => s.id === path.instanceId);
+  let definition = project.symbols?.find((s) => s.id === instance?.symbolId),
+    resolved = stageSymbolEditContext(project, path.layerId, path.instanceId, path.frame);
+  for (const child of path.children) {
+    if (!definition) throw Error('Original enclosing definition disappeared.');
+    const track = child.location ? symbolLayers(definition).find((l) => l.id === child.location!.layerId) : undefined;
+    const artwork = child.location && track ? keyAt(track, child.location.frame).shapes : definition.shapes;
+    const nested = artwork.find((s) => s.id === child.instanceId);
+    resolved = nestedSymbolEditContext(resolved, definition, child.instanceId, project.symbols ?? [], child.location);
+    definition = project.symbols?.find((s) => s.id === nested?.symbolId);
+  }
+  return resolved;
+}

@@ -1,3 +1,4 @@
+import '../../../packages/document/src/insecure-context';
 import {exportPresentationHTML,exportScriptReplayHTML,exportScriptReplayFramesHTML} from '../../../packages/export-web/src';
 
 // Trusted artwork compiler only: document script bodies remain inert serialized data.

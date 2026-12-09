@@ -35,6 +35,10 @@ zip = { version = "9.8", default-features = false, features = ["deflate-flate2-z
 sha2 = "0.11"
 percent-encoding = "2"
 tauri-plugin-updater = "2.14.1"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws", "query"] }
+tokio = { version = "1", features = ["net", "sync", "macros", "rt"] }
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+if-addrs = "0.13"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Win32_Graphics_DirectWrite", "Win32_Storage_FileSystem"] }
