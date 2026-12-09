@@ -598,3 +598,23 @@ it('rejects nonfinite selection data without changing the original artwork', () 
   expect(() => select(shapes, [...box(), { x: NaN, y: 0 }])).toThrow();
   expect(shapes).toEqual(before);
 });
+for (const message of [
+  'Infinite loop when passing sweep line over endpoints (queue size too big).',
+  'Infinite loop when putting segment endpoints in a priority queue (queue size too big).',
+])
+  it(`selects when joining the pieces hits the sweep queue limit: ${message}`, () => {
+    const crossing = { ...rectangle, id: 'crossing', x: 60, y: 60 };
+    const shapes = [rectangle, crossing], before = structuredClone(shapes);
+    const union = floating.union, limit = Error(message);
+    const sweep = vi.spyOn(floating, 'union').mockImplementation((first, ...rest) => {
+      if (Array.isArray(first) && first.length && rest.length) throw limit;
+      return union(first, ...rest);
+    });
+    try {
+      const result = prepareEditorPaintSelection(shapes, { current: [], polygon: box(-10, -10, 300, 300), mode: 'replace' }, shapes.map(s => s.id));
+      expect(regionContains(result.footprint, { x: 50, y: 60 })).toBe(true);
+      expect(regionContains(result.footprint, { x: 170, y: 130 })).toBe(true);
+      expect(regionContains(result.footprint, { x: 20, y: 20 })).toBe(false);
+      expect(shapes).toEqual(before);
+    } finally { sweep.mockRestore(); }
+  });

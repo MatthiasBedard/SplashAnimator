@@ -9,14 +9,19 @@ type Geometry = Polygon | MultiPolygon;
 // on their intersections. Never increase the floating kernel's sweep limit.
 let selectionDepth = 0;
 let remainingSelectionWork = 0;
-const segmentLimit =
-  'Infinite loop when passing sweep line over endpoints (too many sweep line segments).';
+// The floating kernel's sweep limits: too many sweep line segments, or too many queued
+// endpoints and intersections (dense, heavily overlapping paint).
+const sweepLimits = new Set([
+  'Infinite loop when passing sweep line over endpoints (too many sweep line segments).',
+  'Infinite loop when passing sweep line over endpoints (queue size too big).',
+  'Infinite loop when putting segment endpoints in a priority queue (queue size too big).',
+]);
 function sweepStackFailure(error: unknown): boolean {
   return error instanceof RangeError && /Maximum call stack size exceeded/i.test(error.message) &&
     /\b(?:beforeState|afterState|prevInResult)\b/.test(error.stack ?? '');
 }
 export function boundedSelectionFault(error: unknown): boolean {
-  return error instanceof Error && (error.message === segmentLimit || (selectionDepth > 0 && sweepStackFailure(error)));
+  return error instanceof Error && (sweepLimits.has(error.message) || (selectionDepth > 0 && sweepStackFailure(error)));
 }
 export function withSelectionClipping<T>(select: () => T): T {
   const previous = remainingSelectionWork;

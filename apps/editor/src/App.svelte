@@ -6309,7 +6309,7 @@
   // each press. The render signature is the project's JSON, so a detached copy parsed from it
   // matches the live artwork exactly, reads at plain-object speed, and lets each shape's outline
   // be flattened once until the next change.
-  let pickSource:{signature:string;frame:number;project:Project;keys:Map<string,Map<Vector,Vector>|null>}|undefined;
+  let pickSource:{epoch:object;frame:number;project:Project;keys:Map<string,Map<Vector,Vector>|null>}|undefined;
   const pickGeometry:HitGeometry=(()=>{
     const paths=new WeakMap<Vector,Point[][]>(),dabs=new WeakMap<Vector,ReturnType<typeof brushDabs>>();
     return{
@@ -6319,12 +6319,14 @@
   })();
   /** The detached copy of `shape` when it is a stored member of the live `layer`'s current key. */
   function detachedPickShape(layer:Project['layers'][number],shape:Vector){
-    const signature=projectRenderSignature;
-    if(pickSource?.signature!==signature||pickSource.frame!==frame){
-      const same=pickSource?.signature===signature;
+    // Compare the document's change token, not its JSON: two equal but separate copies of
+    // a large document's JSON are compared character by character, once per tested shape.
+    const epoch=geometryEpoch;
+    if(pickSource?.epoch!==epoch||pickSource.frame!==frame){
+      const same=pickSource?.epoch===epoch;
       // A gesture that edits the project changes it on every move; never parse per move.
       if(!same&&gesture)return;
-      pickSource={signature,frame,project:same&&pickSource?pickSource.project:JSON.parse(signature) as Project,keys:new Map()};
+      pickSource={epoch,frame,project:same&&pickSource?pickSource.project:JSON.parse(projectRenderSignature) as Project,keys:new Map()};
     }
     let shapes=pickSource.keys.get(layer.id);
     if(shapes===undefined){
@@ -12156,10 +12158,12 @@
       // Pieces of an earlier split are carried by its masks; everything else stays whole.
       const previousWhole=previous.filter(id=>!split?.created.has((JSON.parse(id) as [string,number,string])[2]));
       const kept=new Set(previousWhole),tracks=crossedTracks(base,split?.masks),paintLayers=new Set(tracks.map(t=>t.layer.id));
+      // Look shapes up by id once per layer: thousands of picked strokes each searched every shape.
+      const byId=new Map(tracks.map(t=>[t.layer.id,new Map(t.keys[0].shapes.map(s=>[s.id,s]))]));
       const objects=withoutTweenInteriors(base,selectCurrentLayers(base,at,ring,previousWhole,mode,authoringMovieFrames),previousWhole).filter(id=>{
         const [layer,,shape]=JSON.parse(id) as [string,number,string];
         if(!paintLayers.has(layer)||kept.has(id))return true;
-        const track=tracks.find(t=>t.layer.id===layer)!,picked=track.keys[0].shapes.find(s=>s.id===shape);
+        const picked=byId.get(layer)!.get(shape);
         // Grouped artwork and text stay whole beside the paint that is cut.
         return !!picked?.groups?.length||picked?.kind==='text'||picked?.kind==='symbol';
       });
