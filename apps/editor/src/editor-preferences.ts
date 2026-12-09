@@ -9,6 +9,12 @@ export const CANVAS_ZOOM_FLOOR = 0.001;
 export const CANVAS_ZOOM_CEILING = 100;
 export const SNAP_DISTANCE_MIN = 1;
 export const SNAP_DISTANCE_MAX = 32;
+export const VIEW_SETTLE_DELAY_MIN = 0;
+export const VIEW_SETTLE_DELAY_MAX = 2000;
+export const VIEW_CACHE_MARGIN_MIN = 0;
+export const VIEW_CACHE_MARGIN_MAX = 128;
+export const SELECTION_OUTLINE_CACHE_MIN = 1;
+export const SELECTION_OUTLINE_CACHE_MAX = 100000;
 /** The Android and iOS apps; their defaults suit a phone or tablet held in the hand. */
 export const mobilePlatform = ['android', 'ios'].includes(String(import.meta.env?.TAURI_ENV_PLATFORM ?? ''));
 export function preferenceDefaults(mobile: boolean) { return {
@@ -54,6 +60,14 @@ export function preferenceDefaults(mobile: boolean) { return {
   heldFrameMove: 'key' as 'key' | 'source',
   // Seconds between recovery snapshots of a project with a folder; 0 turns autosave off.
   autosaveSeconds: 15 as AutosaveSeconds,
+  // Pan and zoom show the stage image already drawn, shifted or scaled, and draw the view
+  // exactly once it rests for viewSettleDelay milliseconds.
+  viewCache: true,
+  viewSettleDelay: 150,
+  // Megapixels drawn around the view so a pan can reuse them.
+  viewCacheMargin: 24,
+  // From this many selected items, their outlines are drawn once and reused while the view moves.
+  selectionOutlineCacheFrom: 64,
   // Saved preferences without this marker were written while the default was off for a while;
   // they drop that value once.
   paintCoversLines: true as const,
@@ -102,6 +116,10 @@ export function normalizeEditorPreferences(value: unknown, defaults: EditorPrefe
     heldFrameMove: data.heldFrameMove === 'source' ? 'source' : 'key',
     autosaveSeconds: (AUTOSAVE_CHOICES as readonly unknown[]).includes(data.autosaveSeconds)
       ? data.autosaveSeconds as AutosaveSeconds : defaults.autosaveSeconds,
+    viewCache: enabled('viewCache'),
+    viewSettleDelay: Math.round(number('viewSettleDelay', VIEW_SETTLE_DELAY_MIN, VIEW_SETTLE_DELAY_MAX)),
+    viewCacheMargin: Math.round(number('viewCacheMargin', VIEW_CACHE_MARGIN_MIN, VIEW_CACHE_MARGIN_MAX)),
+    selectionOutlineCacheFrom: Math.round(number('selectionOutlineCacheFrom', SELECTION_OUTLINE_CACHE_MIN, SELECTION_OUTLINE_CACHE_MAX)),
     paintCoversLines: true,
     mobileTouchDefaults: true,
   };
