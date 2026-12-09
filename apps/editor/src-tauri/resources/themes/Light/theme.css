@@ -144,3 +144,84 @@ body .viewport {
 body button:hover:not(:disabled, .primary-button, .publish, .register-prompt):where(:not(.popup-window button, .popup-header button), [data-preference-page]) {
   background-color: var(--accent-subtle);
 }
+
+/* Property panel controls: labels, notes, group headings and the scrub icon. */
+body :is(.prop-label, .prop-group > legend, .prop-group > summary,
+         .property-section label:not([class]):has(> input:not([type='checkbox'], [type='radio'], [type='range']), > select),
+         .property-section fieldset:not([class]) > legend) {
+  color: var(--accent-muted);
+}
+body :is(.prop-bool, .prop-group.collapsible > summary:hover,
+         .property-section label:not([class]):has(> input:is([type='checkbox'], [type='radio'])),
+         .property-section details:not([class]) > summary) {
+  color: var(--surface-text);
+}
+body :is(.prop-unit, .prop-note, .prop-scrub, .prop-combo-toggle, .property-section small:not([class])) {
+  color: #5d7088;
+}
+body .prop-note.status {
+  color: var(--accent-muted);
+}
+body .prop-note.warning {
+  color: #80521e;
+}
+body :is(.prop-label.has-tip, .prop-bool.has-tip > span) {
+  text-decoration-color: #8fa5be;
+}
+body :is(.prop-group, .property-section fieldset:not([class])) {
+  border-top-color: var(--accent-divider);
+}
+body .prop-scrub:hover {
+  color: var(--accent-text);
+  background: var(--accent-subtle);
+}
+
+/* Panel buttons share one look; primary buttons keep the brand colors. */
+body :is(.prop-button, .property-section button:not([class])):not(.primary, .danger, .quiet) {
+  color: var(--surface-text);
+  background: var(--surface-1);
+  border-color: var(--accent-divider);
+}
+body :is(.prop-button, .property-section button:not([class])):not(.primary, .danger, .quiet):hover:not(:disabled) {
+  background: var(--accent-subtle);
+  border-color: var(--accent-border);
+}
+body :is(.prop-button, .property-section button:not([class])):not(.primary, .danger, .quiet):active:not(:disabled) {
+  background: var(--accent-surface);
+}
+body .prop-button.danger {
+  color: #9b1c33;
+  background: #fbe9ec;
+  border-color: #e2a4b0;
+}
+body .prop-button.danger:hover:not(:disabled) {
+  background: #f6d6dc;
+  border-color: #cf7c8d;
+}
+body .prop-button.quiet {
+  color: var(--surface-text);
+}
+body .prop-button.quiet:hover:not(:disabled) {
+  background: var(--accent-subtle);
+}
+
+/* Searchable dropdown lists, long text fields and help popups. */
+body :is(.prop-combo-list, .prop-help-text) {
+  color: var(--surface-text);
+  background: var(--surface-1);
+  border-color: var(--accent-divider);
+  box-shadow: 0 6px 18px #20304a33;
+}
+body .prop-combo-list li.active {
+  color: var(--accent-text);
+  background: var(--accent-surface);
+}
+body .prop-help-icon {
+  color: var(--accent-muted);
+  border-color: var(--accent-divider);
+}
+body textarea.prop-text {
+  color: var(--surface-text);
+  background: var(--surface-1);
+  border-color: var(--accent-divider);
+}
