@@ -67,6 +67,8 @@ async function setup(page: Page, p = fixture(), at = 4) {
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
+  // Wait until the recovered project is on screen before focusing the timeline.
+  await expect(page.getByText(` of ${p.duration}. Layer`).first()).toBeVisible();
   await page.getByLabel('Timeline frames', { exact: true }).focus();
   for (let i = 0; i < at; i++) await page.keyboard.press('ArrowRight');
   await expect(page.getByLabel('Live stage status', { exact: true })).toContainText('read-only');
@@ -470,12 +472,12 @@ for (const phase of ['candidate', 'recovery'] as const)
                 input('Layer name', 'Independent late waypoint source', 'change');
               if (action === 'frame')
                 [...document.querySelectorAll('button')]
-                  .find((b) => b.textContent === 'Next frame')!
+                  .find((b) => (b.getAttribute('aria-label') ?? b.textContent) === 'Next frame')!
                   .click();
               if (action === 'frame-restored')
                 for (const name of ['Next frame', 'Previous frame'])
                   [...document.querySelectorAll('button')]
-                    .find((b) => b.textContent === name)!
+                    .find((b) => (b.getAttribute('aria-label') ?? b.textContent) === name)!
                     .click();
               if (action === 'close' || action === 'reentry')
                 [...document.querySelectorAll('button')]
@@ -1995,11 +1997,11 @@ for (const phase of ['preview', 'commit'] as const)
             }
             if (action === 'frame' || action === 'frame-restored') {
               [...document.querySelectorAll('button')]
-                .find((b) => b.textContent === 'Next frame')!
+                .find((b) => (b.getAttribute('aria-label') ?? b.textContent) === 'Next frame')!
                 .click();
               if (action === 'frame-restored')
                 [...document.querySelectorAll('button')]
-                  .find((b) => b.textContent === 'Previous frame')!
+                  .find((b) => (b.getAttribute('aria-label') ?? b.textContent) === 'Previous frame')!
                   .click();
             }
             if (action === 'source') input('Layer name', 'Paired late source', 'change');
@@ -2561,7 +2563,7 @@ for (const phase of ['movement', 'release'] as const)
               if (action === 'source') input('Layer name', 'Paired draft late source', 'change');
               if (action === 'frame')
                 [...document.querySelectorAll('button')]
-                  .find((b) => b.textContent === 'Next frame')!
+                  .find((b) => (b.getAttribute('aria-label') ?? b.textContent) === 'Next frame')!
                   .click();
               if (action === 'view') canvas.style.transform = 'scale(.9,.8)';
             }
@@ -3168,7 +3170,7 @@ for (const action of [
           if (action === 'source') input('Layer name', 'Paired release late source', 'change');
           if (action === 'frame')
             [...document.querySelectorAll('button')]
-              .find((b) => b.textContent === 'Next frame')!
+              .find((b) => (b.getAttribute('aria-label') ?? b.textContent) === 'Next frame')!
               .click();
           if (action === 'view') c.style.transform = 'scale(.9,.8)';
           if (action === 'author-policy' || action === 'gesture-policy') {

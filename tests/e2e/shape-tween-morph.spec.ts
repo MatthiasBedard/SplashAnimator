@@ -1,6 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import { newLayer, newProject, type Project, type Vector } from '../../packages/document/src';
 import { createMotionFrameSampler } from '../../packages/animation/src/motion-frames';
+const openPropertyGroups = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => {
+    // Frame Range keeps its less common tools in collapsed sections.
+    const titles = ['Advanced', 'Multi-frame editing', 'Numeric transform', 'Bake motion in-betweens', 'Node matching', 'Gradient matching', 'Validation'];
+    for (const d of document.querySelectorAll<HTMLDetailsElement>('details.prop-group'))
+      if (titles.includes(d.querySelector('summary')?.textContent?.trim() ?? '')) d.open = true;
+  });
 
 async function setup(
   page: Page,
@@ -539,10 +546,14 @@ test('retarget a hole node hint on stage and generate the edited morph', async (
   const timeline=page.getByLabel('Timeline frames',{exact:true});
   await timeline.click({position:{x:9,y:40}});
   await timeline.click({position:{x:81,y:40},modifiers:['Shift']});
+  await openPropertyGroups(page);
   await page.getByLabel('Motion interpolate curve nodes',{exact:true}).check();
+  await openPropertyGroups(page);
   await page.getByLabel('Motion match straight nodes',{exact:true}).check();
+  await openPropertyGroups(page);
   const hints=page.getByLabel('Motion node hints',{exact:true});
   await hints.fill('1:1; 1:1');
+  await openPropertyGroups(page);
   const toggle=page.getByLabel('Edit node hints on stage',{exact:true});
   await toggle.check();
   await page.getByLabel('Stage motion hint contour').selectOption('1');
@@ -559,13 +570,18 @@ test('retarget a hole node hint on stage and generate the edited morph', async (
   expect(await read()).toEqual(p);
   await toggle.uncheck();
   await page.getByText('Choose node pairs visually',{exact:true}).click();
+  await openPropertyGroups(page);
   await page.getByLabel('Motion hint contour',{exact:true}).selectOption('1');
+  await openPropertyGroups(page);
   const existing=page.getByLabel('Motion edit node pair 1:2',{exact:true});
   await existing.click();
+  await openPropertyGroups(page);
   await page.getByLabel('Motion target node 1',{exact:true}).click();
+  await openPropertyGroups(page);
   await page.getByLabel('Motion update node pair',{exact:true}).press('Escape');
   await expect(hints).toHaveValue('1:1; 1:2');
   await expect(existing).toBeVisible();
+  await openPropertyGroups(page);
   await page.getByRole('button',{name:'Generate motion in-betweens',exact:true}).click();
   await expect.poll(read).not.toEqual(p);
   const saved = await read(), keys=saved.layers[0].keys;

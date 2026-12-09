@@ -45,6 +45,8 @@ async function setup(page: Page, advanced = false, custom?: Project, at = 4, han
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
+  // Wait until the recovered project is on screen before focusing the timeline.
+  await expect(page.getByText(` of ${p.duration}. Layer`).first()).toBeVisible();
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   await timeline.focus();
   for (let i = 0; i < at; i++) await page.keyboard.press('ArrowRight');
@@ -364,7 +366,7 @@ for (const action of [
             for (const title of ['Last frame', 'First frame'])
               (document.querySelector(`button[title="${title}"]`) as HTMLButtonElement).click();
             const next = [...document.querySelectorAll('button')].find(
-              (e) => e.textContent === 'Next frame',
+              (e) => (e.getAttribute('aria-label') ?? e.textContent) === 'Next frame',
             )!;
             for (let i = 0; i < 4; i++) next.click();
           } else

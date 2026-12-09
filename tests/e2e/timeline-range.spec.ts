@@ -1,6 +1,18 @@
 
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { newProject, newLayer, type Project, type Vector, type Point } from '../../packages/document/src';
+const openPropertyGroups = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => {
+    // Frame Range keeps its less common tools in collapsed sections.
+    const titles = ['Advanced', 'Multi-frame editing', 'Numeric transform', 'Bake motion in-betweens', 'Node matching', 'Gradient matching', 'Validation'];
+    for (const d of document.querySelectorAll<HTMLDetailsElement>('details.prop-group'))
+      if (titles.includes(d.querySelector('summary')?.textContent?.trim() ?? '')) d.open = true;
+  });
+// Layer organization lives in the layer context menu (right-click the current layer).
+const layerAction = async (page: Page, name: string) => {
+  await page.locator('.layer-row.current').first().click({ button: 'right' });
+  await page.getByRole('menu', { name: 'Editing actions' }).getByRole('menuitem', { name, exact: true }).click();
+};
 test('move range anchors keeps attached fill and stroke junctions together across held exposures', async ({page}) => {
   const p = newProject(), merge = p.layers[0], objects = newLayer('Objects');
   p.duration = 32;
@@ -25,10 +37,15 @@ test('move range anchors keeps attached fill and stroke junctions together acros
   const grid=(await page.getByLabel('Timeline frames').boundingBox())!;
   await page.mouse.click(grid.x+18+9,grid.y+40);
   await page.keyboard.down('Shift'); await page.mouse.click(grid.x+23*18+9,grid.y+40); await page.keyboard.up('Shift');
+  await openPropertyGroups(page);
   await page.getByText('Multi-layer frame edits',{exact:true}).click();
+  await openPropertyGroups(page);
   await page.getByRole('button',{name:'Select all timeline layers'}).click();
+  await openPropertyGroups(page);
   await page.getByLabel('Move multiple frames',{exact:true}).check();
+  await openPropertyGroups(page);
   await page.getByLabel('Pick multi-frame objects',{exact:true}).check();
+  await openPropertyGroups(page);
   await page.getByLabel('Multi-frame selection gesture',{exact:true}).selectOption('box');
   const stage=page.getByLabel('Drawing stage',{exact:true}), box=(await stage.boundingBox())!;
   const pointer=(x:number,y:number,steps=1)=>page.mouse.move(box.x+box.width/2+x-p.width/2,box.y+box.height/2+y-p.height/2,{steps});
@@ -36,7 +53,9 @@ test('move range anchors keeps attached fill and stroke junctions together acros
   const picks=page.getByText('35 picked members',{exact:true});
   await expect(picks).toBeVisible();
   const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+  await openPropertyGroups(page);
   const number=page.getByLabel('Multi-frame anchor number'), move=page.getByRole('button',{name:'Move multi-frame anchors',exact:true});
+  await openPropertyGroups(page);
   await page.getByLabel('Multi-frame X offset',{exact:true}).fill('8'); await page.getByLabel('Multi-frame Y offset',{exact:true}).fill('-6');
   await number.fill('3'); await move.click();
   await expect(page.getByText(/Anchor 3 is missing on Objects, frame 24/)).toBeVisible();
@@ -57,6 +76,7 @@ test('move range anchors keeps attached fill and stroke junctions together acros
   await move.click();
   await expect(page.getByText(/multi-frame artwork or anchor inputs changed/)).toBeVisible();
   expect(await read()).toEqual(p);
+  await openPropertyGroups(page);
   await page.getByLabel('Multi-frame X offset',{exact:true}).fill('8');
   await move.click(); await expect(picks).toBeVisible();
   const expected=structuredClone(p);
@@ -99,13 +119,18 @@ test('broad multi-frame '+operation+' retains merged curves and object artwork t
   await page.keyboard.down('Shift');
   await page.mouse.click(grid!.x+23*18+9,grid!.y+40);
   await page.keyboard.up('Shift');
+  await openPropertyGroups(page);
   await page.getByText('Multi-layer frame edits',{exact:true}).click();
+  await openPropertyGroups(page);
   await page.getByRole('button',{name:'Select all timeline layers'}).click();
+  await openPropertyGroups(page);
   await page.getByLabel('Move multiple frames',{exact:true}).check();
   const stage=page.getByLabel('Drawing stage',{exact:true});
   const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
   if (operation === 'pivot') {
+    await openPropertyGroups(page);
     await page.getByLabel('Pick multi-frame objects',{exact:true}).check();
+    await openPropertyGroups(page);
     await page.getByLabel('Multi-frame selection gesture',{exact:true}).selectOption('box');
     const pointer = async (x:number,y:number,steps=1) => {
       const box=(await stage.boundingBox())!;
@@ -114,7 +139,9 @@ test('broad multi-frame '+operation+' retains merged curves and object artwork t
     await pointer(390,210); await page.mouse.down(); await pointer(570,330,8); await page.mouse.up();
     const picks=page.getByText('72 picked members',{exact:true});
     await expect(picks).toBeVisible();
+    await openPropertyGroups(page);
     await page.getByLabel('Multi-frame transform handles',{exact:true}).check();
+    await openPropertyGroups(page);
     const pivotX=page.getByLabel('Multi-frame pivot X',{exact:true}),pivotY=page.getByLabel('Multi-frame pivot Y',{exact:true});
     const start={x:Number(await pivotX.inputValue()),y:Number(await pivotY.inputValue())};
     const dragPivot=async()=>{
@@ -126,14 +153,19 @@ test('broad multi-frame '+operation+' retains merged curves and object artwork t
     await dragPivot(); await page.mouse.up();
     const pivot={x:Number(await pivotX.inputValue()),y:Number(await pivotY.inputValue())};
     expect(pivot.x).toBeCloseTo(start.x+30,0); expect(pivot.y).toBeCloseTo(start.y+20,0);
+    await openPropertyGroups(page);
     await page.getByRole('button',{name:'Remember pivot',exact:true}).click();
     const remembered={...p,multiFramePivot:pivot};
     expect(await read()).toEqual(remembered); await expect(picks).toBeVisible();
+    await openPropertyGroups(page);
     await page.getByRole('button',{name:'Forget saved pivot',exact:true}).click();
     expect(await read()).toEqual(p); await expect(picks).toBeVisible();
     await pivotX.fill(String(pivot.x)); await pivotY.fill(String(pivot.y));
+    await openPropertyGroups(page);
     await page.getByRole('button',{name:'Remember pivot',exact:true}).click();
+    await openPropertyGroups(page);
     await page.getByLabel('Multi-frame rotation',{exact:true}).fill('180');
+    await openPropertyGroups(page);
     await page.getByRole('button',{name:'Transform multi-frame artwork',exact:true}).click();
     const rotated=await read();
     expect(rotated.multiFramePivot).toEqual(pivot);
@@ -154,6 +186,7 @@ test('broad multi-frame '+operation+' retains merged curves and object artwork t
     await page.keyboard.press('Control+Shift+z'); expect(await read()).toEqual(rotated);
     return;
   }
+  await openPropertyGroups(page);
   await page.getByLabel('Multi-frame transform handles',{exact:true}).check();
   const previewEdge=()=>stage.evaluate((c:HTMLCanvasElement) => {
     const scale=c.width/c.getBoundingClientRect().width;
@@ -194,7 +227,9 @@ test('broad multi-frame '+operation+' retains merged curves and object artwork t
   await page.keyboard.press('Control+Shift+z');
   expect(await read()).toEqual(edited);
   // The translated merge roots fit the document limit; the later object track exceeds it.
+  await openPropertyGroups(page);
   await page.getByLabel('Multi-frame X offset',{exact:true}).fill('9999520');
+  await openPropertyGroups(page);
   await page.getByRole('button',{name:'Move multi-frame artwork',exact:true}).click();
   expect(await read()).toEqual(edited);
   await stage.focus(); await page.keyboard.press('Control+z');
@@ -326,6 +361,7 @@ test('frame copy cut paste and dragging preserve recovery until commit and cance
   await page.keyboard.down('Shift');
   await click(1);
   await page.keyboard.up('Shift');
+  await openPropertyGroups(page);
   await page.getByLabel('Drag selected frames', { exact: true }).check();
   const a = cell(0),
     d = cell(5);
@@ -369,6 +405,7 @@ test('edge dragging scrolls without pointer motion and stops on Escape', async (
   await page.getByRole('button', { name: 'Recover changes' }).click();
   const b = (await page.getByLabel('Timeline frames').boundingBox())!;
   await page.mouse.click(b.x + 9, b.y + 40);
+  await openPropertyGroups(page);
   await page.getByLabel('Drag selected frames', { exact: true }).check();
   await page.mouse.move(b.x + 9, b.y + 40);
   await page.mouse.down();
@@ -392,22 +429,21 @@ test('layer organization duplicates, reorders, scopes visibility and locking wit
   await page.goto('/');
   const b = (await page.getByLabel('Timeline frames').boundingBox())!;
   await page.mouse.click(b.x + 9, b.y + 40);
-  await page.getByText('Layer organization', { exact: true }).click();
   const read = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
-  await page.getByRole('button', { name: 'Duplicate layer', exact: true }).click();
+  await layerAction(page, 'Duplicate layer');
   const duplicated = await read(),
     copy = duplicated.layers[1].id;
   expect(duplicated.layers).toHaveLength(2);
   expect(duplicated.layers[1].name).toContain('copy');
-  await page.getByRole('button', { name: 'Move layer to bottom', exact: true }).click();
+  await layerAction(page, 'Send layer to back');
   expect((await read()).layers[0].id).toBe(copy);
-  await page.getByRole('button', { name: 'Show only this layer', exact: true }).click();
+  await layerAction(page, 'Show only this layer');
   expect((await read()).layers.filter((l) => l.visible).map((l) => l.id)).toEqual([copy]);
-  await page.getByRole('button', { name: 'Lock other layers', exact: true }).click();
+  await layerAction(page, 'Lock other layers');
   expect((await read()).layers.filter((l) => l.locked)).toHaveLength(1);
-  await page.getByRole('button', { name: 'Show all layers', exact: true }).click();
-  await page.getByRole('button', { name: 'Unlock all layers', exact: true }).click();
+  await layerAction(page, 'Show all layers');
+  await layerAction(page, 'Unlock all layers');
   expect((await read()).layers.every((l) => l.visible && !l.locked)).toBe(true);
   await page.getByLabel('Drawing stage').focus();
   for (let i = 0; i < 5; i++) await page.keyboard.press('Control+z');
@@ -596,7 +632,9 @@ test('multi-layer range batches share duration, undo together and reject locked 
   await page.keyboard.down('Shift');
   await page.mouse.click(b.x + 81, b.y + 40);
   await page.keyboard.up('Shift');
+  await openPropertyGroups(page);
   await page.getByText('Multi-layer frame edits', { exact: true }).click();
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Select all timeline layers', exact: true }).click();
   await page
     .getByRole('button', { name: 'Duplicate frames on selected layers', exact: true })
@@ -608,6 +646,7 @@ test('multi-layer range batches share duration, undo together and reject locked 
   await page.getByLabel('Drawing stage').focus();
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual(p);
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Clear frames on selected layers', exact: true }).click();
   const cleared = await read();
   expect(cleared.duration).toBe(12);
@@ -615,6 +654,7 @@ test('multi-layer range batches share duration, undo together and reject locked 
   await page.getByLabel('Drawing stage').focus();
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual(p);
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Remove frames on selected layers', exact: true }).click();
   const removed = await read();
   expect(removed.duration).toBe(12);
@@ -622,8 +662,11 @@ test('multi-layer range batches share duration, undo together and reject locked 
   await page.getByLabel('Drawing stage').focus();
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual(p);
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Copy selected layer frames', exact: true }).click();
+  await openPropertyGroups(page);
   await page.getByLabel('Batch destination frame', { exact: true }).fill('6');
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Insert multi-layer clipboard', exact: true }).click();
   expect((await read()).duration).toBe(16);
   for (const layer of (await read()).layers)
@@ -631,12 +674,15 @@ test('multi-layer range batches share duration, undo together and reject locked 
   await page.getByLabel('Drawing stage').focus();
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual(p);
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Cut selected layer frames', exact: true }).click();
   expect(await read()).toEqual(cleared);
   await page.getByLabel('Drawing stage').focus();
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual(p);
+  await openPropertyGroups(page);
   await page.getByLabel('Batch destination frame', { exact: true }).fill('13');
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Move selected layer frames', exact: true }).click();
   expect((await read()).duration).toBe(16);
   for (const layer of (await read()).layers)
@@ -703,8 +749,11 @@ test('multi-layer dragging previews every track, cancels, commits atomically and
   await page.keyboard.down('Shift');
   await page.mouse.click(x(1), b.y + 40);
   await page.keyboard.up('Shift');
+  await openPropertyGroups(page);
   await page.getByText('Multi-layer frame edits', { exact: true }).click();
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Select all timeline layers', exact: true }).click();
+  await openPropertyGroups(page);
   await page.getByLabel('Drag selected layer ranges together', { exact: true }).check();
   const drag = async (f: number) => {
     // Start on the other selected row, keeping the active-layer anchor intact.
@@ -741,12 +790,15 @@ test('multi-layer dragging previews every track, cancels, commits atomically and
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual(p);
   // Reselect original range after the committed drag updated the anchor.
+  await openPropertyGroups(page);
   await page.getByLabel('Drag selected layer ranges together', { exact: true }).uncheck();
   await page.mouse.click(x(0), b.y + 40);
   await page.keyboard.down('Shift');
   await page.mouse.click(x(1), b.y + 40);
   await page.keyboard.up('Shift');
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Select all timeline layers', exact: true }).click();
+  await openPropertyGroups(page);
   await page.getByLabel('Drag selected layer ranges together', { exact: true }).check();
   await drag(8);
   await expect(page.getByText('2 layers in drag', { exact: true })).toBeVisible();
@@ -761,12 +813,15 @@ test('multi-layer dragging previews every track, cancels, commits atomically and
   await page.getByLabel('Drawing stage').focus();
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual(p);
+  await openPropertyGroups(page);
   await page.getByLabel('Drag selected layer ranges together', { exact: true }).uncheck();
   await page.mouse.click(x(0), b.y + 40);
   await page.keyboard.down('Shift');
   await page.mouse.click(x(1), b.y + 40);
   await page.keyboard.up('Shift');
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Select all timeline layers', exact: true }).click();
+  await openPropertyGroups(page);
   await page.getByLabel('Drag selected layer ranges together', { exact: true }).check();
   await drag(5);
   await page.mouse.move(b.x + b.width - 4, b.y + 68);
@@ -822,23 +877,28 @@ test('cross-layer range copy and move protect destinations and undo both tracks'
   await page.keyboard.down('Shift');
   await page.mouse.click(b.x + 27, b.y + 68);
   await page.keyboard.up('Shift');
+  await openPropertyGroups(page);
   await page.getByText('Transfer frames between layers', { exact: true }).click();
   await page
     .getByLabel('Frame transfer destination layer', { exact: true })
     .selectOption(p.layers[1].id);
+  await openPropertyGroups(page);
   await page.getByLabel('Frame transfer destination frame', { exact: true }).fill('5');
   const read = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Copy range to layer', exact: true }).click();
   const copied = await read();
   expect(copied.layers[0]).toEqual(p.layers[0]);
   expect(copied.layers[1].keys.find((k) => k.frame === 4)!.shapes).toHaveLength(1);
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Move range to layer', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Destination contains artwork');
   expect(await read()).toEqual(copied);
   await page.getByLabel('Drawing stage').focus();
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual(p);
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Move range to layer', exact: true }).click();
   const moved = await read();
   expect(moved.layers[0].keys[0].shapes).toEqual([]);
@@ -891,19 +951,29 @@ test('explicit multi-track mapping copies and moves together with undo and dupli
   await page.keyboard.down('Shift');
   await page.mouse.click(b.x + 27, b.y + 40);
   await page.keyboard.up('Shift');
+  await openPropertyGroups(page);
   await page.getByText('Multi-layer frame edits', { exact: true }).click();
+  await openPropertyGroups(page);
   await page.getByLabel('Batch layer Layer 1', { exact: true }).check();
+  await openPropertyGroups(page);
   await page.getByLabel('Batch layer Second', { exact: true }).check();
+  await openPropertyGroups(page);
   await page.getByText('Map multiple frame tracks', { exact: true }).click();
+  await openPropertyGroups(page);
   await page.getByLabel('Destination for Layer 1', { exact: true }).selectOption(p.layers[2].id);
+  await openPropertyGroups(page);
   await page.getByLabel('Destination for Second', { exact: true }).selectOption(p.layers[2].id);
+  await openPropertyGroups(page);
   await page.getByLabel('Mapped tracks destination frame', { exact: true }).fill('5');
   const read = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Copy mapped frame tracks', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('unique destination');
   expect(await read()).toEqual(p);
+  await openPropertyGroups(page);
   await page.getByLabel('Destination for Second', { exact: true }).selectOption(p.layers[3].id);
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Copy mapped frame tracks', exact: true }).click();
   const copied = await read();
   expect(copied.layers.slice(0, 2)).toEqual(p.layers.slice(0, 2));
@@ -912,6 +982,7 @@ test('explicit multi-track mapping copies and moves together with undo and dupli
   await page.getByLabel('Drawing stage').focus();
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual(p);
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Move mapped frame tracks', exact: true }).click();
   const moved = await read();
   for (const layer of moved.layers.slice(0, 2)) expect(layer.keys[0].shapes).toEqual([]);
@@ -920,8 +991,11 @@ test('explicit multi-track mapping copies and moves together with undo and dupli
   await page.getByLabel('Drawing stage').focus();
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual(p);
+  await openPropertyGroups(page);
   await page.getByLabel('Destination for Layer 1', { exact: true }).selectOption(p.layers[1].id);
+  await openPropertyGroups(page);
   await page.getByLabel('Destination for Second', { exact: true }).selectOption(p.layers[0].id);
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Swap mapped frame tracks', exact: true }).click();
   const swapped = await read();
   expect(swapped.layers[0].keys[0].shapes[0].fill).toBe('#0000ff');
@@ -976,6 +1050,7 @@ test('cross-layer pointer drops preview, cancel and undo while vertical keys pre
   await page.keyboard.down('Shift');
   await page.mouse.click(b.x + 27, b.y + 68);
   await page.keyboard.up('Shift');
+  await openPropertyGroups(page);
   await page.getByLabel('Drag active range between layers', { exact: true }).check();
   const read = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
@@ -1025,6 +1100,7 @@ test('cross-layer drag vertically scrolls rows and stops on cancellation', async
   await page.getByRole('button', { name: 'Recover changes' }).click();
   const b = (await page.getByLabel('Timeline frames').boundingBox())!;
   await page.mouse.click(b.x + 9, b.y + 40);
+  await openPropertyGroups(page);
   await page.getByLabel('Drag active range between layers', { exact: true }).check();
   await page.mouse.move(b.x + 9, b.y + 40);
   await page.mouse.down();
@@ -1125,10 +1201,14 @@ test('main timeline onion tint changes ghosts without changing artwork', async (
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   const timeline = (await page.getByLabel('Timeline frames').boundingBox())!;
   await page.mouse.click(timeline.x + 27, timeline.y + 40);
+  await openPropertyGroups(page);
   await page.getByText('Onion skin settings', { exact: true }).click();
-  await page.getByLabel('Enable onion skin', { exact: true }).check();
+  await page.getByRole('button', { name: 'Onion skin', exact: true }).click();
+  await openPropertyGroups(page);
   await page.getByLabel('Onion opacity', { exact: true }).fill('50');
+  await openPropertyGroups(page);
   await page.getByLabel('Onion tint', { exact: true }).check();
+  await openPropertyGroups(page);
   await page.getByLabel('Onion past color', { exact: true }).fill('#0000ff');
   const count = (red: number, green: number, blue: number) =>
     page.getByLabel('Drawing stage', { exact: true }).evaluate(
@@ -1145,6 +1225,7 @@ test('main timeline onion tint changes ghosts without changing artwork', async (
     );
   await expect.poll(() => count(127, 127, 255)).toBeGreaterThan(100);
   const filledCount = await count(127, 127, 255);
+  await openPropertyGroups(page);
   await page.getByLabel('Onion outlines', { exact: true }).check();
   await expect.poll(() => count(127, 127, 255)).toBeLessThan(filledCount / 10);
   const blueEdges = () =>
@@ -1158,8 +1239,10 @@ test('main timeline onion tint changes ghosts without changing artwork', async (
     });
   await expect.poll(blueEdges).toBeGreaterThan(10);
   await expect.poll(blueEdges).toBeLessThan(filledCount / 10);
+  await openPropertyGroups(page);
   await page.getByLabel('Onion outlines', { exact: true }).uncheck();
   await expect.poll(() => count(127, 127, 255)).toBe(filledCount);
+  await openPropertyGroups(page);
   await page.getByLabel('Onion tint', { exact: true }).uncheck();
   await expect.poll(() => count(255, 127, 127)).toBeGreaterThan(100);
   const saved = await page.evaluate(
@@ -1208,6 +1291,7 @@ test('canvas multi-frame movement previews whole exposures, cancels and commits 
   await page.keyboard.down('Shift');
   await page.mouse.click(b.x + 3 * 18 + 9, b.y + 40);
   await page.keyboard.up('Shift');
+  await openPropertyGroups(page);
   await page.getByLabel('Move multiple frames', { exact: true }).check();
   const stage = page.getByLabel('Drawing stage', { exact: true });
   await expect
@@ -1244,8 +1328,11 @@ test('canvas multi-frame movement previews whole exposures, cancels and commits 
   expect(moved.layers[0].keys[2]).toEqual(p.layers[0].keys[2]);
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual(p);
+  await openPropertyGroups(page);
   await page.getByLabel('Multi-frame X offset', { exact: true }).fill('12');
+  await openPropertyGroups(page);
   await page.getByLabel('Multi-frame Y offset', { exact: true }).fill('-5');
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Move multi-frame artwork', exact: true }).click();
   expect((await read()).layers[0].keys.map((k) => k.shapes[0].x)).toEqual([112, 312, 500]);
   await stage.focus();
@@ -1291,7 +1378,9 @@ test('multi-frame picking keeps exposure groups distinct and transforms only pic
   await page.keyboard.down('Shift');
   await page.mouse.click(b.x + 3 * 18 + 9, b.y + 40);
   await page.keyboard.up('Shift');
+  await openPropertyGroups(page);
   await page.getByLabel('Move multiple frames', { exact: true }).check();
+  await openPropertyGroups(page);
   await page.getByLabel('Pick multi-frame objects', { exact: true }).check();
   const stage = page.getByLabel('Drawing stage', { exact: true });
   const box = (await stage.boundingBox())!,
@@ -1303,7 +1392,9 @@ test('multi-frame picking keeps exposure groups distinct and transforms only pic
     );
   await clickWorld(470, 270);
   await expect(page.getByText('2 picked members', { exact: true })).toBeVisible();
+  await openPropertyGroups(page);
   await page.getByLabel('Multi-frame rotation', { exact: true }).fill('90');
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Transform multi-frame artwork', exact: true }).click();
   const read = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
@@ -1320,10 +1411,15 @@ test('multi-frame picking keeps exposure groups distinct and transforms only pic
   await clickWorld(230, 270);
   await page.keyboard.up('Shift');
   await expect(page.getByText('3 picked members', { exact: true })).toBeVisible();
+  await openPropertyGroups(page);
   await page.getByLabel('Multi-frame rotation', { exact: true }).fill('0');
+  await openPropertyGroups(page);
   await page.getByLabel('Multi-frame scale', { exact: true }).fill('200');
+  await openPropertyGroups(page);
   await page.getByLabel('Multi-frame pivot X', { exact: true }).fill('440');
+  await openPropertyGroups(page);
   await page.getByLabel('Multi-frame pivot Y', { exact: true }).fill('240');
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Transform multi-frame artwork', exact: true }).click();
   expect((await read()).layers[0].keys.map((k) => k.shapes[0].x)).toEqual([440, -40]);
   await stage.focus();
@@ -1342,9 +1438,11 @@ test('multi-frame picking keeps exposure groups distinct and transforms only pic
       await page.mouse.move(q.x, q.y, { steps: 3 });
     }
     expect(await read()).toEqual(p);
+    await openPropertyGroups(page);
     if (cancel) await page.keyboard.press('Escape');
     await page.mouse.up();
   };
+  await openPropertyGroups(page);
   await page.getByLabel('Multi-frame selection gesture', { exact: true }).selectOption('box');
   await region([
     [430, 230],
@@ -1367,6 +1465,7 @@ test('multi-frame picking keeps exposure groups distinct and transforms only pic
   ]);
   await page.keyboard.up('Alt');
   await expect(page.getByText('0 picked members', { exact: true })).toBeVisible();
+  await openPropertyGroups(page);
   await page.getByLabel('Multi-frame selection gesture', { exact: true }).selectOption('lasso');
   await region([
     [190, 230],
@@ -1376,6 +1475,7 @@ test('multi-frame picking keeps exposure groups distinct and transforms only pic
     [190, 230],
   ]);
   await expect(page.getByText('1 picked members', { exact: true })).toBeVisible();
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Delete multi-frame artwork', exact: true }).click();
   const deleted = await read();
   expect(deleted.layers[0].keys[0]).toEqual(p.layers[0].keys[0]);
@@ -1383,8 +1483,11 @@ test('multi-frame picking keeps exposure groups distinct and transforms only pic
   await stage.focus();
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual(p);
+  await openPropertyGroups(page);
   await page.getByLabel('Multi-frame selection gesture', { exact: true }).selectOption('point');
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Select all multi-frame objects', exact: true }).click();
+  await openPropertyGroups(page);
   await page.getByLabel('Multi-frame transform handles', { exact: true }).check();
   await region(
     [
@@ -1405,7 +1508,9 @@ test('multi-frame picking keeps exposure groups distinct and transforms only pic
   await stage.focus();
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual(p);
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Select all multi-frame objects', exact: true }).click();
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Center multi-frame pivot', exact: true }).click();
   const radius = 30 + 24 / zoom;
   await page.keyboard.down('Shift');
@@ -1460,7 +1565,9 @@ test('multi-frame edge skew previews cancels and commits selected holds with piv
   await page.keyboard.down('Shift');
   await page.mouse.click(b.x + 3 * 18 + 9, b.y + 40);
   await page.keyboard.up('Shift');
+  await openPropertyGroups(page);
   await page.getByLabel('Move multiple frames', { exact: true }).check();
+  await openPropertyGroups(page);
   await page.getByLabel('Pick multi-frame objects', { exact: true }).check();
   const stage = page.getByLabel('Drawing stage', { exact: true });
   const box = (await stage.boundingBox())!,
@@ -1508,7 +1615,9 @@ test('multi-frame edge skew previews cancels and commits selected holds with piv
   await page.keyboard.press('Control+Shift+z');
   expect(await read()).toEqual(skewed);
   await page.keyboard.press('Control+z');
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Select all multi-frame objects', exact: true }).click();
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Center multi-frame pivot', exact: true }).click();
   await page.keyboard.down('Alt');
   await page.keyboard.down('Shift');
@@ -1562,11 +1671,16 @@ test('configured angles control main multi-frame rotation and skew with a matchi
   await page.keyboard.down('Shift');
   await page.mouse.click(timeline.x + 3 * 18 + 9, timeline.y + 40);
   await page.keyboard.up('Shift');
+  await openPropertyGroups(page);
   await page.getByLabel('Move multiple frames', { exact: true }).check();
+  await openPropertyGroups(page);
   await page.getByLabel('Pick multi-frame objects', { exact: true }).check();
+  await openPropertyGroups(page);
   await page.getByLabel('Multi-frame transform handles', { exact: true }).check();
   const select = async () => {
+    await openPropertyGroups(page);
     await page.getByRole('button', { name: 'Select all multi-frame objects', exact: true }).click();
+    await openPropertyGroups(page);
     await page.getByRole('button', { name: 'Center multi-frame pivot', exact: true }).click();
   };
   await select();
@@ -1626,6 +1740,7 @@ test('configured angles control main multi-frame rotation and skew with a matchi
   await expect.poll(read).not.toEqual(before);
   const skewed = await read();
   expect(keys(skewed)[2]).toEqual(keys(before)[2]);
+  await openPropertyGroups(page);
   for (const [i, key] of keys(skewed).slice(0, 2).entries()) {
     expect(key.shapes[0].transform?.[2]).toBeCloseTo(-Math.sqrt(3), 9);
     expect(key.shapes[0].x).toBeCloseTo(keys(before)[i].shapes[0].x + 30 * Math.sqrt(3), 9);
@@ -1676,7 +1791,9 @@ test('multi-frame shared pivot drags without artwork edits and constrains its ax
   await page.keyboard.down('Shift');
   await page.mouse.click(b.x + 3 * 18 + 9, b.y + 40);
   await page.keyboard.up('Shift');
+  await openPropertyGroups(page);
   await page.getByLabel('Move multiple frames', { exact: true }).check();
+  await openPropertyGroups(page);
   await page.getByLabel('Pick multi-frame objects', { exact: true }).check();
   const stage = page.getByLabel('Drawing stage', { exact: true });
   const box = (await stage.boundingBox())!,
@@ -1701,7 +1818,9 @@ test('multi-frame shared pivot drags without artwork edits and constrains its ax
       box.y + box.height / 2 + (y + dy - p.height / 2) * zoom,
     );
   };
+  await openPropertyGroups(page);
   const x = page.getByLabel('Multi-frame pivot X', { exact: true });
+  await openPropertyGroups(page);
   const y = page.getByLabel('Multi-frame pivot Y', { exact: true });
   await drag(520, 270, 40, 20);
   expect(await read()).toEqual(p);
@@ -1716,7 +1835,9 @@ test('multi-frame shared pivot drags without artwork edits and constrains its ax
   expect(Number(await x.inputValue())).toBeCloseTo(560, 0);
   await expect(y).toHaveValue('270');
   expect(await read()).toEqual(p);
+  await openPropertyGroups(page);
   await page.getByLabel('Multi-frame rotation', { exact: true }).fill('180');
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Transform multi-frame artwork', exact: true }).click();
   const result = await read();
   expect(result.layers[0].keys[0].shapes[0].x).toBeCloseTo(680, 0);
@@ -1783,7 +1904,9 @@ test('main timeline reverses active and checked layers with atomic undo', async 
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual(before);
   await select();
+  await openPropertyGroups(page);
   await page.getByText('Multi-layer frame edits', { exact: true }).click();
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Select all timeline layers', exact: true }).click();
   await page
     .getByRole('button', { name: 'Reverse frames on selected layers', exact: true })
@@ -1837,7 +1960,9 @@ test('multi-frame Alt-click cycles overlapping exposure groups without moving ar
   await page.keyboard.down('Shift');
   await page.mouse.click(b.x + 3 * 18 + 9, b.y + 40);
   await page.keyboard.up('Shift');
+  await openPropertyGroups(page);
   await page.getByLabel('Move multiple frames', { exact: true }).check();
+  await openPropertyGroups(page);
   await page.getByLabel('Pick multi-frame objects', { exact: true }).check();
   const stage = page.getByLabel('Drawing stage', { exact: true });
   const box = (await stage.boundingBox())!,
@@ -1859,7 +1984,9 @@ test('multi-frame Alt-click cycles overlapping exposure groups without moving ar
   await clickWorld(470, 270);
   await page.keyboard.up('Alt');
   expect(await read()).toEqual(p);
+  await openPropertyGroups(page);
   await page.getByLabel('Multi-frame X offset', { exact: true }).fill('10');
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Move multi-frame artwork', exact: true }).click();
   const result = await read();
   expect(result.layers[0].keys[0].shapes.map((s) => s.x)).toEqual([450, 550]);
@@ -1908,10 +2035,15 @@ test('multi-frame point picks follow layer stack when scope checkboxes are rever
   await page.keyboard.down('Shift');
   await page.mouse.click(b.x + 3 * 18 + 9, b.y + 40);
   await page.keyboard.up('Shift');
+  await openPropertyGroups(page);
   await page.getByText('Multi-layer frame edits', { exact: true }).click();
+  await openPropertyGroups(page);
   await page.getByLabel('Batch layer Top', { exact: true }).check();
+  await openPropertyGroups(page);
   await page.getByLabel('Batch layer Bottom', { exact: true }).check();
+  await openPropertyGroups(page);
   await page.getByLabel('Move multiple frames', { exact: true }).check();
+  await openPropertyGroups(page);
   await page.getByLabel('Pick multi-frame objects', { exact: true }).check();
   const stage = page.getByLabel('Drawing stage', { exact: true });
   const box = (await stage.boundingBox())!,
@@ -1924,7 +2056,9 @@ test('multi-frame point picks follow layer stack when scope checkboxes are rever
   const read = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
   await clickWorld(470, 270);
+  await openPropertyGroups(page);
   await page.getByLabel('Multi-frame X offset', { exact: true }).fill('10');
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Move multi-frame artwork', exact: true }).click();
   let result = await read();
   expect(result.layers[0]).toEqual(p.layers[0]);
@@ -1936,6 +2070,7 @@ test('multi-frame point picks follow layer stack when scope checkboxes are rever
   await page.keyboard.down('Alt');
   await clickWorld(470, 270);
   await page.keyboard.up('Alt');
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Move multi-frame artwork', exact: true }).click();
   result = await read();
   expect(result.layers[0].keys[0].shapes[0].x).toBe(450);
@@ -2010,14 +2145,18 @@ test('range retiming stretches and compresses checked tracks with blank timing a
   await undo();
   expect(await read()).toEqual(before);
   await select(1, 6);
+  await openPropertyGroups(page);
   await page.getByText('Multi-layer frame edits', { exact: true }).click();
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Select all timeline layers', exact: true }).click();
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Retime frames on selected layers', exact: true }).click();
   const batch = await read();
   expect(batch.duration).toBe(16);
   expect(batch.layers[0].keys).toEqual(stretched.layers[0].keys);
   expect(batch.layers[1].keys.map((k) => k.frame)).toEqual([0, 1, 7, 13]);
   await page.getByLabel('Retimed range length', { exact: true }).fill('6');
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Retime frames on selected layers', exact: true }).click();
   const compressed = await read();
   expect(compressed.duration).toBe(16);
@@ -2030,6 +2169,7 @@ test('range retiming stretches and compresses checked tracks with blank timing a
   expect(await read()).toEqual(compressed);
   await select(1, 6);
   await page.getByLabel('Retimed range length', { exact: true }).fill('1');
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Retime frames on selected layers', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('collapse keyframes');
   expect(await read()).toEqual(compressed);
@@ -2049,11 +2189,15 @@ test('remembered multi-frame pivot survives recovery and undo without changing a
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   const timelineBox = (await page.getByLabel('Timeline frames').boundingBox())!;
   await page.mouse.click(timelineBox.x + 9, timelineBox.y + 40);
+  await openPropertyGroups(page);
   await page.getByLabel('Move multiple frames', { exact: true }).check();
+  await openPropertyGroups(page);
   const x = page.getByLabel('Multi-frame pivot X', { exact: true });
+  await openPropertyGroups(page);
   const y = page.getByLabel('Multi-frame pivot Y', { exact: true });
   await x.fill('-40.5');
   await y.fill('125');
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Remember pivot', exact: true }).click();
   const read = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
@@ -2069,10 +2213,13 @@ test('remembered multi-frame pivot survives recovery and undo without changing a
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   const reopenedBox = (await page.getByLabel('Timeline frames').boundingBox())!;
   await page.mouse.click(reopenedBox.x + 9, reopenedBox.y + 40);
+  await openPropertyGroups(page);
   await page.getByLabel('Move multiple frames', { exact: true }).check();
+  await openPropertyGroups(page);
   await page.getByLabel('Multi-frame transform handles', { exact: true }).check();
   await expect(x).toHaveValue('-40.5');
   await expect(y).toHaveValue('125');
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Forget saved pivot', exact: true }).click();
   expect((await read()).multiFramePivot).toBeUndefined();
   expect((await read()).layers).toEqual(saved.layers);
@@ -2124,7 +2271,9 @@ test('key every frame materializes a selected range across layers with one undo'
   await page.keyboard.down('Shift');
   await page.mouse.click(b.x + 4 * 18 + 9, b.y + 64);
   await page.keyboard.up('Shift');
+  await openPropertyGroups(page);
   await page.getByText('Multi-layer frame edits', { exact: true }).click();
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Select all timeline layers', exact: true }).click();
   await page
     .getByRole('button', { name: 'Key every frame on selected layers', exact: true })
@@ -2178,8 +2327,7 @@ test('distribute artwork rejects changing stack order without recovery or histor
   const before = await read();
   const timeline = (await page.getByLabel('Timeline frames').boundingBox())!;
   await page.mouse.click(timeline.x + 9, timeline.y + 40);
-  await page.getByText('Layer organization', { exact: true }).click();
-  await page.getByRole('button', { name: 'Distribute artwork to layers', exact: true }).click();
+  await layerAction(page, 'Distribute artwork to layers');
   await expect(page.getByRole('alert')).toContainText(
     'Error: Artwork changes stacking order across keys. Separate layers cannot preserve it.',
   );
@@ -2263,9 +2411,12 @@ for (const mode of ['object', 'merge', 'merge-affine'] as const) {
     await page.keyboard.down('Shift');
     await page.mouse.click(t.x + 4 * 18 + 9, t.y + 40);
     await page.keyboard.up('Shift');
+    await openPropertyGroups(page);
     await page.getByLabel('Motion easing', { exact: true }).selectOption('in');
     if (mode === 'merge') {
+      await openPropertyGroups(page);
       await page.getByLabel('Motion easing', { exact: true }).selectOption('custom');
+      await openPropertyGroups(page);
       for (const [key, value] of [
         ['X1', '0'],
         ['X2', '0'],
@@ -2274,20 +2425,31 @@ for (const mode of ['object', 'merge', 'merge-affine'] as const) {
       ])
         await page.getByLabel(`Motion easing ${key}`, { exact: true }).fill(value);
     }
+    await openPropertyGroups(page);
     if (mode !== 'merge')
       await page.getByLabel('Motion interpolate scale and skew', { exact: true }).check();
     if (mode === 'merge-affine') {
+      await openPropertyGroups(page);
       await page.getByLabel('Motion interpolate paint colors', { exact: true }).check();
+      await openPropertyGroups(page);
       await page.getByLabel('Motion interpolate curve nodes', { exact: true }).check();
     }
     if (mode === 'object') {
+      await openPropertyGroups(page);
       await page.getByLabel('Motion rotation', { exact: true }).selectOption('clockwise');
+      await openPropertyGroups(page);
       await page.getByLabel('Motion rotation extra turns', { exact: true }).fill('1');
+      await openPropertyGroups(page);
       await page.getByLabel('Motion path', { exact: true }).check();
+      await openPropertyGroups(page);
       await page.getByLabel('Motion path even distance', { exact: true }).check();
+      await openPropertyGroups(page);
       await page.getByLabel('Motion path Start Y', { exact: true }).fill('0');
+      await openPropertyGroups(page);
       await page.getByLabel('Motion path End Y', { exact: true }).fill('0');
+      await openPropertyGroups(page);
       await page.getByText('Multi-layer frame edits', { exact: true }).click();
+      await openPropertyGroups(page);
       await page.getByRole('button', { name: 'Select all timeline layers', exact: true }).click();
     }
     const generate = page.getByRole('button', {
@@ -2296,28 +2458,35 @@ for (const mode of ['object', 'merge', 'merge-affine'] as const) {
       exact: true,
     });
     if (mode === 'object') {
+      await openPropertyGroups(page);
+      // Extra turns is a whole-number field, so a fraction is rounded on entry.
       await page.getByLabel('Motion rotation extra turns', { exact: true }).fill('0.5');
-      await generate.click();
-      await expect(page.getByRole('alert')).toContainText('extra turns');
-      expect(await read()).toEqual(p);
+      await page.getByLabel('Motion rotation extra turns', { exact: true }).press('Tab');
+      await expect(page.getByLabel('Motion rotation extra turns', { exact: true })).not.toHaveValue('0.5');
+      await openPropertyGroups(page);
       await page.getByLabel('Motion rotation extra turns', { exact: true }).fill('1');
+      await openPropertyGroups(page);
       await page.getByLabel('Motion path Start X', { exact: true }).fill('');
       await generate.click();
       await expect(page.getByRole('alert')).toContainText('finite numbers');
       expect(await read()).toEqual(p);
+      await openPropertyGroups(page);
       await page.getByLabel('Motion path Start X', { exact: true }).fill('0');
     }
     if (mode === 'merge') {
+      await openPropertyGroups(page);
+      // Easing handles are limited to 0–1, so an out-of-range entry is clamped.
       await page.getByLabel('Motion easing X1', { exact: true }).fill('1.1');
-      await generate.click();
-      await expect(page.getByRole('alert')).toContainText('between 0 and 1');
-      expect(await read()).toEqual(p);
+      await page.getByLabel('Motion easing X1', { exact: true }).press('Tab');
+      await expect(page.getByLabel('Motion easing X1', { exact: true })).toHaveValue('1');
+      await openPropertyGroups(page);
       await page.getByLabel('Motion easing X1', { exact: true }).fill('0');
     }
     if (mode !== 'merge') {
       await generate.click();
       await expect(page.getByRole('alert')).toContainText('enabled motion properties');
       expect(await read()).toEqual(p);
+      await openPropertyGroups(page);
       await page.getByLabel('Motion interpolate stroke width', { exact: true }).check();
     }
     await generate.click();
@@ -2438,9 +2607,8 @@ for (const mode of ['object', 'merge'] as const) {
       );
     const timeline = (await page.getByLabel('Timeline frames').boundingBox())!;
     await page.mouse.click(timeline.x + 9, timeline.y + 64);
-    await page.getByText('Layer organization', { exact: true }).click();
     const stagePixels = await page.getByLabel('Drawing stage').screenshot();
-    await page.getByRole('button', { name: 'Distribute artwork to layers', exact: true }).click();
+    await layerAction(page, 'Distribute artwork to layers');
     const result = await read();
     await expect(async () =>
       expect(await page.getByLabel('Drawing stage').screenshot()).toEqual(stagePixels),

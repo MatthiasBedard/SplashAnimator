@@ -18,6 +18,13 @@ import { test, expect, type Page } from '@playwright/test';
 import { promises as fs } from 'node:fs';
 import { newProject, type Project, type Vector } from '../../packages/document/src';
 import { worldPoint } from '../../packages/geometry/src';
+const openPropertyGroups = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => {
+    // Frame Range keeps its less common tools in collapsed sections.
+    const titles = ['Advanced', 'Multi-frame editing', 'Numeric transform', 'Bake motion in-betweens', 'Node matching', 'Gradient matching', 'Validation'];
+    for (const d of document.querySelectorAll<HTMLDetailsElement>('details.prop-group'))
+      if (titles.includes(d.querySelector('summary')?.textContent?.trim() ?? '')) d.open = true;
+  });
 for (const mode of ['object', 'merge', 'gradient'] as const)
   test(`generated motion exports intermediate pixels and blank timing in ${mode} mode`, async ({
     page,
@@ -90,15 +97,24 @@ for (const mode of ['object', 'merge', 'gradient'] as const)
     await page.keyboard.down('Shift');
     await page.mouse.click(timeline.x + 4 * 18 + 9, timeline.y + 40);
     await page.keyboard.up('Shift');
+    await openPropertyGroups(page);
     await page.getByLabel('Motion interpolate scale and skew', { exact: true }).check();
+    await openPropertyGroups(page);
     await page.getByLabel('Motion interpolate paint colors', { exact: true }).check();
+    await openPropertyGroups(page);
     if (mode === 'gradient')
       await page.getByLabel('Motion interpolate gradient geometry', { exact: true }).check();
+    await openPropertyGroups(page);
     await page.getByLabel('Motion interpolate primitive geometry', { exact: true }).check();
+    await openPropertyGroups(page);
     await page.getByLabel('Motion path', { exact: true }).check();
+    await openPropertyGroups(page);
     await page.getByLabel('Motion path even distance', { exact: true }).check();
+    await openPropertyGroups(page);
     await page.getByLabel('Motion path Start Y', { exact: true }).fill('0');
+    await openPropertyGroups(page);
     await page.getByLabel('Motion path End Y', { exact: true }).fill('0');
+    await openPropertyGroups(page);
     await page.getByRole('button', { name: 'Generate motion in-betweens', exact: true }).click();
     const downloading = page.waitForEvent('download');
     await exportHtmlFromShortcut(page);
@@ -315,7 +331,9 @@ for (const mode of ['object', 'merge'] as const)
     await page.keyboard.down('Shift');
     await page.mouse.click(timeline.x + 4 * 18 + 9, timeline.y + 40);
     await page.keyboard.up('Shift');
+    await openPropertyGroups(page);
     await page.getByLabel('Motion interpolate stroke width', { exact: true }).check();
+    await openPropertyGroups(page);
     await page.getByRole('button', { name: 'Generate motion in-betweens', exact: true }).click();
     const downloading = page.waitForEvent('download');
     await exportHtmlFromShortcut(page);
@@ -394,9 +412,12 @@ test('main gradient basis motion generates detached rotated paint with undo', as
   await page.keyboard.up('Shift');
   const read = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Generate motion in-betweens', exact: true }).click();
   expect(await read()).toEqual(p);
+  await openPropertyGroups(page);
   await page.getByLabel('Motion interpolate gradient basis', { exact: true }).check();
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Generate motion in-betweens', exact: true }).click();
   await expect.poll(async () => (await read()).layers[0].keys.length).toBe(6);
   const after = await read();
@@ -470,7 +491,9 @@ for (const mode of ['object', 'merge'] as const)
       await page.keyboard.down('Shift');
       await page.mouse.click(timeline.x + 4 * 18 + 9, timeline.y + 40);
       await page.keyboard.up('Shift');
+      await openPropertyGroups(page);
       await page.getByLabel('Motion interpolate gradient basis', { exact: true }).check();
+      await openPropertyGroups(page);
       await page.getByRole('button', { name: 'Generate motion in-betweens', exact: true }).click();
       const downloading = page.waitForEvent('download');
       await exportHtmlFromShortcut(page);
@@ -577,26 +600,35 @@ for (const mode of ['object', 'merge'] as const)
       await page.keyboard.down('Shift');
       await page.mouse.click(timeline.x + 4 * 18 + 9, timeline.y + 40);
       await page.keyboard.up('Shift');
+      await openPropertyGroups(page);
       await page.getByLabel('Motion path', { exact: true }).check();
+      await openPropertyGroups(page);
       await page.getByLabel('Motion path Start Y', { exact: true }).fill('0');
+      await openPropertyGroups(page);
       await page.getByLabel('Motion path End Y', { exact: true }).fill('0');
       const curved = pathMode !== 'straight';
       if (curved) {
+        await openPropertyGroups(page);
         await page.getByLabel('Motion path Start X', { exact: true }).fill('80');
+        await openPropertyGroups(page);
         await page.getByLabel('Motion path End X', { exact: true }).fill('-80');
       }
       const read = () =>
         page.evaluate(
           () => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project,
         );
+      await openPropertyGroups(page);
       await page.getByRole('button', { name: 'Generate motion in-betweens', exact: true }).click();
       expect((await read()).layers[0].keys[2].shapes[0].rotation).toBe(30);
       await page.getByLabel('Drawing stage').focus();
       await page.keyboard.press('Control+z');
       expect(await read()).toEqual(p);
+      await openPropertyGroups(page);
       await page.getByLabel('Motion path tangent rotation', { exact: true }).check();
+      await openPropertyGroups(page);
       if (pathMode !== 'curved-parameter')
         await page.getByLabel('Motion path even distance', { exact: true }).check();
+      await openPropertyGroups(page);
       await page.getByRole('button', { name: 'Generate motion in-betweens', exact: true }).click();
       const after = await read();
       // Symmetric S controls give midpoint (100, 140), derivative direction (-40, 40),
@@ -1070,6 +1102,7 @@ for (const editor of ["main","stage"] as const) test(`${editor} path preview edi
     await page.getByLabel(label, { exact: true }).check();
     if (editor === 'stage') {
       await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('0.5');
+      await openPropertyGroups(page);
       await page.getByLabel('Edit motion path on stage', { exact: true }).check();
     }
 
@@ -1890,6 +1923,7 @@ for (const distance of [
         await expect(page.getByLabel(`${label} incoming 1 y`, { exact: true })).toHaveValue('20');
       }
       if (distance === 'curved-corners') {
+        await openPropertyGroups(page);
         await page.getByLabel('Edit motion path on stage', { exact: true }).check();
         const stageIncoming = page.getByRole('button', {
           name: 'Stage motion path incoming 1 handle',
@@ -1901,6 +1935,7 @@ for (const distance of [
         await page.keyboard.press('ArrowLeft');
         await expect(page.getByLabel(`${label} incoming 1 x`, { exact: true })).toHaveValue('-5');
         expect(await read()).toEqual(p);
+        await openPropertyGroups(page);
         await page.getByLabel('Edit motion path on stage', { exact: true }).uncheck();
       }
       const handle = page.getByRole('button', { name: `${label} waypoint 1 handle`, exact: true });
@@ -2322,6 +2357,7 @@ for (const variant of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
         await expect(orbit).toBeVisible();
         orbitPoints = (await orbit.getAttribute('d'))!.split(/[ML]/).filter(Boolean).map(p=>p.trim().split(/\s+/).map(Number));
         expect(orbitPoints).toHaveLength(65);
+        await openPropertyGroups(page);
         const stageToggle=page.getByLabel(('Edit motion path on stage'),{exact:true});
         await stageToggle.check();
         const stageOrbit=page.getByLabel(`Stage motion path group leader orbit`,{exact:true});

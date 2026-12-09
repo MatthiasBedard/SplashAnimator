@@ -4,6 +4,13 @@ import { type Project, newLayer } from '../../packages/document/src';
 import { liveSplitFixture } from '../live-motion-split-fixture';
 import { prepareTimelineTween } from '../../apps/editor/src/timeline-tween';
 import { prepareTimelineKeyframe } from '../../apps/editor/src/timeline-keyframe';
+const openPropertyGroups = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => {
+    // Frame Range keeps its less common tools in collapsed sections.
+    const titles = ['Advanced', 'Multi-frame editing', 'Numeric transform', 'Bake motion in-betweens', 'Node matching', 'Gradient matching', 'Validation'];
+    for (const d of document.querySelectorAll<HTMLDetailsElement>('details.prop-group'))
+      if (titles.includes(d.querySelector('summary')?.textContent?.trim() ?? '')) d.open = true;
+  });
 
 async function setup(page: Page, kind: 'motion' | 'shape' = 'motion', middle = false, two = false, destinations = false, mergeDestination = false) {
   let p = liveSplitFixture();
@@ -356,6 +363,7 @@ test('the existing Drag selected frames mode also moves a live key instead of hi
 }) => {
   const f = await setup(page);
   await f.seek(8);
+  await openPropertyGroups(page);
   await page.getByLabel('Drag selected frames', { exact: true }).check();
   await f.drag(8, 6);
   await expect(page.getByRole('alert')).toHaveCount(0);

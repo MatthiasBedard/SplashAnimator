@@ -1,5 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
 import { newProject, newLayer, type Project, type Vector } from '../../packages/document/src';
+const openPropertyGroups = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => {
+    // Frame Range keeps its less common tools in collapsed sections.
+    const titles = ['Advanced', 'Multi-frame editing', 'Numeric transform', 'Bake motion in-betweens', 'Node matching', 'Gradient matching', 'Validation'];
+    for (const d of document.querySelectorAll<HTMLDetailsElement>('details.prop-group'))
+      if (titles.includes(d.querySelector('summary')?.textContent?.trim() ?? '')) d.open = true;
+  });
 
 for (const mode of ['active', 'visible'] as const) test(`external frame JSON inserts a complete timed layer block with fresh IDs and atomic history in ${mode} mode`, async ({ page, context }) => {
   const p = newProject();
@@ -551,6 +558,7 @@ for (const mode of ['Drag selected frames', 'Drag active range between layers', 
   test(`can select a new frame block after moving with ${mode} enabled`, async ({ page }) => {
     const f = await setup(page);
     await f.drag(2, 0, 5, 0);
+    await openPropertyGroups(page);
     if (mode === 'Drag selected layer ranges together')
       await page.getByText('Multi-layer frame edits', { exact: true }).click();
     await page.getByLabel(mode, { exact: true }).check();

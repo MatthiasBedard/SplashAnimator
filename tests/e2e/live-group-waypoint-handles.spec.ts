@@ -407,7 +407,7 @@ for (const action of [
             n.dispatchEvent(new Event(event, { bubbles: true }));
           };
           const button = (name: string) =>
-            [...document.querySelectorAll('button')].find((b) => b.textContent === name)!.click();
+            [...document.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent) === name)!.click();
           if (action === 'geometry') candidate.layers[0].keys[0].shapes[0].x = 999;
           if (action === 'prototype')
             Object.setPrototypeOf(candidate.layers[0].keys[0].shapes[0], { forged: true });

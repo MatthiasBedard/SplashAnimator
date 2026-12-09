@@ -2,6 +2,13 @@ import { exportHtmlFromShortcut } from './export-settings';
 import { openWebExport, readWebDownload } from './web-export-files';
 import { test, expect, type Page } from '@playwright/test';
 import { newLayer, newProject, type Vector } from '../../packages/document/src';
+const openPropertyGroups = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => {
+    // Frame Range keeps its less common tools in collapsed sections.
+    const titles = ['Advanced', 'Multi-frame editing', 'Numeric transform', 'Bake motion in-betweens', 'Node matching', 'Gradient matching', 'Validation'];
+    for (const d of document.querySelectorAll<HTMLDetailsElement>('details.prop-group'))
+      if (titles.includes(d.querySelector('summary')?.textContent?.trim() ?? '')) d.open = true;
+  });
 test.describe('high-resolution onion skins', () => {
   test.use({ deviceScaleFactor: 2 });
   test('composites nested paint once and preserves its outline across track and key scopes', async ({
@@ -105,9 +112,11 @@ async function checkNestedOnions(page: Page, url: string) {
   await page.getByRole('button', { name: 'Recover changes' }).click();
   const grid = (await page.getByLabel('Timeline frames').boundingBox())!;
   await page.mouse.click(grid.x + 12 * 18 + 9, grid.y + 40);
+  await openPropertyGroups(page);
   await page.getByText('Onion skin settings', { exact: true }).click();
+  await openPropertyGroups(page);
   await page.getByLabel('Onion opacity', { exact: true }).fill('50');
-  await page.getByLabel('Enable onion skin', { exact: true }).check();
+  await page.getByRole('button', { name: 'Onion skin', exact: true }).click();
   const pixels = () =>
     page.getByLabel('Drawing stage', { exact: true }).evaluate((el) => {
       const c = el as HTMLCanvasElement,
@@ -133,17 +142,21 @@ async function checkNestedOnions(page: Page, url: string) {
   expect(flat.blue).toBeGreaterThan(500);
   expect(flat.red / (flat.blue + flat.wash)).toBeCloseTo(2, 1);
   expect(flat.wash).toBeGreaterThan(100);
+  await openPropertyGroups(page);
   await page.getByLabel('Onion active layer only').check();
+  await openPropertyGroups(page);
   await page.getByLabel('Onion key exposures only').check();
   await expect.poll(async () => (await pixels()).green).toBe(0);
   expect((await pixels()).red).toBe(flat.red);
+  await openPropertyGroups(page);
   await page.getByLabel('Onion outlines').check();
   await expect.poll(async () => (await pixels()).red).toBeLessThan(flat.red / 5);
   expect((await pixels()).red).toBeGreaterThan(50);
+  await openPropertyGroups(page);
   await page.getByLabel('Onion key exposures only').uncheck();
-  await page.getByLabel('Onion frames before', { exact: true }).fill('12');
+  await page.getByLabel('Onion skin frames before', { exact: true }).fill('12');
   const latency = await page
-    .getByLabel('Onion frames after', { exact: true })
+    .getByLabel('Onion skin frames after', { exact: true })
     .evaluate(async (el) => {
       const input = el as HTMLInputElement;
       const start = performance.now();
@@ -205,10 +218,12 @@ test('onion controls render before and after ghosts without changing artwork or 
   const timeline = page.getByLabel('Timeline frames');
   const b = (await timeline.boundingBox())!;
   await page.mouse.click(b.x + 27, b.y + 40);
+  await openPropertyGroups(page);
   await page.getByText('Onion skin settings', { exact: true }).click();
-  await page.getByLabel('Onion frames after', { exact: true }).fill('1');
+  await page.getByLabel('Onion skin frames after', { exact: true }).fill('1');
+  await openPropertyGroups(page);
   await page.getByLabel('Onion opacity', { exact: true }).fill('50');
-  await page.getByLabel('Enable onion skin', { exact: true }).check();
+  await page.getByRole('button', { name: 'Onion skin', exact: true }).click();
   const colors = () =>
     page.getByLabel('Drawing stage').evaluate((el) => {
       const c = el as HTMLCanvasElement,
@@ -223,7 +238,7 @@ test('onion controls render before and after ghosts without changing artwork or 
     });
   await expect.poll(async () => (await colors()).red).toBeGreaterThan(500);
   expect((await colors()).blue).toBeGreaterThan(500);
-  await page.getByLabel('Onion frames before', { exact: true }).fill('0');
+  await page.getByLabel('Onion skin frames before', { exact: true }).fill('0');
   await expect.poll(async () => (await colors()).red).toBe(0);
   expect((await colors()).blue).toBeGreaterThan(500);
   expect(

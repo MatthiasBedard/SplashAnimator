@@ -262,9 +262,10 @@ for (const name of ['opacity', 'paint'] as const)
     const f = await setup(page);
     await f.open();
     await channel(page, name, 'set', 'custom');
+    // A cleared number field reverts, so NaN never reaches the tween.
     await f.d.getByLabel(`Live ${name} easing X1`, { exact: true }).fill('');
-    await f.d.getByRole('button', { name: 'Apply live tween changes', exact: true }).click();
-    await expect(f.d.getByRole('status')).toContainText('finite');
+    await f.d.getByLabel(`Live ${name} easing X1`, { exact: true }).press('Tab');
+    await expect(f.d.getByLabel(`Live ${name} easing X1`, { exact: true })).not.toHaveValue('');
     expect(await f.read()).toEqual(f.p);
     await channel(page, name);
     await apply(page);

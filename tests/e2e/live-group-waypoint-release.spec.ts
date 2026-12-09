@@ -72,6 +72,8 @@ async function setup(page: Page, p = fixture(), at = 4) {
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
+  // Wait until the recovered project is on screen before focusing the timeline.
+  await expect(page.getByText(` of ${p.duration}. Layer`).first()).toBeVisible();
   await page.getByLabel('Timeline frames', { exact: true }).focus();
   for (let i = 0; i < at; i++) await page.keyboard.press('ArrowRight');
   await expect(page.getByLabel('Live stage status', { exact: true })).toContainText('read-only');

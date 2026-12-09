@@ -423,12 +423,12 @@ for (const change of ['source', 'first', 'restored', 'close', 'document', 'frame
         Object.assign(window, { maskLateHook: true });
         if (change === 'frame' || change === 'restoredFrame') {
           const next = [...document.querySelectorAll('button')].find(
-            (b) => b.textContent?.trim() === 'Next frame',
+            (b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === 'Next frame',
           )!;
           next.click();
           if (change === 'restoredFrame')
             [...document.querySelectorAll('button')]
-              .find((b) => b.textContent?.trim() === 'Previous frame')!
+              .find((b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === 'Previous frame')!
               .click();
           return;
         }

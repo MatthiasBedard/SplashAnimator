@@ -410,9 +410,10 @@ test('NaN custom controls reject before normalization and fresh correction recov
   const f = await setup(page);
   await f.open();
   await easing(page, 'custom');
+  // A cleared number field reverts, so NaN never reaches the tween.
   await f.d.getByLabel('Edited live tween easing X1', { exact: true }).fill('');
-  await f.d.getByRole('button', { name: 'Apply live tween changes', exact: true }).click();
-  await expect(f.d.getByRole('status')).toContainText('finite');
+  await f.d.getByLabel('Edited live tween easing X1', { exact: true }).press('Tab');
+  await expect(f.d.getByLabel('Edited live tween easing X1', { exact: true })).toHaveValue('0.25');
   expect(await f.read()).toEqual(f.p);
   await easing(page);
   await apply(page);

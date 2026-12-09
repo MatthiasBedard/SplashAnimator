@@ -1302,11 +1302,69 @@ dd {
   width: 16px;
   height: 16px;
 }
-.property-section > button {
-  background: var(--accent-subtle);
-  border: 1px solid var(--accent-divider);
-  margin: 3px;
-  font-size: 10px;
+/* Property panel buttons. `.prop-button` (PropButton) is the one panel button
+   style; panel buttons without a class of their own get it too, so older
+   markup inside nested sections no longer renders as bare text. */
+.prop-button,
+:where(.property-section) button:where(:not([class])) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 26px;
+  margin: 0;
+  padding: 4px 10px;
+  font-size: 11px;
+  line-height: 1.2;
+  text-align: center;
+  color: #dfe3ee;
+  background: #343945;
+  border: 1px solid #4a505e;
+  border-radius: 4px;
+}
+.prop-button:hover:not(:disabled),
+:where(.property-section) button:where(:not([class])):hover:not(:disabled) {
+  background: #3d4350;
+  border-color: #5b6273;
+}
+.prop-button:active:not(:disabled),
+:where(.property-section) button:where(:not([class])):active:not(:disabled) {
+  background: #2d313b;
+}
+.prop-button.primary {
+  color: var(--on-brand);
+  background: var(--brand);
+  border-color: var(--brand);
+  font-weight: 600;
+}
+.prop-button.primary:hover:not(:disabled) {
+  background: var(--brand-hover);
+  border-color: var(--brand-hover);
+}
+.prop-button.danger {
+  color: #ffd9df;
+  background: #4a2f37;
+  border-color: #6d3f4b;
+}
+.prop-button.danger:hover:not(:disabled) {
+  background: #5a3540;
+  border-color: #87505e;
+}
+.prop-button.quiet {
+  background: transparent;
+  border-color: transparent;
+  min-height: 22px;
+  padding: 2px 6px;
+}
+.prop-button.quiet:hover:not(:disabled) {
+  background: #ffffff10;
+  border-color: transparent;
+}
+.prop-button.wide {
+  width: 100%;
+}
+:where(.property-section) > button:where(:not([class])) {
+  margin: 3px 3px 3px 0;
 }
 
 .timeline-folder-form {
@@ -1517,3 +1575,362 @@ dd {
 .video-advanced { margin: 8px 0; }
 .video-advanced summary { cursor:pointer; font-weight:600; padding:6px 0; }
 .video-advanced > div { display:grid; gap:8px; padding:6px 0; }
+
+/* Property controls (apps/editor/src/properties). One look for every panel:
+   label left, control right, tooltip on hover, compact numeric fields with a
+   scrub handle, searchable long choice lists. */
+.prop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+  margin: 6px 0;
+}
+.prop-row.stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+}
+.prop-row.disabled {
+  opacity: 0.5;
+}
+.prop-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.3;
+  font-size: 11px;
+  color: #aeb4c3;
+}
+.prop-label.has-tip,
+.prop-bool.has-tip > span {
+  text-decoration: underline dotted #687083;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+.prop-control {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.prop-row.stacked .prop-control {
+  flex: 1 1 auto;
+}
+.prop-control :is(.prop-select, .prop-text) {
+  width: 130px;
+  max-width: 100%;
+  font-size: 11px;
+  padding: 4px 6px;
+}
+.prop-row.stacked .prop-control :is(.prop-text, .prop-select) {
+  width: 100%;
+}
+textarea.prop-text {
+  resize: vertical;
+  min-height: 64px;
+  font: inherit;
+  font-size: 11px;
+  color: #dfe1ec;
+  background: #242730;
+  border: 1px solid #434752;
+  border-radius: 3px;
+}
+.prop-number {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.prop-number input {
+  width: 64px;
+  font-size: 11px;
+  padding: 4px 6px;
+  text-align: right;
+}
+.prop-unit {
+  min-width: 14px;
+  font-size: 10px;
+  color: #858d9f;
+}
+.prop-scrub {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 24px;
+  border-radius: 3px;
+  color: #8a91a2;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+}
+.prop-scrub:hover {
+  color: var(--accent-text);
+  background: #ffffff10;
+}
+.prop-scrub.disabled {
+  opacity: 0.4;
+  cursor: default;
+  pointer-events: none;
+}
+.prop-bool {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  margin: 4px 0;
+  font-size: 11px;
+  color: #c9cedb;
+  cursor: pointer;
+}
+.prop-bool input {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.prop-bool.disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.prop-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+.prop-buttons > :is(.prop-button, button) {
+  flex: 1 1 auto;
+}
+.prop-group {
+  min-width: 0;
+  margin: 12px 0 0;
+  padding: 8px 0 2px;
+  border: 0;
+  border-top: 1px solid #353944;
+}
+.prop-group > legend,
+.prop-group > summary {
+  padding: 0 6px 0 0;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 1.1px;
+  text-transform: uppercase;
+  color: #9ca2b1;
+}
+.prop-group.collapsible {
+  padding-top: 8px;
+}
+.prop-group.collapsible > summary {
+  cursor: pointer;
+  padding: 2px 0;
+}
+.prop-group.collapsible > summary:hover {
+  color: #c9cedb;
+}
+.prop-group-body {
+  min-width: 0;
+  margin: 4px 0 0;
+  padding: 0;
+  border: 0;
+}
+.prop-note {
+  margin: 6px 0;
+  font-size: 10px;
+  line-height: 1.5;
+  color: #858d9f;
+}
+.prop-note.status {
+  color: #b8c0d0;
+}
+.prop-note.warning {
+  color: #f0c27a;
+}
+.prop-combo {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 150px;
+  max-width: 100%;
+}
+.prop-combo input {
+  width: 100%;
+  padding: 4px 22px 4px 6px;
+  font-size: 11px;
+}
+.prop-combo-toggle {
+  position: absolute;
+  inset-inline-end: 1px;
+  top: 1px;
+  bottom: 1px;
+  width: 20px;
+  padding: 0;
+  font-size: 10px;
+  color: #9298a8;
+}
+.prop-combo-list {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 2px);
+  inset-inline: 0;
+  min-width: 100%;
+  max-height: 240px;
+  overflow: auto;
+  margin: 0;
+  padding: 3px;
+  list-style: none;
+  background: #2c303a;
+  border: 1px solid #555c6b;
+  border-radius: 4px;
+  box-shadow: 0 6px 18px #0009;
+}
+.prop-combo-list li {
+  padding: 4px 8px;
+  border-radius: 3px;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.prop-combo-list li.active {
+  background: var(--accent-surface);
+  color: #fff;
+}
+.prop-combo-list li[aria-selected='true'] {
+  font-weight: 600;
+  color: var(--accent-text);
+}
+.prop-combo-list li[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+.frame-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 4px 0;
+}
+.frame-nav .prop-row {
+  flex: 1 1 auto;
+  margin: 0 4px;
+}
+.frame-nav .prop-button.quiet {
+  font-size: 10px;
+  min-width: 24px;
+}
+
+/* Older panel markup that has not moved to the Prop components yet: give bare
+   labels, help text and fieldsets the same rhythm as the components. Kept at
+   zero specificity (:where) so any panel's own class rules still win. */
+:where(.property-section) :where(label:not([class])):has(> input:is([type='checkbox'], [type='radio'])) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  margin: 4px 0;
+  font-size: 11px;
+  color: #c9cedb;
+}
+:where(.property-section) :where(label:not([class])):has(> input:not([type='checkbox'], [type='radio'], [type='range']), > select) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+  margin: 6px 0;
+  font-size: 11px;
+  color: #aeb4c3;
+}
+:where(.property-section) :where(label:not([class])) > :where(input[type='text'], input:not([type]), select) {
+  width: 150px;
+  max-width: 60%;
+  font-size: 11px;
+  padding: 4px 6px;
+}
+:where(.property-section) :where(label:not([class])) > :where(input[type='number']) {
+  width: 64px;
+  font-size: 11px;
+  padding: 4px 6px;
+  text-align: right;
+}
+:where(.property-section) :where(small:not([class])) {
+  display: block;
+  margin: 2px 0 8px;
+  font-size: 10px;
+  line-height: 1.5;
+  color: #858d9f;
+}
+:where(.property-section) :where(fieldset:not([class])) {
+  min-width: 0;
+  margin: 12px 0 0;
+  padding: 8px 0 2px;
+  border: 0;
+  border-top: 1px solid #353944;
+}
+:where(.property-section) :where(fieldset:not([class])) > legend {
+  padding: 0 6px 0 0;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 1.1px;
+  text-transform: uppercase;
+  color: #9ca2b1;
+}
+:where(.property-section) :where(details:not([class])) > summary {
+  cursor: pointer;
+  padding: 6px 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: #c9cedb;
+}
+.prop-help {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+  margin: 0 4px;
+  outline: none;
+}
+.prop-help-icon {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border: 1px solid #5b6273;
+  border-radius: 50%;
+  font: italic 600 9px Georgia, serif;
+  color: #9aa1b2;
+  cursor: help;
+}
+.prop-help:is(:hover, :focus-visible) .prop-help-icon {
+  color: var(--accent-text);
+  border-color: var(--accent-border);
+}
+.prop-help-text {
+  position: absolute;
+  z-index: 70;
+  inset-inline-end: -6px;
+  top: calc(100% + 6px);
+  width: 240px;
+  padding: 8px 10px;
+  font-size: 10px;
+  font-style: normal;
+  line-height: 1.5;
+  color: #d3d8e4;
+  background: #2c303a;
+  border: 1px solid #555c6b;
+  border-radius: 4px;
+  box-shadow: 0 6px 18px #0009;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.1s 0.15s;
+}
+.prop-help:is(:hover, :focus-visible) .prop-help-text {
+  opacity: 1;
+  visibility: visible;
+}

@@ -2,6 +2,13 @@ import { test, expect, type Page, type Locator } from '@playwright/test';
 import { newProject, type Project } from '../../packages/document/src';
 import { exportHTML } from '../../packages/export-web/src';
 import { blendModes } from '../../packages/document/src/blend-modes';
+const openPropertyGroups = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => {
+    // Frame Range keeps its less common tools in collapsed sections.
+    const titles = ['Advanced', 'Multi-frame editing', 'Numeric transform', 'Bake motion in-betweens', 'Node matching', 'Gradient matching', 'Validation'];
+    for (const d of document.querySelectorAll<HTMLDetailsElement>('details.prop-group'))
+      if (titles.includes(d.querySelector('summary')?.textContent?.trim() ?? '')) d.open = true;
+  });
 
 async function setup(page: Page, mode: 'object' | 'merge' = 'object', symbols = false, blendBackdrop = false, graphic: boolean | 'movie' | 'group' | 'saved-effects' | 'blend-group' | 'tint-group' = false, keyedBlend: boolean | 'tint' = false, prepare?: (project: Project) => void) {
   const p = newProject();
@@ -273,15 +280,17 @@ test('onion opacity keeps its original bounds and changes only view settings', a
   const timeline = page.getByLabel('Timeline frames', { exact: true }),
     b = (await timeline.boundingBox())!;
   await page.mouse.click(b.x + 9, b.y + 40);
+  await openPropertyGroups(page);
   await page.getByText('Onion skin settings', { exact: true }).click();
-  const slider = page.getByRole('slider', { name: 'Onion opacity slider', exact: true });
-  await expect(slider).toHaveAttribute('max', '80');
-  await slider.focus();
-  await slider.press('End');
-  await expect(page.getByLabel('Onion opacity', { exact: true })).toHaveValue('80');
-  await page.getByLabel('Onion opacity', { exact: true }).fill('35');
-  await page.getByLabel('Onion opacity', { exact: true }).press('Tab');
-  await expect(slider).toHaveValue('35');
+  await openPropertyGroups(page);
+  const opacity = page.getByLabel('Onion opacity', { exact: true });
+  await expect(opacity).toHaveAttribute('max', '80');
+  await opacity.fill('95');
+  await opacity.press('Tab');
+  await expect(opacity).toHaveValue('80');
+  await opacity.fill('35');
+  await opacity.press('Tab');
+  await expect(opacity).toHaveValue('35');
   expect(await f.read()).toEqual(f.p);
 });
 

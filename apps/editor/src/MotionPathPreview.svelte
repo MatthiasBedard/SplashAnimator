@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { PropHelp } from './properties';
   import { onDestroy } from 'svelte';
   import { MAX_VECTOR_POINTS, type Point, type Vector } from '../../../packages/document/src';
   import { curvedWaypointSegments, type MotionPath } from '../../../packages/animation/src/motion-path';
@@ -180,14 +181,14 @@
 <svelte:window onkeydown={(e)=>{if(e.key==='Escape' && drawing){e.preventDefault();e.stopPropagation();cancelCapture();}}} />
 <div class:stage-tools={!!stageBox}>
 <button aria-label={`${label} draw freehand`} disabled={!!drag} onclick={()=>{if(drawing) cancelCapture(); else {captureError='';drawing=true;}}}>{drawing?'Cancel freehand capture':'Draw freehand waypoints'}</button>
-{#if stageBox && drawing}<small>Draw intermediate waypoints. Endpoints stay fixed; release accepts, Escape cancels.</small>{/if}
+{#if stageBox && drawing}<PropHelp>Draw intermediate waypoints. Endpoints stay fixed; release accepts, Escape cancels.</PropHelp>{/if}
 {#if captureError}<small role="alert">{captureError}</small>{/if}
 </div>
 {#if !stageBox}
 {#if value.waypoints && !value.curvedWaypoints}
   <label>Fit tolerance<input type="number" min="0" step="0.05" aria-label={`${label} fit tolerance`} bind:value={fitTolerance} /></label>
   <button aria-label={`${label} fit curves`} disabled={drawing || !!drag} onclick={fit}>Fit waypoint curves</button>
-  <small>Fits the complete polyline, including authored endpoints, in document units. Keeps sharp corners; tangent rotation resets. Existing fitter limits: 8192 input points and bounded work. Failure keeps your path. Fitting can change equal-segment timing; Even distance follows travel length.</small>
+  <PropHelp>Fits the complete polyline, including authored endpoints, in document units. Keeps sharp corners; tangent rotation resets. Existing fitter limits: 8192 input points and bounded work. Failure keeps your path. Fitting can change equal-segment timing; Even distance follows travel length.</PropHelp>
 {/if}
 {/if}
 <svg class:stage-overlay={!!stageBox} preserveAspectRatio={stageBox?'none':'xMidYMid meet'} role="group" tabindex="-1" bind:this={svg} viewBox={`${box.x} ${box.y} ${box.width} ${box.height}`} aria-label={`${label} preview`}
@@ -229,9 +230,9 @@
   {/each}
   </g>
 </svg>
-{#if !stageBox}<small>Freehand capture replaces intermediate waypoints with sampled straight segments and disables tangent rotation/custom handles. Start and end stay authored; release commits settings, Escape cancels. Sampling follows pointer events, without smoothing. Preview follows the first artwork object on the active track. Drag handles or use arrow keys (Shift: 10 units); Escape cancels a drag. Offsets also apply to other generated objects.</small>{/if}
+{#if !stageBox}<PropHelp>Freehand capture replaces intermediate waypoints with sampled straight segments and disables tangent rotation/custom handles. Start and end stay authored; release commits settings, Escape cancels. Sampling follows pointer events, without smoothing. Preview follows the first artwork object on the active track. Drag handles or use arrow keys (Shift: 10 units); Escape cancels a drag. Offsets also apply to other generated objects.</PropHelp>{/if}
 
-{#if !stageBox && orbit.points.length}<small>Pink dashed line: sampled first group leader origin after pivot corrections. Blue: editable reference route. Samples use uniform progress, not key timing. Other groups and artwork bounds are not shown; generation still validates the full operation.</small>{/if}
+{#if !stageBox && orbit.points.length}<PropHelp>Pink dashed line: sampled first group leader origin after pivot corrections. Blue: editable reference route. Samples use uniform progress, not key timing. Other groups and artwork bounds are not shown; generation still validates the full operation.</PropHelp>{/if}
 {#if !stageBox && orbit.error}<small role="status">{orbit.error} Artwork and settings are unchanged.</small>{/if}
 
 <style>

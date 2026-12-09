@@ -4,6 +4,13 @@ import { newProject, type Project, type Vector } from '../../packages/document/s
 import { objectBounds } from '../../packages/geometry/src';
 import { holdGeometry, pendingGeometry, releaseGeometry } from './held-worker';
 import { liveSplitFixture } from '../live-motion-split-fixture';
+const openPropertyGroups = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => {
+    // Frame Range keeps its less common tools in collapsed sections.
+    const titles = ['Advanced', 'Multi-frame editing', 'Numeric transform', 'Bake motion in-betweens', 'Node matching', 'Gradient matching', 'Validation'];
+    for (const d of document.querySelectorAll<HTMLDetailsElement>('details.prop-group'))
+      if (titles.includes(d.querySelector('summary')?.textContent?.trim() ?? '')) d.open = true;
+  });
 
 test('freeform canvas resize stays a draft until Accept and keeps artwork through Undo', async ({ page }) => {
   const f = await setup(page);
@@ -571,7 +578,9 @@ test('motion path edits and node hints follow the rotated stage camera', async (
     expect(m.x - c.x).toBeCloseTo(120 - y, 1);
     expect(m.y - c.y).toBeCloseTo(x - 160, 1);
   };
+  await openPropertyGroups(page);
   await page.getByLabel('Motion path', { exact: true }).check();
+  await openPropertyGroups(page);
   const stagePath = page.getByLabel('Edit motion path on stage', { exact: true });
   await stagePath.check();
   const handle = page.getByRole('button', { name: 'Stage motion path start handle', exact: true });
@@ -581,7 +590,9 @@ test('motion path edits and node hints follow the rotated stage camera', async (
   await page.mouse.down();
   await page.mouse.move(grab.x - 10, grab.y + 25);
   await page.mouse.up();
+  await openPropertyGroups(page);
   const startX = page.getByLabel('Motion path Start X', { exact: true });
+  await openPropertyGroups(page);
   const startY = page.getByLabel('Motion path Start Y', { exact: true });
   const path = async () => [Number(await startX.inputValue()), Number(await startY.inputValue())];
   await expect.poll(path).toEqual([26, -88]);
@@ -610,15 +621,20 @@ test('motion path edits and node hints follow the rotated stage camera', async (
   await page.mouse.down();
   await page.mouse.move(stageCenter.x - 7, stageCenter.y - 10);
   await page.mouse.up();
+  await openPropertyGroups(page);
   const waypoint = (name: string) => page.getByLabel(`Motion path waypoint ${name}`, { exact: true });
   await expect(waypoint('1 x')).toHaveValue('30');
   await expect(waypoint('1 y')).toHaveValue('10');
   await expect(waypoint('2 x')).toHaveValue('50');
   await expect(waypoint('2 y')).toHaveValue('27');
   await stagePath.uncheck();
+  await openPropertyGroups(page);
   await page.getByLabel('Motion path', { exact: true }).uncheck();
+  await openPropertyGroups(page);
   await page.getByLabel('Motion interpolate curve nodes', { exact: true }).check();
+  await openPropertyGroups(page);
   await page.getByLabel('Motion match straight nodes', { exact: true }).check();
+  await openPropertyGroups(page);
   await page.getByLabel('Edit node hints on stage', { exact: true }).check();
   const source = page.getByRole('button', { name: 'Stage motion source node 1', exact: true });
   await expectQuarterTurn(source.locator('circle'), 150, 100);
@@ -633,9 +649,12 @@ test('motion path edits and node hints follow the rotated stage camera', async (
   await expectQuarterTurn(target.locator('circle'), 205, 130);
   await target.locator('circle').click();
   await page.getByRole('button', { name: 'Stage motion add node pair', exact: true }).click();
+  await openPropertyGroups(page);
   await expect(page.getByLabel('Motion node hints', { exact: true })).toHaveValue('1:1');
   expect(await f.read()).toEqual(p);
+  await openPropertyGroups(page);
   await page.getByLabel('Edit node hints on stage', { exact: true }).uncheck();
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Generate motion in-betweens', exact: true }).click();
   await expect.poll(async () => (await f.read()).layers[0].keys.map(({ frame }) => frame)).toEqual([0, 1, 2, 3, 4]);
   await f.canvas.press('Control+z');

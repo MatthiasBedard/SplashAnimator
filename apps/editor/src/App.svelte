@@ -4386,6 +4386,7 @@
   const buttonStateLabels = { up: 'Up', over: 'Over', down: 'Down', hit: 'Hit' } as const;
   const scopedButtonStates = $derived(scopedSymbol ? symbolSceneButtonStates(project) : undefined);
   import SymbolButtonPreview from './SymbolButtonPreview.svelte';
+  import { PropBool, PropButton, PropButtons, PropChoice, PropGroup, PropHelp, PropNote, PropNumber, PropRow, PropText } from './properties';
   const scopedButtonSounds = $derived(scopedSymbol ? symbolSceneButtonSounds(project) : undefined);
   let symbolButtonPreview = $state.raw<{
     definition: SymbolDefinition;
@@ -6996,6 +6997,16 @@
     if(!span)return;
     publishTimelineLaneSpan(track,spanId,laneEaseChange(span,lane,ease),lane.kind==='tween'?'Edit tween easing curve':`Edit ${lane.label.toLowerCase()} timing`);
   }
+  /** Live motion tween on the active layer under the playhead, if any. */
+  const playheadTween=$derived(activeLayer?.liveMotionSpans?.find(span=>span.start<=frame&&frame<=span.end));
+  /** Change the playhead tween's rotation direction or extra turns as one undo step. */
+  function setPlayheadTweenRotation(direction:MotionRotation['direction'],turns:number){
+    const span=playheadTween;
+    if(!span)return;
+    const rotation={...(span.rotation??{}),direction,turns:direction==='shortest'?0:turns} as MotionRotation;
+    if(span.rotation?.direction===rotation.direction&&span.rotation?.turns===rotation.turns)return;
+    publishTimelineLaneSpan(activeLayer.id,span.id,{rotation},'Edit tween rotation');
+  }
   /** Span the template dropdown acts on: the one under the playhead, else the first. */
   function timelineLaneSpan(layer:Project['layers'][number],lane:TimelineLane){
     const spans=laneSpans(layer,lane);
@@ -7531,6 +7542,10 @@
         },
         { label: 'Bring layer to front', disabled: locked, run: () => organizeLayer('top') },
         { label: 'Send layer to back', disabled: locked, run: () => organizeLayer('bottom') },
+        { label: 'Show only this layer', run: () => organizeLayer('solo') },
+        { label: 'Show all layers', run: () => organizeLayer('show') },
+        { label: 'Lock other layers', run: () => organizeLayer('lockOthers') },
+        { label: 'Unlock all layers', run: () => organizeLayer('unlock') },
         {
           label: 'Delete layer', shortcut:shortcutLabel('deleteLayer'),
           disabled: activeLayer.locked || project.layers.length < 2,
@@ -18488,6 +18503,22 @@
           {/each}
         </div>
       {/snippet}
+      {#snippet tweenRotation()}
+        {#if playheadTween}
+            {@const rotation=playheadTween.rotation??{direction:'shortest' as const,turns:0}}
+            <PropGroup title="Motion tween">
+              <PropChoice label="Rotation" ariaLabel="Tween rotation direction" tooltip="Which way the tween turns between its endpoint angles."
+                options={[{value:'shortest',label:'Shortest'},{value:'clockwise',label:'Clockwise'},{value:'counterclockwise',label:'Counterclockwise'}] as const}
+                value={rotation.direction} disabled={foregroundBusy||activeLayer.locked}
+                onchange={direction=>setPlayheadTweenRotation(direction,rotation.turns)} />
+              {#if rotation.direction!=='shortest'}
+                <PropNumber label="Extra full turns" ariaLabel="Tween rotation extra turns" tooltip="Full turns added in the chosen direction."
+                  int min={0} max={100} default={0} value={rotation.turns} disabled={foregroundBusy||activeLayer.locked}
+                  onchange={turns=>setPlayheadTweenRotation(rotation.direction,turns)} />
+              {/if}
+            </PropGroup>
+        {/if}
+      {/snippet}
       <PanelWorkspace tabMenu={openDockTabMenu} layout={panelLayout} change={value=>panelLayout=value}>
       {#if selectedKeyframe && !playing && !timelineDrag}
         {@const settings = selectedKeyframe}
@@ -18515,6 +18546,7 @@
               {/key}
               <dt>Script</dt><dd>{settings.scripted ? 'Attached' : 'None'}</dd>
             </dl>
+            {#if settings.kind === 'motion'}{@render tweenRotation()}{/if}
             {#if keyframeAnnotationIssue?.context === keyframeAnnotationContext}
               <p class="keyframe-annotation-error" role="alert">{keyframeAnnotationIssue.message}</p>
             {/if}
@@ -18552,525 +18584,210 @@
       {/if}
       {#if frameAnchor !== null && frameAnchorLayer === layerId}
         <DockPanel id="frames" heading="FRAME RANGE">
-          <details>
-            <summary>Layer organization</summary>
-            <button onclick={() => organizeLayer('duplicate')}>Duplicate layer</button>
-            <button disabled={activeLayer.locked || !activeLayer.visible} onclick={() => organizeLayer('distribute')}>Distribute artwork to layers</button>
-            <p>Separate objects and outer groups across all keys, preserving blank timing. Conflicting stack orders reject the entire change.</p>
-            <button onclick={() => organizeLayer('top')}>Move layer to top</button>
-            <button onclick={() => organizeLayer('bottom')}>Move layer to bottom</button>
-            <button onclick={() => organizeLayer('solo')}>Show only this layer</button>
-            <button onclick={() => organizeLayer('show')}>Show all layers</button>
-            <button onclick={() => organizeLayer('lockOthers')}>Lock other layers</button>
-            <button onclick={() => organizeLayer('unlock')}>Unlock all layers</button>
-          </details>
+          <PropNote tone="status">Frames {timelineRangeStart + 1}–{timelineRangeEnd + 1} · {timelineRangeEnd - timelineRangeStart + 1} selected</PropNote>
+          {#if timelineDrag?.cross}<PropNote tone="status">Drop layer: {project.layers.find((l) => l.id === timelineDrag?.target)?.name ?? 'No valid layer'}</PropNote>{/if}
+          {#if timelineDrag}<PropNote tone="status">Move to frames {timelineDrag.at + 1}–{timelineDrag.at + timelineDrag.end - timelineDrag.start + 1}</PropNote>{/if}
+          {#if timelineDrag && dragBatchFrames}<PropNote tone="status">{timelineDrag.layers.length} layers in drag</PropNote>{/if}
 
-          <label
-            >Go to frame<input
-              aria-label="Go to frame"
-              type="number"
-              min="1"
-              max={project.duration}
-              value={frame + 1}
-              onchange={(e) => navigateFrame(Number(e.currentTarget.value) - 1)}
-            /></label
-          >
-          <button title={shortcutTitle('Previous frame','previousFrame')} onclick={() => navigateFrame(frame - 1)}>Previous frame</button><button
-            title={shortcutTitle('Next frame','nextFrame')} onclick={() => navigateFrame(frame + 1)}>Next frame</button
-          >
-          <details>
-            <summary>Onion skin settings</summary>
-            <label><input type="checkbox" title={shortcutTitle('Enable onion skin','onion')} bind:checked={onion} />Enable onion skin</label>
-            <label
-              >Before<input
-                aria-label="Onion frames before"
-                type="number"
-                min="0"
-                max="12"
-                bind:value={onionBefore}
-              /></label
-            >
-            <label
-              >After<input
-                aria-label="Onion frames after"
-                type="number"
-                min="0"
-                max="12"
-                bind:value={onionAfter}
-              /></label
-            >
-            <NumberSlider liveNumber label="Onion opacity" caption="Opacity %" value={onionOpacity} min={0} max={80} scope={frame} onchange={value=>onionOpacity=value}/>
-            <label
-              ><input type="checkbox" bind:checked={onionFade} />Fade distant onion frames</label
-            >
-            <label><input type="checkbox" bind:checked={onionKeys} />Onion key exposures only</label
-            >
-            <label
-              ><input type="checkbox" bind:checked={onionActive} />Onion active layer only</label
-            >
-            <label
-              ><input
-                type="checkbox"
-                aria-label="Onion outlines"
-                bind:checked={onionOutline}
-              />Outline onion skins</label
-            >
-            <label
-              ><input type="checkbox" aria-label="Onion tint" bind:checked={onionTint} />Tint onion
-              frames</label
-            >
-            <label
-              >Past color<input
-                type="color"
-                aria-label="Onion past color"
-                bind:value={onionPastColor}
-              /></label
-            >
-            <label
-              >Future color<input
-                type="color"
-                aria-label="Onion future color"
-                bind:value={onionFutureColor}
-              /></label
-            >
-            <p class="hint">
-              Editor-only ghosts; hidden during playback and excluded from exports. In key exposure
-              mode, counts refer to distinct exposure boundaries. Live tween tracks are excluded until live onion sampling is qualified.
-            </p>
-          </details>
+          <div class="frame-nav">
+            <PropButton variant="quiet" aria-label="Previous keyframe" tooltip={shortcutTitle('Previous keyframe','previousKey')} onclick={() => goToKey(-1)}>⏮</PropButton>
+            <PropButton variant="quiet" aria-label="Previous frame" tooltip={shortcutTitle('Previous frame','previousFrame')} onclick={() => navigateFrame(frame - 1)}>◀</PropButton>
+            <PropNumber label="Frame" ariaLabel="Go to frame" tooltip="Current frame. Type a number, or drag or scroll the handle to scrub." int min={1} max={project.duration} value={frame + 1} onchange={(value) => navigateFrame(value - 1)} />
+            <PropButton variant="quiet" aria-label="Next frame" tooltip={shortcutTitle('Next frame','nextFrame')} onclick={() => navigateFrame(frame + 1)}>▶</PropButton>
+            <PropButton variant="quiet" aria-label="Next keyframe" tooltip={shortcutTitle('Next keyframe','nextKey')} onclick={() => goToKey(1)}>⏭</PropButton>
+          </div>
 
-          <button disabled={foregroundBusy || activeLayer.locked} data-frame-clipboard title={shortcutTitle('Copy frames','copy')} onclick={() => copyTimeline()}
-            >Copy frames</button
-          >
-          <button disabled={foregroundBusy || activeLayer.locked} data-frame-clipboard title={shortcutTitle('Cut frames','cut')} onclick={() => copyTimeline(true)}
-            >Cut frames</button
-          >
-          <button
-            disabled={foregroundBusy || activeLayer.locked || !hasFrameClipboard}
-            data-frame-clipboard title={shortcutTitle('Paste frames','paste')} onclick={() => pasteTimeline()}>Paste frames</button
-          >
-          <label><input type="checkbox" bind:checked={dragFrames} />Drag selected frames</label>
-          <label
-            ><input type="checkbox" bind:checked={dragAcrossLayers} />Drag active range between
-            layers</label
-          >
-          {#if timelineDrag?.cross}<p>
-              Drop layer: {project.layers.find((l) => l.id === timelineDrag?.target)?.name ??
-                'No valid layer'}
-            </p>{/if}
-          {#if timelineDrag}<p>
-              Move to frames {timelineDrag.at + 1}–{timelineDrag.at +
-                timelineDrag.end -
-                timelineDrag.start +
-                1}
-            </p>{/if}
+          {#if !(selectedKeyframe && !playing && !timelineDrag)}{@render tweenRotation()}{/if}
+          <PropGroup title="Edit range" tooltip="Shift-click timeline cells to select a range. Removing frames shifts later keys on the active layer and can shorten the timeline when the selection reaches the end.">
+            <PropButtons>
+              <PropButton disabled={foregroundBusy || activeLayer.locked} data-frame-clipboard tooltip={shortcutTitle('Copy frames','copy')} onclick={() => copyTimeline()}>Copy frames</PropButton>
+              <PropButton disabled={foregroundBusy || activeLayer.locked} data-frame-clipboard tooltip={shortcutTitle('Cut frames','cut')} onclick={() => copyTimeline(true)}>Cut frames</PropButton>
+              <PropButton disabled={foregroundBusy || activeLayer.locked || !hasFrameClipboard} data-frame-clipboard tooltip={shortcutTitle('Paste frames','paste')} onclick={() => pasteTimeline()}>Paste frames</PropButton>
+            </PropButtons>
+            <PropButtons>
+              <PropButton disabled={foregroundBusy || activeLayer.locked} onclick={() => timelineRangeEdit('duplicate')}>Duplicate frame range</PropButton>
+              <PropButton disabled={foregroundBusy || activeLayer.locked} onclick={() => timelineRangeEdit('reverse')}>Reverse frame range</PropButton>
+              <PropButton disabled={foregroundBusy || activeLayer.locked} tooltip="Copies held artwork into explicit keys. Nested playback is not baked; new keys use the same instance playback settings." onclick={() => timelineRangeEdit('keys')}>Key every frame in range</PropButton>
+              <PropButton variant="danger" disabled={foregroundBusy || activeLayer.locked} onclick={() => timelineRangeEdit('remove')}>Remove layer frames</PropButton>
+            </PropButtons>
+            <PropNumber label="Retimed length" ariaLabel="Retimed range length" tooltip="New length of the selected range in frames. Retiming scales exposure lengths and shifts following keys on the edited tracks; compression leaves a blank tail and rejects collapsed keys." int min={1} max={100000} bind:value={retimeLength} />
+            <PropButton wide disabled={foregroundBusy || activeLayer.locked} onclick={() => retimeRange()}>Retime frame range</PropButton>
+          </PropGroup>
 
-          <label
-            ><input
-              type="checkbox"
-              aria-label="Move multiple frames"
-              bind:checked={multiFrame}
-              onchange={() => {
-                crossLayerMode=false;crossLayerPolicy++;
-                if (gesture) cancelGesture();
-                tool = 'select';
-                selected = [];
-              }}
-            />Move multiple frames</label
-          >
-          {#if multiFrame && !crossLayerMode}
-            <label
-              ><input
-                type="checkbox"
-                aria-label="Multi-frame transform handles"
-                bind:checked={multiHandles}
+          <PropGroup title="Advanced" collapsible tooltip="Less common frame tools: onion skin display, dragging options, multi-frame and multi-layer editing, transfers and baked in-betweens.">
+            <PropGroup title="Timeline dragging">
+              <PropBool label="Drag selected frames" tooltip="Drag a selected range along the timeline to move it." bind:checked={dragFrames} />
+              <PropBool label="Drag active range between layers" tooltip="Dragging a range onto another layer moves it there." bind:checked={dragAcrossLayers} />
+            </PropGroup>
+            <PropGroup title="Onion skin settings" collapsible tooltip="Editor-only ghosts; hidden during playback and excluded from exports. Frame counts are next to the onion skin button on the timeline. Live tween tracks are excluded.">
+              <PropNumber label="Opacity" ariaLabel="Onion opacity" unit="%" int min={0} max={80} default={18} value={onionOpacity} oninput={value => onionOpacity = value} onchange={value => onionOpacity = value} />
+              <PropBool label="Fade distant onion frames" bind:checked={onionFade} />
+              <PropBool label="Onion key exposures only" tooltip="Counts refer to distinct exposure boundaries instead of frames." bind:checked={onionKeys} />
+              <PropBool label="Onion active layer only" bind:checked={onionActive} />
+              <PropBool label="Outline onion skins" ariaLabel="Onion outlines" bind:checked={onionOutline} />
+              <PropBool label="Tint onion frames" ariaLabel="Onion tint" bind:checked={onionTint} />
+              <PropRow label="Past color"><input type="color" aria-label="Onion past color" bind:value={onionPastColor} /></PropRow>
+              <PropRow label="Future color"><input type="color" aria-label="Onion future color" bind:value={onionFutureColor} /></PropRow>
+            </PropGroup>
+  
+            <PropGroup title="Multi-frame editing" collapsible open={multiFrame} tooltip="Edit artwork across every frame of the selected range at once.">
+              <PropBool label="Move multiple frames" ariaLabel="Move multiple frames"
+                tooltip="Drag on the canvas to move chosen artwork in the selected range on checked layers, or the active layer if none are checked. Whole holds are edited, including portions outside the range. Shift constrains the axis; Escape cancels."
+                bind:checked={multiFrame}
                 onchange={() => {
+                  crossLayerMode=false;crossLayerPolicy++;
                   if (gesture) cancelGesture();
-                  if (multiHandles && !project.multiFramePivot) centerMultiPivot();
-                }}
-              />Show multi-frame transform handles</label
-            >
-            <button onclick={centerMultiPivot}>Center multi-frame pivot</button>
-            <p>
-              Corner handles scale; Shift keeps proportions, Alt scales around the shared pivot. The
-              raised top handle rotates. Edge midpoints skew along their edge; Alt uses the shared
-              pivot. Shift snaps rotation and skew to 15 degrees. Cyan outlines preview changes;
-              Drag the crosshair to move the shared pivot; Shift constrains its axis. Pivot movement
-              is session-only. Escape cancels.
-            </p>
-            <label
-              ><input
-                type="checkbox"
-                aria-label="Pick multi-frame objects"
-                bind:checked={multiPick}
-                onchange={() => {
-                  if (gesture) cancelGesture();
-                  multiSelection = multiPick ? [] : null;
-                }}
-              />Pick objects across frames</label
-            >
-            <label
-              >Selection gesture<select
-                aria-label="Multi-frame selection gesture"
-                bind:value={multiPickForm}
-                onchange={() => {
-                  if (gesture) cancelGesture();
-                }}
-              >
-                <option value="point">Point / move</option><option value="box">Marquee</option
-                ><option value="lasso">Freehand lasso</option>
-              </select></label
-            >
-            <p>
-              Marquee/lasso encloses transformed object boxes. Shift adds, Alt subtracts, Shift+Alt
-              intersects. Escape cancels. Switch to Point / move to drag picks.
-            </p>
-            <button disabled={foregroundBusy} onclick={deleteMultipleFrames}
-              >Delete multi-frame artwork</button
-            >
-            <p>
-              Picking uses the topmost layer and latest key at the pointer. Groups stay together.
-              Shift-click adds/removes groups. Scope changes and undo clear picks.
-            </p>
-            <button
-              onclick={() => {
-                if (!gesture) multiSelection = null;
-              }}>Select all multi-frame objects</button
-            >
-            <button
-              onclick={() => {
-                if (!gesture) multiSelection = [];
-              }}>Clear multi-frame selection</button
-            >
-            <p>
-              {multiSelection === null ? 'All objects' : `${multiSelection.length} picked members`}
-            </p>
-            <label
-              >Rotation<input
-                type="number"
-                aria-label="Multi-frame rotation"
-                bind:value={multiAngle}
-              /></label
-            >
-            <label
-              >Scale %<input
-                type="number"
-                aria-label="Multi-frame scale"
-                bind:value={multiScale}
-              /></label
-            >
-            <label
-              >Pivot X<input
-                type="number"
-                aria-label="Multi-frame pivot X"
-                bind:value={multiPivotX}
-              /></label
-            >
-            <label
-              >Pivot Y<input
-                type="number"
-                aria-label="Multi-frame pivot Y"
-                bind:value={multiPivotY}
-              /></label
-            >
-            <button disabled={foregroundBusy} onclick={() => rememberMultiPivot()}>Remember pivot</button>
-            <button
-              disabled={foregroundBusy || !project.multiFramePivot}
-              onclick={() => rememberMultiPivot(true)}>Forget saved pivot</button
-            >
-            <button disabled={foregroundBusy} onclick={transformMultipleFrames}
-              >Transform multi-frame artwork</button
-            >
-            <p>
-              Drag on the canvas to move chosen artwork in the selected range on checked layers, or
-              the active layer if none are checked. Purple outlines show the scope; cyan outlines
-              show picks. In point mode, Alt-click cycles overlapping objects/groups without moving
-              them. Whole holds are edited, including portions outside the range. Shift constrains
-              the axis; Escape cancels.
-            </p>
-            <label
-              >X offset<input
-                type="number"
-                aria-label="Multi-frame X offset"
-                bind:value={multiX}
-              /></label
-            >
-            <label
-              >Y offset<input
-                type="number"
-                aria-label="Multi-frame Y offset"
-                bind:value={multiY}
-              /></label
-            >
-            <button disabled={foregroundBusy} onclick={() => moveMultipleFrames(multiX, multiY)}
-              >Move multi-frame artwork</button
-            >
-            {#if multiFrame && !crossLayerMode}
-              <label>Anchor number<input type="number" min="1" step="1" aria-label="Multi-frame anchor number" bind:value={rangeAnchorNumber} /></label>
-              <button disabled={foregroundBusy || multiSelection?.length === 0} onclick={movePickedRangeAnchors}
-                title="Apply the X and Y offsets to this anchor on each selected path">Move multi-frame anchors</button>
-            {/if}
-          {/if}
-          <p>Frames {timelineRangeStart + 1}–{timelineRangeEnd + 1} · {timelineRangeEnd - timelineRangeStart + 1} selected</p>
-          <p class="hint">
-            Shift-click timeline cells to select a range. Removing frames shifts later keys on the
-            active layer and can shorten the timeline when the selection reaches the end.
-          </p>
-          <button
-            disabled={foregroundBusy || activeLayer.locked}
-            onclick={() => timelineRangeEdit('duplicate')}>Duplicate frame range</button
-          >
-          <button disabled={foregroundBusy || activeLayer.locked} onclick={() => timelineRangeEdit('keys')}>Key every frame in range</button>
-          <p>Copies held artwork into explicit keys. Nested playback is not baked; new keys use the same instance playback settings.</p>
-          <button disabled={foregroundBusy || activeLayer.locked} onclick={() => timelineRangeEdit('reverse')}
-            >Reverse frame range</button
-          >
-          <button disabled={foregroundBusy || activeLayer.locked} onclick={() => timelineRangeEdit('remove')}
-            >Remove layer frames</button
-          >
-          <fieldset disabled={foregroundBusy || activeLayer.locked}>
-            <legend>Motion in-betweens</legend>
-            <MotionEasing bind:value={motionEase} label="Motion easing" />
-            <MotionRotationControls bind:value={motionRotation} label="Motion rotation" />
-            <label><input type="checkbox" aria-label="Motion reverse contour matching" bind:checked={motionContourReverse} />Reverse end node matching</label>
-    <label>End contour start offset <input type="number" min="0" step="1" aria-label="Motion contour start offset" bind:value={motionContourStart} /></label>
-    <label>End contour order (optional) <input aria-label="Motion contour order" bind:value={motionContourOrder} placeholder="1, 0" /></label>
-    <small>List every end contour index once, starting at zero, in source matching order. Blank keeps authored order. Per-contour offsets apply after this ordering.</small>
-    <label>Per-contour directions (optional) <input aria-label="Motion per-contour directions" bind:value={motionContourDirections} placeholder="forward, reverse" /></label>
-    <small>List forward or reverse for each contour in source matching order, after end contour ordering. Blank uses the shared reversal; an explicit list overrides it. Requires node interpolation.</small>
-    <label>Per-contour offsets (optional) <input aria-label="Motion per-contour offsets" bind:value={motionContourOffsets} placeholder="0, 2" /></label>
-    <small>Comma-separated offsets override the shared offset in contour order. Supply one per contour of every selected path.</small>
-    <small>With node interpolation, pair the first node with this end-contour node offset (wraps per contour). Reversal pairs nodes backward from the offset and swaps handles. Open Bezier paths allow reversal at offset zero only. Closed contours with repeated closing anchors are unsupported. Endpoint keys stay unchanged.</small>
-    <label><input type="checkbox" aria-label="Motion validate curve self contacts" bind:checked={motionCurveSelfContacts} />Reject self-contact within each Bezier segment (requires nodes)</label>
-    <small>Checks all curve positions and motion progress. Stationary tangents, missing endpoint handles and unresolved cases also reject. Does not check contacts between different segments or objects.</small>
-    <label><input type="checkbox" aria-label="Motion validate curve tangents" bind:checked={motionCurveTangents} />Reject stationary or reversing Bezier tangents (requires nodes)</label>
-    <p>Checks all motion progress and curve positions. Missing endpoint handles, near-zero tangents, reversing joins and unresolved cases reject. Does not prevent crossings.</p>
-    <label><input type="checkbox" aria-label="Motion validate contour contacts" bind:checked={motionContourContacts} />Reject contour contacts (straight or Bezier)</label>
-    <small>Checks contacts throughout node interpolation, plus segment and closed-area collapse. Straight contours include adjacent retracing and contacts between contours. Bezier curves allow shared endpoints but reject other segment contacts. Self-contact within one cubic requires the separate self-contact option. Use the tangent guard separately for stationary or reversing joins. Separate objects are excluded. Bounded work rejects unresolved or over-budget input.</small>
-    <label><input type="checkbox" aria-label="Motion validate contour edges" bind:checked={motionContourEdges} />Reject segment collapse and closed area collapse</label>
-    <small>Requires node interpolation. Checks straight and cubic segments throughout the tween, including open paths. Crossings, cusps and contour contacts are not checked.</small>
-    <label><input type="checkbox" aria-label="Motion validate contour areas" bind:checked={motionContourAreas} />Reject closed contour area collapse (requires node interpolation)</label>
-    <small>Checks polygon and closed Bezier contour areas throughout the tween. Rejects signed-area collapse or reversal; does not detect every edge crossing or hole contact. Other shape kinds are unchanged.</small>
-    <label><input type="checkbox" aria-label="Edit motion path on stage" bind:checked={editMotionOnStage} disabled={!motionPath} />Edit motion path on stage</label>
-    <small>While enabled, the stage edits path handles instead of artwork. Arrow keys move handles; Escape cancels a drag. Generate motion to write keys.</small>
-    <MotionPathControls groupSource={activeLayer.keys.find(k=>k.frame===timelineRangeStart)?.shapes ?? []} groupTarget={activeLayer.keys.find(k=>k.frame===timelineRangeEnd)?.shapes ?? []} groupRotation={motionRotation} guides={project.layers.filter(l=>l.visible).flatMap(l=>keyAt(l,frame).shapes)} bind:value={motionPath} label="Motion path" start={activeLayer.keys.find(k => k.frame === timelineRangeStart)?.shapes[0]} end={activeLayer.keys.find(k => k.frame === timelineRangeEnd)?.shapes[0]} />
-            <label><input type="checkbox" aria-label="Motion interpolate scale and skew" bind:checked={motionAffine} />Interpolate scale and skew</label>
-            <label><input type="checkbox" aria-label="Motion opacity weighted gradients" bind:checked={motionGradientPremultiplied} />Weight gradient colors by stop opacity (requires paint interpolation)</label>
-    <small>Transparent stops contribute less color, including when matching offsets. Uses encoded RGB; fully transparent pairs keep ordinary hidden colors. Solid colors and object opacity keep their existing interpolation.</small>
-    <label><input type="checkbox" aria-label="Motion interpolate paint colors" bind:checked={motionPaint} />Interpolate paint colors</label>
-            <small>Paint interpolation blends RGB fill/stroke colors and colors/opacity of matching gradient stops. Gradient geometry stays fixed unless its interpolation is enabled.</small>
-            <label><input type="checkbox" aria-label="Motion interpolate gradient geometry" bind:checked={motionGradientGeometry} />Interpolate gradient geometry</label>
-            <small>Blends gradient endpoints and corresponding stop offsets. Kind must match; stop count/order must match unless stop matching is enabled. Gradient basis stays fixed unless enabled separately. Coincident endpoints use the existing renderer behavior.</small>
-            <label><input type="checkbox" aria-label="Motion match gradient stops" bind:checked={motionGradientStops} />Match gradient stops</label>
-            {#if motionGradientStops}<label><input type="checkbox" aria-label="Motion match stop groups in order" bind:checked={motionGradientStopOrder} />Match stop groups in order (requires gradient geometry)</label>{/if}
-    <label>Gradient group pairs (optional) <input aria-label="Motion gradient group pairs" bind:value={motionGradientPairs} placeholder="0:0, 0:1, 1:2" /></label>
-    <small>With ordered stop matching, pair zero-based source:end groups. Cover every group in order; repeat one side to split or merge groups. Blank pairs equal group counts in order. Enter auto to minimize opacity-weighted color differences plus a small offset-movement cost. Automatic matching is a heuristic; explicit pairs override it.</small>
-            <small>Requires paint color interpolation. By default, samples combined fixed offsets. Ordered matching pairs equal counts of distinct stop groups and moves their offsets with gradient geometry. Hard-edge copies repeat to match group sizes. The 32-stop limit applies; original endpoint keys stay exact.</small>
-            <label><input type="checkbox" aria-label="Motion interpolate gradient basis" bind:checked={motionGradientBasis} />Interpolate gradient basis</label>
-            <small>Blends gradient scale/skew and shortest rotation. Singular bases and reflection changes reject. Gradient endpoints and colors use their separate options.</small>
-            <label><input type="checkbox" aria-label="Motion interpolate stroke width" bind:checked={motionStrokeWidth} />Interpolate stroke width</label>
-            <label><input type="checkbox" aria-label="Motion interpolate primitive geometry" bind:checked={motionPrimitives} />Interpolate rectangle and ellipse geometry</label>
-            <small>Blends width/height and rectangle corner radius. Paint coordinates stay fixed unless separately enabled; contour-backed shapes are unchanged.</small>
-            <label><input type="checkbox" aria-label="Motion interpolate curve nodes" bind:checked={motionNodes} />Interpolate matching curve nodes</label>
-    <label><input type="checkbox" aria-label="Motion match straight nodes" bind:checked={motionMatchStraightNodes} />Match straight contour nodes</label>
-    <label><input type="checkbox" aria-label="Motion match curved nodes" bind:checked={motionMatchCurvedNodes} />Match curved Bezier nodes</label>
-    <label><input type="checkbox" aria-label="Motion curved node distance" bind:checked={motionCurveDistance} />Match curved nodes by distance</label>
-    <small>Requires curved matching. Uses bounded approximate arc lengths to place subdivisions; exact authored curves remain. Zero-length or unresolved segments reject.</small>
-    <small>Choose one matching mode. Curved mode subdivides each original segment at corresponding parameter intervals, preserving its curve. By default, segments receive equal correspondence intervals; enable distance matching to use approximate arc lengths. Interior node pairs also apply. Requires node interpolation; no pressure metadata or topology repair.</small>
-    <label><input type="checkbox" aria-label="Edit node hints on stage" bind:checked={editNodeHintsOnStage} />Edit node hints on stage</label>
-    <small>Stage picking shows the first artwork at its authored endpoint pose. Choose Source or Target to select anchors; shared hints change only when added. Stage hint mode takes priority over motion-path editing. Disable it to edit artwork.</small>
-    <label>Interior node pairs<input aria-label="Motion node hints" bind:value={motionNodeHints} placeholder="1:2, 3:4" /></label>
-    <MotionNodeHints source={activeLayer.keys.find(k => k.frame === timelineRangeStart)?.shapes[0]} target={activeLayer.keys.find(k => k.frame === timelineRangeEnd)?.shapes[0]} bind:value={motionNodeHints} straight={motionMatchStraightNodes} curves={motionMatchCurvedNodes} distance={motionCurveDistance} offset={motionContourStart} offsets={motionContourOffsets} reverse={motionContourReverse} directions={motionContourDirections} order={motionContourOrder} label="Motion" />
-    <small>Optional zero-based source:target interior anchors in increasing order. Separate contours with semicolons; endpoints are implicit. Hints apply after contour order/start/direction matching.</small>
-    <small>Straight matching requires node interpolation and straight Bezier or polygon anchors without handles. Inserts points at both contours' proportional edge distances, retaining corners. Contour count and order must match; authored endpoint keys stay exact.</small>
-            <small>Without node matching, Bezier anchors/handles and polygon contours match by order with equal counts and handle presence. Inspect generated fills: crossings and collapsing contours are not repaired.</small>
-            <button onclick={() => generateMotion()}>Generate motion in-betweens</button>
-            <p>Creates editable keys between matching endpoint artwork. Position, chosen rotation and opacity, with optional scale and skew; intermediate keys reject. Graphic symbol playback continues through generated keys; the end key may have its own playback mode/start frame and stays unchanged. Interiors retain the source playback mode. The exact end key may switch between movie and graphic playback; entering movie playback starts its independent clock. Movie offset-only changes preserve elapsed time. Movie descendants retain independent clocks beneath movie and graphic roots. Button descendants are supported behind a movie boundary, including nested movies under graphic roots. Direct buttons and buttons reached only through graphics reject. Moving poses cancel stale presses while state movies continue. Generated keys are not linked to later endpoint edits.</p>
-          </fieldset>
-          <label
-            >Retimed range length<input
-              aria-label="Retimed range length"
-              type="number"
-              min="1"
-              max="100000"
-              bind:value={retimeLength}
-            /></label
-          >
-          <button disabled={foregroundBusy || activeLayer.locked} onclick={() => retimeRange()}
-            >Retime frame range</button
-          >
-          <p class="hint">
-            Scales exposure lengths and shifts following keys on the edited tracks. Compression
-            leaves a blank tail and rejects collapsed keys. Other tracks keep their timing.
-          </p>
-          <details>
-            <summary>Multi-layer frame edits</summary>
-            <p>{selectedBatchLayers.length} layers selected for batch edits</p>
-            <button onclick={() => selectBatchLayers(project.layers.map((l) => l.id))}
-              >Select all timeline layers</button
-            >
-            <button onclick={() => selectBatchLayers([])}>Clear timeline layer selection</button>
-            {#each project.layers as layer (layer.id)}
-              <label
-                ><input
-                  type="checkbox"
+                  tool = 'select';
+                  selected = [];
+                }} />
+              {#if multiFrame && !crossLayerMode}
+                <PropBool label="Show multi-frame transform handles" ariaLabel="Multi-frame transform handles"
+                  tooltip="Corner handles scale (Shift keeps proportions, Alt scales around the shared pivot). The raised top handle rotates; edge midpoints skew. Shift snaps rotation and skew to 15°. Drag the crosshair to move the shared pivot."
+                  bind:checked={multiHandles}
+                  onchange={() => {
+                    if (gesture) cancelGesture();
+                    if (multiHandles && !project.multiFramePivot) centerMultiPivot();
+                  }} />
+                <PropBool label="Pick objects across frames" ariaLabel="Pick multi-frame objects"
+                  tooltip="Picking uses the topmost layer and latest key at the pointer. Groups stay together. Shift-click adds or removes groups; Alt-click cycles overlapping objects. Scope changes and undo clear picks."
+                  bind:checked={multiPick}
+                  onchange={() => {
+                    if (gesture) cancelGesture();
+                    multiSelection = multiPick ? [] : null;
+                  }} />
+                <PropChoice label="Selection gesture" ariaLabel="Multi-frame selection gesture"
+                  tooltip="Marquee and lasso enclose transformed object boxes. Shift adds, Alt subtracts, Shift+Alt intersects. Switch to Point / move to drag picks."
+                  options={[{ value: 'point', label: 'Point / move' }, { value: 'box', label: 'Marquee' }, { value: 'lasso', label: 'Freehand lasso' }]}
+                  value={multiPickForm}
+                  onchange={(form) => { multiPickForm = form as typeof multiPickForm; if (gesture) cancelGesture(); }} />
+                <PropNote tone="status">{multiSelection === null ? 'All objects' : `${multiSelection.length} picked members`}</PropNote>
+                <PropButtons>
+                  <PropButton onclick={() => { if (!gesture) multiSelection = null; }}>Select all multi-frame objects</PropButton>
+                  <PropButton onclick={() => { if (!gesture) multiSelection = []; }}>Clear multi-frame selection</PropButton>
+                  <PropButton onclick={centerMultiPivot}>Center multi-frame pivot</PropButton>
+                  <PropButton variant="danger" disabled={foregroundBusy} onclick={deleteMultipleFrames}>Delete multi-frame artwork</PropButton>
+                </PropButtons>
+                <PropGroup title="Numeric transform" collapsible tooltip="Apply an exact rotation, scale or offset to the chosen artwork in every frame of the range.">
+                  <PropNumber label="Rotation" ariaLabel="Multi-frame rotation" unit="°" min={-360} max={360} default={0} bind:value={multiAngle} />
+                  <PropNumber label="Scale" ariaLabel="Multi-frame scale" unit="%" min={1} max={1000} default={100} bind:value={multiScale} />
+                  <PropNumber label="Pivot X" ariaLabel="Multi-frame pivot X" bind:value={multiPivotX} />
+                  <PropNumber label="Pivot Y" ariaLabel="Multi-frame pivot Y" bind:value={multiPivotY} />
+                  <PropButtons>
+                    <PropButton disabled={foregroundBusy} tooltip="Save the pivot with the project" onclick={() => rememberMultiPivot()}>Remember pivot</PropButton>
+                    <PropButton disabled={foregroundBusy || !project.multiFramePivot} onclick={() => rememberMultiPivot(true)}>Forget saved pivot</PropButton>
+                  </PropButtons>
+                  <PropButton wide disabled={foregroundBusy} onclick={transformMultipleFrames}>Transform multi-frame artwork</PropButton>
+                  <PropNumber label="X offset" ariaLabel="Multi-frame X offset" unit="px" bind:value={multiX} />
+                  <PropNumber label="Y offset" ariaLabel="Multi-frame Y offset" unit="px" bind:value={multiY} />
+                  <PropButton wide disabled={foregroundBusy} onclick={() => moveMultipleFrames(multiX, multiY)}>Move multi-frame artwork</PropButton>
+                  <PropNumber label="Anchor number" ariaLabel="Multi-frame anchor number" int min={1} bind:value={rangeAnchorNumber} />
+                  <PropButton wide disabled={foregroundBusy || multiSelection?.length === 0} tooltip="Apply the X and Y offsets to this anchor on each selected path" onclick={movePickedRangeAnchors}>Move multi-frame anchors</PropButton>
+                </PropGroup>
+              {/if}
+            </PropGroup>
+  
+            <PropGroup title="Multi-layer frame edits" collapsible tooltip="Edit the same frame range on several layers in one undo step. Locked layers reject the whole batch. Clipboard and dragging use the active layer.">
+              <PropNote tone="status">{selectedBatchLayers.length} layers selected for batch edits</PropNote>
+              <PropButtons>
+                <PropButton onclick={() => selectBatchLayers(project.layers.map((l) => l.id))}>Select all timeline layers</PropButton>
+                <PropButton onclick={() => selectBatchLayers([])}>Clear timeline layer selection</PropButton>
+              </PropButtons>
+              {#each project.layers as layer (layer.id)}
+                <PropBool label={`Batch layer ${layer.name}${layer.locked ? ' (locked)' : ''}`}
                   checked={selectedBatchLayers.includes(layer.id)}
-                  onchange={(e) =>
-                    selectBatchLayers(
-                      e.currentTarget.checked
-                        ? [...selectedBatchLayers, layer.id]
-                        : selectedBatchLayers.filter((id) => id !== layer.id),
-                    )}
-                />
-                Batch layer {layer.name}{layer.locked ? ' (locked)' : ''}</label
-              >
-            {/each}
-            <p class="hint">
-              Uses the frame range above. Locked layers reject the whole batch. Remove closes the
-              gap on selected layers. Clear keeps frame positions. Clipboard and dragging use the
-              active layer.
-            </p>
-            <button
-              disabled={foregroundBusy || !selectedBatchLayers.length}
-              onclick={() => batchRangeEdit('duplicate')}
-              >Duplicate frames on selected layers</button
-            >
-            <button
-              disabled={foregroundBusy || !selectedBatchLayers.length}
-              onclick={() => batchRangeEdit('reverse')}>Reverse frames on selected layers</button
-            >
-            <button disabled={foregroundBusy || !selectedBatchLayers.length} onclick={() => batchRangeEdit('keys')}>Key every frame on selected layers</button>
-            <button disabled={foregroundBusy || !selectedBatchLayers.length} onclick={() => generateMotion(true)}>Generate motion on selected layers</button>
-            <button disabled={foregroundBusy || !selectedBatchLayers.length} onclick={() => retimeRange(true)}
-              >Retime frames on selected layers</button
-            >
-            <button
-              disabled={foregroundBusy || !selectedBatchLayers.length}
-              onclick={() => batchRangeEdit('remove')}>Remove frames on selected layers</button
-            >
-            <button
-              disabled={foregroundBusy || !selectedBatchLayers.length}
-              onclick={() => batchRangeEdit('clear')}>Clear frames on selected layers</button
-            >
-            <button disabled={foregroundBusy || !selectedBatchLayers.length} onclick={() => copyBatch()}
-              >Copy selected layer frames</button
-            >
-            <button disabled={foregroundBusy || !selectedBatchLayers.length} onclick={() => copyBatch(true)}
-              >Cut selected layer frames</button
-            >
-            <label
-              ><input type="checkbox" bind:checked={dragBatchFrames} />Drag selected layer ranges
-              together</label
-            >
-            {#if timelineDrag && dragBatchFrames}<p>
-                {timelineDrag.layers.length} layers in drag
-              </p>{/if}
-            <label
-              >Batch destination frame<input
-                aria-label="Batch destination frame"
-                type="number"
-                min="1"
-                max="100000"
-                bind:value={batchDestination}
-              /></label
-            >
-            <button
-              disabled={foregroundBusy || !batchClipboard || batchClipboard.projectId !== project.id}
-              onclick={pasteBatch}>Insert multi-layer clipboard</button
-            >
-            <button disabled={foregroundBusy || !selectedBatchLayers.length} onclick={moveBatch}
-              >Move selected layer frames</button
-            >
-            <p class="hint">
-              Batch clipboard inserts on its original layers. Moves require blank destinations or
-              overlap with the source range. Each batch is one undo step.
-            </p>
-          </details>
-          <details>
-            <summary>Transfer frames between layers</summary>
-            <p>Source: {activeLayer.name} · frames {timelineRangeStart + 1}–{timelineRangeEnd + 1}</p>
-            <label
-              >Destination layer<select
-                aria-label="Frame transfer destination layer"
-                bind:value={transferTarget}
-              >
-                <option value="">Choose a layer</option>
-                {#each project.layers.filter((l) => l.id !== layerId) as layer (layer.id)}<option
-                    value={layer.id}>{layer.name}{layer.locked ? ' (locked)' : ''}</option
-                  >{/each}
-              </select></label
-            >
-            <label
-              >Destination frame<input
-                aria-label="Frame transfer destination frame"
-                type="number"
-                min="1"
-                max="100000"
-                bind:value={batchDestination}
-              /></label
-            >
-            <p class="hint">
-              Copies or moves the active layer range onto blank frames in a layer with the same
-              drawing mode. Existing timing is retained.
-            </p>
-            <button disabled={foregroundBusy || !transferTarget} onclick={() => transferRange('copy')}
-              >Copy range to layer</button
-            >
-            <button disabled={foregroundBusy || !transferTarget} onclick={() => transferRange('move')}
-              >Move range to layer</button
-            >
-          </details>
-          <details>
-            <summary>Map multiple frame tracks</summary>
-            <p>
-              Choose source tracks in Multi-layer frame edits, then assign a unique destination to
-              each.
-            </p>
-            {#each selectedBatchLayers as sourceId (sourceId)}
-              {@const source = project.layers.find((l) => l.id === sourceId)}
-              <label
-                >{source?.name ?? 'Missing source'} →
-                <select
-                  aria-label={`Destination for ${source?.name ?? sourceId}`}
-                  value={mappingProject === project.id ? (trackDestinations[sourceId] ?? '') : ''}
-                  onchange={(e) => mapTrack(sourceId, e.currentTarget.value)}
-                >
-                  <option value="">Choose destination</option>
-                  {#each project.layers.filter((l) => l.id !== sourceId) as target (target.id)}<option
-                      value={target.id}>{target.name}{target.locked ? ' (locked)' : ''}</option
-                    >{/each}
-                </select>
-              </label>
-            {/each}
-            <label
-              >Destination frame<input
-                aria-label="Mapped tracks destination frame"
-                type="number"
-                min="1"
-                max="100000"
-                bind:value={batchDestination}
-              /></label
-            >
-            <p class="hint">
-              Destinations must be distinct, blank, unlocked and use matching drawing modes. The
-              whole transfer is one undo step. Swap instead permutes the selected tracks at the
-              source range, exchanging occupied artwork without changing duration.
-            </p>
-            <button
-              disabled={foregroundBusy || !selectedBatchLayers.length}
-              onclick={() => transferTracks('copy')}>Copy mapped frame tracks</button
-            >
-            <button
-              disabled={foregroundBusy || !selectedBatchLayers.length}
-              onclick={() => transferTracks('move')}>Move mapped frame tracks</button
-            >
-            <button
-              disabled={foregroundBusy || selectedBatchLayers.length < 2}
-              onclick={() => transferTracks('swap')}>Swap mapped frame tracks</button
-            >
-          </details>
-          <button title={shortcutTitle('Previous keyframe','previousKey')} onclick={() => goToKey(-1)}>Previous keyframe</button>
-          <button title={shortcutTitle('Next keyframe','nextKey')} onclick={() => goToKey(1)}>Next keyframe</button>
+                  onchange={(checked) => selectBatchLayers(checked ? [...selectedBatchLayers, layer.id] : selectedBatchLayers.filter((id) => id !== layer.id))} />
+              {/each}
+              <PropButtons>
+                <PropButton disabled={foregroundBusy || !selectedBatchLayers.length} onclick={() => batchRangeEdit('duplicate')}>Duplicate frames on selected layers</PropButton>
+                <PropButton disabled={foregroundBusy || !selectedBatchLayers.length} onclick={() => batchRangeEdit('reverse')}>Reverse frames on selected layers</PropButton>
+                <PropButton disabled={foregroundBusy || !selectedBatchLayers.length} onclick={() => batchRangeEdit('keys')}>Key every frame on selected layers</PropButton>
+                <PropButton disabled={foregroundBusy || !selectedBatchLayers.length} onclick={() => generateMotion(true)}>Generate motion on selected layers</PropButton>
+                <PropButton disabled={foregroundBusy || !selectedBatchLayers.length} onclick={() => retimeRange(true)}>Retime frames on selected layers</PropButton>
+                <PropButton disabled={foregroundBusy || !selectedBatchLayers.length} onclick={() => copyBatch()}>Copy selected layer frames</PropButton>
+                <PropButton disabled={foregroundBusy || !selectedBatchLayers.length} onclick={() => copyBatch(true)}>Cut selected layer frames</PropButton>
+                <PropButton variant="danger" disabled={foregroundBusy || !selectedBatchLayers.length} tooltip="Closes the gap on selected layers" onclick={() => batchRangeEdit('remove')}>Remove frames on selected layers</PropButton>
+                <PropButton variant="danger" disabled={foregroundBusy || !selectedBatchLayers.length} tooltip="Keeps frame positions" onclick={() => batchRangeEdit('clear')}>Clear frames on selected layers</PropButton>
+              </PropButtons>
+              <PropBool label="Drag selected layer ranges together" bind:checked={dragBatchFrames} />
+              <PropNumber label="Destination frame" ariaLabel="Batch destination frame" tooltip="Batch clipboard inserts on its original layers. Moves need blank destinations or overlap with the source range." int min={1} max={100000} bind:value={batchDestination} />
+              <PropButtons>
+                <PropButton disabled={foregroundBusy || !batchClipboard || batchClipboard.projectId !== project.id} onclick={pasteBatch}>Insert multi-layer clipboard</PropButton>
+                <PropButton disabled={foregroundBusy || !selectedBatchLayers.length} onclick={moveBatch}>Move selected layer frames</PropButton>
+              </PropButtons>
+            </PropGroup>
+  
+            <PropGroup title="Transfer frames between layers" collapsible tooltip="Copies or moves the active layer range onto blank frames in a layer with the same drawing mode. Existing timing is kept.">
+              <PropNote tone="status">Source: {activeLayer.name} · frames {timelineRangeStart + 1}–{timelineRangeEnd + 1}</PropNote>
+              <PropChoice label="Destination layer" ariaLabel="Frame transfer destination layer" placeholder="Choose a layer"
+                options={project.layers.filter((l) => l.id !== layerId).map((l) => ({ value: l.id, label: `${l.name}${l.locked ? ' (locked)' : ''}` }))}
+                bind:value={transferTarget} />
+              <PropNumber label="Destination frame" ariaLabel="Frame transfer destination frame" int min={1} max={100000} bind:value={batchDestination} />
+              <PropButtons>
+                <PropButton disabled={foregroundBusy || !transferTarget} onclick={() => transferRange('copy')}>Copy range to layer</PropButton>
+                <PropButton disabled={foregroundBusy || !transferTarget} onclick={() => transferRange('move')}>Move range to layer</PropButton>
+              </PropButtons>
+            </PropGroup>
+  
+            <PropGroup title="Map multiple frame tracks" collapsible tooltip="Choose source tracks in Multi-layer frame edits, then give each a unique destination. Destinations must be distinct, blank, unlocked and use matching drawing modes. Swap exchanges the selected tracks at the source range without changing duration.">
+              {#each selectedBatchLayers as sourceId (sourceId)}
+                {@const source = project.layers.find((l) => l.id === sourceId)}
+                <PropChoice label={`${source?.name ?? 'Missing source'} →`} ariaLabel={`Destination for ${source?.name ?? sourceId}`} placeholder="Choose destination"
+                  options={project.layers.filter((l) => l.id !== sourceId).map((l) => ({ value: l.id, label: `${l.name}${l.locked ? ' (locked)' : ''}` }))}
+                  value={mappingProject === project.id ? trackDestinations[sourceId] : undefined}
+                  onchange={(value) => mapTrack(sourceId, value)} />
+              {:else}
+                <PropNote>Select layers under Multi-layer frame edits first.</PropNote>
+              {/each}
+              <PropNumber label="Destination frame" ariaLabel="Mapped tracks destination frame" int min={1} max={100000} bind:value={batchDestination} />
+              <PropButtons>
+                <PropButton disabled={foregroundBusy || !selectedBatchLayers.length} onclick={() => transferTracks('copy')}>Copy mapped frame tracks</PropButton>
+                <PropButton disabled={foregroundBusy || !selectedBatchLayers.length} onclick={() => transferTracks('move')}>Move mapped frame tracks</PropButton>
+                <PropButton disabled={foregroundBusy || selectedBatchLayers.length < 2} onclick={() => transferTracks('swap')}>Swap mapped frame tracks</PropButton>
+              </PropButtons>
+            </PropGroup>
+  
+            <PropGroup title="Bake motion in-betweens" collapsible disabled={foregroundBusy || activeLayer.locked}
+              tooltip="Writes editable keys between matching endpoint artwork instead of a live tween. Position, rotation and opacity, with optional scale and skew; intermediate keys reject. Generated keys are not linked to later endpoint edits.">
+              <MotionEasing bind:value={motionEase} label="Motion easing" />
+              <MotionRotationControls bind:value={motionRotation} label="Motion rotation" />
+              <PropBool label="Interpolate scale and skew" ariaLabel="Motion interpolate scale and skew" bind:checked={motionAffine} />
+              <PropBool label="Interpolate paint colors" ariaLabel="Motion interpolate paint colors" tooltip="Blends RGB fill and stroke colors, and colors and opacity of matching gradient stops." bind:checked={motionPaint} />
+              <PropBool label="Interpolate stroke width" ariaLabel="Motion interpolate stroke width" bind:checked={motionStrokeWidth} />
+              <PropBool label="Interpolate rectangle and ellipse geometry" ariaLabel="Motion interpolate primitive geometry" tooltip="Blends width, height and rectangle corner radius. Contour-backed shapes are unchanged." bind:checked={motionPrimitives} />
+              <PropBool label="Interpolate matching curve nodes" ariaLabel="Motion interpolate curve nodes" tooltip="Without node matching, Bézier anchors and polygon contours match by order and need equal counts. Crossings and collapsing contours are not repaired." bind:checked={motionNodes} />
+              <PropBool label="Edit motion path on stage" ariaLabel="Edit motion path on stage" disabled={!motionPath} tooltip="The stage edits path handles instead of artwork. Arrow keys move handles; Escape cancels a drag." bind:checked={editMotionOnStage} />
+              <MotionPathControls groupSource={activeLayer.keys.find(k=>k.frame===timelineRangeStart)?.shapes ?? []} groupTarget={activeLayer.keys.find(k=>k.frame===timelineRangeEnd)?.shapes ?? []} groupRotation={motionRotation} guides={project.layers.filter(l=>l.visible).flatMap(l=>keyAt(l,frame).shapes)} bind:value={motionPath} label="Motion path" start={activeLayer.keys.find(k => k.frame === timelineRangeStart)?.shapes[0]} end={activeLayer.keys.find(k => k.frame === timelineRangeEnd)?.shapes[0]} />
+              <PropGroup title="Node matching" collapsible tooltip="Options for pairing curve nodes between the two endpoint shapes. All require node interpolation.">
+                <PropBool label="Match straight contour nodes" ariaLabel="Motion match straight nodes" tooltip="Inserts points at both contours' proportional edge distances, keeping corners. Contour count and order must match." bind:checked={motionMatchStraightNodes} />
+                <PropBool label="Match curved Bézier nodes" ariaLabel="Motion match curved nodes" tooltip="Subdivides each segment at corresponding parameter intervals, preserving its curve." bind:checked={motionMatchCurvedNodes} />
+                <PropBool label="Match curved nodes by distance" ariaLabel="Motion curved node distance" tooltip="Requires curved matching. Uses approximate arc lengths to place subdivisions." bind:checked={motionCurveDistance} />
+                <PropBool label="Reverse end node matching" ariaLabel="Motion reverse contour matching" tooltip="Pairs nodes backward from the offset and swaps handles. Open paths allow reversal at offset zero only." bind:checked={motionContourReverse} />
+                <PropNumber label="End contour start offset" ariaLabel="Motion contour start offset" tooltip="Pair the first node with this end-contour node (wraps per contour)." int min={0} bind:value={motionContourStart} />
+                <PropText label="End contour order" ariaLabel="Motion contour order" placeholder="1, 0" live tooltip="Every end contour index once, from zero, in source matching order. Blank keeps authored order." bind:value={motionContourOrder} />
+                <PropText label="Per-contour directions" ariaLabel="Motion per-contour directions" placeholder="forward, reverse" live tooltip="forward or reverse for each contour after ordering. Blank uses the shared reversal." bind:value={motionContourDirections} />
+                <PropText label="Per-contour offsets" ariaLabel="Motion per-contour offsets" placeholder="0, 2" live tooltip="Comma-separated offsets override the shared offset, one per contour of every selected path." bind:value={motionContourOffsets} />
+                <PropBool label="Edit node hints on stage" ariaLabel="Edit node hints on stage" tooltip="Choose Source or Target to select anchors on stage. Takes priority over motion-path editing; turn it off to edit artwork." bind:checked={editNodeHintsOnStage} />
+                <PropText label="Interior node pairs" ariaLabel="Motion node hints" placeholder="1:2, 3:4" live tooltip="Optional zero-based source:target interior anchors in increasing order. Separate contours with semicolons; endpoints are implicit." bind:value={motionNodeHints} />
+                <MotionNodeHints source={activeLayer.keys.find(k => k.frame === timelineRangeStart)?.shapes[0]} target={activeLayer.keys.find(k => k.frame === timelineRangeEnd)?.shapes[0]} bind:value={motionNodeHints} straight={motionMatchStraightNodes} curves={motionMatchCurvedNodes} distance={motionCurveDistance} offset={motionContourStart} offsets={motionContourOffsets} reverse={motionContourReverse} directions={motionContourDirections} order={motionContourOrder} label="Motion" />
+              </PropGroup>
+              <PropGroup title="Gradient matching" collapsible tooltip="How gradients blend between endpoints. Requires paint color interpolation.">
+                <PropBool label="Interpolate gradient geometry" ariaLabel="Motion interpolate gradient geometry" tooltip="Blends gradient endpoints and stop offsets. Kind must match; stop count must match unless stop matching is on." bind:checked={motionGradientGeometry} />
+                <PropBool label="Interpolate gradient basis" ariaLabel="Motion interpolate gradient basis" tooltip="Blends gradient scale, skew and shortest rotation. Singular bases and reflection changes reject." bind:checked={motionGradientBasis} />
+                <PropBool label="Weight gradient colors by stop opacity" ariaLabel="Motion opacity weighted gradients" tooltip="Transparent stops contribute less color." bind:checked={motionGradientPremultiplied} />
+                <PropBool label="Match gradient stops" ariaLabel="Motion match gradient stops" bind:checked={motionGradientStops} />
+                {#if motionGradientStops}<PropBool label="Match stop groups in order" ariaLabel="Motion match stop groups in order" tooltip="Requires gradient geometry. Pairs equal counts of distinct stop groups." bind:checked={motionGradientStopOrder} />{/if}
+                <PropText label="Gradient group pairs" ariaLabel="Motion gradient group pairs" placeholder="0:0, 0:1, 1:2" live tooltip="With ordered stop matching, zero-based source:end group pairs covering every group in order. Enter auto to pick pairs by color difference." bind:value={motionGradientPairs} />
+              </PropGroup>
+              <PropGroup title="Validation" collapsible tooltip="Reject in-betweens whose shapes would self-intersect or collapse. All require node interpolation.">
+                <PropBool label="Reject self-contact within each Bézier segment" ariaLabel="Motion validate curve self contacts" bind:checked={motionCurveSelfContacts} />
+                <PropBool label="Reject stationary or reversing Bézier tangents" ariaLabel="Motion validate curve tangents" bind:checked={motionCurveTangents} />
+                <PropBool label="Reject contour contacts" ariaLabel="Motion validate contour contacts" tooltip="Straight or Bézier contours touching each other or themselves. Separate objects are excluded." bind:checked={motionContourContacts} />
+                <PropBool label="Reject segment and closed area collapse" ariaLabel="Motion validate contour edges" bind:checked={motionContourEdges} />
+                <PropBool label="Reject closed contour area collapse" ariaLabel="Motion validate contour areas" bind:checked={motionContourAreas} />
+              </PropGroup>
+              <PropButton wide variant="primary" onclick={() => generateMotion()}>Generate motion in-betweens</PropButton>
+            </PropGroup>
+          </PropGroup>
         </DockPanel>
       {/if}
 
@@ -19085,93 +18802,28 @@
       {/if}
       {#if inspectorTransformBounds}
         <DockPanel id="transform" heading="TRANSFORM" blocked={liveInputBlocked()||!!liveCurveConfig}>
-          <p class="hint">
-            Bounds {Math.round(inspectorTransformBounds.right - inspectorTransformBounds.left)} × {Math.round(
-              inspectorTransformBounds.bottom - inspectorTransformBounds.top,
-            )}. Drag outside a corner to rotate and between handles to skew. Shift uses the View angle increment or scales proportionally. Alt switches the transform origin.
-          </p>
-          <label>Mode<select aria-label="Selection transform mode" value={crossLayerMode ? crossSelectionTransformMode : selectionTransformMode} onchange={e=>chooseSelectionTransformMode(e.currentTarget.value as TransformMode)}><option value="free">Free transform</option><option value="rotate-skew">Rotate and skew</option></select></label>
-          <div class="property-grid">
-            <label
-              >Scale X %<input
-                aria-label="Transform scale X"
-                type="number"
-                bind:value={transformX}
-              /></label
-            >
-            <label
-              >Scale Y %<input
-                aria-label="Transform scale Y"
-                type="number"
-                bind:value={transformY}
-              /></label
-            >
-            <label
-              >Rotate °<input
-                aria-label="Transform rotation"
-                type="number"
-                bind:value={transformAngle}
-              /></label
-            >
-            <label
-              >Skew X °<input
-                aria-label="Transform skew X"
-                type="number"
-                min="-85"
-                max="85"
-                bind:value={skewX}
-              /></label
-            >
-            <label
-              >Skew Y °<input
-                aria-label="Transform skew Y"
-                type="number"
-                min="-85"
-                max="85"
-                bind:value={skewY}
-              /></label
-            >
-          </div>
-          <button disabled={inspectorLocked} onclick={applyTransform}>Apply transform</button>
-          <button
-            disabled={inspectorLocked}
-            onclick={() =>
-              transformSelection(around(inspectorPivot(), -1, 0, 0, 1), 'Flip horizontal')}
-            >Flip horizontal</button
-          >
-          <button
-            disabled={inspectorLocked}
-            onclick={() => transformSelection(around(inspectorPivot(), 1, 0, 0, -1), 'Flip vertical')}
-            >Flip vertical</button
-          >
-          <details>
-            <summary>Transform pivot</summary>
-            <div class="property-grid">
-              <label
-                >X<input
-                  aria-label="Pivot X"
-                  type="number"
-                  value={Math.round(inspectorPivot().x * 100) / 100}
-                  disabled={inspectorLocked}
-                  onchange={(e) =>
-                    setPivot({ x: Number(e.currentTarget.value), y: inspectorPivot().y })}
-                /></label
-              >
-              <label
-                >Y<input
-                  aria-label="Pivot Y"
-                  type="number"
-                  value={Math.round(inspectorPivot().y * 100) / 100}
-                  disabled={inspectorLocked}
-                  onchange={(e) =>
-                    setPivot({ x: inspectorPivot().x, y: Number(e.currentTarget.value) })}
-                /></label
-              >
-            </div>
-            <button disabled={inspectorLocked} onclick={() => setPivot()}
-              >Reset pivot to center</button
-            >
-          </details>
+          <PropNote tone="status">Bounds {Math.round(inspectorTransformBounds.right - inspectorTransformBounds.left)} × {Math.round(inspectorTransformBounds.bottom - inspectorTransformBounds.top)}<PropHelp>Drag outside a corner to rotate and between handles to skew. Shift uses the View angle increment or scales proportionally. Alt switches the transform origin.</PropHelp></PropNote>
+          <PropChoice label="Mode" ariaLabel="Selection transform mode"
+            options={[{ value: 'free', label: 'Free transform' }, { value: 'rotate-skew', label: 'Rotate and skew' }]}
+            value={crossLayerMode ? crossSelectionTransformMode : selectionTransformMode}
+            onchange={value => chooseSelectionTransformMode(value as TransformMode)} />
+          <PropNumber label="Scale X" ariaLabel="Transform scale X" unit="%" bind:value={transformX} />
+          <PropNumber label="Scale Y" ariaLabel="Transform scale Y" unit="%" bind:value={transformY} />
+          <PropNumber label="Rotate" ariaLabel="Transform rotation" unit="°" min={-360} max={360} default={0} bind:value={transformAngle} />
+          <PropNumber label="Skew X" ariaLabel="Transform skew X" unit="°" min={-85} max={85} default={0} bind:value={skewX} />
+          <PropNumber label="Skew Y" ariaLabel="Transform skew Y" unit="°" min={-85} max={85} default={0} bind:value={skewY} />
+          <PropButtons>
+            <PropButton variant="primary" disabled={inspectorLocked} onclick={applyTransform}>Apply transform</PropButton>
+            <PropButton disabled={inspectorLocked} onclick={() => transformSelection(around(inspectorPivot(), -1, 0, 0, 1), 'Flip horizontal')}>Flip horizontal</PropButton>
+            <PropButton disabled={inspectorLocked} onclick={() => transformSelection(around(inspectorPivot(), 1, 0, 0, -1), 'Flip vertical')}>Flip vertical</PropButton>
+          </PropButtons>
+          <PropGroup title="Transform pivot" collapsible>
+            <PropNumber label="X" ariaLabel="Pivot X" unit="px" disabled={inspectorLocked}
+              value={Math.round(inspectorPivot().x * 100) / 100} onchange={x => setPivot({ x, y: inspectorPivot().y })} />
+            <PropNumber label="Y" ariaLabel="Pivot Y" unit="px" disabled={inspectorLocked}
+              value={Math.round(inspectorPivot().y * 100) / 100} onchange={y => setPivot({ x: inspectorPivot().x, y })} />
+            <PropButton wide disabled={inspectorLocked} onclick={() => setPivot()}>Reset pivot to center</PropButton>
+          </PropGroup>
         </DockPanel>
       {/if}
       {#if groupedSelection}<DockPanel id="group" heading="GROUP SELECTION" blocked={liveInputBlocked()||!!liveCurveConfig}>
@@ -19238,428 +18890,167 @@
         </div>
       </div>
       {#if tool === 'eyedropper'}<DockPanel id="eyedropper" heading="Eyedropper" blocked={liveInputBlocked()||!!liveCurveConfig}>
-          <label
-            >Source<select aria-label="Eyedropper source" bind:value={eyedropperSource}
-              ><option value="stored">Stored fill or stroke</option><option value="object">Whole object style</option><option value="rendered"
-                >Rendered artwork</option
-              ></select
-            ></label
-          >
-          <label title="Stay on the Eyedropper after sampling stored paint"><input type="checkbox" bind:checked={keepEyedropper} disabled={eyedropperSource !== 'stored'} />Keep sampling</label>
-          <p class="hint">
-            Rendered artwork samples the visible composite into Drawing fill, including gradients,
-            opacity and the stage background. Alt-click temporarily samples rendered artwork.
-            Stored paint copies the fill or the stroke you click.
-          </p>
+          <PropChoice label="Source" ariaLabel="Eyedropper source"
+            tooltip="Stored paint copies the fill or stroke you click. Rendered artwork samples the visible composite into Drawing fill, including gradients, opacity and the stage background. Alt-click temporarily samples rendered artwork."
+            options={[{ value: 'stored', label: 'Stored fill or stroke' }, { value: 'object', label: 'Whole object style' }, { value: 'rendered', label: 'Rendered artwork' }]}
+            bind:value={eyedropperSource} />
+          <PropBool label="Keep sampling" tooltip="Stay on the Eyedropper after sampling stored paint" disabled={eyedropperSource !== 'stored'} bind:checked={keepEyedropper} />
         </DockPanel>{/if}
       {#if tool === 'brush'}<DockPanel id="brush" heading="BRUSH · NEW STROKES" blocked={liveInputBlocked()||!!liveCurveConfig}>
-          <label><input type="checkbox" bind:checked={brushObjects} />Separate brush objects</label>
+          <PropNumber label="Size" ariaLabel="Brush size" unit="px" int min={1} max={200}
+            tooltip={`${brushScreenSize ? 'Measured in screen pixels; zoom in for finer document strokes.' : 'Measured in document pixels; grows on screen when zoomed in.'} Use [ and ] to change size. Document width is limited to 200 pixels.`}
+            bind:value={brushSize} />
+          <PropNote tone="status">Current width: {Number(brushDocumentSize.toFixed(2))} document px · {Number((brushDocumentSize * zoom).toFixed(2))} screen px</PropNote>
+          <PropBool label="Keep brush size on screen" ariaLabel="Keep brush size on screen" bind:checked={brushScreenSize} />
+          <PropBool label="Lock size to canvas" ariaLabel="Brush lock size to canvas in Properties" tooltip="Keep the same brush width in canvas pixels at every zoom. Zooming in makes the brush appear larger." checked={!brushScreenSize} onchange={checked => brushScreenSize = !checked} />
+          <PropChoice label="Paint mode" ariaLabel="Brush paint mode"
+            tooltip="Constrained modes preserve outlines and create editable filled contours when released. Selected fills needs a selection. Inside stays in the starting fill, or avoids existing fills when started in empty space."
+            options={[{ value: 'normal', label: 'Normal' }, { value: 'behind', label: 'Behind artwork' }, { value: 'fills', label: 'Fills and empty space' }, { value: 'selection', label: 'Selected fills' }, { value: 'inside', label: 'Inside starting fill' }]}
+            bind:value={brushPaintMode} />
+          <PropBool label="Separate brush objects" tooltip="By default strokes merge into fill shapes and join overlapping fills; use Subselection (A) to edit outline points. Separate objects keep pressure samples and object transforms." bind:checked={brushObjects} />
           <BrushContactOpacity available={brushObjects && (brushPaintMode === 'normal' || brushPaintMode === 'behind')}
             alongAvailable={brushObjects && (brushPaintMode === 'normal' || brushPaintMode === 'behind') && !tiltNib && !twistNib}
             bind:along={() => strokeOpacityEnabled, enabled => { if (enabled || strokeOpacityEnabled) pressureOpacity = enabled ? 'continuous' : 'off'; }}
             bind:enabled={() => contactOpacityEnabled, enabled => { if (enabled || contactOpacityEnabled) pressureOpacity = enabled ? 'initial' : 'off'; }}
             bind:minimum={contactOpacityMinimum} bind:response={contactOpacityResponse} />
-          <p class="hint">
-            Default: merged fill shapes. Overlapping paint joins existing fills; use Subselection
-            (A) to edit outline points. Separate objects retain pressure samples and object
-            transforms.
-          </p>
-          <label
-            >Stabilizer distance<input
-              aria-label="Brush stabilizer distance"
-              type="number"
-              min="0"
-              max="100"
-              bind:value={stabilization}
-            /></label
-          >
-          <label
-            >Simplify %<input
-              aria-label="Brush finish simplify"
-              type="number"
-              min="0"
-              max="200"
-              bind:value={brushSmoothing}
-            /></label
-          >
-          <label><input aria-label="Brush optimize in Properties" type="checkbox" bind:checked={brushOptimize}/>Optimize</label>
-          <label title="Keep the same brush width in canvas pixels at every zoom. Zooming in makes the brush appear larger."><input aria-label="Brush lock size to canvas in Properties" type="checkbox" checked={!brushScreenSize} onchange={e=>brushScreenSize=!e.currentTarget.checked}/>Lock size to canvas</label>
-          <p class="hint">
-            Distance is in stage units. The stroke trails the pointer and reaches the release
-            position. Simplify preserves endpoints and pen metadata. Zero disables either filter.
-          </p>
-
-          <label
-            >Twist rotates nib<input
-              aria-label="Twist rotates nib"
-              type="checkbox"
-              bind:checked={twistNib}
-            /></label
-          >
-          <label
-            >Response<input
-              aria-label="New brush pressure response"
-              type="number"
-              min="0.25"
-              max="4"
-              step="0.25"
-              bind:value={brushResponse}
-            /></label
-          >
-          <p class="hint">
-            Response 1 is linear. Lower values make light pressure wider; higher values need firmer
-            pressure. Raw samples are retained.
-          </p>
-
-          <label class="property-line"
-            >Paint mode<select aria-label="Brush paint mode" bind:value={brushPaintMode}
-              ><option value="normal">Normal</option><option value="behind">Behind artwork</option
-              ><option value="fills">Fills and empty space</option><option value="selection"
-                >Selected fills</option
-              ><option value="inside">Inside starting fill</option></select
-            ></label
-          >
-          <p class="hint">
-            Constrained modes preserve outlines and create editable filled contours when released.
-            Selected fills needs a selection. Inside stays in the starting fill, or avoids existing
-            fills when started in empty space.
-          </p>
-          <label class="property-line"
-            >Size<input
-              aria-label="Brush size"
-              type="number"
-              min="1"
-              max="200"
-              bind:value={brushSize}
-            /></label
-          >
-          <label class="property-line"
-            >Keep brush size on screen<input
-              aria-label="Keep brush size on screen"
-              type="checkbox"
-              bind:checked={brushScreenSize}
-            /></label
-          >
-          <p class="hint">
-            {brushScreenSize
-              ? 'Size is measured in screen pixels; zoom in for finer document strokes.'
-              : 'Size is measured in document pixels and grows on screen when zoomed in.'} Use [ and ]
-            to change size. Document width is limited to 200 pixels.
-          </p>
-          <p class="hint">
-            Current width: {Number(brushDocumentSize.toFixed(2))} document px · {Number(
-              (brushDocumentSize * zoom).toFixed(2),
-            )} screen px
-          </p>
-          <label class="property-line"
-            >Pressure controls size<input
-              aria-label="Pressure controls size"
-              type="checkbox"
-              bind:checked={pressureSize}
-            /></label
-          >
-          <label class="property-line"
-            >Minimum size<select aria-label="Minimum brush size" bind:value={minimumSize}
-              ><option value={0.05}>5%</option><option value={0.1}>10%</option><option value={0.25}
-                >25%</option
-              ><option value={0.5}>50%</option></select
-            ></label
-          >
-          <label class="property-line"
-            >Tilt controls nib<input
-              aria-label="Tilt controls nib"
-              type="checkbox"
-              bind:checked={tiltNib}
-            /></label
-          >
-          <label class="property-line"
-            >Nib<select aria-label="Brush nib" bind:value={nibAspect}
-              ><option value={1}>Round</option><option value={0.3}>Calligraphy</option></select
-            ></label
-          >
-          <label class="property-line"
-            >Nib angle<input
-              aria-label="Nib angle"
-              type="number"
-              min="-180"
-              max="180"
-              bind:value={nibAngle}
-            /></label
-          >
-          <p class="hint">
-            Pressure changes stroke width. Mouse uses full width. Pen eraser temporarily erases;
-            barrel-button tap samples paint.
-          </p>
+          <PropGroup title="Smoothing" tooltip="Distance is in stage units. The stroke trails the pointer and reaches the release position. Simplify preserves endpoints and pen metadata. Zero turns either off.">
+            <PropNumber label="Stabilizer distance" ariaLabel="Brush stabilizer distance" int min={0} max={100} bind:value={stabilization} />
+            <PropNumber label="Simplify" ariaLabel="Brush finish simplify" unit="%" int min={0} max={200} bind:value={brushSmoothing} />
+            <PropBool label="Optimize" ariaLabel="Brush optimize in Properties" bind:checked={brushOptimize} />
+          </PropGroup>
+          <PropGroup title="Pen pressure and tilt" tooltip="Pressure changes stroke width; a mouse uses full width. The pen eraser temporarily erases; a barrel-button tap samples paint. Raw samples are kept.">
+            <PropBool label="Pressure controls size" ariaLabel="Pressure controls size" bind:checked={pressureSize} />
+            <PropChoice label="Minimum size" ariaLabel="Minimum brush size"
+              options={[{ value: 0.05, label: '5%' }, { value: 0.1, label: '10%' }, { value: 0.25, label: '25%' }, { value: 0.5, label: '50%' }]}
+              bind:value={minimumSize} />
+            <PropNumber label="Response" ariaLabel="New brush pressure response" min={0.25} max={4} step={0.25} default={1}
+              tooltip="1 is linear. Lower values make light pressure wider; higher values need firmer pressure."
+              bind:value={brushResponse} />
+            <PropBool label="Tilt controls nib" ariaLabel="Tilt controls nib" bind:checked={tiltNib} />
+            <PropBool label="Twist rotates nib" ariaLabel="Twist rotates nib" bind:checked={twistNib} />
+            <PropChoice label="Nib" ariaLabel="Brush nib" options={[{ value: 1, label: 'Round' }, { value: 0.3, label: 'Calligraphy' }]} bind:value={nibAspect} />
+            <PropNumber label="Nib angle" ariaLabel="Nib angle" unit="°" int min={-180} max={180} default={0} bind:value={nibAngle} />
+          </PropGroup>
         </DockPanel>{/if}
       {#if tool === 'subselect'}<DockPanel id="anchors" heading="ANCHORS" blocked={liveInputBlocked()||!!liveCurveConfig}>
-          <p class="hint">
-            Drag a selection box to select vertices across editable artwork in this layer. Shift adds, Alt
-            subtracts, Shift+Alt intersects. Shift-click anchors to add or remove them. Drag a
-            selected anchor to move the set. Arrow keys nudge; Shift nudges ten pixels. Delete
-            removes selected anchors when enough remain.
-          </p>
-          <p>{anchorCount} anchors selected</p>
-          <button
-            disabled={activeLayer.locked || primary?.kind !== 'bezier'}
-            onclick={() => setBezierClosed(!primary?.closed)}
-            >{primary?.closed ? 'Open Bezier path' : 'Close Bezier path'}</button
-          >
-          <button
-            disabled={activeLayer.locked ||
-              activeLayer.drawingMode === 'merge' ||
-              primary?.kind !== 'bezier' ||
-              (nodeIndices.length !== 1 || anchorCount !== 1) ||
-              (!primary.closed &&
-                (nodeIndices[0] === 0 || nodeIndices[0] === (primary.nodes?.length ?? 0) - 1)) ||
-              (!!primary.closed && (primary.nodes?.length ?? 0) >= 100000)}
-            onclick={splitSelectedBezier}>Split path at anchor</button
-          >
-
-          <button
-            disabled={activeLayer.locked ||
-              activeLayer.drawingMode === 'merge' ||
-              primary?.kind !== 'bezier' ||
-              primary.closed ||
-              (nodeIndices.length !== 1 || anchorCount !== 1) ||
-              (nodeIndices[0] !== 0 && nodeIndices[0] !== (primary.nodes?.length ?? 0) - 1)}
-            onclick={continueSelectedPath}>Continue from endpoint</button
-          >
-          <label class="property-line"
-            >Segment position %<input
-              aria-label="Anchor insertion position"
-              type="number"
-              min="1"
-              max="99"
-              bind:value={insertionPercent}
-            /></label
-          >
-          <button
-            disabled={activeLayer.locked ||
-              !editableAnchorCurves ||
-              (nodeIndices.length !== 1 || anchorCount !== 1) ||
-              !Number.isFinite(insertionPercent) ||
-              insertionPercent <= 0 ||
-              insertionPercent >= 100 ||
-              (!primary?.contours &&
-                !primary?.closed &&
-                nodeIndices[0] === (primary?.nodes?.length ?? 0) - 1) ||
-              (primary?.contours?.reduce((n, ring) => n + ring.length, 0) ??
-                primary?.nodes?.length ??
-                0) >= 100000}
-            onclick={insertSelectedAnchor}>Insert anchor after selection</button
-          >
-          <button
-            disabled={activeLayer.locked || !editableAnchorCurves || (nodeIndices.length !== 1 || anchorCount !== 1)}
-            onclick={dissolveSelectedAnchor}>{boundedAnchorDissolve ? 'Dissolve anchor' : 'Dissolve redundant anchor'}</button
-          >
-          <p class="hint">
-            {boundedAnchorDissolve
-              ? `Dissolve removes a smooth anchor with up to ${STROKE_DISSOLVE_ERROR} document pixels of curve deviation.`
-              : 'Dissolve joins compatible split curves. Delete can reshape them.'}
-          </p>
-          <p class="hint">
-            Alt-click a selected curve with Subselection to insert an anchor. Existing anchors and
-            handles take priority.
-          </p>
-
-          <button
-            disabled={activeLayer.locked || !editableAnchorCurves || !nodeIndices.length}
-            onclick={() => convertSelectedAnchors('smooth')}>Smooth selected anchors</button
-          >
-          <button
-            disabled={activeLayer.locked || !editableAnchorCurves || !nodeIndices.length}
-            onclick={() => convertSelectedAnchors('corner')}>Corner selected anchors</button
-          >
+          <PropNote tone="status">{anchorCount} anchors selected</PropNote>
+          <PropHelp>Drag a selection box to select vertices across editable artwork in this layer. Shift adds, Alt subtracts, Shift+Alt intersects. Shift-click anchors to add or remove them. Drag a selected anchor to move the set. Arrow keys nudge; Shift nudges ten pixels. Delete removes selected anchors when enough remain. Alt-click a selected curve to insert an anchor.</PropHelp>
+          <PropButtons>
+            <PropButton disabled={activeLayer.locked || primary?.kind !== 'bezier'} onclick={() => setBezierClosed(!primary?.closed)}>{primary?.closed ? 'Open Bezier path' : 'Close Bezier path'}</PropButton>
+            <PropButton
+              disabled={activeLayer.locked ||
+                activeLayer.drawingMode === 'merge' ||
+                primary?.kind !== 'bezier' ||
+                (nodeIndices.length !== 1 || anchorCount !== 1) ||
+                (!primary.closed &&
+                  (nodeIndices[0] === 0 || nodeIndices[0] === (primary.nodes?.length ?? 0) - 1)) ||
+                (!!primary.closed && (primary.nodes?.length ?? 0) >= 100000)}
+              onclick={splitSelectedBezier}>Split path at anchor</PropButton>
+            <PropButton
+              disabled={activeLayer.locked ||
+                activeLayer.drawingMode === 'merge' ||
+                primary?.kind !== 'bezier' ||
+                primary.closed ||
+                (nodeIndices.length !== 1 || anchorCount !== 1) ||
+                (nodeIndices[0] !== 0 && nodeIndices[0] !== (primary.nodes?.length ?? 0) - 1)}
+              onclick={continueSelectedPath}>Continue from endpoint</PropButton>
+          </PropButtons>
+          <PropNumber label="Segment position" ariaLabel="Anchor insertion position" unit="%" int min={1} max={99} default={50} bind:value={insertionPercent} />
+          <PropButtons>
+            <PropButton
+              disabled={activeLayer.locked ||
+                !editableAnchorCurves ||
+                (nodeIndices.length !== 1 || anchorCount !== 1) ||
+                !Number.isFinite(insertionPercent) ||
+                insertionPercent <= 0 ||
+                insertionPercent >= 100 ||
+                (!primary?.contours &&
+                  !primary?.closed &&
+                  nodeIndices[0] === (primary?.nodes?.length ?? 0) - 1) ||
+                (primary?.contours?.reduce((n, ring) => n + ring.length, 0) ??
+                  primary?.nodes?.length ??
+                  0) >= 100000}
+              onclick={insertSelectedAnchor}>Insert anchor after selection</PropButton>
+            <PropButton
+              disabled={activeLayer.locked || !editableAnchorCurves || (nodeIndices.length !== 1 || anchorCount !== 1)}
+              tooltip={boundedAnchorDissolve
+                ? `Removes a smooth anchor with up to ${STROKE_DISSOLVE_ERROR} document pixels of curve deviation.`
+                : 'Joins compatible split curves. Delete can reshape them.'}
+              onclick={dissolveSelectedAnchor}>{boundedAnchorDissolve ? 'Dissolve anchor' : 'Dissolve redundant anchor'}</PropButton>
+            <PropButton disabled={activeLayer.locked || !editableAnchorCurves || !nodeIndices.length} onclick={() => convertSelectedAnchors('smooth')}>Smooth selected anchors</PropButton>
+            <PropButton disabled={activeLayer.locked || !editableAnchorCurves || !nodeIndices.length} onclick={() => convertSelectedAnchors('corner')}>Corner selected anchors</PropButton>
+          </PropButtons>
         </DockPanel>{/if}
       {#if tool === 'lasso'}<DockPanel id="lasso" heading="LASSO" blocked={liveInputBlocked()||!!liveCurveConfig}>
-          {#if activeLayer.drawingMode === 'merge'}
-            <label><input type="checkbox" bind:checked={partialPaint} />Partial paint region</label>
-            {#if partialPaint}
-              <label
-                ><input type="checkbox" bind:checked={dragPaintRegion} />Drag paint region</label
-              >
-              <p class="hint">
-                Drag inside the region to preview its outline; paint commits on release. Escape
-                cancels.
-              </p>
-              <p class="hint">
-                Choose Replace, Add, Subtract or Intersect to combine paint regions. Copy, cut or
-                delete portions of vector fills and strokes; text stays intact. Cut strokes become
-                fill outlines. Escape clears the region.
-              </p>
-              <label class="property-line"
-                >Move X<input
-                  aria-label="Paint region move X"
-                  type="number"
-                  min="-100000"
-                  max="100000"
-                  bind:value={regionMoveX}
-                /></label
-              >
-              <label class="property-line"
-                >Move Y<input
-                  aria-label="Paint region move Y"
-                  type="number"
-                  min="-100000"
-                  max="100000"
-                  bind:value={regionMoveY}
-                /></label
-              >
-              <button
-                disabled={!paintRegion.length}
-                onclick={() => regionClipboard('move', { x: regionMoveX, y: regionMoveY })}
-                >Move paint region</button
-              >
-              <p class="hint">
-                Arrow keys move paint one stage unit; Shift moves ten. The region follows the paint.
-                {shortcutLabel('pasteInPlace') ? 'Paste in place uses '+shortcutLabel('pasteInPlace')+'.' : 'Use Edit → Paste in place.'}
-              </p>
-              <button disabled={!paintRegion.length} onclick={() => regionClipboard('copy')}
-                >Copy paint region</button
-              >
-              <button disabled={!paintRegion.length} onclick={() => regionClipboard('cut')}
-                >Cut paint region</button
-              >
-              <button disabled={!paintRegion.length} onclick={() => regionClipboard('delete')}
-                >Delete paint region</button
-              >
-            {/if}
-          {/if}
-          <label class="property-line"
-            >Mode<select
-              aria-label="Lasso mode"
-              bind:value={lassoMode}
-              onchange={() => {
-                polygonLasso = [];
-              }}
-            >
-              <option value="freehand">Freehand</option><option value="polygon">Polygon</option>
-            </select></label
-          >
-          <label class="property-line"
-            >Selection<select aria-label="Lasso selection mode" bind:value={selectionMode}>
-              <option value="replace">Replace</option><option value="add">Add</option><option
-                value="subtract">Subtract</option
-              ><option value="intersect">Intersect</option>
-            </select></label
-          >
+          <PropChoice label="Mode" ariaLabel="Lasso mode"
+            tooltip="Polygon: click vertices, then Enter or the first vertex to finish. Backspace removes the last vertex; Escape cancels."
+            options={[{ value: 'freehand', label: 'Freehand' }, { value: 'polygon', label: 'Polygon' }]}
+            value={lassoMode} onchange={(mode) => { lassoMode = mode as typeof lassoMode; polygonLasso = []; }} />
+          <PropChoice label="Selection" ariaLabel="Lasso selection mode"
+            tooltip="Contains whole transformed boxes, expanding groups. At the first point: Shift adds, Alt subtracts, Shift+Alt intersects."
+            options={[{ value: 'replace', label: 'Replace' }, { value: 'add', label: 'Add' }, { value: 'subtract', label: 'Subtract' }, { value: 'intersect', label: 'Intersect' }]}
+            bind:value={selectionMode} />
           {#if lassoMode === 'polygon'}
-            <button disabled={polygonLasso.length < 3} title="Finish polygon (Enter)" onclick={finishPolygonLasso}
-              >Finish lasso</button
-            >
-            <button
-              disabled={!polygonLasso.length}
-              onclick={() => {
-                polygonLasso = [];
-              }}>Cancel lasso</button
-            >
+            <PropButtons>
+              <PropButton disabled={polygonLasso.length < 3} tooltip="Finish polygon (Enter)" onclick={finishPolygonLasso}>Finish lasso</PropButton>
+              <PropButton disabled={!polygonLasso.length} onclick={() => { polygonLasso = []; }}>Cancel lasso</PropButton>
+            </PropButtons>
           {/if}
-          <p class="hint">
-            Polygon: click vertices, then Enter or the first vertex to finish. Backspace removes the
-            last vertex; Escape cancels. Contains whole transformed boxes, expanding groups. At the
-            first point: Shift adds, Alt subtracts, Shift+Alt intersects.
-          </p>
+          {#if activeLayer.drawingMode === 'merge'}
+            <PropGroup title="Paint region">
+              <PropBool label="Partial paint region" tooltip="Copy, cut or delete portions of vector fills and strokes; text stays intact. Cut strokes become fill outlines. Escape clears the region." bind:checked={partialPaint} />
+              {#if partialPaint}
+                <PropBool label="Drag paint region" tooltip="Drag inside the region to preview its outline; paint commits on release. Escape cancels." bind:checked={dragPaintRegion} />
+                <PropNumber label="Move X" ariaLabel="Paint region move X" unit="px" min={-100000} max={100000} default={0} bind:value={regionMoveX} />
+                <PropNumber label="Move Y" ariaLabel="Paint region move Y" unit="px" min={-100000} max={100000} default={0} bind:value={regionMoveY} />
+                <PropButton wide disabled={!paintRegion.length}
+                  tooltip={`Arrow keys move paint one stage unit; Shift moves ten. The region follows the paint. ${shortcutLabel('pasteInPlace') ? 'Paste in place uses ' + shortcutLabel('pasteInPlace') + '.' : 'Use Edit → Paste in place.'}`}
+                  onclick={() => regionClipboard('move', { x: regionMoveX, y: regionMoveY })}>Move paint region</PropButton>
+                <PropButtons>
+                  <PropButton disabled={!paintRegion.length} onclick={() => regionClipboard('copy')}>Copy paint region</PropButton>
+                  <PropButton disabled={!paintRegion.length} onclick={() => regionClipboard('cut')}>Cut paint region</PropButton>
+                  <PropButton variant="danger" disabled={!paintRegion.length} onclick={() => regionClipboard('delete')}>Delete paint region</PropButton>
+                </PropButtons>
+              {/if}
+            </PropGroup>
+          {/if}
         </DockPanel>{/if}
       {#if tool === 'pen'}<DockPanel id="pen" heading="BÉZIER PEN" blocked={liveInputBlocked()||!!liveCurveConfig}>
-          <p class="hint">
-            Click an anchor; drag to pull its tangent handles. Alt-drag creates a corner. Click the
-            first anchor to close. Enter finishes an open path; Escape cancels. To extend an
-            existing open object path, select its endpoint with Subselection and choose Continue
-            from endpoint.
-          </p>
-          <button disabled={!penDraft} title="Finish path (Enter)" onclick={() => finishPen()}>Finish path</button><button
-            disabled={!penDraft || (penDraft.nodes?.length ?? 0) < 3}
-            onclick={() => finishPen(true)}>Close path</button
-          >
+          <PropHelp>Click an anchor; drag to pull its tangent handles. Alt-drag creates a corner. Click the first anchor to close. Enter finishes an open path; Escape cancels. To extend an existing open object path, select its endpoint with Subselection and choose Continue from endpoint.</PropHelp>
+          <PropButtons>
+            <PropButton disabled={!penDraft} tooltip="Finish path (Enter)" onclick={() => finishPen()}>Finish path</PropButton>
+            <PropButton disabled={!penDraft || (penDraft.nodes?.length ?? 0) < 3} onclick={() => finishPen(true)}>Close path</PropButton>
+          </PropButtons>
         </DockPanel>{/if}
       {#if tool === 'bucket'}<DockPanel id="bucket" heading="PAINT BUCKET" blocked={liveInputBlocked()||!!liveCurveConfig}>
-          <label class="property-line"
-            >Close gaps up to<input
-              aria-label="Bucket gap tolerance"
-              type="number"
-              min="0"
-              max="40"
-              bind:value={bucketGap}
-            /></label
-          >
-          <label class="property-line"
-            ><input type="checkbox" aria-label="Lock fill" bind:checked={lockFill} />Lock fill</label
-          >
-          <p class="hint">
-            Stage units. Zero requires closed outlines. Nearby open endpoints can be bridged for the
-            fill without changing strokes. Uses this layer and group. With a gradient fill, Lock fill
-            spreads one gradient across the stage instead of fitting it to each fill.
-          </p>
+          <PropNumber label="Close gaps up to" ariaLabel="Bucket gap tolerance" int min={0} max={40} default={0}
+            tooltip="Stage units. Zero requires closed outlines. Nearby open endpoints can be bridged for the fill without changing strokes. Uses this layer and group."
+            bind:value={bucketGap} />
+          <PropBool label="Lock fill" ariaLabel="Lock fill" tooltip="With a gradient fill, spread one gradient across the stage instead of fitting it to each fill." bind:checked={lockFill} />
         </DockPanel>{/if}
       {#if tool === 'eraser'}<DockPanel id="eraser" heading="ERASER" blocked={liveInputBlocked()||!!liveCurveConfig}>
-          <label class="property-line"
-            >Diameter<input
-              aria-label="Eraser diameter"
-              type="number"
-              min="2"
-              max="200"
-              bind:value={eraserSize}
-            /></label
-          ><label class="property-line"
-            >Mode<select aria-label="Eraser mode" bind:value={eraserMode}
-              ><option value="all">All vector paint</option><option value="fills">Fills only</option
-              ><option value="strokes">Stroke segments</option><option value="inside"
-                >Inside starting fill</option
-              ><option value="objects">Whole objects</option></select
-            ></label
-          >
-          <label class="property-line"
-            >Selected only<input
-              aria-label="Erase selected only"
-              type="checkbox"
-              bind:checked={eraserSelectedOnly}
-            /></label
-          >
-          <p class="hint">
-            Vector modes cut fill and stroke outlines. Cuts commit when you release the pointer.
-            Inside starting fill affects only the fill under the initial contact, leaving outlines
-            intact. Selected only protects unselected artwork; select objects first. Enter a group
-            to erase its members. Text is handled by Whole objects.
-          </p>
+          <PropNumber label="Diameter" ariaLabel="Eraser diameter" unit="px" int min={2} max={200} default={24} bind:value={eraserSize} />
+          <PropChoice label="Mode" ariaLabel="Eraser mode"
+            tooltip="Vector modes cut fill and stroke outlines when you release the pointer. Inside starting fill affects only the fill under the first contact. Text is handled by Whole objects. Enter a group to erase its members."
+            options={[{ value: 'all', label: 'All vector paint' }, { value: 'fills', label: 'Fills only' }, { value: 'strokes', label: 'Stroke segments' }, { value: 'inside', label: 'Inside starting fill' }, { value: 'objects', label: 'Whole objects' }]}
+            bind:value={eraserMode} />
+          <PropBool label="Selected only" ariaLabel="Erase selected only" tooltip="Protects unselected artwork; select objects first." bind:checked={eraserSelectedOnly} />
         </DockPanel>{/if}
       {#if tool === 'rounded'}<DockPanel id="rounded" heading="ROUNDED RECTANGLE" blocked={liveInputBlocked()||!!liveCurveConfig}>
-          <label class="property-line"
-            >Corner radius<input
-              aria-label="Corner radius"
-              type="number"
-              min="0"
-              max="1000"
-              bind:value={cornerRadius}
-            /></label
-          >
+          <PropNumber label="Corner radius" ariaLabel="Corner radius" unit="px" min={0} max={1000} default={20} bind:value={cornerRadius} />
         </DockPanel>{/if}
       {#if tool === 'star'}<DockPanel id="star" heading="POLYSTAR" blocked={liveInputBlocked()||!!liveCurveConfig}>
-          <label class="property-line"
-            >Points<input
-              aria-label="Star points"
-              type="number"
-              min="3"
-              max="32"
-              bind:value={starSides}
-            /></label
-          ><label class="property-line"
-            >Inner radius<select aria-label="Star inner radius" bind:value={starRatio}
-              ><option value={0.25}>25%</option><option value={0.45}>45%</option><option value={0.7}
-                >70%</option
-              ><option value={1}>Polygon</option></select
-            ></label
-          >
+          <PropNumber label="Points" ariaLabel="Star points" int min={3} max={32} default={5} bind:value={starSides} />
+          <PropChoice label="Inner radius" ariaLabel="Star inner radius"
+            options={[{ value: 0.25, label: '25%' }, { value: 0.45, label: '45%' }, { value: 0.7, label: '70%' }, { value: 1, label: 'Polygon' }]}
+            bind:value={starRatio} />
         </DockPanel>{/if}
       {#if tool === 'path'}<DockPanel id="pencil" heading="PENCIL" blocked={liveInputBlocked()||!!liveCurveConfig}>
-          <label class="property-line"
-            >Mode<select aria-label="Pencil mode in Properties" bind:value={pencilMode}
-              ><option value="ink">Off (Ink)</option><option value="smooth">Simplify</option><option
-                value="straight">Straight line</option
-              ></select
-            ></label
-          >
-          <label class="property-line">Simplify %<input aria-label="Pencil finish simplify" type="number" min="0" max="200" step="1" disabled={pencilMode!=='smooth'} bind:value={pencilSmoothing}/></label>
-          <label><input aria-label="Pencil optimize in Properties" type="checkbox" bind:checked={pencilOptimize}/>Optimize</label>
+          <PropChoice label="Mode" ariaLabel="Pencil mode in Properties"
+            options={[{ value: 'ink', label: 'Off (Ink)' }, { value: 'smooth', label: 'Simplify' }, { value: 'straight', label: 'Straight line' }]}
+            bind:value={pencilMode} />
+          <PropNumber label="Simplify" ariaLabel="Pencil finish simplify" unit="%" int min={0} max={200} disabled={pencilMode !== 'smooth'} bind:value={pencilSmoothing} />
+          <PropBool label="Optimize" ariaLabel="Pencil optimize in Properties" bind:checked={pencilOptimize} />
         </DockPanel>{/if}
       {#if inspectorUnitCount > 0}
         <DockPanel id="align" heading="ALIGN AND DISTRIBUTE" blocked={liveInputBlocked() || !!liveCurveConfig}>
@@ -20683,58 +20074,33 @@
               </p>{/if}
           </DockPanel>{/if}
       {:else}<DockPanel id="document" heading="DOCUMENT SETTINGS" blocked={liveInputBlocked()||!!liveCurveConfig}>
-          <div class="property-grid">
-            {#each [['width', 'Width'], ['height', 'Height'], ['fps', 'FPS'], ['duration', 'Frames']] as [field, label]}<label
-                >{label}<input
-                  aria-label={label}
-                  type="number"
-                  min="1"
-                  step={field === 'fps' ? 'any' : 1}
-                  disabled={!!canvasResize || !!scopedSymbol && field !== 'duration'}
-                  value={field === 'width' || field === 'height' ? displayedCanvasSize[field] : project[field as 'duration']}
-                  onchange={(e) => {
-                    documentNumber(field as 'width', e.currentTarget.value);
-                    e.currentTarget.value = String(project[field as 'width']);
-                  }}
-                /></label
-              >{/each}
-          </div>
+          {#each [['width', 'Width', 'px'], ['height', 'Height', 'px'], ['fps', 'FPS', ''], ['duration', 'Frames', '']] as [field, label, unit] (field)}
+            <PropNumber {label} int={field !== 'fps'} min={1} unit={unit || undefined}
+              disabled={!!canvasResize || !!scopedSymbol && field !== 'duration'}
+              value={field === 'width' || field === 'height' ? displayedCanvasSize[field] : project[field as 'duration']}
+              onchange={(value) => documentNumber(field as 'width', String(value))} />
+          {/each}
           {#if !scopedSymbol}
             {#if canvasResize}
-              <div class="button-row">
-                <button type="button" class="primary-button" bind:this={acceptCanvasSizeButton}
+              <PropButtons>
+                <button type="button" class="prop-button primary" bind:this={acceptCanvasSizeButton}
                   onclick={() => finishCanvasResize(true)}>Accept</button>
-                <button type="button" onclick={() => finishCanvasResize(false)}>Cancel</button>
-              </div>
+                <PropButton onclick={() => finishCanvasResize(false)}>Cancel</PropButton>
+              </PropButtons>
             {:else}
-              <button type="button" bind:this={resizeCanvasButton} disabled={canvasResizeBlocked()}
+              <button type="button" class="prop-button wide" bind:this={resizeCanvasButton} disabled={canvasResizeBlocked()}
                 onclick={beginCanvasResize}>Resize canvas</button>
             {/if}
           {/if}
-          <label class="property-line"
-            >Stage color<input
-              type="color"
-              aria-label="Stage color"
-              value={project.background}
-              onchange={(e) =>
-                edit('Change stage color', () => (project.background = e.currentTarget.value))}
-            /></label
-          >
+          <PropRow label="Stage color">
+            <input type="color" aria-label="Stage color" value={project.background}
+              onchange={(e) => edit('Change stage color', () => (project.background = e.currentTarget.value))} />
+          </PropRow>
         </DockPanel>{/if}
       <DockPanel id="layer" heading="LAYER" blocked={liveInputBlocked()||!!liveCurveConfig}>
-
-        <input
-          class="full-input"
-          aria-label="Layer name"
-          value={activeLayer.name}
-          onchange={(e) =>
-            edit('Rename layer', () => (activeLayer.name = e.currentTarget.value.slice(0, 80)))}
-        />
-        <p class="hint">
-          {activeLayer.locked ? 'Locked' : 'Editable'} · {shapes.length} object{shapes.length === 1
-            ? ''
-            : 's'} at frame {frame + 1}
-        </p>
+        <PropText label="Name" ariaLabel="Layer name" maxLength={80} value={activeLayer.name}
+          onchange={(name) => edit('Rename layer', () => (activeLayer.name = name.slice(0, 80)))} />
+        <PropNote tone="status">{activeLayer.locked ? 'Locked' : 'Editable'} · {shapes.length} object{shapes.length === 1 ? '' : 's'} at frame {frame + 1}</PropNote>
       </DockPanel>
       <DockPanel id="color" heading="COLOR">
         <ColorPanel targets={colorTargets()} {projectColors}
@@ -20742,21 +20108,9 @@
             crossLayerMode ? multiSelection : selected, historyTick])} />
       </DockPanel>
       <DockPanel id="defaults" heading="DRAWING DEFAULTS" blocked={liveInputBlocked()||!!liveCurveConfig}>
-
-        <label class="property-line"
-          >Pencil / stroke width<input
-            aria-label="Drawing stroke width"
-            type="number"
-            min="0"
-            max="200"
-            bind:value={() => drawingStrokeWidth, setDrawingStrokeWidth}
-          /></label
-        >
-        <p class="hint">
-          Object mode preserves independent vectors. Experimental merge mode uses editable fill
-          regions and stroke spans. Static symbols share library artwork; nested timelines are
-          pending.
-        </p>
+        <PropNumber label="Pencil / stroke width" ariaLabel="Drawing stroke width" unit="px" min={0} max={200}
+          tooltip="Object mode keeps independent vectors. Merge mode uses editable fill regions and stroke spans."
+          value={drawingStrokeWidth} onchange={setDrawingStrokeWidth} />
       </DockPanel>
       <DockPanel id="library" heading="LIBRARY" blocked={!!liveCurveConfig}>
 

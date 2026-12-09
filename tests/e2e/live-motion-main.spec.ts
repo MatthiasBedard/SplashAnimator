@@ -4,6 +4,13 @@ import { newLayer, type Project } from '../../packages/document/src';
 import { livePresentationFixture } from '../live-motion-presentation-fixture';
 import { evaluate } from '../../packages/animation/src';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
+const openPropertyGroups = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => {
+    // Frame Range keeps its less common tools in collapsed sections.
+    const titles = ['Advanced', 'Multi-frame editing', 'Numeric transform', 'Bake motion in-betweens', 'Node matching', 'Gradient matching', 'Validation'];
+    for (const d of document.querySelectorAll<HTMLDetailsElement>('details.prop-group'))
+      if (titles.includes(d.querySelector('summary')?.textContent?.trim() ?? '')) d.open = true;
+  });
 async function setup(page: Page, mode = 'plain') {
   await page.setViewportSize({ width: 1500, height: 1100 });
   let p = liveSplitFixture((p, s) => {
@@ -673,11 +680,15 @@ test('range and timeline clipboard edits cannot mutate a sparse track even at an
   await page.keyboard.press('Shift+ArrowRight');
   await page.getByRole('button', { name: 'Copy frames', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Select the complete tween, including both endpoints');
+  await openPropertyGroups(page);
   await page.getByLabel('Move multiple frames', { exact: true }).check();
+  await openPropertyGroups(page);
   await page.getByLabel('Multi-frame X offset', { exact: true }).fill('10');
+  await openPropertyGroups(page);
   await page.getByRole('button', { name: 'Move multi-frame artwork', exact: true }).click();
   await page.getByRole('button', { name: 'Key every frame in range', exact: true }).click();
   expect(await f.read()).toEqual(f.p);
+  await openPropertyGroups(page);
   await page.getByLabel('Move multiple frames', { exact: true }).uncheck();
   await go(page, 0);
   await page.getByLabel('Drawing stage').focus();

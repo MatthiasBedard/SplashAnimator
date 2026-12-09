@@ -1,6 +1,13 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { newProject, type Project, type Vector, newLayer } from '../../packages/document/src';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
+const openPropertyGroups = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => {
+    // Frame Range keeps its less common tools in collapsed sections.
+    const titles = ['Advanced', 'Multi-frame editing', 'Numeric transform', 'Bake motion in-betweens', 'Node matching', 'Gradient matching', 'Validation'];
+    for (const d of document.querySelectorAll<HTMLDetailsElement>('details.prop-group'))
+      if (titles.includes(d.querySelector('summary')?.textContent?.trim() ?? '')) d.open = true;
+  });
 
 async function setup(
   page: Page,
@@ -413,6 +420,7 @@ for (const kind of ['motion', 'shape'] as const)
     await expect.poll(() => f.pixel(35, 45)).toEqual([255, 0, 0, 255]);
     if (kind === 'motion') {
       expect(q.layers[0].liveMotionSpans).toBeUndefined();
+      await openPropertyGroups(page);
       await expect(page.getByLabel('Motion tween layer', { exact: true })).toBeVisible();
       await f.seek(8);
       await f.timeline.press('F6');
