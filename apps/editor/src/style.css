@@ -1911,10 +1911,9 @@ textarea.prop-text {
   border-color: var(--accent-border);
 }
 .prop-help-text {
-  position: absolute;
-  z-index: 70;
-  inset-inline-end: -6px;
-  top: calc(100% + 6px);
+  /* Fixed so panel scrolling and the stage never clip it; PropHelp sets the coordinates. */
+  position: fixed;
+  z-index: 1000;
   width: 240px;
   padding: 8px 10px;
   font-size: 10px;

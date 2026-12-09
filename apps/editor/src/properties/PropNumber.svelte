@@ -19,6 +19,8 @@
     unit,
     disabled = false,
     emptyValue,
+    scrub: forceScrub = false,
+    stacked = false,
     live,
     oninput,
     onchange,
@@ -36,6 +38,10 @@
     disabled?: boolean;
     /** Value used when the field is cleared. Without it, clearing the field reverts. */
     emptyValue?: number;
+    /** Show the scrub handle even without both min and max (one step per pixel). */
+    scrub?: boolean;
+    /** Put the field under its label instead of beside it. */
+    stacked?: boolean;
     /**
      * Update the bound value on every keystroke, like a plain bind:value
      * field. Defaults to on when there is no onchange handler (local panel
@@ -51,7 +57,7 @@
   const limits = $derived({ min, max, step: int ? (step ?? 1) : step, int });
   /** Typed values keep their precision; only whole-number fields round. Scrubbing snaps to the step. */
   const typedLimits = $derived({ min, max, int });
-  const scrub = $derived(hasScrubber(min, max));
+  const scrub = $derived(forceScrub || hasScrubber(min, max));
   let draft = $state<number | null>(null);
   let typing = $state<string | null>(null);
   const shown = $derived(typing ?? String(draft ?? value));
@@ -148,7 +154,7 @@
   }
 </script>
 
-<PropRow {label} {tooltip} forId={id} {disabled}>
+<PropRow {label} {tooltip} forId={id} {disabled} {stacked}>
   <div class="prop-number" class:has-unit={!!unit}>
     {#if scrub}
       <span
