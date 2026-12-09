@@ -17742,7 +17742,7 @@
               <button disabled={!canRotateStageView} onclick={()=>rotateStageView(stageRotation-15)}>Rotate stage view left</button>
               <button disabled={!canRotateStageView} onclick={()=>rotateStageView(stageRotation+15)}>Rotate stage view right</button>
               <button disabled={!canRotateStageView||stageRotation===0} onclick={()=>rotateStageView(0)}>Reset stage view rotation</button>
-              <button aria-pressed={rulersVisible} onclick={()=>rulersVisible=!rulersVisible}>Show rulers</button>
+              <button aria-pressed={rulersVisible} onclick={()=>rulersVisible=!rulersVisible}><span aria-hidden="true">{rulersVisible ? '✓' : '　'} </span>Show rulers</button>
               <label
                 >Angle increment<select aria-label="Angle increment" bind:value={angleIncrement}>
                   <option value={0}>Tool defaults (drawing 45° / rotation 15°)</option>
@@ -17808,23 +17808,14 @@
                 }}>Reset grid settings</button
               >
 
-              <button aria-pressed={snapGrid} onclick={() => (snapGrid = !snapGrid)}>
-                Snap to grid
-                {#if snapGrid}<span aria-hidden="true">✓</span>{/if}
-              </button>
-              <button aria-pressed={snapObjects} onclick={() => (snapObjects = !snapObjects)}>
-                Snap to objects
-                {#if snapObjects}<span aria-hidden="true">✓</span>{/if}
-              </button>
-              <button aria-pressed={snapGuides} onclick={() => (snapGuides = !snapGuides)}>
-                Snap to guides
-                {#if snapGuides}<span aria-hidden="true">✓</span>{/if}
-              </button>
+              <button aria-pressed={snapGrid} onclick={() => (snapGrid = !snapGrid)}><span aria-hidden="true">{snapGrid ? '✓' : '　'} </span>Snap to grid</button>
+              <button aria-pressed={snapObjects} onclick={() => (snapObjects = !snapObjects)}><span aria-hidden="true">{snapObjects ? '✓' : '　'} </span>Snap to objects</button>
+              <button aria-pressed={snapGuides} onclick={() => (snapGuides = !snapGuides)}><span aria-hidden="true">{snapGuides ? '✓' : '　'} </span>Snap to guides</button>
               <button aria-pressed={guidesVisible} onclick={() => (guidesVisible = !guidesVisible)}
-                >Show guides</button
+                ><span aria-hidden="true">{guidesVisible ? '✓' : '　'} </span>Show guides</button
               >
               <button aria-pressed={guidesLocked} onclick={() => (guidesLocked = !guidesLocked)}
-                >Lock guides</button
+                ><span aria-hidden="true">{guidesLocked ? '✓' : '　'} </span>Lock guides</button
               >
               <button
                 disabled={guidesLocked || !project.guides?.length}
@@ -17839,16 +17830,16 @@
                   fit();
                   menu = '';
                 }}>Fit stage</button
-              ><button
+              ><button aria-pressed={grid}
                 onclick={() => {
                   grid = !grid;
                   menu = '';
-                }}>{grid ? 'Hide' : 'Show'} grid</button
-              ><button title={shortcutTitle('Toggle onion skin','onion')}
+                }}><span aria-hidden="true">{grid ? '✓' : '　'} </span>Show grid</button
+              ><button aria-pressed={onion} title={shortcutTitle('Toggle onion skin','onion')}
                 onclick={() => {
                   onion = !onion;
                   menu = '';
-                }}>{onion ? 'Disable' : 'Enable'} onion skin{#if shortcutLabel('onion')} <kbd aria-hidden="true">{shortcutLabel('onion')}</kbd>{/if}</button
+                }}><span aria-hidden="true">{onion ? '✓' : '　'} </span>Show onion skin{#if shortcutLabel('onion')} <kbd aria-hidden="true">{shortcutLabel('onion')}</kbd>{/if}</button
               >
             {:else if name === 'Insert'}<button title={shortcutTitle('Insert frame','frame')}
                 onclick={() => {
