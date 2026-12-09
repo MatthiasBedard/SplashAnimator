@@ -10,7 +10,19 @@ export type RenderVector = Omit<Vector, 'points' | 'nodes' | 'brush'> & {
 };
 // Weak ownership allows removed artwork/history snapshots to be collected. The
 // geometry signature detects in-place edits, including Svelte proxy mutations.
-const geometryCache = new WeakMap<Vector, { signature: string; commands: Command[]; pressurePaint?: BrushOpacityPart[] }>();
+const geometryCache = new WeakMap<Vector, {
+  signature: string; commands: Command[]; pressurePaint?: BrushOpacityPart[];
+  epoch?: unknown; vector?: RenderVector;
+}>();
+// While the caller vouches that no geometry changed in place, a shape checked under the same
+// epoch skips its geometry signature: serializing every point of a dense drawing on each
+// repaint (through reactive proxies) cost far more than drawing it.
+let geometryEpoch: unknown;
+/** Name the current document state for repaints, or undefined to check every shape. The
+ * value must change whenever any painted shape may have been edited in place. */
+export function setGeometryEpoch(epoch: unknown) {
+  geometryEpoch = epoch;
+}
 const canvasPaths = new WeakMap<Command[], Path2D>();
 function brightenedPaint(s: Vector, amount: number): Partial<Vector> {
   const weight = Math.abs(amount), target = amount > 0 ? 255 : 0;
@@ -35,6 +47,9 @@ function brightenedPaint(s: Vector, amount: number): Partial<Vector> {
 }
 /** Compile local path commands while retaining the vector's current paint and placement. */
 export function renderData(s: Vector): RenderVector {
+  let cached = geometryCache.get(s);
+  // Under the same epoch nothing changed in place, so the whole render vector stands.
+  if (cached?.vector && geometryEpoch !== undefined && cached.epoch === geometryEpoch) return cached.vector;
   const signature = JSON.stringify([
     s.kind,
     s.width,
@@ -49,13 +64,14 @@ export function renderData(s: Vector): RenderVector {
     s.rotation,
     s.transform,
   ]);
-  let cached = geometryCache.get(s);
   if (!cached || cached.signature !== signature) {
     cached = { signature, commands: s.kind === 'text' ? [] : pathCommands(s), pressurePaint: brushOpacityParts(s) };
     geometryCache.set(s, cached);
   }
-  // Paint and placement are always read live; never cache a whole render vector.
-  return { ...s, ...(s.paintBrightness ? brightenedPaint(s,s.paintBrightness) : {}), commands: cached.commands, ...(cached.pressurePaint ? { pressurePaint: cached.pressurePaint } : {}) };
+  const vector: RenderVector = { ...s, ...(s.paintBrightness ? brightenedPaint(s,s.paintBrightness) : {}), commands: cached.commands, ...(cached.pressurePaint ? { pressurePaint: cached.pressurePaint } : {}) };
+  cached.epoch = geometryEpoch;
+  cached.vector = geometryEpoch === undefined ? undefined : vector;
+  return vector;
 }
 export function canvasPath(s: RenderVector): Path2D | undefined {
   // Independent gradients transform paint after constructing the current path.

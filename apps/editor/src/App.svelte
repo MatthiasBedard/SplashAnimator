@@ -2098,6 +2098,7 @@
   import {pickBendEdge,bendEdge} from '../../../packages/geometry/src/edge-bend';
   import { hitCurve } from '../../../packages/geometry/src/curve-hit';
   import { StageBackdrop } from '../../../packages/stage/src/backdrop';
+  import { setGeometryEpoch } from '../../../packages/stage/src/render-data';
   import { SelectionRasterCache, selectionRasterBounds, selectionRasterRuns, type SelectionRasterPart } from '../../../packages/stage/src/selection-raster';
   const stageBackdrop = new StageBackdrop();
   const selectionRaster = new SelectionRasterCache();
@@ -15492,6 +15493,10 @@
     (brushSignatureSources.has(project) ? encodeBrushScene(project, encodeBrushRoot) : undefined) ??
     JSON.stringify(project),
   );
+  // A new token each time the document's content changes. Repaints of an unchanged document
+  // (pan, zoom, hover) reuse each shape's compiled path instead of re-checking its geometry,
+  // and comparing it is instant where comparing the document's JSON is not.
+  const geometryEpoch = $derived.by(() => { void projectRenderSignature; return {}; });
   const liveStageSourceStamp=$derived.by(()=>{void projectRenderSignature;void historyTick;return selectionTrajectoryStamp(project);});
   const inspectorPropertyScope=$derived({source:projectRenderSignature,revision:historyTick,layer:inspectorLayer.id,frame,tool,
     scope:JSON.stringify(groupScope),selection:JSON.stringify(crossLayerMode ? multiSelection : selected)});
@@ -16279,6 +16284,11 @@
     return pose ?? undefined;
   }
   function paintStageScene(ctx: CanvasRenderingContext2D, alphaOnly = false) {
+    setGeometryEpoch(geometryEpoch);
+    try { paintStageSceneArtwork(ctx, alphaOnly); }
+    finally { setGeometryEpoch(undefined); }
+  }
+  function paintStageSceneArtwork(ctx: CanvasRenderingContext2D, alphaOnly: boolean) {
     ctx.shadowColor = '#0005';
     ctx.shadowBlur = 16;
     ctx.fillStyle = project.background;
