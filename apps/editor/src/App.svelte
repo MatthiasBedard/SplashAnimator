@@ -2381,23 +2381,33 @@
     beginStageText(shape,p);
     return true;
   }
-  function stageTextCurrent(session:StageTextSession){
-    if(stageText!==session||projectFolder!==session.folder||manifest!==session.manifest||JSON.stringify(selected)!==JSON.stringify([session.shape.id])||project!==session.source||historyTick!==session.revision||frame!==session.at||layerId!==session.layer||JSON.stringify(groupScope)!==session.scope||busy||playing||activeLayer.locked||!activeLayer.visible||selectionTrajectoryStamp(project)!==session.signature)throw Error('The original text source or editing context changed. Copy unfinished text before cancelling and reopening.');
+  /** The edit can still be placed: its editor is the open one, in the same document, and nothing is busy. */
+  function stageTextOpen(session:StageTextSession){
+    if(stageText!==session||projectFolder!==session.folder||manifest!==session.manifest||busy||playing)throw Error('The text editor closed or the document is busy. Try again.');
   }
+  // Finishing places the text in the document as it is now, so other edits made while typing,
+  // such as a Properties change, are kept and leaving the text field can never get stuck.
   function finishStageText(shape:Vector,admit:()=>void):string|null{
     try{
       const session=stageText;if(!session)throw Error('Text editor closed.');
-      const input=selectionTrajectoryStamp(shape),originalHistory=history;
-      const active=()=>{admit();stageTextCurrent(session);validateLiveGraphicData(shape);if(history!==originalHistory||selectionTrajectoryStamp(shape)!==input)throw Error('Text input or history changed during preparation.');};
+      const input=selectionTrajectoryStamp(shape),originalHistory=history,source=project,revision=historyTick;
+      const active=()=>{admit();stageTextOpen(session);if(project!==source||historyTick!==revision)throw Error('The document changed while the text was being placed. Try again.');validateLiveGraphicData(shape);if(history!==originalHistory||selectionTrajectoryStamp(shape)!==input)throw Error('Text input or history changed during preparation.');};
       active();const before=clone(project),candidate=clone(project);active();
-      const target=candidate.layers.find(l=>l.id===session.layer)!,key=keyAt(target,session.at);
-      if(session.owner){const index=key.shapes.findIndex(v=>v.id===session.owner);if(index<0)throw Error('Original text object disappeared.');if(shape.text!.content)key.shapes[index]=clone(shape);else key.shapes.splice(index,1);}
-      else if(shape.text!.content){let at=key.shapes.length;if(groupScope.length){const last=[...key.shapes].reverse().findIndex(v=>inScope(v,groupScope));if(last>=0)at=key.shapes.length-last;}key.shapes.splice(at,0,clone(shape));}
+      const content=shape.text!.content,target=candidate.layers.find(l=>l.id===session.layer);
+      if(!target||target.locked||!target.visible||session.at>=candidate.duration){
+        stageText=null;stageTextPreview=null;selected=[];
+        error=content?'The text’s layer was removed, hidden or locked while editing, so the text was not placed.':'';return null;
+      }
+      const key=keyAt(target,session.at),index=session.owner?key.shapes.findIndex(v=>v.id===session.owner):-1;
+      if(index>=0){if(content)key.shapes[index]=clone(shape);else key.shapes.splice(index,1);}
+      else if(content){let at=key.shapes.length;if(groupScope.length){const last=[...key.shapes].reverse().findIndex(v=>inScope(v,groupScope));if(last>=0)at=key.shapes.length-last;}key.shapes.splice(at,0,clone(shape));}
       const prepared=validateProject(candidate),output=selectionTrajectoryStamp(prepared),recovery=JSON.stringify({project:prepared,folder:projectFolder,manifest});
       const changed=JSON.stringify(before)!==JSON.stringify(prepared),commit=changed?history.prepareRecord(before,session.owner?'Edit text':'Create text'):undefined;
       active();if(selectionTrajectoryStamp(prepared)!==output)throw Error('Prepared text changed before publication.');
       if(changed){commit!();project=prepared;historyTick++;dirty=true;status=session.owner?'Edit text':'Create text';try{writeProjectRecovery(recovery);}catch{status='Recovery cache is full; save the project folder.';}}
-      textDefaults={...clone(shape.text!),content:'',runs:[]};delete textDefaults.background;delete textDefaults.border;stageText=null;stageTextPreview=null;selected=shape.text!.content?[shape.id]:[];error='';return null;
+      // The finished text stays selected when it is on the layer and frame being shown.
+      const shown=content&&layerId===session.layer&&keyAt(activeLayer,frame).shapes.some(v=>v.id===shape.id);
+      textDefaults={...clone(shape.text!),content:'',runs:[]};delete textDefaults.background;delete textDefaults.border;stageText=null;stageTextPreview=null;selected=shown?[shape.id]:[];error='';return null;
     }catch(cause){return String(cause);}
   }
 
@@ -10299,8 +10309,9 @@
     }, true);
   }
   function setText(patch: Partial<NonNullable<Vector['text']>>) {
-    if(stageText&&stageTextEditor){stageTextEditor.properties(patch);return;}
-    if (!primary?.text || inspectorLocked) return;
+    // Checked and clamped the same way for text being typed on the stage and for a selected
+    // text object: an unchecked value left the stage editor holding text it could not place.
+    if (!stageText && (!primary?.text || inspectorLocked)) return;
     if (patch.wrapWidth !== undefined) {
       if (!Number.isFinite(patch.wrapWidth)) return;
       patch.wrapWidth = Math.max(0, Math.min(100000, patch.wrapWidth));
@@ -10322,6 +10333,7 @@
       if (!Number.isFinite(patch.wordSpacing)) return;
       patch.wordSpacing = Math.max(-20, Math.min(200, patch.wordSpacing));
     }
+    if(stageText){stageTextEditor?.properties(patch);return;}
     edit('Edit text', () => {
       const s = primary!;
       if (patch.content !== undefined && s.text?.runs?.length && patch.runs === undefined)

@@ -1540,7 +1540,10 @@ test('composition blocks navigation until completion and keeps grapheme content'
   expect((await f.read()).layers[0].keys[0].shapes[0].text?.content).toBe('你好 👩‍💻');
 });
 
-test('actual source changes keep the text draft unpublished and separately undoable', async ({
+// Changed on purpose: an edit made elsewhere while typing used to keep the draft unpublished
+// until it was cancelled, which locked the user in the text field. Now the text is placed
+// in the document as it is, so leaving the field always works.
+test('a document change while typing keeps both edits as separate Undo steps', async ({
   page,
 }) => {
   const f = await setup(page);
@@ -1554,15 +1557,80 @@ test('actual source changes keep the text draft unpublished and separately undoa
     i.dispatchEvent(new Event('change', { bubbles: true }));
   });
   await f.editor.press('Escape');
-  await expect(f.editor).toHaveValue('Draft survives');
-  await expect(page.getByRole('alert')).toContainText('original text source');
-  const expected = structuredClone(f.p);
-  expected.layers[0].name = 'Independent edit';
-  expect(await f.read()).toEqual(expected);
-  await f.editor.press('Shift+Escape');
+  await expect(f.editor).toHaveCount(0);
+  const renamed = structuredClone(f.p);
+  renamed.layers[0].name = 'Independent edit';
+  const out = await f.read();
+  expect(out.layers[0].name).toBe('Independent edit');
+  expect(out.layers[0].keys[0].shapes[0].text?.content).toBe('Draft survives');
+  expect(out.layers[0].keys[0].shapes[1]).toEqual(f.p.layers[0].keys[0].shapes[1]);
   await f.stage.focus();
   await page.keyboard.press('Control+z');
+  await expect.poll(f.read).toEqual(renamed);
+  await page.keyboard.press('Control+z');
   await expect.poll(f.read).toEqual(f.p);
+  expect(f.issues).toEqual([]);
+});
+
+for (const leave of ['tool', 'text click', 'layer'] as const)
+  test(`leaving text editing by ${leave} after a document change never gets stuck`, async ({ page }) => {
+    const f = await setup(page, false, false, false, undefined, (project) => {
+      const other = structuredClone(project.layers[0]);
+      other.id = 'other'; other.name = 'Other';
+      other.keys = [{ frame: 0, shapes: [] }];
+      project.layers.push(other);
+    });
+    await page.getByRole('button', { name: 'Text', exact: true }).click();
+    await f.click(125, 115);
+    await f.editor.press('Control+a');
+    await page.keyboard.type('Placed');
+    await page.getByLabel('Layer name', { exact: true }).evaluate((el) => {
+      const i = el as HTMLInputElement;
+      i.value = 'Renamed while typing';
+      i.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    if (leave === 'tool') {
+      await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
+      await expect(f.editor).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Rectangle', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      // The edited text stays selected without being in text input mode.
+      await expect(page.getByLabel('Text content', { exact: true })).toHaveValue('Placed');
+    } else if (leave === 'text click') {
+      await f.click(150, 300);
+      // The new field is the one being edited; the previous text was placed.
+      await expect(f.editor).toBeFocused();
+      await expect(f.editor).toHaveValue('');
+      await page.keyboard.type('Next');
+      await f.editor.press('Escape');
+      await expect(f.editor).toHaveCount(0);
+      await expect(page.getByLabel('Text content', { exact: true })).toHaveValue('Next');
+    } else {
+      await page.getByRole('button', { name: '▱ Other', exact: true }).click();
+      await expect(f.editor).toHaveCount(0);
+    }
+    const out = await f.read();
+    expect(out.layers[0].name).toBe('Renamed while typing');
+    expect(out.layers[0].keys[0].shapes[0].text?.content).toBe('Placed');
+    if (leave === 'text click') expect(out.layers[0].keys[0].shapes.at(-1)?.text?.content).toBe('Next');
+    expect(f.issues).toEqual([]);
+  });
+
+test('an out-of-range Properties value while typing is clamped and leaving still places the text', async ({ page }) => {
+  const f = await setup(page);
+  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  await f.click(100, 260);
+  await expect(f.editor).toBeFocused();
+  await page.keyboard.type('Spaced');
+  // 2% is below the 50% minimum. Unclamped, it left text the editor could never place.
+  const spacing = page.getByLabel('Text line spacing', { exact: true });
+  await spacing.fill('2');
+  await spacing.press('Tab');
+  await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
+  await expect(f.editor).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Rectangle', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  const created = (await f.read()).layers[0].keys[0].shapes.at(-1)!;
+  expect(created.text?.content).toBe('Spaced');
+  expect(created.text?.lineHeight).toBe(0.5);
   expect(f.issues).toEqual([]);
 });
 
@@ -2005,7 +2073,8 @@ test('invalid pending caret attributes preserve artwork and a fresh valid typing
   await f.editor.press('End');
   await page.getByLabel('Custom font family', { exact: true }).fill('bad/font');
   await page.getByLabel('Custom font family', { exact: true }).press('Tab');
-  await expect(page.getByRole('alert')).toContainText('Invalid text run style');
+  // Rejected by the same check as for a selected text object (changed on purpose).
+  await expect(page.getByRole('alert')).toContainText('Use a font family name');
   expect(await f.read()).toEqual(f.p);
   await page.getByLabel('Custom font family', { exact: true }).fill('Arial');
   await page.getByLabel('Custom font family', { exact: true }).press('Tab');
