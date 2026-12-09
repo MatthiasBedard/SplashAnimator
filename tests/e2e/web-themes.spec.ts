@@ -35,7 +35,7 @@ test('the browser uses bundled themes and restores the saved appearance', async 
   await expect(timelineHeader).toHaveCSS('border-top-color', 'rgb(184, 199, 216)');
   await expect(page.locator('.drawing-options')).toHaveCSS('background-color', 'rgb(247, 249, 252)');
   await expect(page.locator('.inspector-tabs')).toHaveCSS('background-color', 'rgb(247, 249, 252)');
-  await expect(page.locator('.inspector .property-grid label').filter({ hasText: /^Width$/ }))
+  await expect(page.locator('.inspector .prop-label').filter({ hasText: /^Width$/ }))
     .toHaveCSS('color', 'rgb(64, 91, 122)');
   await expect(page.getByRole('button', { name: 'Brush', exact: true })).toHaveCSS('color', 'rgb(32, 47, 68)');
   const rulerPixel = (selector: string, x: number) => page.locator(selector).evaluate(
