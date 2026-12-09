@@ -1,6 +1,8 @@
 import { clone, type Vector, type Point } from '@splash/document';
 import { matrix, mapPoint, inversePoint, type Matrix } from './affine';
-import { certifyCompoundContours, fitCompoundContours, fitSmallerCompoundContours } from './compound-fit';
+import {
+  certifyCompoundContours, denseTopologyWork, fitBrushContoursByRing, fitCompoundContours, fitSmallerCompoundContours,
+} from './compound-fit';
 import type { CurveFit } from './curve-fit';
 
 /** Prepare a fitted copy; callers may preview or discard it without touching art.
@@ -36,6 +38,18 @@ export function prepareSmallerBrushContourFit(source: Vector, tolerance: number,
   return { shape: fittedShape(source, m, fit.rings), fittedAnchors: fit.fittedAnchors };
 }
 
+/** A long stroke's outline, fitted one ring at a time: too large for the standard
+ * fitter, or one ring it cannot fit. Rings that cannot be fitted keep their points. */
+export function prepareBrushContourFitByRing(source: Vector, tolerance: number, anchorCount: number, original?: Point[][]) {
+  const { m, input } = straightContourInput(source);
+  const rings = fitBrushContoursByRing(input, tolerance);
+  const fittedAnchors = rings.reduce((count, ring) => count + ring.nodes.length, 0);
+  if (fittedAnchors >= anchorCount) return;
+  if (original) certifyCompoundContours(original, rings.map(ring => ring.curves), tolerance * 2, 0, true, 'dense', true,
+    denseTopologyWork(original.reduce((n, ring) => n + ring.length, 0)));
+  return { shape: fittedShape(source, m, rings), fittedAnchors };
+}
+
 function straightContourInput(source: Vector) {
   if (
     source.kind !== 'polygon' ||
@@ -52,7 +66,7 @@ function straightContourInput(source: Vector) {
   return { m, input: source.contours.map(r => r.map(p => mapPoint(m, p))) };
 }
 
-function fittedShape(source: Vector, m: Matrix, rings: CurveFit[]) {
+function fittedShape(source: Vector, m: Matrix, rings: Pick<CurveFit, 'nodes'>[]) {
   const local = (p: Point) => {
     const q = inversePoint(m, p);
     if (!Number.isFinite(q.x) || !Number.isFinite(q.y))

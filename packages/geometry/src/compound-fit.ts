@@ -13,6 +13,8 @@ const sub = (a: Point, b: Point): Point => ({ x: a.x - b.x, y: a.y - b.y });
 const cross = (a: Point, b: Point) => a.x * b.y - a.y * b.x;
 const norm = (p: Point) => Math.hypot(p.x, p.y);
 const TOPOLOGY_WORK_LIMIT = 200000;
+/** Proof work for a dense outline: the fixed limit, or more for a long stroke. */
+export const denseTopologyWork = (samples: number) => Math.max(TOPOLOGY_WORK_LIMIT, 64 * samples);
 export const STANDARD_COMPOUND_SAMPLE_LIMIT = 8192;
 function pointDistance(p: Point, a: Point, b: Point) {
   const d = sub(b, a),
@@ -66,6 +68,75 @@ export function fitCompoundContours(
  * using subdivisions of the proposed cubics while storing the original fits. */
 export function fitBrushContoursWithCorners(input: Point[][], tolerance: number): CurveFit[] {
   return fitDenseRings(input, tolerance, 0, true);
+}
+
+/** Last resort for a long, self-crossing stroke: one ring that cannot be fitted
+ * must not cost every other ring its fit. Fit and certify each ring on its own,
+ * keep a ring that fails at its exact outline, then certify all of them together.
+ * A fitted ring that touches a neighbour falls back to its exact outline too. */
+export function fitBrushContoursByRing(input: Point[][], tolerance: number): Pick<CurveFit, 'nodes' | 'curves'>[] {
+  const samples = input.reduce((n, r) => n + r.length, 0);
+  if (!input.length || samples > TOPOLOGY_WORK_LIMIT) throw Error('Invalid compound outline size');
+  // Both budgets grow with the stroke, so a long stroke is optimized along its whole length.
+  let remaining = Math.max(CURVE_FIT_WORK_LIMIT, 24 * samples);
+  const proofWork = denseTopologyWork(samples);
+  const exact = (source: Point[]): Pick<CurveFit, 'nodes' | 'curves'> => {
+    const ring = source.filter((p, i) => !i || p.x !== source[i - 1].x || p.y !== source[i - 1].y);
+    if (ring.length > 1 && ring[0].x === ring.at(-1)!.x && ring[0].y === ring.at(-1)!.y) ring.pop();
+    return {
+    nodes: ring.map(({ x, y }) => ({ x, y })),
+    curves: ring.map((a, i): Cubic => {
+      const b = ring[(i + 1) % ring.length], d = sub(b, a);
+      return [a, { x: a.x + d.x / 3, y: a.y + d.y / 3 }, { x: a.x + d.x * 2 / 3, y: a.y + d.y * 2 / 3 }, b];
+    }),
+    };
+  };
+  const certify = (rings: Point[][], fits: Pick<CurveFit, 'curves'>[]) =>
+    certifyCompoundContours(rings, fits.map(fit => fit.curves), tolerance, 0, true, 'dense', true, proofWork);
+  const certifies = (rings: Point[][], fits: Pick<CurveFit, 'curves'>[]) => {
+    try {
+      certify(rings, fits);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const fits = input.map((ring) => {
+    for (const corner of [tolerance, 0]) {
+      if (remaining <= 0) break;
+      try {
+        const fit = fitPolyline(ring, tolerance, true, corner,
+          { workLimit: Math.min(remaining, CURVE_FIT_WORK_LIMIT) });
+        remaining -= fit.work;
+        if (fit.nodes.length < ring.length && certifies([ring], [fit])) return { fit, fitted: true };
+      } catch {
+        // Exhausted or unfit: try the next way, or keep the exact outline.
+      }
+    }
+    return { fit: exact(ring), fitted: false };
+  });
+  if (!fits.some(({ fitted }) => fitted)) throw Error('No outline ring could be fitted');
+  if (certifies(input, fits.map(({ fit }) => fit))) return fits.map(({ fit }) => fit);
+  const box = (ring: Point[]) => ({
+    left: Math.min(...ring.map(p => p.x)) - tolerance, right: Math.max(...ring.map(p => p.x)) + tolerance,
+    top: Math.min(...ring.map(p => p.y)) - tolerance, bottom: Math.max(...ring.map(p => p.y)) + tolerance,
+  });
+  const boxes = input.map(box), near = boundsIndex(boxes);
+  // The joint proof failed: find the fitted rings that touch a neighbour. Exact outlines
+  // never touch each other, so each pair needs at most two reverts.
+  for (let i = 0; i < input.length; i++)
+    for (const j of near(boxes[i], 0)) {
+      if (j <= i || (!fits[i].fitted && !fits[j].fitted)) continue;
+      if (certifies([input[i], input[j]], [fits[i].fit, fits[j].fit])) continue;
+      for (const k of [i, j]) {
+        if (!fits[k].fitted) continue;
+        fits[k] = { fit: exact(input[k]), fitted: false };
+        if (certifies([input[i], input[j]], [fits[i].fit, fits[j].fit])) break;
+      }
+    }
+  const result = fits.map(({ fit }) => fit);
+  certify(input, result);
+  return result;
 }
 
 function fitCompoundPolylines(input: Point[][], tolerance: number, clearance: number,
@@ -272,6 +343,7 @@ export function certifyCompoundContours(
   directionalJoins = false,
   size: 'standard' | 'dense' = 'standard',
   subdivideJoins = false,
+  workLimit = TOPOLOGY_WORK_LIMIT,
 ): { parents: number[]; depths: number[] } {
   if (typeof directionalJoins !== 'boolean') throw Error('Invalid compound join proof option');
   if (!Number.isFinite(tolerance) || tolerance <= 0)
@@ -315,7 +387,7 @@ export function certifyCompoundContours(
   let work = dense ? sampleCount : 0;
   const tick = (cost = 1) => {
     work += cost;
-    if (work > TOPOLOGY_WORK_LIMIT) throw Error('Compound topology work limit reached');
+    if (work > workLimit) throw Error('Compound topology work limit reached');
   };
   // Many holes probe the same outer contour. Index its edge y-ranges on
   // reuse so that the existing proof budget pays only for possible crossings.

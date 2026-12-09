@@ -2,7 +2,7 @@ import { clone, type Vector } from '../../document/src';
 import { matrix, mapPoint, inversePoint } from './affine';
 import { normalizeVector } from './drawing';
 import { smoothPencilStroke } from './pencil';
-import { fitPolyline } from './curve-fit';
+import { fitFreehand } from './curve-fit';
 
 /** Main Pencil Smooth: suppress capture jitter, then fit a small set of cubics.
  * Only the incoming stroke is processed. Legacy callers keep their old kernel. */
@@ -41,6 +41,8 @@ export function fitPencilStroke(source: Vector, smoothing = 50): Vector {
     return prepared;
   // Distance-weighted Gaussian filtering is stable under uneven input sampling.
   // Relative sums protect translated ink; endpoints stay at the actual contacts.
+  // The filtering budget grows with the stroke, so a long stroke is simplified along its whole length.
+  const workLimit = Math.max(1000000, 400 * original.length);
   let work = 0,
     left = 0,
     right = 0;
@@ -54,7 +56,7 @@ export function fitPencilStroke(source: Vector, smoothing = 50): Vector {
       y = 0,
       total = 0;
     for (let j = left; j <= right; j++) {
-      if (++work > 1000000) return p;
+      if (++work > workLimit) return p;
       const cell =
         (distances[Math.min(j + 1, original.length - 1)] - distances[Math.max(0, j - 1)]) / 2;
       const weight = Math.exp(-0.5 * ((distances[j] - distances[i]) / (6 * strength)) ** 2) * cell;
@@ -64,13 +66,15 @@ export function fitPencilStroke(source: Vector, smoothing = 50): Vector {
     }
     return total ? { ...p, x: p.x + x / total, y: p.y + y / total } : p;
   });
-  if (work > 1000000 || points.length > 8192) return prepared;
+  if (work > workLimit) return prepared;
   try {
-    const fit = fitPolyline(points, 2 * strength, false);
+    const fit = fitFreehand(points, 2 * strength);
     // Where rapid input leaves a turn farther from either neighbor than the
     // smoothing window, averaging those neighbors can move the turn across
     // the drawing. Keep the fitter's explicit corner at that input instead.
-    if (fit.joins.discontinuities || fit.joins.intentionalCorners &&
+    // A long line almost always has a join or two that cannot be made perfectly smooth within
+    // the allowance. A slight kink there must not cost the whole line its Simplify.
+    if (fit.joins.degenerate || fit.joins.maxDegrees > 10 || fit.joins.intentionalCorners &&
       !distances.every((distance, i) => i === 0 || distance - distances[i - 1] > 18 * strength))
       return prepared;
     let index = 0;
