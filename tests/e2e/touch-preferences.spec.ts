@@ -98,6 +98,11 @@ test('file preferences organize live settings and persist touch, pen, workspace 
   await expect(dialog.getByLabel('Pinch to zoom canvas')).toBeChecked();
   await dialog.getByLabel('Pinch to zoom canvas').uncheck();
   await dialog.getByLabel('One finger on canvas').selectOption('tool');
+  const appShell = page.locator('.app-shell');
+  await expect(appShell).toHaveClass(/avoid-system-bars/);
+  await expect(dialog.getByLabel('Keep app clear of system bars')).toBeChecked();
+  await dialog.getByLabel('Keep app clear of system bars').uncheck();
+  await expect(appShell).not.toHaveClass(/avoid-system-bars/);
   await category('Pen & Brush').tap();
   await dialog.getByLabel('Pressure controls size').uncheck();
   await dialog.getByLabel('Pressure response').fill('2');
@@ -131,6 +136,8 @@ test('file preferences organize live settings and persist touch, pen, workspace 
   await category('Touch').tap();
   await expect(reopened.getByLabel('Pinch to zoom canvas')).not.toBeChecked();
   await expect(reopened.getByLabel('One finger on canvas')).toHaveValue('tool');
+  await expect(reopened.getByLabel('Keep app clear of system bars')).not.toBeChecked();
+  await expect(page.locator('.app-shell')).not.toHaveClass(/avoid-system-bars/);
   await page.keyboard.press('Escape');
   await expect(reopened).toBeHidden();
 
