@@ -16,7 +16,23 @@ const ENTRY: &str = "theme.css";
 const MAX_ASSET_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_FOLDERS: usize = 512;
 const LIGHT_CSS: &[u8] = include_bytes!("../resources/themes/Light/theme.css");
-const PREVIOUS_LIGHT_SHA256: [[u8; 32]; 5] = [
+/// Earlier stock Light themes, from before the installed stock version was recorded.
+const PREVIOUS_LIGHT_SHA256: [[u8; 32]; 8] = [
+    [
+        0xf3, 0xff, 0x21, 0xe1, 0xd2, 0x53, 0xb4, 0x60, 0x41, 0x7d, 0xa7, 0xa6, 0x97, 0xe6, 0x53,
+        0x26, 0xb8, 0x43, 0x8e, 0x07, 0xec, 0x0e, 0x91, 0xbd, 0xaf, 0xb0, 0x04, 0x07, 0x4c, 0x19,
+        0xdf, 0xb8,
+    ],
+    [
+        0xf9, 0x13, 0x9c, 0x08, 0xeb, 0x63, 0xa4, 0xf1, 0x58, 0x9c, 0xa4, 0xc2, 0xd3, 0x59, 0x6d,
+        0xef, 0xb0, 0x4a, 0x8b, 0x67, 0x7d, 0x1d, 0xb5, 0x4e, 0xc2, 0x8f, 0x15, 0x06, 0x15, 0x4a,
+        0xcf, 0x68,
+    ],
+    [
+        0x5f, 0xbf, 0x50, 0xd1, 0x40, 0x22, 0x57, 0x41, 0x02, 0xfc, 0x36, 0x4f, 0x38, 0xb0, 0x85,
+        0x21, 0xca, 0x8d, 0xda, 0xf9, 0x28, 0x50, 0xd9, 0xd6, 0xd4, 0xdb, 0x3e, 0x15, 0xdc, 0x1e,
+        0x41, 0xc7,
+    ],
     [
         0x08, 0x86, 0xe1, 0xab, 0x3d, 0x56, 0x47, 0xc8, 0x06, 0xc4, 0x7a, 0xde, 0x98, 0xc9, 0x36,
         0x46, 0x21, 0x7c, 0xc0, 0x24, 0x41, 0x4e, 0xa5, 0x0d, 0x17, 0xf2, 0x52, 0x88, 0xbe, 0xab,
@@ -73,32 +89,79 @@ fn default_folder(window: &WebviewWindow) -> Result<PathBuf, String> {
     Ok(root)
 }
 
+/// Records the digest of the stock Light theme last written, so a later update can tell an
+/// untouched copy from one the user edited.
+const STOCK_MARKER: &str = ".splash-stock-sha256";
+
+fn css_digest(css: &[u8]) -> [u8; 32] {
+    Sha256::digest(String::from_utf8_lossy(css).replace("\r\n", "\n")).into()
+}
+
+/// Keeps the Light theme in the default themes folder the same as the one this version ships.
+/// A copy the user edited is moved aside to "Light (edited)" first, which stays selectable.
 fn prepare_light_theme(directory: &Path) -> io::Result<()> {
     if !regular_directory(directory) {
         return Ok(());
     }
     let path = directory.join(ENTRY);
-    match OpenOptions::new().write(true).create_new(true).open(&path) {
-        Ok(mut file) => file.write_all(LIGHT_CSS),
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-            // Upgrade only unchanged stock files so user edits to Light are preserved.
-            let mut previous = String::new();
-            if regular_file(&path)
-                && File::open(&path)?
-                    .take(8192)
-                    .read_to_string(&mut previous)
-                    .is_ok()
-                && PREVIOUS_LIGHT_SHA256
-                    .contains(&Sha256::digest(previous.replace("\r\n", "\n")).into())
-            {
-                let mut staged = tempfile::NamedTempFile::new_in(directory)?;
-                staged.write_all(LIGHT_CSS)?;
-                staged.persist(&path)?;
-            }
-            Ok(())
+    let marker = directory.join(STOCK_MARKER);
+    let bundled = css_digest(LIGHT_CSS);
+    if fs::symlink_metadata(&path).is_ok() {
+        if !regular_file(&path) {
+            return Ok(());
         }
-        Err(error) => Err(error),
+        let mut current = Vec::new();
+        File::open(&path)?
+            .take(MAX_ASSET_BYTES)
+            .read_to_end(&mut current)?;
+        let digest = css_digest(&current);
+        if digest != bundled {
+            let recorded = regular_file(&marker)
+                .then(|| fs::read(&marker).ok())
+                .flatten();
+            let stock =
+                PREVIOUS_LIGHT_SHA256.contains(&digest) || recorded.as_deref() == Some(&digest[..]);
+            if !stock {
+                keep_light_edits(directory, &current)?;
+            }
+            let mut staged = tempfile::NamedTempFile::new_in(directory)?;
+            staged.write_all(LIGHT_CSS)?;
+            staged.persist(&path)?;
+        }
+    } else {
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?
+            .write_all(LIGHT_CSS)?;
     }
+    let mut staged = tempfile::NamedTempFile::new_in(directory)?;
+    staged.write_all(&bundled)?;
+    staged.persist(&marker)?;
+    Ok(())
+}
+
+/// Copies an edited Light theme into a new sibling folder before the stock theme replaces it.
+fn keep_light_edits(directory: &Path, css: &[u8]) -> io::Result<()> {
+    let root = directory
+        .parent()
+        .ok_or_else(|| io::Error::other("The Light theme has no themes folder."))?;
+    for n in 1..=MAX_FOLDERS {
+        let name = if n == 1 {
+            "Light (edited)".to_string()
+        } else {
+            format!("Light (edited {n})")
+        };
+        let target = root.join(name);
+        match fs::create_dir(&target) {
+            Ok(()) => return fs::write(target.join(ENTRY), css),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::other(
+        "No free folder name to keep the edited Light theme.",
+    ))
 }
 
 fn theme_root(window: &WebviewWindow, folder: Option<String>) -> Result<PathBuf, String> {
@@ -254,14 +317,41 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bundled_light_seeds_a_missing_file_and_preserves_user_edits() {
-        let folder = crate::test_tempdir().unwrap();
-        prepare_light_theme(folder.path()).unwrap();
-        let css = folder.path().join(ENTRY);
+    fn bundled_light_replaces_older_stock_and_keeps_user_edits_beside_it() {
+        let root = crate::test_tempdir().unwrap();
+        let light = root.path().join("Light");
+        fs::create_dir(&light).unwrap();
+        prepare_light_theme(&light).unwrap();
+        let css = light.join(ENTRY);
         assert_eq!(fs::read(&css).unwrap(), LIGHT_CSS);
+
+        // A stock copy written by an earlier version is replaced without a backup, also one
+        // larger than any earlier stock theme.
+        let older = b":root { --accent: teal; }\n".repeat(400);
+        fs::write(&css, &older).unwrap();
+        fs::write(light.join(STOCK_MARKER), css_digest(&older)).unwrap();
+        prepare_light_theme(&light).unwrap();
+        assert_eq!(fs::read(&css).unwrap(), LIGHT_CSS);
+        assert!(!root.path().join("Light (edited)").exists());
+
+        // An edited copy is replaced too, and kept in a new theme folder.
         fs::write(&css, b":root { --accent: purple; }").unwrap();
-        prepare_light_theme(folder.path()).unwrap();
-        assert_eq!(fs::read(css).unwrap(), b":root { --accent: purple; }");
+        prepare_light_theme(&light).unwrap();
+        assert_eq!(fs::read(&css).unwrap(), LIGHT_CSS);
+        assert_eq!(
+            fs::read(root.path().join("Light (edited)").join(ENTRY)).unwrap(),
+            b":root { --accent: purple; }"
+        );
+        fs::write(&css, b":root { --accent: green; }").unwrap();
+        prepare_light_theme(&light).unwrap();
+        assert_eq!(
+            fs::read(root.path().join("Light (edited 2)").join(ENTRY)).unwrap(),
+            b":root { --accent: green; }"
+        );
+        assert_eq!(
+            fs::read(root.path().join("Light (edited)").join(ENTRY)).unwrap(),
+            b":root { --accent: purple; }"
+        );
     }
 
     #[test]
