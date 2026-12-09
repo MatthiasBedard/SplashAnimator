@@ -65,7 +65,7 @@ export default defineConfig({
     'opus.spec.ts',
     'project-av.spec.ts',
     'autosave-background.spec.ts',
-    'view-menu-toggles.spec.ts',
+    'script-explorer-menu.spec.ts',
     'menu-stacking.spec.ts',
     'view-menu-toggles.spec.ts',
   ],

@@ -2,6 +2,7 @@
   import { onMount, tick, type Snippet } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import LibraryIcon from './LibraryIcon.svelte';
+  import ContextMenu, { type ContextAction } from './ContextMenu.svelte';
   import ProjectCode from './ProjectCode.svelte';
   import ScriptCheck from './ScriptCheck.svelte';
   import WorkspaceDivider from './WorkspaceDivider.svelte';
@@ -149,7 +150,8 @@
     ];
   });
   let tree = $derived(sections.flatMap(({ rows }) => rows));
-  let selectedEntry = $derived(focusedPath.startsWith('scripts/') ? tree.find(([path]) => path === focusedPath) : undefined);
+  let selectedEntry = $derived(focusedPath.startsWith('scripts/') || frameFiles.some(file => file.path === focusedPath)
+    ? tree.find(([path]) => path === focusedPath) : undefined);
   let hasScriptFiles = $derived(
     paths.some((path) => path.startsWith('scripts/')) ||
       workspace.tabs.some((tab) => tab.path.startsWith('scripts/')),
@@ -212,7 +214,7 @@
     switch (event.key) {
       case 'F2':
       case 'Delete':
-        if (!path.startsWith('scripts/')) return;
+        if (!manageable(path, folder, event.key === 'F2' ? 'rename' : 'delete')) return;
         event.stopPropagation();
         manage(path, folder, event.key === 'F2' ? 'rename' : 'delete');
         break;
@@ -242,6 +244,80 @@
     }
     event.preventDefault();
     if (next) focusRow(next);
+  }
+  // Right-click menu and drag-and-drop for explorer rows.
+  let rowMenu = $state.raw<{ x: number; y: number; items: ContextAction[]; row: HTMLElement } | null>(null);
+  function closeRowMenu() {
+    const opened = rowMenu;
+    rowMenu = null;
+    if (opened?.row.isConnected) opened.row.focus();
+  }
+  function rowContext(event: MouseEvent, path: string, folder: boolean) {
+    event.preventDefault();
+    focusedPath = path;
+    (event.currentTarget as HTMLElement).focus();
+    const scripts = path === 'scripts' || path.startsWith('scripts/');
+    const busy = saving || managing || loading;
+    const items: ContextAction[] = [];
+    if (!folder) items.push({ label: 'Open', disabled: busy, run: () => void open(path) });
+    if (folder && scripts) items.push(
+      { label: 'New file…', disabled: busy, run: () => void startCreate(path, undefined, 'file') },
+      { label: 'New folder…', disabled: busy, run: () => void startCreate(path, undefined, 'mkdir') });
+    if (manageable(path, folder, 'rename')) items.push({ label: 'Rename…', shortcut: 'F2', disabled: busy, run: () => manage(path, folder, 'rename') });
+    if (manageable(path, folder, 'delete')) items.push({ label: 'Delete…', shortcut: 'Delete', disabled: busy, run: () => manage(path, folder, 'delete') });
+    if (scripts) items.push({ label: 'Copy path', run: () => void navigator.clipboard?.writeText(path).catch(() => {}) });
+    if (!items.length) return;
+    rowMenu = { x: event.clientX, y: event.clientY, items, row: event.currentTarget as HTMLElement };
+  }
+  let dragging = $state<{ path: string; folder: boolean } | null>(null);
+  let dropFolder = $state('');
+  const dropTarget = (path: string, folder: boolean) => {
+    const into = folder ? path : parentFolder(path);
+    if (!dragging || !(into === 'scripts' || into.startsWith('scripts/'))) return '';
+    const from = dragging.path;
+    if (parentFolder(from) === into || into === from || into.startsWith(from + '/')) return '';
+    return into;
+  };
+  function dragOver(event: DragEvent, path: string, folder: boolean) {
+    const into = dropTarget(path, folder);
+    if (!into) { dropFolder = ''; return; }
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    dropFolder = into;
+  }
+  async function drop(event: DragEvent, path: string, folder: boolean) {
+    const into = dropTarget(path, folder), moved = dragging;
+    dragging = null; dropFolder = '';
+    if (!into || !moved) return;
+    event.preventDefault();
+    await relocate(moved.path, moved.folder, into + '/' + leaf(moved.path));
+  }
+  /** Moves or renames a script file or folder, keeping open tabs and folder state with it. */
+  async function relocate(target: string, folder: boolean, destination: string) {
+    if (saving || managing) return;
+    if (compositionBlocksSwitch()) return;
+    const inside = (path: string) => path === target || (folder && path.startsWith(target + '/'));
+    const remap = (path: string) => inside(path) ? destination + path.slice(target.length) : path;
+    managing = true;
+    explorerMessage = '';
+    try {
+      if (!isScriptPath(folder ? destination + '/file.ts' : destination)) throw Error('Enter a valid path inside scripts.');
+      if ([...paths, ...workspace.tabs.map(t => t.path)]
+        .some(p => p.replace(/\/$/, '').toLowerCase() === destination.toLowerCase() && !inside(p)))
+        throw Error(leaf(destination) + ' already exists in ' + parentFolder(destination) + '.');
+      const tab = workspace.tabs.find(t => t.path === target);
+      if (folder ? paths.some(p => p.startsWith(target + '/')) : tab?.original !== null)
+        await operate({ op: 'rename', path: target, folder, destination, expected: tab?.original ?? undefined });
+      selection++; opening = '';
+      for (const item of workspace.tabs) item.path = remap(item.path);
+      workspace.active = remap(workspace.active);
+      explorer.collapsed = explorer.collapsed.map(remap);
+      focusedPath = destination;
+      reveal(destination);
+      await refresh();
+      await tick(); focusRow(destination);
+    } catch (error) { explorerMessage = String(error); }
+    finally { managing = false; }
   }
   async function refresh() {
     if (loading) return;
@@ -329,8 +405,12 @@
     (createTrigger ?? newFileButton)?.focus();
     createTrigger = undefined;
   }
+  /** Frame scripts can be deleted from the explorer, but not renamed or moved. */
+  const isFrameScript = (path: string, folder: boolean) => !folder && frameFiles.some(file => file.path === path);
+  const manageable = (path: string, folder: boolean, kind: 'rename' | 'delete') =>
+    path.startsWith('scripts/') || (kind === 'delete' && isFrameScript(path, folder));
   function manage(path: string, folder: boolean, kind: 'rename' | 'delete') {
-    if (!path.startsWith('scripts/') || saving || managing) return;
+    if (!manageable(path, folder, kind) || saving || managing) return;
     action = kind;
     actionTarget = path;
     actionFolder = folder;
@@ -339,8 +419,28 @@
     creating = true;
     void tick().then(() => { newFileInput?.focus(); newFileInput?.setSelectionRange(name.lastIndexOf('/') + 1, name.length); });
   }
+  async function deleteFrameScript(target: string) {
+    const tab = workspace.tabs.find(t => t.path === target);
+    if (tab) await pendingFrameSaves.get(tab)?.done.catch(() => {});
+    const expected = tab ? tab.original : await operate({ op: 'read', path: target });
+    if (typeof expected === 'string') await operate({ op: 'remove', path: target, expected });
+    selection++; opening = '';
+    workspace.tabs = workspace.tabs.filter(t => t.path !== target);
+    if (workspace.active === target) workspace.active = '';
+  }
   async function applyEntryAction() {
     const target = actionTarget;
+    if (action === 'delete' && !target.startsWith('scripts/')) {
+      managing = true;
+      try {
+        await deleteFrameScript(target);
+        creating = false;
+        focusedPath = parentFolder(target);
+        await tick(); focusRow(focusedPath);
+      } catch (error) { explorerMessage = String(error); }
+      finally { managing = false; }
+      return;
+    }
     const destination = action === 'rename' ? parentFolder(target) + '/' + name.trim() :
       'scripts/' + name.trim().replace(/^scripts\//, '');
     const folder = action === 'mkdir' || actionFolder;
@@ -728,7 +828,7 @@
         </div>
         {#if !creating}
           <div class="entry-actions">
-            <button type="button" disabled={!selectedEntry || saving || loading}
+            <button type="button" disabled={!selectedEntry || !manageable(...selectedEntry, 'rename') || saving || loading}
               onclick={() => selectedEntry && manage(...selectedEntry, 'rename')}>Rename</button>
             <button type="button" disabled={!selectedEntry || saving || loading}
               onclick={() => selectedEntry && manage(...selectedEntry, 'delete')}>Delete</button>
@@ -800,7 +900,18 @@
                       class:folder-selected={folder && path === tabStop && path === focusedPath}
                       class:draft={drafts.has(path)}
                       class:opening={opening === path}
-                      oncontextmenu={e => { if (path.startsWith('scripts/')) { e.preventDefault(); focusedPath = path; e.currentTarget.focus(); } }}
+                      class:drop-target={folder && dropFolder === path}
+                      draggable={path.startsWith('scripts/') && !creating}
+                      ondragstart={e => {
+                        if (!path.startsWith('scripts/') || saving || managing) { e.preventDefault(); return; }
+                        dragging = { path, folder };
+                        e.dataTransfer?.setData('text/plain', path);
+                        if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+                      }}
+                      ondragend={() => { dragging = null; dropFolder = ''; }}
+                      ondragover={e => dragOver(e, path, folder)}
+                      ondrop={e => drop(e, path, folder)}
+                      oncontextmenu={e => rowContext(e, path, folder)}
                       onfocus={() => (focusedPath = path)}
                       onclick={() => (folder ? setExpanded(path, !isExpanded(path)) : open(path))}
                       onkeydown={(event) => rowKeys(event, path, folder)}
@@ -847,12 +958,16 @@
           {/if}
         </nav>
       {/if}
+      {#if rowMenu}
+        <ContextMenu x={rowMenu.x} y={rowMenu.y} items={rowMenu.items} close={closeRowMenu} />
+      {/if}
     </aside>
   </div>
 </div>
 
 <style>
   .entry-actions { display:flex; gap:4px; padding:2px 6px; }
+  .tree-row.drop-target { outline: 1px dashed var(--accent, #60a5fa); outline-offset: -1px; }
   .workspace,
   .primary,
   .document,
