@@ -2086,7 +2086,7 @@
   import { penPreview, penEndpoint } from '../../../packages/geometry/src/pen-preview';
   import { penAnchorAction, penAnchorCursor, preparePenAnchorEdit } from './pen-anchor-edit';
   import {createMotionFrameSampler} from '../../../packages/animation/src/motion-frames';
-  import {admitSymbolGroup,admitSymbolStageContext,stageSymbolEditContext} from './symbol-stage-ownership';
+  import {admitSymbolGroup,admitSymbolStageContext,resolveSymbolStageContext,stageSymbolEditContext} from './symbol-stage-ownership';
   import {drawPaintTransformHandles,editedGradientKey,hitPaintTransformHandle,type PaintTarget} from './paint-transform-handles';
   import { dragGradientHandle, gradientHandles, type GradientHandle } from '../../../packages/geometry/src/gradient';
   import {currentLayerKeys,currentLayerPointTracks,currentLayerMembers,selectCurrentLayers,previewCurrentLayerChange,prepareCurrentLayerChange,prepareMergedCurrentLayerChange,crossEditMergesPaint,prepareDeferredCurrentLayerChange,type CrossLayerChange} from './cross-layer-selection';
@@ -2630,7 +2630,10 @@
   import { exportWebFolder } from '../../../packages/export-web/src';
   import { stillFormats, type StillFormat } from './still-formats';
   import type { WebCanvasSizing } from '../../../packages/export-web/src/web-folder';
-  import { android, desktop, directory, request, audioDirectory, saveNativeAudioFile } from './storage';
+  import { android, desktop, directory, request, audioDirectory, saveNativeAudioFile, setRemoteAudio } from './storage';
+  import WebServerWindow from './WebServerWindow.svelte';
+  import { RemoteClient, RemoteHost, remoteAccessKey, remoteDocumentOf, remoteFolder, type SharedDocument, type WebServerStatus } from './remote-session';
+  import { applyOps, diffProjects, type RemoteDocument } from './remote-sync';
   import { discardTemporaryAudio, draftAudioAvailable, draftAudioLocation, hasTemporaryAudio,
     isDraftAudioLocation, publishTemporaryAudio } from './draft-audio-storage';
   import { editorCoalescedEvents, editorPointer, isPenEraser, sampleEditorPointer } from './editor-pointer';
@@ -5870,7 +5873,13 @@
     if (gesture || busy) return;
     const restored = history.restore(project, redo);
     if (restored) {
-      const next = restored.project;
+      showReplacedProject(restored.project);
+      persistRecovery(restored.json);
+    }
+  }
+  /** Show a whole new version of the project, keeping the view and what selection still exists. */
+  function showReplacedProject(next: Project) {
+    {
       const sceneChanged = projectScenes(next).activeId !== projectScenes(project).activeId;
       const restoredLayer = next.layers.find(layer => layer.id === layerId);
       const keepSubselection = tool === 'subselect' && !sceneChanged && frame < next.duration &&
@@ -5901,9 +5910,142 @@
       }
       historyTick++;
       dirty = true;
-      persistRecovery(restored.json);
     }
   }
+
+  // Web Server: LAN access from tablets with live two-way sync (remote-session.ts).
+  let webServerOpen = $state(false);
+  let webServerStatus = $state<WebServerStatus>({ running: false, port: 0, urls: [], qrSvg: null, clients: 0 });
+  const remoteKey = remoteAccessKey();
+  function symbolRootScope(scope: SymbolEditScope) {
+    let root = scope;
+    while (root.suspendedParent) root = root.suspendedParent.scope;
+    return root;
+  }
+  /** The main-timeline project including unsaved edits in open symbol drafts, as Save would publish it. */
+  function liveSymbolRoot(scope: SymbolEditScope): Project | undefined {
+    const root = symbolRootScope(scope);
+    const drafts = symbolDraftStack(captureSymbolDraft(scope));
+    if (!drafts.some(draft => draft.state.dirty)) return root.source.project;
+    try {
+      const definitions = finishSymbolDraftStack(drafts);
+      return composeScopedSymbolProject(root.source.project, [...definitions.values()], symbolDraftAssets(drafts), symbolDraftLibrary(drafts));
+    } catch { return; } // An unfinished draft (empty new symbol) is shared once it is valid.
+  }
+  function sharedDocuments(): SharedDocument[] | undefined {
+    if (gesture || busy || penDraft || pendingDrawingJobs || timelineDrag || exportScope || (symbolEditing && !scopedSymbol)) return;
+    const active = scopedSymbol ? liveSymbolRoot(scopedSymbol) : project;
+    if (!active) return;
+    return openDocuments.flatMap(entry => entry.id === activeDocument
+      ? [{ id: entry.id, name: active.name, project: active }]
+      : entry.state ? [{ id: entry.id, name: entry.state.project.name, project: entry.state.project }] : []);
+  }
+  /** Edits from another device wait only for what is mid-flight here, not for dialogs or symbol editing. */
+  function remoteAdoptBlocked() {
+    return !!(busy || gesture || pendingDrawingJobs || penDraft || timelineDrag || workspacePreview || hierarchyDrag ||
+      stageText || playing || preview || timelineAudio || exportScope || (symbolEditing && !scopedSymbol) || panelOpen ||
+      liveCurveConfig || libraryProperties || libraryMoving || systemCopyPending || systemPastePending || publishingSymbolTimeline);
+  }
+  function adoptRemoteProject(doc: string, next: Project, label: string) {
+    if (doc === activeDocument && scopedSymbol) {
+      // The open symbol stays a draft on top of the updated main timeline; Save publishes it on top.
+      const root = symbolRootScope(scopedSymbol), source = root.source, shown = liveSymbolRoot(scopedSymbol);
+      // Only what the other device changed lands under the draft, so Cancel still drops the draft.
+      next = shown ? applyOps(source.project, diffProjects(shown, next)) : next;
+      const layer = next.layers.some(row => row.id === source.layerId) ? source.layerId : next.layers[0].id;
+      root.source = { ...source, project: next, dirty: true, selected: [], groupScope: [], layerId: layer,
+        frameAnchorLayer: layer, frame: Math.min(source.frame, next.duration - 1) };
+      root.session.sourceStamp = selectionTrajectoryStamp(next);
+      // Editing in place: the stage around the symbol now shows the other device's edit too.
+      const session = root.session;
+      if (session.context && session.stagePath) {
+        try { session.context = resolveSymbolStageContext(next, session.stagePath); }
+        catch { error = 'The symbol you are editing was changed on the other device. Cancel to see its version.'; }
+      }
+      status = label;
+      return;
+    }
+    if (doc !== activeDocument) {
+      openDocuments = openDocuments.map(entry => {
+        if (entry.id !== doc || !entry.state) return entry;
+        const state = entry.state;
+        state.history.record(clone(state.project), label);
+        const layer = next.layers.some(row => row.id === state.layerId) ? state.layerId : next.layers[0].id;
+        return { ...entry, state: { ...state, project: next, historyTick: state.historyTick + 1, dirty: true,
+          selected: [], groupScope: [], layerId: layer, frameAnchorLayer: layer,
+          frame: Math.min(state.frame, next.duration - 1) } };
+      });
+      return;
+    }
+    if (liveTweenMove || ordinaryPreview || gesture?.transform?.free) cancelGesture();
+    history.record(clone(project), label);
+    showReplacedProject(next);
+    status = label;
+    persistRecovery();
+  }
+  function remoteFolderFor(doc: string) {
+    return doc === activeDocument ? projectFolder : openDocuments.find(entry => entry.id === doc)?.state?.projectFolder ?? null;
+  }
+  const remoteHost: RemoteHost | undefined = desktop ? new RemoteHost({
+    documents: sharedDocuments,
+    canAdopt: () => !remoteAdoptBlocked(),
+    adopt: adoptRemoteProject,
+    validate: validateProject,
+    async save(doc) {
+      if (doc !== activeDocument) return 'Switch to this project on the PC to save it.';
+      if (!projectFolder) return 'This project has not been saved yet. Save it once on the PC.';
+      if (documentActionBlocked()) return 'The PC is busy. Try again in a moment.';
+      error = '';
+      await save();
+      return dirty ? error || 'The PC could not save the project.' : undefined;
+    },
+    readAudio(doc, path) {
+      const source = sharedDocuments()?.find(entry => entry.id === doc)?.project;
+      const folder = remoteFolderFor(doc) ?? (source ? draftAudioLocation(source.id) : null);
+      if (!folder) return Promise.reject(Error('This project is not open on the PC.'));
+      return audioDirectory(folder).readAudio(path);
+    },
+    changed: next => { webServerStatus = next; },
+  }) : undefined;
+  const remoteClient: RemoteClient | undefined = !desktop && !android && remoteKey ? new RemoteClient({
+    documents: sharedDocuments,
+    canAdopt: () => !remoteAdoptBlocked(),
+    open(doc: RemoteDocument, first) {
+      if (openDocuments.some(entry => entry.id === doc.id)) { adoptRemoteProject(doc.id, doc.project, 'Update from PC'); return; }
+      if (first && !dirty && !remoteDocumentOf(projectFolder) && openDocuments.length === 1) {
+        activeDocument = doc.id;
+        openDocuments = [{ id: doc.id }];
+        resetDocumentView(doc.project, remoteFolder(doc.id), null);
+      } else addDocumentTab(doc.project, remoteFolder(doc.id), null, doc.id);
+      dirty = false;
+      status = `Opened ${doc.name} from the PC`;
+    },
+    close(doc) { finishDocumentClose(doc); },
+    adopt: adoptRemoteProject,
+    connection(state, detail) {
+      if (state === 'offline') error = detail ?? 'Lost the connection to the PC.';
+      else if (state === 'connected') { if (detail) error = detail; else if (error.startsWith('Reconnecting') || error.startsWith('Lost')) error = ''; }
+      else status = 'Connecting to the PC…';
+    },
+    saved(doc, problem) {
+      if (problem) error = problem;
+      else {
+        status = 'Saved on the PC';
+        if (doc === activeDocument) dirty = false;
+        else openDocuments = openDocuments.map(entry => entry.id === doc && entry.state ? { ...entry, state: { ...entry.state, dirty: false } } : entry);
+      }
+    },
+  }, remoteKey) : undefined;
+  if (remoteClient) setRemoteAudio((doc, path, signal) => remoteClient.readAudio(doc, path, signal));
+  $effect(() => {
+    // Any committed edit, document switch or end of a drag shares changes and applies waiting ones.
+    void historyTick; void activeDocument; void openDocuments; void project.name; void documentActionBlocked(); void remoteAdoptBlocked();
+    untrack(() => { remoteHost?.sync(); remoteClient?.sync(); });
+  });
+  onMount(() => {
+    void remoteHost?.refresh().catch(console.warn);
+    remoteClient?.connect();
+  });
   const sceneCatalog = $derived(projectScenes(scopedSymbol?.source.project ?? project));
   const sceneName = $derived(sceneCatalog.entries.find(entry => entry.id === sceneCatalog.activeId)?.name ?? 'Scene 1');
   let sceneManagerOrigin: HTMLElement | null = null;
@@ -6051,9 +6193,9 @@
     status = 'New document';
     refreshDocumentRecovery();
   }
-  function addDocumentTab(p: Project, folder: string | null, raw: string | null) {
+  function addDocumentTab(p: Project, folder: string | null, raw: string | null, tabId: string = id()) {
     parkDocument();
-    activeDocument = id();
+    activeDocument = tabId;
     openDocuments = [...openDocuments, { id: activeDocument }];
     resetDocumentView(p, folder, raw);
   }
@@ -13452,6 +13594,13 @@
   }
   async function save(as = false) {
     if (scopedSymbol) { leaveSymbolScene(true); return; }
+    if (remoteClient && remoteDocumentOf(projectFolder)) {
+      menu = '';
+      if (as) { error = 'Use Save As on the PC.'; return; }
+      remoteClient.save(activeDocument);
+      status = 'Saving on the PC…';
+      return;
+    }
     if (!canPublishOutput()) return;
     if (closeAfterSave === activeDocument && finishPaintSelectionBefore(() => { void save(as); })) return;
     const origin = fileCommandOrigin();
@@ -13545,7 +13694,7 @@
   let autosaveJob: Promise<void> | null = null;
   let autosaved: { document: string; folder: string; signature: string } | null = null;
   function autosave() {
-    if (autosaveJob || !license.canSaveNow() || !dirty || !projectFolder || documentActionBlocked()) return;
+    if (autosaveJob || !license.canSaveNow() || !dirty || !projectFolder || remoteDocumentOf(projectFolder) || documentActionBlocked()) return;
     const owner = activeDocument, folder = projectFolder, signature = projectRenderSignature, expected = autosaveManifest;
     if (autosaved?.document === owner && autosaved.folder === folder && autosaved.signature === signature) return;
     let job: Promise<void> | undefined = undefined;
@@ -17224,6 +17373,8 @@
     observer.observe(workspaceArea);
     fit();
     void readCachedDocumentRecovery().then(entries => {
+      // A Web Server browser shows the PC's projects; the PC keeps their recovery.
+      entries = entries.filter(entry => !remoteDocumentOf(entry.folder));
       if (entries.length) [recovery, ...recoveryQueue] = entries;
     }).catch(() => {
       error = 'Recovery cache could not be read. Saved project folders are unaffected.';
@@ -17572,6 +17723,12 @@
 {:else if helpDialog === 'plugins'}
   <PluginsDialog onclose={closeHelpDialog} />
 {/if}
+{#if webServerOpen && remoteHost}
+  <WebServerWindow host={remoteHost} status={webServerStatus} onclose={() => {
+    webServerOpen = false;
+    applicationMenuTrigger('Window')?.focus();
+  }} />
+{/if}
 {#if workspaceManagerOpen}
   <WorkspaceManager layout={panelLayout} change={next=>panelLayout=next} onclose={closeWorkspaceManager} />
 {/if}
@@ -17828,6 +17985,7 @@
             {:else if name === 'Window'}
               <button aria-pressed={!!panelLayout.sceneAudioVisible} onclick={toggleSceneAudio}>Scene Audio<span class="menu-check" aria-hidden="true">{panelLayout.sceneAudioVisible ? '✓' : '　'}</span></button>
               {#if desktop}<button onclick={() => { menu = ''; helpDialog = 'plugins'; }}>Plugins…</button>{/if}
+              {#if remoteHost}<button onclick={() => { menu = ''; webServerOpen = true; }}>Web Server…<span class="menu-check" aria-hidden="true">{webServerStatus.running ? '●' : '　'}</span></button>{/if}
               <button disabled={documentActionBlocked()} onclick={event => openSceneManager(event.currentTarget)}>Scenes…</button>
               <button title={shortcutTitle('Script Editor','script')} disabled={busy} onclick={showScriptEditor}>Script Editor{#if shortcutLabel('script')} <kbd aria-hidden="true">{shortcutLabel('script')}</kbd>{/if}</button>
               {#if !desktop}

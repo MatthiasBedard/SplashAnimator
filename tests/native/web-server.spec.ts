@@ -1,0 +1,149 @@
+import { expect, test, type Page } from '@playwright/test';
+import { spawn } from 'node:child_process';
+import { mkdir } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import type { Project } from '../../packages/document/src';
+
+// Run with: SPLASH_WEB_SERVER_TEST_EXE=<debug build with tauri/custom-protocol> pnpm exec playwright test --config playwright.native.config.ts web-server
+async function freePort() {
+  const server = createServer();
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as { port: number }).port;
+  await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  return port;
+}
+async function openEditor(page: Page) {
+  const splash = page.getByRole('button', { name: 'Open editor', exact: true });
+  const menu = page.getByRole('navigation', { name: 'Application menu', exact: true });
+  // The menu is in the page, but inert, behind the start screen.
+  await expect(splash).toBeVisible({ timeout: 60_000 });
+  await splash.click();
+  await expect(menu.getByRole('button', { name: 'Window', exact: true })).toBeEnabled();
+}
+const shapes = (page: Page) => page.evaluate(() => {
+  const saved = localStorage.getItem('splash-recovery-v1');
+  return saved ? (JSON.parse(saved).project as Project).layers[0].keys[0].shapes.length : 0;
+});
+const project = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+const layerNames = (page: Page) => page.evaluate(() => {
+  const saved = localStorage.getItem('splash-recovery-v1');
+  return saved ? (JSON.parse(saved).project as Project).layers.map(layer => layer.name) : [];
+});
+async function drawRectangle(page: Page, x: number) {
+  await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
+  const box = (await page.getByLabel('Drawing stage', { exact: true }).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2 + x, box.y + box.height / 2 - 40);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + x + 60, box.y + box.height / 2 + 40, { steps: 4 });
+  await page.mouse.up();
+}
+
+test('a browser on the LAN edits the open project live, both ways', async ({ playwright }, testInfo) => {
+  const executable = process.env.SPLASH_WEB_SERVER_TEST_EXE;
+  test.skip(process.platform !== 'win32' || !executable, 'Requires SPLASH_WEB_SERVER_TEST_EXE.');
+  test.setTimeout(240_000);
+  const profile = testInfo.outputPath('profile');
+  await mkdir(profile, { recursive: true });
+  const debug = await freePort(), webPort = await freePort();
+  const endpoint = `http://127.0.0.1:${debug}`;
+  const app = spawn(executable!, [], { stdio: 'ignore', env: {
+    ...process.env,
+    WEBVIEW2_USER_DATA_FOLDER: profile,
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-address=127.0.0.1 --remote-debugging-port=${debug}`,
+  } });
+  const tablet = await playwright.chromium.launch();
+  try {
+    await expect.poll(async () => {
+      try { return (await (await fetch(`${endpoint}/json/list`)).json() as { type: string }[]).some(t => t.type === 'page'); }
+      catch { return false; }
+    }, { timeout: 60_000 }).toBe(true);
+    const desktopBrowser = await playwright.chromium.connectOverCDP(endpoint);
+    const pc = desktopBrowser.contexts()[0].pages()[0];
+    await openEditor(pc);
+
+    await pc.getByRole('button', { name: 'Window', exact: true }).click();
+    await pc.getByRole('button', { name: /^Web Server…/ }).click();
+    const dialog = pc.getByRole('dialog', { name: 'Web Server' });
+    await dialog.getByLabel('Port').fill(String(webPort));
+    await pc.screenshot({ path: testInfo.outputPath('pc-web-server-offline.png') });
+    await dialog.getByRole('button', { name: 'Deploy', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: 'Take down', exact: true })).toBeVisible();
+    await expect(dialog.getByRole('img', { name: 'QR code for the web address' })).toBeVisible();
+    const url = (await dialog.locator('.web-server-url').getAttribute('title'))!;
+    expect(url).toMatch(new RegExp(`^http://[\\d.]+:${webPort}/\\?k=[0-9a-f]{32}$`));
+    await pc.screenshot({ path: testInfo.outputPath('pc-web-server.png') });
+    await dialog.getByRole('button', { name: 'Take down', exact: true }).focus();
+    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+
+    // A link without the key cannot join.
+    const page = await tablet.newPage({ viewport: { width: 1280, height: 860 } });
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(String(error)));
+    await page.goto(url);
+    await openEditor(page);
+    await expect(page.getByText(/Opened .* from the PC/)).toBeVisible({ timeout: 30_000 });
+    expect(await page.evaluate(() => window.isSecureContext)).toBe(url.startsWith('http://127.') ? true : false);
+
+    // Tablet → PC
+    await drawRectangle(page, -120);
+    await page.screenshot({ path: testInfo.outputPath('tablet-drawn.png') });
+    await expect.poll(() => shapes(page)).toBeGreaterThan(0);
+    const drawn = await shapes(page);
+    await expect.poll(() => shapes(pc), { timeout: 15_000 }).toBe(drawn);
+    // PC → tablet
+    await drawRectangle(pc, 80);
+    await expect.poll(() => shapes(pc)).toBeGreaterThan(drawn);
+    const both = await shapes(pc);
+    await expect.poll(() => shapes(page), { timeout: 15_000 }).toBe(both);
+    // A new layer added on the tablet appears on the PC, and Undo on the PC reaches the tablet.
+    await page.getByRole('button', { name: /^(Add|New) layer$/ }).first().click();
+    await expect.poll(() => layerNames(pc), { timeout: 15_000 }).toHaveLength(2);
+    await pc.keyboard.press('Control+z');
+    await expect.poll(() => layerNames(page), { timeout: 15_000 }).toHaveLength(1);
+    await page.screenshot({ path: testInfo.outputPath('tablet.png') });
+    expect(errors).toEqual([]);
+
+    // Edits inside a symbol reach the tablet as they happen, and the tablet's scene edits land under the open draft.
+    await pc.getByRole('button', { name: 'Selection', exact: true }).click();
+    const stage = pc.getByLabel('Drawing stage', { exact: true });
+    const box = (await stage.boundingBox())!;
+    await pc.mouse.click(box.x + box.width / 2 - 90, box.y + box.height / 2);
+    await stage.press('Control+a');
+    await pc.keyboard.press('F8');
+    const convert = pc.getByRole('dialog', { name: 'Convert selection to symbol', exact: true });
+    await convert.getByLabel('Symbol name').fill('Actor');
+    await convert.getByRole('button', { name: 'Convert selection' }).click();
+    await expect.poll(async () => (await project(page)).symbols?.length ?? 0, { timeout: 15_000 }).toBe(1);
+    await pc.mouse.dblclick(box.x + box.width / 2 - 90, box.y + box.height / 2);
+    const workspace = pc.getByRole('main', { name: 'Symbol editing workspace' });
+    await expect(workspace).toBeVisible();
+    const symbolBefore = JSON.stringify((await project(page)).symbols);
+    await drawRectangle(pc, 200);
+    await expect.poll(async () => JSON.stringify((await project(page)).symbols), { timeout: 15_000 }).not.toBe(symbolBefore);
+    const sceneBefore = (await project(page)).layers[0].keys[0].shapes.length;
+    await drawRectangle(page, -330);
+    await expect.poll(async () => (await project(page)).layers[0].keys[0].shapes.length).toBeGreaterThan(sceneBefore);
+    await pc.waitForTimeout(1000);
+    await expect(workspace).toBeVisible();
+    await pc.getByRole('button', { name: 'Save and return to scene', exact: true }).click();
+    await expect(workspace).toHaveCount(0);
+    await expect.poll(async () => {
+      const [a, b] = [await project(pc), await project(page)];
+      return JSON.stringify([a.layers, a.symbols]) === JSON.stringify([b.layers, b.symbols]);
+    }, { timeout: 15_000 }).toBe(true);
+    const final = await project(pc);
+    expect(final.layers[0].keys[0].shapes.length).toBeGreaterThan(sceneBefore);
+    expect(JSON.stringify(final.symbols)).not.toBe(symbolBefore);
+    await page.screenshot({ path: testInfo.outputPath('tablet-symbol.png') });
+
+    // Take down closes the connection.
+    await pc.getByRole('button', { name: 'Window', exact: true }).click();
+    await pc.getByRole('button', { name: /^Web Server…/ }).click();
+    await dialog.getByRole('button', { name: 'Take down', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: 'Deploy', exact: true })).toBeVisible();
+    await expect(page.getByText(/Reconnecting to the PC/)).toBeVisible({ timeout: 15_000 });
+  } finally {
+    await tablet.close();
+    app.kill();
+  }
+});

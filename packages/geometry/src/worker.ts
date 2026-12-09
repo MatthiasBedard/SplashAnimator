@@ -1,3 +1,4 @@
+import '../../document/src/insecure-context';
 import { mergeSelectedArtwork, mergeEditedPieces } from './merge-selection';
 import { canMergeDroppedStroke, prepareMovedStrokeMerges } from './stroke-drop';
 import { prepareSmoothSelection, type SmoothSelection } from './smooth-selection';

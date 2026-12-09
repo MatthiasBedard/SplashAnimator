@@ -1,3 +1,4 @@
+import '../../../packages/document/src/insecure-context';
 import type { Project } from '../../../packages/document/src';
 import { encodeProjectRevision } from '../../../packages/document/src/storage';
 

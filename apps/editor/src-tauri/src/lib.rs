@@ -24,6 +24,8 @@ mod font_catalog;
 mod web_folder_export;
 #[cfg(desktop)]
 mod still_export;
+#[cfg(desktop)]
+mod web_server;
 #[cfg(target_os = "linux")]
 mod linux_pen;
 #[cfg(desktop)]
@@ -717,6 +719,7 @@ pub fn run() {
         }
         if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
             window.state::<native_ffmpeg::FFmpeg>().close();
+            web_server::stop(&window.state::<web_server::WebServer>());
             audio_storage::close_upload();
             for (label, panel) in window.app_handle().webview_windows() {
                 if label.starts_with("script-panel-") || label == "documentation" || label == script_playback::LABEL { let _ = panel.close(); }
@@ -725,8 +728,8 @@ pub fn run() {
         if window.label() == script_playback::LABEL && matches!(event, tauri::WindowEvent::Destroyed) {
             window.state::<script_playback::ScriptPlayback>().clear();
         }
-    }).manage(Projects::default()).manage(native_ffmpeg::FFmpeg::default()).invoke_handler({
-        let route: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![script_panel_window, documentation_window, script_playback::open_script_playback, project_operation, export_file::save_script_preview, export_file::save_image_export, audio_export::export_audio_file, audio_storage::project_audio_read, audio_storage::project_audio_write, audio_storage::project_audio_read_chunk, audio_storage::project_audio_begin_upload, audio_storage::project_audio_write_chunk, audio_storage::project_audio_finish_upload, audio_storage::project_audio_abort_upload, font_catalog::installed_font_families, read_license, write_license, desktop_plugins::desktop_plugins_discover, desktop_plugins::desktop_plugins_choose_folder, desktop_themes::desktop_theme_catalog, desktop_themes::desktop_theme_choose_folder, desktop_themes::desktop_theme_select, known_colors::desktop_known_colors, encoder_update::encoder_installed, encoder_update::encoder_check, encoder_update::encoder_install, desktop_update::desktop_update_check, desktop_update::desktop_update_download, desktop_update::desktop_update_install, native_ffmpeg::ffmpeg_choose, native_ffmpeg::ffmpeg_choose_capture, native_ffmpeg::ffmpeg_push_frame, native_ffmpeg::ffmpeg_push_audio, native_ffmpeg::ffmpeg_encode, native_ffmpeg::ffmpeg_publish, native_ffmpeg::ffmpeg_cancel];
+    }).manage(Projects::default()).manage(native_ffmpeg::FFmpeg::default()).manage(web_server::WebServer::default()).invoke_handler({
+        let route: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![script_panel_window, documentation_window, script_playback::open_script_playback, project_operation, export_file::save_script_preview, export_file::save_image_export, audio_export::export_audio_file, audio_storage::project_audio_read, audio_storage::project_audio_write, audio_storage::project_audio_read_chunk, audio_storage::project_audio_begin_upload, audio_storage::project_audio_write_chunk, audio_storage::project_audio_finish_upload, audio_storage::project_audio_abort_upload, font_catalog::installed_font_families, read_license, write_license, desktop_plugins::desktop_plugins_discover, desktop_plugins::desktop_plugins_choose_folder, desktop_themes::desktop_theme_catalog, desktop_themes::desktop_theme_choose_folder, desktop_themes::desktop_theme_select, known_colors::desktop_known_colors, encoder_update::encoder_installed, encoder_update::encoder_check, encoder_update::encoder_install, desktop_update::desktop_update_check, desktop_update::desktop_update_download, desktop_update::desktop_update_install, native_ffmpeg::ffmpeg_choose, native_ffmpeg::ffmpeg_choose_capture, native_ffmpeg::ffmpeg_push_frame, native_ffmpeg::ffmpeg_push_audio, native_ffmpeg::ffmpeg_encode, native_ffmpeg::ffmpeg_publish, native_ffmpeg::ffmpeg_cancel, web_server::web_server_status, web_server::web_server_start, web_server::web_server_stop, web_server::web_server_send];
         move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
             if invoke.message.webview().label() == script_playback::LABEL {
                 invoke.resolver.reject("Script Preview has no access to editor commands.");

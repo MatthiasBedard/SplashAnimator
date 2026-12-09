@@ -129,8 +129,20 @@ function nativeAudioDirectory(project: string): AudioAssetStore {
   };
 }
 
+type RemoteAudioReader = (doc: string, path: string, signal?: AbortSignal) => Promise<Uint8Array>;
+let remoteAudio: RemoteAudioReader | undefined;
+/** Web Server browsers read a project's audio from the PC that shares it. */
+export function setRemoteAudio(reader: RemoteAudioReader | undefined) { remoteAudio = reader; }
+
 export function audioDirectory(project:string):AudioAssetStore{
  if(isDraftAudioLocation(project))return temporaryAudioDirectory(project);
+ if(project.startsWith('remote:')){
+  const doc=project.slice('remote:'.length);
+  return {
+   readAudio:(path,signal)=>remoteAudio?remoteAudio(doc,path,signal):Promise.reject(Error('The PC is not connected.')),
+   writeNewAudio:()=>Promise.reject(Error('Import audio on the PC; it then appears here.')),
+  };
+ }
  if(native)return nativeAudioDirectory(project);
  return {async readAudio(path,signal){
   signal?.throwIfAborted();
