@@ -7180,6 +7180,9 @@
   let contextMenu = $state<EditorContextMenu<ContextEntry> | null>(null);
   let timelineContextCell=$state<{layerId:string;frame:number}|null>(null);
   let timelineBlockSelected=$state(false);
+  // Playback moves only the playhead: a frame range anchored before Play would otherwise grow
+  // with every played frame.
+  $effect.pre(() => { if (playing) untrack(() => { frameAnchor = null; timelineBlockSelected = false; }); });
   let futureTimelinePick = $state.raw<{
     source: Project; revision: number; playhead: number; layerId: string; frame: number;
   } | null>(null);
