@@ -215,3 +215,35 @@ test('View hides both rulers without moving artwork or retaining invisible guide
   await expect.poll(async () => (await read()).guides?.length ?? 0).toBe(1);
   expect((await read()).layers[0].keys).toEqual(p.layers[0].keys);
 });
+
+// With the Selection tool, a press on a ruler draws a guide and a press on a guide moves it,
+// in both Selection layers modes, instead of starting a marquee.
+for (const mode of ['active', 'visible'] as const)
+  test(`the Selection tool drags guides out of the rulers with ${mode} selection layers`, async ({ page }) => {
+    const p = newProject();
+    p.width = 200;
+    p.height = 120;
+    await page.addInitScript(
+      (p) => localStorage.setItem('splash-recovery-v1', JSON.stringify({ project: p, folder: null, manifest: null })),
+      p,
+    );
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+    await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
+    await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
+    await page.getByRole('button', { name: 'Selection', exact: true }).click();
+    await page.getByLabel('Selection layers', { exact: true }).selectOption(mode);
+    const canvas = page.getByLabel('Drawing stage', { exact: true }), b = (await canvas.boundingBox())!;
+    const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+    const top = b.y + b.height / 2 - 60;
+    await page.mouse.move(b.x + b.width / 2, b.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2, top + 40, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(async () => (await read()).guides?.map(g => [g.axis, Math.round(g.position)])).toEqual([['y', 40]]);
+    await page.mouse.move(b.x + 35, top + 40);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 35, top + 70, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(async () => (await read()).guides?.map(g => [g.axis, Math.round(g.position)])).toEqual([['y', 70]]);
+  });

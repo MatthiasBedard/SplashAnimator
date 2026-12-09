@@ -8088,6 +8088,31 @@
     const rangeGesture = multiFrame && tool === 'select';
     const before = rangeGesture || (drawingInput && !penSource) ? project
       : tool === 'select' ? JSON.parse(projectRenderSignature) as Project : clone(project);
+    // Rulers and guides come before the selection, in both Selection layers modes.
+    const rect = canvas.getBoundingClientRect();
+    const edge = rulersVisible
+      ? stageRulerEdge(viewportPoint(e,rect),{width:viewWidth,height:viewHeight})
+      : undefined;
+    if (
+      !pendingDrawingJobs &&
+      guidesVisible &&
+      !guidesLocked &&
+      !penDraft &&
+      (tool === 'select' || edge)
+    ) {
+      const guideBefore = before === project ? clone(project) : before;
+      let guide = (project.guides ?? []).find((g) => Math.abs(p[g.axis] - g.position) < 4 / zoom);
+      if (edge) {
+        if ((project.guides?.length ?? 0) >= 1000) return;
+        const axis = rulers[edge].guideAxis;
+        guide = { id: id(), axis, position: p[axis] };
+        project.guides = [...(project.guides ?? []), guide];
+      }
+      if (guide) {
+        gesture = { before: guideBefore, start: p, last: p, kind: 'guide', guideId: guide.id, basePan: pan };
+        return;
+      }
+    }
     if (multiFrame && tool === 'select') {
       try {
         // Cross-layer selections use the active layer's transform cage and handles.
@@ -8257,30 +8282,6 @@
         stageDispatch.release();
       }
       return;
-    }
-    const rect = canvas.getBoundingClientRect();
-    const edge = rulersVisible
-      ? stageRulerEdge(viewportPoint(e,rect),{width:viewWidth,height:viewHeight})
-      : undefined;
-    if (
-      !pendingDrawingJobs &&
-      guidesVisible &&
-      !guidesLocked &&
-      !penDraft &&
-      (tool === 'select' || edge)
-    ) {
-      const guideBefore = before === project ? clone(project) : before;
-      let guide = (project.guides ?? []).find((g) => Math.abs(p[g.axis] - g.position) < 4 / zoom);
-      if (edge) {
-        if ((project.guides?.length ?? 0) >= 1000) return;
-        const axis = rulers[edge].guideAxis;
-        guide = { id: id(), axis, position: p[axis] };
-        project.guides = [...(project.guides ?? []), guide];
-      }
-      if (guide) {
-        gesture = { before: guideBefore, start: p, last: p, kind: 'guide', guideId: guide.id, basePan: pan };
-        return;
-      }
     }
     if (tool === 'pen' && !temporarySelect) p = snapPenPosition(p, e.altKey || (e.shiftKey && !!penDraft));
     else if (tool === 'line') p = snapDrawingPosition(p, e.altKey);
