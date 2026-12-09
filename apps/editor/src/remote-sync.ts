@@ -227,13 +227,33 @@ export class ClientDocument {
    * edits that the host has not seen yet on top of the host's version.
    */
   receive(local: Project, update: Extract<HostMessage, { t: 'update' }>, client: string) {
+    const next = this.after(local, update, client);
+    this.commit(next, update);
+    return next.project;
+  }
+  /**
+   * Take a host update only if the browser's project stays as it is, such as the host
+   * confirming this browser's own edit. Lets edits keep flowing while the editor is busy
+   * (a dropped selection still floating) without changing what it shows.
+   */
+  settle(local: Project, update: Extract<HostMessage, { t: 'update' }>, client: string) {
+    const next = this.after(local, update, client);
+    if (diffProjects(local, next.project).length) return false;
+    this.commit(next, update);
+    return true;
+  }
+  private after(local: Project, update: Extract<HostMessage, { t: 'update' }>, client: string) {
     const expected = this.inflight ? applyOps(this.base, this.inflight.ops) : this.base;
     const unsent = diffProjects(expected, local);
-    this.base = applyOps(this.base, update.ops);
+    const base = applyOps(this.base, update.ops);
+    const inflight = update.origin === client && update.seq === this.inflight?.seq ? undefined : this.inflight;
+    const pending = inflight ? applyOps(base, inflight.ops) : base;
+    return { base, inflight, project: unsent.length ? applyOps(pending, unsent) : pending };
+  }
+  private commit(next: { base: Project; inflight: ClientDocument['inflight'] }, update: { rev: number }) {
+    this.base = next.base;
     this.rev = update.rev;
-    if (update.origin === client && update.seq === this.inflight?.seq) this.inflight = undefined;
-    const pending = this.inflight ? applyOps(this.base, this.inflight.ops) : this.base;
-    return unsent.length ? applyOps(pending, unsent) : pending;
+    this.inflight = next.inflight;
   }
   reset(project: Project, rev: number) {
     this.base = copy(project);

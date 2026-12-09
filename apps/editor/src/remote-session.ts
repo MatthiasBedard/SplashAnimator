@@ -253,6 +253,14 @@ export class RemoteClient {
   /** Send local edits and show waiting host updates. Call after every editor change. */
   sync() {
     if (!this.connected) return;
+    if (this.updates.length && !this.editor.canAdopt()) {
+      // Busy here: still take confirmations that leave the shown project as it is.
+      for (let update = this.updates[0]; update?.t === 'update'; update = this.updates[0]) {
+        const local = this.editor.documents()?.find(doc => doc.id === update.doc);
+        if (!local || !this.docs.get(update.doc)?.settle(local.project, update, this.id)) break;
+        this.updates.shift();
+      }
+    }
     if (this.updates.length && this.editor.canAdopt()) {
       const updates = this.updates;
       this.updates = [];

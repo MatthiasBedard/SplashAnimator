@@ -5923,18 +5923,45 @@
     return root;
   }
   /** The main-timeline project including unsaved edits in open symbol drafts, as Save would publish it. */
-  function liveSymbolRoot(scope: SymbolEditScope): Project | undefined {
-    const root = symbolRootScope(scope);
-    const drafts = symbolDraftStack(captureSymbolDraft(scope));
+  function liveSymbolRoot(scope: SymbolEditScope, current?: Project): Project | undefined {
+    const root = symbolRootScope(scope), captured = captureSymbolDraft(scope);
+    const drafts = symbolDraftStack(current ? { ...captured, state: { ...captured.state, project: current, dirty: true } } : captured);
     if (!drafts.some(draft => draft.state.dirty)) return root.source.project;
     try {
       const definitions = finishSymbolDraftStack(drafts);
       return composeScopedSymbolProject(root.source.project, [...definitions.values()], symbolDraftAssets(drafts), symbolDraftLibrary(drafts));
     } catch { return; } // An unfinished draft (empty new symbol) is shared once it is valid.
   }
+  /**
+   * A moved selection floats (uncommitted) until it is deselected. The other device sees
+   * where it was dropped right away; the commit on deselect then has nothing new to send.
+   * Undefined: nothing floats. Null: the float can't be shared yet (still dragging).
+   */
+  function floatedSelectionProject(): Project | null | undefined {
+    const float = selectionFloat, owner = ordinaryPreview;
+    if (!float || gesture !== float.gesture) return;
+    const g = float.gesture;
+    if (stageDispatch.pointer !== undefined || g.kind !== 'move' || owner?.gesture !== g || !ordinaryPreviewCurrent(owner) ||
+        moveNeedsKey(activeLayer, frame)) return null;
+    const next = clone(project), layer = next.layers.find(row => row.id === layerId);
+    if (!layer) return null;
+    const moved = new Map(owner.originals.map(shape => [shape.id, shape]));
+    const key = keyAt(layer, frame);
+    key.shapes = key.shapes.map(shape => {
+      const original = moved.get(shape.id);
+      if (!original) { const edit = owner.junctionEdits?.get(shape.id); return edit ? clone(edit) : shape; }
+      const copy = clone(original);
+      copy.x += owner.operation[4];
+      copy.y += owner.operation[5];
+      return copy;
+    });
+    return next;
+  }
   function sharedDocuments(): SharedDocument[] | undefined {
-    if (gesture || busy || penDraft || pendingDrawingJobs || timelineDrag || exportScope || (symbolEditing && !scopedSymbol)) return;
-    const active = scopedSymbol ? liveSymbolRoot(scopedSymbol) : project;
+    const floated = floatedSelectionProject();
+    if (floated === null || (gesture && !floated) || busy || penDraft || pendingDrawingJobs || timelineDrag || exportScope ||
+        (symbolEditing && !scopedSymbol)) return;
+    const active = scopedSymbol ? liveSymbolRoot(scopedSymbol, floated) : floated ?? project;
     if (!active) return;
     return openDocuments.flatMap(entry => entry.id === activeDocument
       ? [{ id: entry.id, name: active.name, project: active }]
@@ -6040,6 +6067,7 @@
   $effect(() => {
     // Any committed edit, document switch or end of a drag shares changes and applies waiting ones.
     void historyTick; void activeDocument; void openDocuments; void project.name; void documentActionBlocked(); void remoteAdoptBlocked();
+    void selectionFloat; void ordinaryPreview; // a dropped selection floats until it is deselected
     untrack(() => { remoteHost?.sync(); remoteClient?.sync(); });
   });
   onMount(() => {
