@@ -3508,7 +3508,9 @@
     for(const shape of members)target.stroke(worldOutlinePath([shape]));
     target.restore();
   }
-  const paintRegionPath=$derived.by(()=>{const path=new Path2D();for(const polygon of paintRegion)for(const ring of polygon){ring.forEach(([x,y],i)=>i?path.lineTo(x,y):path.moveTo(x,y));path.closePath();}return path;});
+  // Each ring ends with a line back to its start rather than closePath, which became very slow
+  // once a path held thousands of rings (seconds for a dense marquee selection).
+  const paintRegionPath=$derived.by(()=>{const path=new Path2D();for(const polygon of paintRegion)for(const ring of polygon){if(!ring.length)continue;ring.forEach(([x,y],i)=>i?path.lineTo(x,y):path.moveTo(x,y));path.lineTo(ring[0][0],ring[0][1]);}return path;});
   const paintDisplayOperation=$derived.by(()=>regionTransformOperation??(pendingRegionMove&&regionFeedbackCurrent(pendingRegionMove)?displayedDropTransform??[1,0,0,1,displayedDropOffset.x,displayedDropOffset.y] as Matrix:gesture?.kind==='region-move'?[1,0,0,1,regionDragOffset.x,regionDragOffset.y] as Matrix:null));
   const paintDisplayFrame=$derived(paintTransformBase?(paintDisplayOperation?{basis:multiply(paintDisplayOperation,paintTransformBase.basis),box:paintTransformBase.box}:paintTransformBase):null);
   const canTransformSelection=$derived(!stageText&&((tool==='select'&&!polygonLasso.length)||(tool==='lasso'&&(!!paintRegion.length||(lassoTransformReady&&!!selected.length))&&!polygonLasso.length)));
@@ -12185,11 +12187,13 @@
       const replaced:[string,Vector[]][]=[],masks:[string,PaintRegion][]=[],omittedByLayer:[string,string[]][]=[],created:string[]=[];
       const chosen=[...objects];let omittedAny=false;
       for(const {layer,keys:[key]} of tracks){
-        const shapesInKey=$state.snapshot(key.shapes) as Vector[];
+        // Plain copies parsed from the document's JSON read far faster than a snapshot of
+        // thousands of reactive shapes.
+        const shapesInKey=((base===project?detachedKeyShapes(layer,key.shapes):undefined)??$state.snapshot(key.shapes)) as Vector[];
         const eligible=shapesInKey.filter(s=>s.kind!=='symbol'&&!s.groups?.length&&!kept.has(multiFrameId(layer.id,key.frame,s.id))).map(s=>s.id);
         const before=mode==='replace'?[]:split?.masks.get(layer.id)??[];
         if(!eligible.length||(mode!=='replace'&&mode!=='add'&&!before.length))continue;
-        const result=await selectPaintRegionInWorker(clone(shapesInKey),{current:clone(before),polygon:clone(ring),mode},eligible,job.signal,
+        const result=await selectPaintRegionInWorker(shapesInKey,{current:clone(before),polygon:clone(ring),mode},eligible,job.signal,
           mode==='replace'?undefined:split?.omitted.get(layer.id));
         current();
         if('whole' in result&&result.whole?.length){for(const id of result.whole)chosen.push(multiFrameId(layer.id,key.frame,id));continue;}
@@ -12207,8 +12211,15 @@
       }
       let next=base;
       if(replaced.length){
-        const candidate=structuredClone($state.snapshot(base)) as Project;
-        for(const [id,artwork] of replaced){const layer=candidate.layers.find(l=>l.id===id)!;keyAt(layer,at).shapes=artwork;}
+        // Copy everything except the cut keys' old shapes, which the worker's artwork replaces:
+        // copying thousands of reactive strokes only to discard them took most of a second.
+        const cutArtwork=new Map(replaced);
+        const candidate={...$state.snapshot({...base,layers:[]}),layers:base.layers.map(layer=>{
+          const artwork=cutArtwork.get(layer.id);
+          if(!artwork)return $state.snapshot(layer);
+          const cutKey=keyAt(layer,at);
+          return {...$state.snapshot({...layer,keys:[]}),keys:layer.keys.map(key=>key===cutKey?{...$state.snapshot({...key,shapes:[]}),shapes:artwork}:$state.snapshot(key))};
+        })} as Project;
         validateProject(candidate);validateLiveGraphicData(candidate);current();
         next=candidate;
       }
@@ -16665,6 +16676,71 @@
   }
   let backdropSettling = false, backdropSettleTimer: ReturnType<typeof setTimeout> | undefined;
   onDestroy(() => clearTimeout(backdropSettleTimer));
+  function scheduleBackdropSettle() {
+    clearTimeout(backdropSettleTimer);
+    backdropSettleTimer = setTimeout(() => {
+      backdropSettling = true;
+      try { render(); } finally { backdropSettling = false; }
+    }, 150);
+  }
+  // Outlines of selected Merge Drawing paint that is not moving, transforming or being lassoed.
+  // A large selection's outlines are drawn once into their own layer, which follows pan and zoom
+  // like the stage backdrop: stroking thousands of outlines again took most of every frame.
+  const selectionOutlines = new StageBackdrop();
+  onDestroy(() => selectionOutlines.clear());
+  let selectionOutlineRevision = 0;
+  const selectionOutlineToken = $derived.by(() => {
+    void [geometryEpoch, selected, multiSelection, crossRegionMembers, activeRegionMembers, paintRegion, frame, layerId, tool,
+      crossLayerMode, activeLayer.drawingMode, groupScope];
+    return ++selectionOutlineRevision;
+  });
+  /** Selected Merge Drawing paint on visible layers: picked objects, and paint taken by a marquee or lasso. */
+  function crossSelectedPaint(source: Project) {
+    const paint = { picked: [] as Vector[], lassoed: [] as Vector[] };
+    const chosen = new Set(multiSelection ?? crossLayerIds(source)), region = new Set(crossRegionMembers);
+    for (const { layer, keys: [key] } of currentLayerKeys(source, frame)) {
+      if (layer.drawingMode !== 'merge') continue;
+      for (const shape of key.shapes) {
+        const id = multiFrameId(layer.id, key.frame, shape.id);
+        if (chosen.has(id)) (region.has(id) ? paint.lassoed : paint.picked).push(shape);
+      }
+    }
+    return paint;
+  }
+  function paintSelectionOutlines(ctx: CanvasRenderingContext2D, dpr: number) {
+    const paint = (target: CanvasRenderingContext2D) => {
+      if (tool === 'select' && activeLayer.drawingMode === 'merge') {
+        const ids = selectedIds(), region = activeRegionMembers?.selection === selected.join() ? activeRegionMembers.ids : null;
+        strokeSelectedPaint(target, shapes.filter((s) => ids.has(s.id) && !region?.has(s.id)));
+        if (region) strokeSelectedPaint(target, shapes.filter((s) => ids.has(s.id) && region.has(s.id)), true);
+      }
+      if (crossLayerMode && tool === 'select') {
+        try {
+          const { picked, lassoed } = crossSelectedPaint(crossLayerDisplaySource(project));
+          strokeSelectedPaint(target, picked);
+          strokeSelectedPaint(target, lassoed, true);
+        } catch { /* The cage still shows the selection when its members cannot be resolved. */ }
+      }
+      if (paintRegion.length) {
+        target.save();
+        target.strokeStyle = '#b9a5ff'; target.lineWidth = 1 / zoom; target.setLineDash([4 / zoom, 3 / zoom]);
+        target.stroke(paintRegionPath);
+        target.restore();
+      }
+    };
+    if (selected.length + (multiSelection?.length ?? 0) + paintRegion.length < 64 && !(crossLayerMode && multiSelection === null)) {
+      selectionOutlines.clear();
+      paint(ctx);
+      return;
+    }
+    const base = selectionOutlineToken + ':' + dpr;
+    const exact = selectionOutlines.draw(ctx, canvas.width, canvas.height, base + ':' + zoom, (scene, offset) => {
+      scene.setTransform(dpr, 0, 0, dpr, offset, offset);
+      scene.transform(...camera.matrix);
+      paint(scene);
+    }, undefined, { camera: deviceCamera(dpr), scaleKey: base, settle: backdropSettling });
+    if (!exact) scheduleBackdropSettle();
+  }
   /** The stage camera in device pixels. */
   function deviceCamera(dpr: number): Matrix {
     const [a, b, c, d, e, f] = camera.matrix;
@@ -16710,10 +16786,7 @@
     // A pan by part of a pixel or a zoom showed the previous raster moved or scaled: paint
     // the scene exactly once the view has rested.
     clearTimeout(backdropSettleTimer);
-    if (!exact) backdropSettleTimer = setTimeout(() => {
-      backdropSettling = true;
-      try { render(); } finally { backdropSettling = false; }
-    }, 150);
+    if (!exact) scheduleBackdropSettle();
     if(textPress){ctx.save();ctx.strokeStyle='#1284c4';ctx.lineWidth=1/zoom;ctx.setLineDash([3/zoom,3/zoom]);ctx.strokeRect(Math.min(textPress.start.x,textPress.last.x),Math.min(textPress.start.y,textPress.last.y),Math.max(1/zoom,Math.abs(textPress.last.x-textPress.start.x)),textDefaults.size*1.2);ctx.restore();}
     if(liveCurveConfig){liveCurveHooks?.handles(ctx);ctx.restore();return;}
     if (showFitJoins && fitCandidate && fitContext === contourContext()) {
@@ -16842,7 +16915,12 @@
     }
     if(ordinaryPreview)selectionRaster.paintOutline(ctx,ordinaryPreview.operation);
     else if(crossRasterOwner()&&tool==='select')selectionRaster.paintOutline(ctx,crossRasterOperation());
-    if (tool === 'select' && activeLayer.drawingMode === 'merge' && !ordinaryPreview && !ordinaryNodePreview)
+    const outlineRegionOwner = paintRegion.length ? (regionPreviewActive() ? regionDragSource : pendingRegionMove) : null;
+    const staticOutlines = !ordinaryPreview && !ordinaryNodePreview && !crossRasterOwner() && !polygonLasso.length && !lasso.length &&
+      !paintDisplayOperation && !(outlineRegionOwner && regionFeedbackCurrent(outlineRegionOwner)) && !playing;
+    if (staticOutlines) paintSelectionOutlines(ctx, dpr);
+    else selectionOutlines.clear();
+    if (!staticOutlines && tool === 'select' && activeLayer.drawingMode === 'merge' && !ordinaryPreview && !ordinaryNodePreview)
     {
       const ids = selectedIds(), region = activeRegionMembers?.selection === selected.join() ? activeRegionMembers.ids : null;
       strokeSelectedPaint(ctx, shapes.filter((s) => ids.has(s.id) && !region?.has(s.id)));
@@ -16856,16 +16934,9 @@
     const crossMoveOwner = crossRasterOwner(), crossCachedMove = crossMoveOwner ? crossRasterOperation() : null;
     const crossOutline = crossMoveOwner && crossMoveOutline?.owner === crossMoveOwner && crossMoveOutline.zoom === zoom ? crossMoveOutline : null;
     if (crossOutline) crossPaint = crossOutline.paint;
-    else if (crossLayerMode && tool === 'select' && !playing) {
+    else if (!staticOutlines && crossLayerMode && tool === 'select' && !playing) {
       try {
-        const source = crossCachedMove ? project : crossLayerDisplaySource(project), chosen = new Set(multiSelection ?? crossLayerIds(project)), region = new Set(crossRegionMembers);
-        for (const { layer, keys: [key] } of currentLayerKeys(source, frame)) {
-          if (layer.drawingMode !== 'merge') continue;
-          for (const shape of key.shapes) {
-            const id = multiFrameId(layer.id, key.frame, shape.id);
-            if (chosen.has(id)) (region.has(id) ? crossPaint.lassoed : crossPaint.picked).push(shape);
-          }
-        }
+        crossPaint = crossSelectedPaint(crossCachedMove ? project : crossLayerDisplaySource(project));
       } catch { /* The cage still shows the selection when its members cannot be resolved. */ }
     }
     if (crossMoveOwner && !crossOutline && crossLayerMode && tool === 'select' && !playing)
@@ -16882,7 +16953,7 @@
       ctx.restore();
     };
     // The cached raster already outlines picked paint, as for the active layer.
-    if (!(crossMoveOwner && tool === 'select')) strokeCrossPaint(crossPaint.picked, false);
+    if (!staticOutlines && !(crossMoveOwner && tool === 'select')) strokeCrossPaint(crossPaint.picked, false);
     const paintTransformCage=(frame:TransformFrame,worldPivot:Point,editable:boolean,mode:TransformMode)=>{
       ctx.save();
       const cage=deformedStageView?projectedTransformFrame(frame):frame;
@@ -16959,8 +17030,8 @@
       ctx.stroke();
       ctx.setLineDash([]);
     }
-    if (!visibleLasso.length) strokeCrossPaint(crossPaint.lassoed, true);
-    if (paintRegion.length && !visibleLasso.length) {
+    if (!staticOutlines && !visibleLasso.length) strokeCrossPaint(crossPaint.lassoed, true);
+    if (!staticOutlines && paintRegion.length && !visibleLasso.length) {
       const owner=regionPreviewActive()?regionDragSource:pendingRegionMove;
       if(owner&&regionFeedbackCurrent(owner))selectionRaster.paintOutline(ctx,paintDisplayOperation??[1,0,0,1,0,0]);
       else{
