@@ -174,7 +174,9 @@ kbd {
   align-items: center;
   padding: 0 10px;
   border-bottom: 1px solid #1b1e25;
-  z-index: 5;
+  /* Open menus must cover workspace controls under them: resize borders (8), the floating
+     script surface (9) and panel popups (30). */
+  z-index: 50;
 }
 .menubar button {
   padding: 4px 11px;
