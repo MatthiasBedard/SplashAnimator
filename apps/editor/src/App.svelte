@@ -18936,8 +18936,8 @@
             options={[{ value: 'free', label: 'Free transform' }, { value: 'rotate-skew', label: 'Rotate and skew' }]}
             value={crossLayerMode ? crossSelectionTransformMode : selectionTransformMode}
             onchange={value => chooseSelectionTransformMode(value as TransformMode)} />
-          <PropNumber label="Scale X" ariaLabel="Transform scale X" unit="%" bind:value={transformX} />
-          <PropNumber label="Scale Y" ariaLabel="Transform scale Y" unit="%" bind:value={transformY} />
+          <PropNumber label="Scale X" ariaLabel="Transform scale X" unit="%" scrub default={100} bind:value={transformX} />
+          <PropNumber label="Scale Y" ariaLabel="Transform scale Y" unit="%" scrub default={100} bind:value={transformY} />
           <PropNumber label="Rotate" ariaLabel="Transform rotation" unit="°" min={-360} max={360} default={0} bind:value={transformAngle} />
           <PropNumber label="Skew X" ariaLabel="Transform skew X" unit="°" min={-85} max={85} default={0} bind:value={skewX} />
           <PropNumber label="Skew Y" ariaLabel="Transform skew Y" unit="°" min={-85} max={85} default={0} bind:value={skewY} />

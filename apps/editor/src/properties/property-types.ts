@@ -113,7 +113,7 @@ export function scrubValue(
 /** Pixels of horizontal drag per step; wide ranges move faster so a full sweep stays short. */
 export function scrubPixelsPerStep(limits: NumberLimits) {
   const step = limits.step && limits.step > 0 ? limits.step : 1;
-  if (limits.min === undefined || limits.max === undefined) return 4;
+  if (limits.min === undefined || limits.max === undefined) return 1;
   const steps = (limits.max - limits.min) / step;
   // About 300 px covers the whole range, between four steps per pixel and 8 px per step.
   return Math.min(8, Math.max(0.25, 300 / Math.max(1, steps)));

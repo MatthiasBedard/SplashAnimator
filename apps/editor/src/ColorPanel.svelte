@@ -9,6 +9,7 @@
   import { paintAlpha, paintRgb, withPaintAlpha } from '../../../packages/document/src/paint-color';
   import type { Gradient } from '../../../packages/document/src';
   import GradientBar from './GradientBar.svelte';
+  import { PropNumber } from './properties';
   import { pickedPaint } from './color-picker';
   import { gradientCss } from './gradient-style';
 
@@ -143,15 +144,11 @@
         </span>
       </label>
       {#if alphaAllowed}
-        <label class="alpha">Alpha %
-          <input type="number" aria-label={editing ? 'Palette swatch alpha' : 'Paint alpha'} min="0" max="100" step="1"
-            value={currentAlpha} disabled={!editing && !canApply}
-            onchange={event => {
-              const percent = event.currentTarget.valueAsNumber;
-              if (!Number.isFinite(percent)) { event.currentTarget.value = String(currentAlpha); return; }
-              apply(withPaintAlpha(current, Math.max(0, Math.min(100, percent)) / 100));
-            }} />
-        </label>
+        <div class="alpha">
+          <PropNumber label="Alpha %" ariaLabel={editing ? 'Palette swatch alpha' : 'Paint alpha'} int min={0} max={100} default={100}
+            stacked={!accessibility.colorBlindSwatches} value={currentAlpha} disabled={!editing && !canApply}
+            onchange={percent => apply(withPaintAlpha(current, percent / 100))} />
+        </div>
       {/if}
     </div>
   {/key}
@@ -198,10 +195,12 @@
   .color-panel label { min-width: 0; }
   .target select, input[type='search'] { width: 100%; min-width: 0; }
   .color-entry { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr) auto; gap: .55rem; align-items: end; }
-  .color-entry .alpha input { width: 4.2em; }
+  .color-entry .alpha :global(input) { width: 4.2em; height: 1.8rem; }
+  .color-entry .alpha :global(.prop-row) { padding: 0; gap: .2rem; }
   /* With color names on, the hex field takes the full row and Alpha % moves below it. */
   .color-entry.named { grid-template-columns: 2.6rem minmax(0, 1fr); }
-  .color-entry.named .alpha { grid-column: 2; grid-template-columns: auto 4.2em; justify-content: start; align-items: center; gap: .5rem; }
+  .color-entry.named .alpha { grid-column: 2; }
+  .color-entry.named .alpha :global(.prop-row) { justify-content: start; gap: .5rem; }
   .color-entry label { display: grid; gap: .2rem; }
   .color-entry input { min-width: 0; width: 100%; height: 1.8rem; }
   .color-entry input[type='text'] { font-family: ui-monospace, monospace; box-sizing: border-box; }
