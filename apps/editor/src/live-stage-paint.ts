@@ -27,6 +27,8 @@ import { hitSymbolArtwork } from '../../../packages/geometry/src/symbol-selectio
 import { createMaskedPlacementHit } from './masked-placement-hit';
 
 export type LiveStageTranslation = { layerId: string; ids: ReadonlySet<string>; offset: Point; operation?: Matrix };
+/** A move or transform drawn over the sampled stage: one entry per layer whose artwork moves. */
+export type LiveStagePlacements = readonly LiveStageTranslation[];
 
 function artworkRoots(project: Project, layerId: string, frame: number) {
   const layer = project.layers.find(layer => layer.id === layerId)!;
@@ -253,7 +255,7 @@ export function createLiveStagePainter(
         return null;
       });
     },
-    paint(target: CanvasRenderingContext2D, at: number, outlineWidth: number, translation?: LiveStageTranslation) {
+    paint(target: CanvasRenderingContext2D, at: number, outlineWidth: number, placements: LiveStagePlacements = []) {
       this.check(at);
       const r = ready!,
         c = document.createElement('canvas');
@@ -284,7 +286,7 @@ export function createLiveStagePainter(
           const paintLayer = (target: CanvasRenderingContext2D, id: string) => {
             const layer = data.layers.find((track) => track.layerId === id);
             if (!layer?.visible) return;
-            const placement = translation?.layerId === id ? translation : undefined;
+            const placement = placements.find(item => item.layerId === id);
             const roots = placement ? artworkRoots(r.frame.project, id, at) : undefined;
             const move = (shape: Vector): Vector => {
               const root = roots?.find(shape.id);

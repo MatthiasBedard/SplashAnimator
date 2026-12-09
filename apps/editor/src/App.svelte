@@ -989,7 +989,7 @@
   import {captureLiveMovieMotionAuthoringFrame,prepareSplitLiveMovieMotionSpans} from '../../../packages/animation/src/live-movie-motion-owner';
   import {captureLiveGraphicMotionAuthoringFrame,prepareSplitLiveGraphicMotionSpans} from '../../../packages/animation/src/live-graphic-motion-owner';
   import {captureLiveGroupMotionAuthoringFrame,prepareSplitLiveGroupMotionSpans,prepareRestrictedArcLiveGroupMotionSpans,prepareRecursiveRestrictedArcLiveGroupMotionSpans} from '../../../packages/animation/src/live-group-motion-owner';
-  import {createLiveStagePainter,type LiveStageTranslation} from "./live-stage-paint";
+  import {createLiveStagePainter,type LiveStageTranslation,type LiveStagePlacements} from "./live-stage-paint";
   import {captureLiveMotionAuthoringFrame,prepareSplitLiveMotionSpans} from "../../../packages/animation/src/live-motion-owner";
   import type { HTMLSoundtrack } from '../../../packages/export-web/src/html-soundtrack';
   import type { HTMLAudioChannels } from './export-html-audio';
@@ -3400,8 +3400,11 @@
     ),
   );
   const activeLayer = $derived(project.layers.find((l) => l.id === layerId) ?? project.layers[0]);
-  const liveActiveInterior=$derived(!!activeLayer.liveMotionSpans?.some(span=>span.start<frame&&frame<span.end));
-  const liveVisibleInterior=$derived(project.layers.some(layer=>layer.visible&&layer.liveMotionSpans?.some(span=>span.start<frame&&frame<span.end)));
+  /** A layer showing a live tween's sampled in-between pose on frame `at`. Its artwork is read-only
+   * there: picking, snapping and both selection modes skip it, and a click on it picks the tween. */
+  function tweenInterior(layer:Project['layers'][number],at=frame){return !!layer.liveMotionSpans?.some(span=>span.start<at&&at<span.end);}
+  const liveActiveInterior=$derived(tweenInterior(activeLayer));
+  const liveVisibleInterior=$derived(project.layers.some(layer=>layer.visible&&tweenInterior(layer)));
   function liveInputBlocked(){return liveActiveInterior||liveRangeBlocked;}
   // Sampled roots are selection data. They never become authored artwork on a click.
   let tweenPick = $state.raw<{ source: Project; revision: number; at: number; layer: string; roots: Vector[] }>();
@@ -6116,7 +6119,7 @@
     } else if (snapObjects) {
       targets.x.push(0, authoringExtent.width / 2, authoringExtent.width);
       targets.y.push(0, authoringExtent.height / 2, authoringExtent.height);
-      for (const layer of project.layers.filter((l) => l.visible&&!l.liveMotionSpans?.some(span=>span.start<frame&&frame<span.end)))
+      for (const layer of project.layers.filter((l) => l.visible&&!tweenInterior(l)))
         for (const shape of keyAt(layer, frame).shapes) {
           if (
             (snapCache?snapCache.selected.has(shape.id):selectedIds().has(shape.id)) &&
@@ -6200,7 +6203,7 @@
     const masked = new Set(stageMasks.flatMap(mask => [mask.maskLayerId, ...mask.layerIds]));
     return source.layers.flatMap(layer => {
       if (!layer.visible || masked.has(layer.id) || (groupScope.length && layer.id !== layerId) ||
-          layer.liveMotionSpans?.some(span => span.start < frame && frame < span.end)) return [];
+          tweenInterior(layer)) return [];
       return keyAt(layer, frame).shapes.filter(shape => inScope(shape, groupScope) && !exclude?.has(shape.id));
     });
   }
@@ -6340,7 +6343,7 @@
     const layers=project.layers;
     for (let index=layers.length-1;index>=0;index--) {
       const layer=layers[index];
-      if(layer.liveMotionSpans?.some(span=>span.start<frame&&frame<span.end))continue;
+      if(tweenInterior(layer))continue;
       if (groupScope.length && layer.id !== layerId) continue;
       if (!layer.visible || (editable && layer.locked)) continue;
       if (layer.id!==layerId && project.layerMasks?.some(m=>m.maskLayerId===layer.id)) continue;
@@ -12100,7 +12103,7 @@
     const wholeObjects=()=>{const previous=multiSelection;multiSelection=selectMultiFrames(project,multiLayers,rangeStart,rangeEnd,ring,previous,mode);
       markCrossRegionMembers(multiSelection??crossLayerIds(),mode==='replace'?[]:previous??crossLayerIds());centerMultiPivot();};
     const paintTracks=(source:Project)=>currentLayerKeys(source,frame).filter(({layer,keys:[key],mask})=>
-      layer.drawingMode==='merge'&&!mask&&!tweenOwnsPaintKey(layer,key.frame)&&key.shapes.some(s=>!s.groups?.length));
+      layer.drawingMode==='merge'&&!tweenInterior(layer)&&!mask&&!tweenOwnsPaintKey(layer,key.frame)&&key.shapes.some(s=>!s.groups?.length));
     // A click, like a marquee too small to enclose anything, only changes whole selections.
     const xs=ring.map(p=>p.x),ys=ring.map(p=>p.y);
     if(Math.max(...xs)-Math.min(...xs)<=1/zoom||Math.max(...ys)-Math.min(...ys)<=1/zoom){wholeObjects();return;}
@@ -12133,7 +12136,7 @@
       // Pieces of an earlier split are carried by its masks; everything else stays whole.
       const previousWhole=previous.filter(id=>!split?.created.has((JSON.parse(id) as [string,number,string])[2]));
       const kept=new Set(previousWhole),tracks=crossedTracks(base,split?.masks),paintLayers=new Set(tracks.map(t=>t.layer.id));
-      const objects=selectCurrentLayers(base,at,ring,previousWhole,mode,authoringMovieFrames).filter(id=>{
+      const objects=withoutTweenInteriors(base,selectCurrentLayers(base,at,ring,previousWhole,mode,authoringMovieFrames),previousWhole).filter(id=>{
         const [layer,,shape]=JSON.parse(id) as [string,number,string];
         if(!paintLayers.has(layer)||kept.has(id))return true;
         const track=tracks.find(t=>t.layer.id===layer)!,picked=track.keys[0].shapes.find(s=>s.id===shape);
@@ -12287,7 +12290,15 @@
   }
   function multiFrameKeys(...args:Parameters<typeof legacyMultiFrameKeys>){return crossLayerMode?currentLayerKeys(args[0],args[2]):legacyMultiFrameKeys(...args);}
   function multiFrameMembers(...args:Parameters<typeof legacyMultiFrameMembers>){return crossLayerMode?currentLayerMembers(args[0],args[2],args[4]??null):legacyMultiFrameMembers(...args);}
-  function selectMultiFrames(...args:Parameters<typeof legacySelectMultiFrames>){return crossLayerMode?selectCurrentLayers(args[0],args[2],args[4],args[5],args[6],authoringMovieFrames):legacySelectMultiFrames(...args);}
+  function selectMultiFrames(...args:Parameters<typeof legacySelectMultiFrames>){return crossLayerMode?withoutTweenInteriors(args[0],selectCurrentLayers(args[0],args[2],args[4],args[5],args[6],authoringMovieFrames),args[5]):legacySelectMultiFrames(...args);}
+  /** A Visible-layers marquee or lasso skips layers on a tween's in-between frame, as picking
+   * does: their stored key is not what the stage shows. Picks kept from before stay. */
+  function withoutTweenInteriors(source:Project,ids:string[],previous:readonly string[]|null){
+    const sampled=new Set(source.layers.filter(layer=>tweenInterior(layer)).map(layer=>layer.id));
+    if(!sampled.size)return ids;
+    const kept=new Set(previous??[]);
+    return ids.filter(id=>kept.has(id)||!sampled.has((JSON.parse(id) as [string,number,string])[0]));
+  }
   function deleteMultiFrames(...args:Parameters<typeof legacyDeleteMultiFrames>){return crossLayerMode?prepareCurrentLayerChange(args[0],args[2],args[4]??crossLayerIds(args[0]),{kind:'delete'}):legacyDeleteMultiFrames(...args);}
   function translateMultiFrames(...args:Parameters<typeof legacyTranslateMultiFrames>){return crossLayerMode?prepareCurrentLayerChange(args[0],args[2],args[6]??crossLayerIds(args[0]),{kind:'move',x:args[4],y:args[5]}):legacyTranslateMultiFrames(...args);}
   function transformMultiFrames(...args:Parameters<typeof legacyTransformMultiFrames>){return crossLayerMode?prepareCurrentLayerChange(args[0],args[2],args[5]??crossLayerIds(args[0]),{kind:'transform',matrix:args[4]}):legacyTransformMultiFrames(...args);}
@@ -12682,7 +12693,10 @@
     if (multiSelection === null) return rangeGhosts;
     return expandSymbols(project, legacyMultiFrameMembers(project, multiLayers, rangeStart, rangeEnd, multiSelection), 0);
   });
-  const liveRangeBlocked=$derived((multiFrame||frameAnchor!==null)&&project.layers.some(layer=>(multiFrame?multiLayers:selectedBatchLayers.length?selectedBatchLayers:[layerId]).includes(layer.id)&&layer.liveMotionSpans?.some(span=>rangeStart<span.end&&rangeEnd>span.start)));
+  // Visible layers mode edits the current frame only, as the active layer does: picking skips
+  // layers on a tween's in-between frame, so only a range chosen on the timeline is checked.
+  const rangeLayersEdit=$derived(multiFrame&&!crossLayerMode);
+  const liveRangeBlocked=$derived((rangeLayersEdit||frameAnchor!==null)&&project.layers.some(layer=>(rangeLayersEdit?multiLayers:selectedBatchLayers.length?selectedBatchLayers:[layerId]).includes(layer.id)&&layer.liveMotionSpans?.some(span=>rangeStart<span.end&&rangeEnd>span.start)));
 
   function selectBatchLayers(ids: string[]) {
     batchProject = project.id;
@@ -16014,19 +16028,35 @@
     if(c&&c.gesture===g&&c.source===project&&c.signature===projectRenderSignature&&c.revision===historyTick&&c.selection===selection&&c.at===frame)return c.chosen?c:null;
     let chosen:Map<string,Set<string>>|null=null;
     try{
-      const members:[string,Set<string>][]=[];
       previewCurrentLayerChange(project,frame,selection,{kind:'move',x:1,y:1},shape=>({...shape}),true,true);
-      const requested=new Set(selection);
-      for(const {layer,keys:[key],mask} of currentLayerKeys(project,frame)){
-        const ids=new Set(expandSelection(key.shapes,key.shapes.filter(shape=>requested.has(multiFrameId(layer.id,key.frame,shape.id))).map(shape=>shape.id),[]));
-        if(!ids.size)continue;
-        if(mask||key.frame!==keyAt(layer,frame).frame)throw Error('Uncached cross-layer move.');
-        members.push([layer.id,ids]);
-      }
-      if(members.length)chosen=new Map(members);
+      const members=crossMovedMembers(project,selection);
+      if(members.some(({masked,held})=>masked||held))throw Error('Uncached cross-layer move.');
+      if(members.length)chosen=new Map(members.map(({layer,ids})=>[layer,ids]));
     }catch{chosen=null;}
     crossMoveRaster={gesture:g,source:project,signature:projectRenderSignature,revision:historyTick,selection,at:frame,chosen};
     return chosen?crossMoveRaster:null;
+  }
+  /** The artwork a Visible-layers move or transform carries on each layer: the picked shapes
+   * with their groups, as the active layer's selection expands them. */
+  function crossMovedMembers(source:Project,selection:readonly string[]){
+    const requested=new Set(selection),members:{layer:string;ids:Set<string>;masked:boolean;held:boolean}[]=[];
+    for(const {layer,keys:[key],mask} of currentLayerKeys(source,frame)){
+      const ids=new Set(expandSelection(key.shapes,key.shapes.filter(shape=>requested.has(multiFrameId(layer.id,key.frame,shape.id))).map(shape=>shape.id),[]));
+      if(ids.size)members.push({layer:layer.id,ids,masked:!!mask,held:key.frame!==keyAt(layer,frame).frame});
+    }
+    return members;
+  }
+  /** Artwork the sampled stage of a tween's in-between frame draws moved, for a tween symbol
+   * dragged on its own layer or a selection dragged or transformed in either selection mode. */
+  function liveStagePlacements():LiveStagePlacements{
+    const tween=liveTweenMove?.translation;
+    if(tween)return liveTweenMove?.handle?.hit.kind!=='pivot'&&(tween.operation||tween.offset.x||tween.offset.y)?[tween]:[];
+    const feedback=crossLayerFeedback(),selection=multiSelection;
+    if(!feedback||feedback.kind==='delete'||!selection?.length||crossLayerJob)return [];
+    try{
+      const offset=feedback.kind==='move'?{x:feedback.x,y:feedback.y}:{x:0,y:0},operation=feedback.kind==='transform'?feedback.matrix:undefined;
+      return crossMovedMembers(project,selection).map(({layer,ids})=>({layerId:layer,ids,offset,operation}));
+    }catch{return [];}
   }
   function paintSelectionRaster(ctx:CanvasRenderingContext2D, alphaOnly=false){
     const owner=regionPreviewActive()?regionDragSource:pendingRegionMove;
@@ -16207,7 +16237,7 @@
     ctx.shadowBlur = 0;
     if(liveCurveHooks?.scene(ctx,1/zoom))return;
     if (!alphaOnly) paintStageDecorations(ctx);
-    if(liveVisibleInterior){if(liveStageReady&&liveStagePainter){try{const translation=liveTweenMove?.translation;liveStagePainter.paint(ctx,frame,1/zoom,liveTweenMove?.handle?.hit.kind!=='pivot'&&translation&&(translation.operation||translation.offset.x||translation.offset.y)?translation:undefined);}catch(cause){liveStageReady=false;liveStageMessage=String(cause);}}return;}
+    if(liveVisibleInterior){if(liveStageReady&&liveStagePainter){try{liveStagePainter.paint(ctx,frame,1/zoom,liveStagePlacements());}catch(cause){liveStageReady=false;liveStageMessage=String(cause);}}return;}
     if(paintSelectionRaster(ctx,alphaOnly))return;
     const movingRegion = pendingRegionMove?.preview;
     const affineRegion=regionTransformOperation??displayedDropTransform;
