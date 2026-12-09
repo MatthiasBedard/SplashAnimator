@@ -68,6 +68,8 @@ export default defineConfig({
     'script-explorer-menu.spec.ts',
     'menu-stacking.spec.ts',
     'view-menu-toggles.spec.ts',
+    'selection-modes-transform.spec.ts',
+    'selection-stroke-scale-cache.spec.ts',
   ],
   retries: process.env.CI ? 1 : 0,
   workers: process.env.CI ? 1 : 2,

@@ -2482,7 +2482,7 @@
   import { prepareAutomaticTimelineTween } from './timeline-tween-automatic';
   import LayerProperties from './LayerProperties.svelte';
   import {paintRegionBounds,transformPaintRegion,preparePaintRegionTransform} from '../../../packages/geometry/src/paint-region-transform';
-  import { transformSelectionVectors, transformStrokePath } from '../../../packages/geometry/src/stroke-transform';
+  import { transformSelectionVectors } from '../../../packages/geometry/src/stroke-transform';
   import {selectionArtworkBounds,selectionTransformFrame,framePoint,transformHandles,hitSelectionTransform,selectionTransformOperation,selectionTransformCursor,type TransformMode,type TransformHit,type TransformFrame} from './selection-transform';
   import {movieLayerView} from '../../../packages/document/src';
   import {prepareMaskLayer,prepareMaskMember} from '../../../packages/document/src/mask-authoring';
@@ -8103,6 +8103,31 @@
     const rangeGesture = multiFrame && tool === 'select';
     const before = rangeGesture || (drawingInput && !penSource) ? project
       : tool === 'select' ? JSON.parse(projectRenderSignature) as Project : clone(project);
+    // Rulers and guides come before the selection, in both Selection layers modes.
+    const rect = canvas.getBoundingClientRect();
+    const edge = rulersVisible
+      ? stageRulerEdge(viewportPoint(e,rect),{width:viewWidth,height:viewHeight})
+      : undefined;
+    if (
+      !pendingDrawingJobs &&
+      guidesVisible &&
+      !guidesLocked &&
+      !penDraft &&
+      (tool === 'select' || edge)
+    ) {
+      const guideBefore = before === project ? clone(project) : before;
+      let guide = (project.guides ?? []).find((g) => Math.abs(p[g.axis] - g.position) < 4 / zoom);
+      if (edge) {
+        if ((project.guides?.length ?? 0) >= 1000) return;
+        const axis = rulers[edge].guideAxis;
+        guide = { id: id(), axis, position: p[axis] };
+        project.guides = [...(project.guides ?? []), guide];
+      }
+      if (guide) {
+        gesture = { before: guideBefore, start: p, last: p, kind: 'guide', guideId: guide.id, basePan: pan };
+        return;
+      }
+    }
     if (multiFrame && tool === 'select') {
       try {
         // Cross-layer selections use the active layer's transform cage and handles.
@@ -8272,30 +8297,6 @@
         stageDispatch.release();
       }
       return;
-    }
-    const rect = canvas.getBoundingClientRect();
-    const edge = rulersVisible
-      ? stageRulerEdge(viewportPoint(e,rect),{width:viewWidth,height:viewHeight})
-      : undefined;
-    if (
-      !pendingDrawingJobs &&
-      guidesVisible &&
-      !guidesLocked &&
-      !penDraft &&
-      (tool === 'select' || edge)
-    ) {
-      const guideBefore = before === project ? clone(project) : before;
-      let guide = (project.guides ?? []).find((g) => Math.abs(p[g.axis] - g.position) < 4 / zoom);
-      if (edge) {
-        if ((project.guides?.length ?? 0) >= 1000) return;
-        const axis = rulers[edge].guideAxis;
-        guide = { id: id(), axis, position: p[axis] };
-        project.guides = [...(project.guides ?? []), guide];
-      }
-      if (guide) {
-        gesture = { before: guideBefore, start: p, last: p, kind: 'guide', guideId: guide.id, basePan: pan };
-        return;
-      }
     }
     if (tool === 'pen' && !temporarySelect) p = snapPenPosition(p, e.altKey || (e.shiftKey && !!penDraft));
     else if (tool === 'line') p = snapDrawingPosition(p, e.altKey);
@@ -12348,21 +12349,23 @@
   const multiTransformGeometry = $derived.by(() => {
     if (!multiFrame) return null;
     try {
-      // A Visible-layers move, dragged or floating, only translates the selection: measure the
-      // unmoved artwork and shift the result, as the active layer's cage does, instead of
-      // copying the project with the move applied on every step. The gesture is not reactive,
-      // so read the offset first to recompute when it changes.
-      void multiOffset.x; void multiOffset.y;
-      const feedback = crossLayerFeedback(), shift = !crossLayerJob?.valid() && feedback?.kind === 'move' ? feedback : null;
+      // A Visible-layers move or transform, dragged or floating, only poses the selection:
+      // measure the unmoved artwork and pose the cage, as the active layer's cage does, instead
+      // of copying the project with the edit applied on every step. The gesture is not
+      // reactive, so read the offset and operation first to recompute when they change.
+      void multiOffset.x; void multiOffset.y; void multiOperation;
+      const pose = crossCagePose(), shift = pose;
       const source = shift ? project : crossLayerDisplaySource(project), start = crossLayerMode ? frame : rangeStart;
       const members = multiFrameMembers(source, multiLayers, start, rangeEnd, multiSelection);
       const artwork = members.some(shape => shape.kind === 'symbol') ? displayedSymbolArtwork(source, members,
         multiFrameKeys(source, multiLayers, start, rangeEnd), crossLayerMode ? frame : undefined) : undefined;
       const bounds = selectionArtworkBounds(members, artwork), cage = crossLayerMode ? selectionTransformFrame(members, artwork) : null;
       if (!shift) return { bounds, cage, artwork };
-      const { x, y } = shift;
-      return { bounds: bounds && { left: bounds.left + x, top: bounds.top + y, right: bounds.right + x, bottom: bounds.bottom + y },
-        cage: cage && { box: cage.box, basis: [cage.basis[0], cage.basis[1], cage.basis[2], cage.basis[3], cage.basis[4] + x, cage.basis[5] + y] as Matrix },
+      const corners = bounds && [[bounds.left, bounds.top], [bounds.right, bounds.top], [bounds.right, bounds.bottom], [bounds.left, bounds.bottom]]
+        .map(([x, y]) => mapPoint(shift, { x, y }));
+      return { bounds: corners && { left: Math.min(...corners.map(p => p.x)), top: Math.min(...corners.map(p => p.y)),
+        right: Math.max(...corners.map(p => p.x)), bottom: Math.max(...corners.map(p => p.y)) },
+        cage: cage && { box: cage.box, basis: multiply(shift, cage.basis) },
         artwork };
     } catch { return null; }
   });
@@ -12402,10 +12405,19 @@
       multiPivotY = (b.top + b.bottom) / 2;
     }
   }
+  /** How a Visible-layers drag poses the cage and pivot: its move offset or transform, as the
+   * Active layer's preview poses them. Null when nothing is being dragged. */
+  function crossCagePose(): Matrix | null {
+    if (crossLayerJob?.valid()) return null;
+    const feedback = crossLayerFeedback();
+    if (feedback?.kind === 'move') return [1, 0, 0, 1, feedback.x, feedback.y];
+    if (feedback?.kind === 'transform' && gesture?.transform?.handle !== 'pivot') return feedback.matrix;
+    return null;
+  }
   function crossCagePivot() {
     // The pivot travels with a dragged or floating selection, like its cage.
-    const feedback = crossLayerFeedback(), shift = !crossLayerJob?.valid() && feedback?.kind === 'move' ? feedback : null;
-    const at = (p: Point) => shift ? { x: p.x + shift.x, y: p.y + shift.y } : p;
+    const pose = crossCagePose();
+    const at = (p: Point) => pose ? mapPoint(pose, p) : p;
     if (!(gesture?.kind === 'multi-transform' && gesture.transform?.handle === 'pivot')) {
       if (crossSymbol) return at(worldPoint(crossSymbol.shape, symbolLocalPivot(crossSymbol.shape)));
       const shape = crossInspectorSelection?.shape;
@@ -16070,20 +16082,31 @@
    * refuse, masked layers and in-between frames keep the uncached path. */
   let crossMoveOutline:{owner:object;zoom:number;paint:{picked:Vector[];lassoed:Vector[]};picked:Path2D;lassoed:Path2D}|null=null;
   let crossMoveRaster:{gesture:EditorGesture;source:Project;signature:string;revision:number;selection:string[];at:number;chosen:Map<string,Set<string>>|null}|null=null;
+  /** A Visible-layers move whose artwork the cached selection raster carries. */
   function crossMoveRasterOwner(){
+    return gesture?.kind==='multi-frame'&&!multiOperation?crossRasterOwner():null;
+  }
+  /** The cached selection raster for a Visible-layers move or transform: like an Active-layer
+   * drag, the picked artwork is drawn once and then only posed by the drag, on every layer. */
+  function crossRasterOwner(){
     const g=gesture,selection=multiSelection;
-    if(!crossLayerMode||!g||g.kind!=='multi-frame'||!selection?.length||crossLayerJob||liveVisibleInterior||multiOperation)return null;
+    if(!crossLayerMode||!g||(g.kind!=='multi-frame'&&g.kind!=='multi-transform')||!selection?.length||crossLayerJob||liveVisibleInterior)return null;
+    if(g.kind==='multi-frame'&&multiOperation)return null;
     const c=crossMoveRaster;
     if(c&&c.gesture===g&&c.source===project&&c.signature===projectRenderSignature&&c.revision===historyTick&&c.selection===selection&&c.at===frame)return c.chosen?c:null;
     let chosen:Map<string,Set<string>>|null=null;
     try{
-      previewCurrentLayerChange(project,frame,selection,{kind:'move',x:1,y:1},shape=>({...shape}),true,true);
+      previewCurrentLayerChange(project,frame,selection,g.kind==='multi-frame'?{kind:'move',x:1,y:1}:{kind:'transform',matrix:[1,0,0,1,1,1]},shape=>({...shape}),true,true);
       const members=crossMovedMembers(project,selection);
-      if(members.some(({masked,held})=>masked||held))throw Error('Uncached cross-layer move.');
+      if(members.some(({masked,held})=>masked||held))throw Error('Uncached cross-layer edit.');
       if(members.length)chosen=new Map(members.map(({layer,ids})=>[layer,ids]));
     }catch{chosen=null;}
     crossMoveRaster={gesture:g,source:project,signature:projectRenderSignature,revision:historyTick,selection,at:frame,chosen};
     return chosen?crossMoveRaster:null;
+  }
+  /** How the drag currently poses a cached Visible-layers selection. */
+  function crossRasterOperation():Matrix{
+    return gesture?.kind==='multi-transform'?multiOperation??[1,0,0,1,0,0]:[1,0,0,1,multiOffset.x,multiOffset.y];
   }
   /** The artwork a Visible-layers move or transform carries on each layer: the picked shapes
    * with their groups, as the active layer's selection expands them. */
@@ -16112,14 +16135,14 @@
     const ordinary=ordinaryPreview&&ordinaryPreviewCurrent(ordinaryPreview)?ordinaryPreview:null;
     const nodes=ordinaryNodePreview&&ordinaryNodeCurrent(ordinaryNodePreview)?ordinaryNodePreview:null;
     const regionOwner=owner&&regionFeedbackCurrent(owner)?owner:null;
-    const cross=!ordinary&&!nodes&&!regionOwner?crossMoveRasterOwner():null;
+    const cross=!ordinary&&!nodes&&!regionOwner?crossRasterOwner():null;
     if(!ordinary&&!nodes&&!regionOwner&&!cross){if(selectionRasterKey.length)clearSelectionRaster();return false;}
     // Ordinary transforms already own a detached before-image. Their source
     // admission guarantees it still matches the authored scene during preview.
     const source=ordinary?.gesture.before??project, masks=stageMasks;
     const dpr=devicePixelRatio||1,scale=zoom*Math.max(1,Math.hypot(viewAspect,viewShear))*dpr;
     const liveTransform=ordinary?.gesture.transform?.free?.hit ??
-      (regionTransforming() ? gesture?.transform?.free?.hit : undefined);
+      (regionTransforming() || cross?.gesture.kind==='multi-transform' ? gesture?.transform?.free?.hit : undefined);
     const strokeOperation=keepsFreeTransformStroke(liveTransform) ? originalStrokeBasis
       : regionOwner === pendingRegionMove ? pendingRegionMove?.strokeOperation : undefined;
     const split=strokeOperation && regionOwner===pendingRegionMove ? pendingRegionMove?.preview : undefined;
@@ -16134,20 +16157,6 @@
         const maskSource=alphaOnly||masks.some(mask=>mask.maskLayerId===layer.id);
         target.save();try{if(!maskSource&&groupScope.length&&!inScope(s,groupScope))target.globalAlpha=0.2;if(!maskSource&&layer.outline)drawLayerOutline(target,s,layer.outlineColor??DEFAULT_LAYER_OUTLINE,1/zoom,source.assets,bitmapReady);else drawShape(target,s,source.assets,bitmapReady);}finally{target.restore();}
       };
-      const posedPaint = (vectors: Vector[], layer: Project['layers'][number], clip?: Path2D) =>
-        (target: CanvasRenderingContext2D, operation: Matrix) => {
-          if (clip) {
-            const posedClip = new Path2D();
-            posedClip.addPath(clip, new DOMMatrix(operation));
-            target.clip(posedClip, 'evenodd');
-          }
-          for (const shape of vectors) {
-            let posed: Vector;
-            try { posed = transformStrokePath(shape, operation, strokeOperation!); }
-            catch { continue; }
-            paint(target, posed, layer);
-          }
-        };
       const inside=new Path2D(),outside=new Path2D();
       outside.rect(view.left,view.top,view.right-view.left,view.bottom-view.top);
       const regionClip=regionOwner&&!split?paintPreviewClip():null;
@@ -16180,41 +16189,47 @@
                 target.save();try{if(eligible.has(s.id))target.clip(outside,'evenodd');paint(target,s,layer);}finally{target.restore();}
               }
             }},
-            ...selectionRasterRuns(moving,new Set(moving.map(s=>s.id)),undefined,false,
-              strokeOperation ? isEditableInk : undefined).map(run=>({
+            ...selectionRasterRuns(moving,new Set(moving.map(s=>s.id)),undefined,false).map(run=>({
                 moving:true,bounds:movingBounds,
                 paint:(target:CanvasRenderingContext2D)=>{
                   target.save();try{if(regionClip)target.clip(inside,'evenodd');run.roots.forEach(s=>paint(target,s,layer));}finally{target.restore();}
                 },
-                ...(run.posed ? {paintPose:posedPaint(run.roots,layer,regionClip ? inside : undefined)} : {}),
               })),
           ]);
         }else{
           const key=keyAt(layer,frame);
-          const runs=crossIds?selectionRasterRuns(key.shapes,crossIds,undefined,crossEditMergesPaint(layer),undefined):selectionRasterRuns(key.shapes,chosen,ordinary?.gesture.strokeJunctions?.ids,
-            ordinary?.gesture.kind==='move'&&layer.drawingMode==='merge'&&!keepsTweenPaintContours(),
-            strokeOperation ? isEditableInk : undefined);
+          const runs=crossIds?selectionRasterRuns(key.shapes,crossIds,undefined,crossEditMergesPaint(layer)):selectionRasterRuns(key.shapes,chosen,ordinary?.gesture.strokeJunctions?.ids,
+            ordinary?.gesture.kind==='move'&&layer.drawingMode==='merge'&&!keepsTweenPaintContours());
           parts.set(layer.id,runs.map(run=>{
             if(run.junction)return {moving:false,bounds:null,paint:(target:CanvasRenderingContext2D)=>run.roots.forEach(s=>paint(target,ordinaryPreview?.junctionEdits?.get(s.id)??s,layer))};
             const runItems=runs.length===1?grouped:groupedSymbols?[]:undefined;
             const vectors=runs.length===1?rendered:expandSymbols(source,run.roots,frame-key.frame,
               shape=>clocks?.[layer.id+'/'+shape.id+'/'+shape.symbolId]??0,undefined,undefined,runItems);
-            if(runItems?.some(item=>item.kind==='masked-symbol'||!!item.groupBlur))return groupedPart(runItems,run.moving,!run.posed);
-            if(run.posed)return {moving:true,bounds:null,paint:target=>vectors.forEach(s=>paint(target,s,layer)),paintPose:posedPaint(vectors,layer)};
+            if(runItems?.some(item=>item.kind==='masked-symbol'||!!item.groupBlur))return groupedPart(runItems,run.moving);
             if(nodes&&run.moving)return {moving:true,bounds:null,paint:(target:CanvasRenderingContext2D)=>run.roots.forEach(s=>paint(target,ordinaryNodePreview?.edits.get(s.id)??s,layer))};return {moving:run.moving,bounds:run.moving?selectionRasterBounds(vectors,2/scale):vectors.some(s=>s.blendMode||s.kind==='text')?null:view,paint:target=>vectors.forEach(s=>paint(target,s,layer))};}));
         }
       }
       let outline:SelectionRasterPart|undefined;
       if(ordinary&&tool==='select'&&activeLayer.drawingMode==='merge'){
-        const members=strokeOperation?ordinary.originals.filter(shape=>!isEditableInk(shape)):ordinary.originals,path=worldOutlinePath(members);
+        const members=ordinary.originals,path=worldOutlinePath(members);
         outline={moving:true,bounds:selectionRasterBounds(members,2/scale),paint:target=>{target.strokeStyle='#877aff';target.lineWidth=1/zoom;target.stroke(path);}};
+      }
+      // Visible layers outline picked Merge Drawing artwork the same way, on every layer it is on.
+      if(cross&&tool==='select'){
+        const region=new Set(crossRegionMembers),members:Vector[]=[];
+        for(const layer of source.layers){
+          const ids=cross.chosen?.get(layer.id);if(!ids||layer.drawingMode!=='merge')continue;
+          const key=keyAt(layer,frame);
+          for(const shape of key.shapes)if(ids.has(shape.id)&&!region.has(multiFrameId(layer.id,key.frame,shape.id)))members.push(shape);
+        }
+        if(members.length){const path=worldOutlinePath(members);outline={moving:true,bounds:selectionRasterBounds(members,2/scale),paint:target=>{target.strokeStyle='#877aff';target.lineWidth=1/zoom;target.stroke(path);}};}
       }
       if(regionOwner){const bounds=paintRegionBounds(paintRegion);outline={moving:true,bounds:bounds?{left:bounds.left-2/scale,top:bounds.top-2/scale,right:bounds.right+2/scale,bottom:bounds.bottom+2/scale}:null,paint:target=>{target.strokeStyle='#b9a5ff';target.lineWidth=1/zoom;target.setLineDash([4/zoom,3/zoom]);target.stroke(paintRegionPath);}};}
       const referenceMasks=!!(scopedSymbol?.stage?.enclosingMask||scopedSymbol?.stage?.underPass||scopedSymbol?.stage?.overPass);
       selectionRaster.prepare(parts,{scale,x:origin.x*dpr,y:origin.y*dpr,reservedPixels:(masks.length?6:referenceMasks?5:2)*ctx.canvas.width*ctx.canvas.height+project.assets.reduce((n,a)=>n+(a.bitmap?a.bitmap.width*a.bitmap.height:0),0)},outline);
       selectionRasterKey=key;
     }
-    const operation=cross?[1,0,0,1,multiOffset.x,multiOffset.y] as Matrix:ordinary?.operation??regionTransformOperation??displayedDropTransform??[1,0,0,1,regionPreviewActive()?regionDragOffset.x:displayedDropOffset.x,regionPreviewActive()?regionDragOffset.y:displayedDropOffset.y] as Matrix;
+    const operation=cross?crossRasterOperation():ordinary?.operation??regionTransformOperation??displayedDropTransform??[1,0,0,1,regionPreviewActive()?regionDragOffset.x:displayedDropOffset.x,regionPreviewActive()?regionDragOffset.y:displayedDropOffset.y] as Matrix;
     compositeLayerMasks(ctx,source.layers,masks,(target,id)=>selectionRaster.paintLayer(target,id,operation),source.assets.reduce((n,a)=>n+(a.bitmap?a.bitmap.width*a.bitmap.height:0),0));
     return true;
   }
@@ -16783,6 +16798,7 @@
       ctx.restore();
     }
     if(ordinaryPreview)selectionRaster.paintOutline(ctx,ordinaryPreview.operation);
+    else if(crossRasterOwner()&&tool==='select')selectionRaster.paintOutline(ctx,crossRasterOperation());
     if (tool === 'select' && activeLayer.drawingMode === 'merge' && !ordinaryPreview && !ordinaryNodePreview)
     {
       const ids = selectedIds(), region = activeRegionMembers?.selection === selected.join() ? activeRegionMembers.ids : null;
@@ -16794,7 +16810,7 @@
     let crossPaint = { picked: [] as Vector[], lassoed: [] as Vector[] };
     // A cached Visible-layers move outlines the original members at the drag
     // offset, collecting them and their outline paths once per gesture.
-    const crossMoveOwner = crossMoveRasterOwner(), crossCachedMove = crossMoveOwner ? multiOffset : null;
+    const crossMoveOwner = crossRasterOwner(), crossCachedMove = crossMoveOwner ? crossRasterOperation() : null;
     const crossOutline = crossMoveOwner && crossMoveOutline?.owner === crossMoveOwner && crossMoveOutline.zoom === zoom ? crossMoveOutline : null;
     if (crossOutline) crossPaint = crossOutline.paint;
     else if (crossLayerMode && tool === 'select' && !playing) {
@@ -16815,13 +16831,15 @@
     const strokeCrossPaint = (members: Vector[], region: boolean) => {
       if (!crossCachedMove || !cachedOutline) { strokeSelectedPaint(ctx, members, region); return; }
       ctx.save();
-      ctx.translate(crossCachedMove.x, crossCachedMove.y);
+      const posed = new Path2D();
+      posed.addPath(region ? cachedOutline.lassoed : cachedOutline.picked, new DOMMatrix(crossCachedMove));
       ctx.strokeStyle = region ? '#b9a5ff' : '#877aff'; ctx.lineWidth = 1 / zoom;
       if (region) ctx.setLineDash([4 / zoom, 3 / zoom]);
-      ctx.stroke(region ? cachedOutline.lassoed : cachedOutline.picked);
+      ctx.stroke(posed);
       ctx.restore();
     };
-    strokeCrossPaint(crossPaint.picked, false);
+    // The cached raster already outlines picked paint, as for the active layer.
+    if (!(crossMoveOwner && tool === 'select')) strokeCrossPaint(crossPaint.picked, false);
     const paintTransformCage=(frame:TransformFrame,worldPivot:Point,editable:boolean,mode:TransformMode)=>{
       ctx.save();
       const cage=deformedStageView?projectedTransformFrame(frame):frame;
