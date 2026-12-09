@@ -3954,6 +3954,10 @@
     if (canvas && !busy && next !== zoom) untrack(() => setViewZoom(next));
   });
   const visibleStageBounds = $derived(stageViewBounds(camera.matrix,{width:viewWidth,height:viewHeight}));
+  // The stage backdrop paints a margin beyond the viewport, so a pan can reuse it.
+  let backdropPaintBounds: ReturnType<typeof stageViewBounds> | null = null;
+  /** The document area the scene is being painted for: the viewport, or the backdrop with its margin. */
+  function stagePaintBounds() { return backdropPaintBounds ?? visibleStageBounds; }
   const origin = $derived(camera.origin);
   const stageOverlayBox = $derived(uniformUprightView
     ? {x:-origin.x/zoom,y:-origin.y/zoom,width:viewWidth/zoom,height:viewHeight/zoom}
@@ -16040,12 +16044,10 @@
       bitmapRevision,liveStageRevision,
       liveCurvePaintRevision,
       frame,
-      origin.x,
-      origin.y,
+      // The backdrop follows the camera's pan and zoom itself (see backdropKey).
       viewRotation,
       viewAspect,
       viewShear,
-      zoom,
       grid,
       gridSpacingX,
       gridSpacingY,
@@ -16139,7 +16141,7 @@
     const clocks=authoringMovieFrames;
     const key=[project,projectRenderSignature,historyTick,frame,layerId,ordinarySelectionStamp,ordinary?.gesture??nodes?.gesture??cross?.gesture,cross?.chosen,regionOwner?.selection,strokeOperation,split,bitmapRevision,clocks,zoom,viewRotation,viewAspect,viewShear,origin.x,origin.y,viewWidth,viewHeight,dpr,tool,alphaOnly];
     if(key.length!==selectionRasterKey.length||key.some((v,i)=>v!==selectionRasterKey[i])){
-      const parts=new SvelteMap<string,SelectionRasterPart[]>(),view=visibleStageBounds;
+      const parts=new SvelteMap<string,SelectionRasterPart[]>(),view=stagePaintBounds();
       const chosen=nodes?new Set(nodes.edits.keys()):new Set(selected);
       const groupedSymbols=graphicBlurPresent||source.symbols?.some(definition=>definition.timeline?.layerMasks?.length);
       const bitmapPixels=source.assets.reduce((n,a)=>n+(a.bitmap?a.bitmap.width*a.bitmap.height:0),0);
@@ -16228,10 +16230,11 @@
       ctx.strokeStyle = '#aab0bd44';
       ctx.lineWidth = 1 / zoom;
       ctx.beginPath();
-      const left = Math.max(0, visibleStageBounds.left),
-        right = Math.min(displayedCanvasSize.width, visibleStageBounds.right),
-        top = Math.max(0, visibleStageBounds.top),
-        bottom = Math.min(displayedCanvasSize.height, visibleStageBounds.bottom);
+      const paintBounds = stagePaintBounds();
+      const left = Math.max(0, paintBounds.left),
+        right = Math.min(displayedCanvasSize.width, paintBounds.right),
+        top = Math.max(0, paintBounds.top),
+        bottom = Math.min(displayedCanvasSize.height, paintBounds.bottom);
       for (const x of gridLines(left, right, gridSpacingX, zoom)) {
         ctx.moveTo(x, 0);
         ctx.lineTo(x, displayedCanvasSize.height);
@@ -16306,7 +16309,7 @@
     const fallbackOwner = regionPreviewActive() ? regionDragSource : pendingRegionMove;
     if(!visibleRegion && fallbackOwner && regionFeedbackCurrent(fallbackOwner)){
       const inside=new Path2D(),outside=new Path2D();
-      const view=visibleStageBounds;
+      const view=stagePaintBounds();
       outside.rect(view.left,view.top,view.right-view.left,view.bottom-view.top);
       const regionClip=paintPreviewClip();
       for(const polygon of regionClip??[])for(const ring of polygon){
@@ -16545,6 +16548,11 @@
   }
   onDestroy(() => {canvasTouch.end();endCanvasPan();stageDispatch.release();nodeMoveTask.dispose();endTimelineScrub();timelineEdit.cancel(undefined,false);brushPreview.clear();clearBrushMaskBackdrop();clearSelectionRaster();if(selectionRenderFrame!==undefined)cancelAnimationFrame(selectionRenderFrame);});
   function backdropKey(dpr: number) {
+    const base = backdropScaleKey(dpr);
+    return base === null ? null : base + ':' + zoom;
+  }
+  /** The backdrop key without the zoom: a zoom can show the previous raster scaled. */
+  function backdropScaleKey(dpr: number) {
     return stageText || textPress || ordinaryPreview || ordinaryNodePreview || regionPreviewActive() || regionTransformOperation || pendingRegionMove || penSource ||
       (scopedSymbol?.stage?.enclosingMask && (draft || drawingQueue.length || penDraft))
       ? null
@@ -16619,10 +16627,10 @@
         endY > Math.min(height, Math.floor((ty + d * project.height) * dpr) - 1))
         return;
       stageBackdrop.updateRegion(width, height, view.key, before, after,
-        { x, y, width: endX - x, height: endY - y }, ctx => {
+        { x, y, width: endX - x, height: endY - y }, (ctx, offset) => {
           ctx.fillStyle = project.background;
-          ctx.fillRect(x, y, endX - x, endY - y);
-          ctx.setTransform(dpr * a, 0, 0, dpr * d, dpr * tx, dpr * ty);
+          ctx.fillRect(x + offset, y + offset, endX - x, endY - y);
+          ctx.setTransform(dpr * a, 0, 0, dpr * d, dpr * tx + offset, dpr * ty + offset);
           for (const track of current.tracks) {
             if (!track) {
               for (const shape of damage.artwork) drawShape(ctx, shape);
@@ -16631,10 +16639,17 @@
             for (const { shape, bounds } of track)
               if (overlaps(damage.bounds, bounds, view.padding)) drawShape(ctx, shape);
           }
-        });
+        }, deviceCamera(dpr));
     } catch {
       stageBackdrop.clear();
     }
+  }
+  let backdropSettling = false, backdropSettleTimer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(backdropSettleTimer));
+  /** The stage camera in device pixels. */
+  function deviceCamera(dpr: number): Matrix {
+    const [a, b, c, d, e, f] = camera.matrix;
+    return [a * dpr, b * dpr, c * dpr, d * dpr, e * dpr, f * dpr];
   }
   function render() {
     if (!canvas) return;
@@ -16652,20 +16667,34 @@
     ctx.clearRect(0, 0, viewWidth, viewHeight);
     ctx.save();
     ctx.transform(...camera.matrix);
-    stageBackdrop.draw(
+    const sceneKey = backdropKey(dpr), settle = backdropSettling;
+    const exact = stageBackdrop.draw(
       ctx,
       canvas.width,
       canvas.height,
-      backdropKey(dpr),
-      (scene) => {
-        scene.setTransform(dpr, 0, 0, dpr, 0, 0);
+      sceneKey,
+      (scene, offset) => {
+        scene.setTransform(dpr, 0, 0, dpr, offset, offset);
         scene.transform(...camera.matrix);
-        paintSymbolReference(scene, false);
-        paintSymbolArtwork(scene);
-        paintSymbolReference(scene, true);
+        const margin = offset / dpr, [a, b, c, d, e, f] = camera.matrix;
+        backdropPaintBounds = offset ? stageViewBounds([a, b, c, d, e + margin, f + margin],
+          { width: viewWidth + 2 * margin, height: viewHeight + 2 * margin }) : null;
+        try {
+          paintSymbolReference(scene, false);
+          paintSymbolArtwork(scene);
+          paintSymbolReference(scene, true);
+        } finally { backdropPaintBounds = null; }
       },
       projectRenderSignature,
+      sceneKey === null ? undefined : { camera: deviceCamera(dpr), scaleKey: backdropScaleKey(dpr)!, settle },
     );
+    // A pan by part of a pixel or a zoom showed the previous raster moved or scaled: paint
+    // the scene exactly once the view has rested.
+    clearTimeout(backdropSettleTimer);
+    if (!exact) backdropSettleTimer = setTimeout(() => {
+      backdropSettling = true;
+      try { render(); } finally { backdropSettling = false; }
+    }, 150);
     if(textPress){ctx.save();ctx.strokeStyle='#1284c4';ctx.lineWidth=1/zoom;ctx.setLineDash([3/zoom,3/zoom]);ctx.strokeRect(Math.min(textPress.start.x,textPress.last.x),Math.min(textPress.start.y,textPress.last.y),Math.max(1/zoom,Math.abs(textPress.last.x-textPress.start.x)),textDefaults.size*1.2);ctx.restore();}
     if(liveCurveConfig){liveCurveHooks?.handles(ctx);ctx.restore();return;}
     if (showFitJoins && fitCandidate && fitContext === contourContext()) {
