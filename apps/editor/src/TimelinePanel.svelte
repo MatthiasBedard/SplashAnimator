@@ -150,13 +150,14 @@
   let panelWidth = $state(0);
   let resizingWidth = $state<number | null>(null);
   const minLayerWidth = 128;
+  const layerRowHeight = 28;
   const maxLayerWidth = $derived(Math.max(minLayerWidth, panelWidth - 128));
   const defaultLayerWidth = $derived(panelWidth < 480 ? Math.max(minLayerWidth, Math.min(168, Math.round(panelWidth * 0.28))) : 210);
   const displayedLayerWidth = $derived(Math.max(minLayerWidth, Math.min(maxLayerWidth, resizingWidth ?? layerWidth ?? defaultLayerWidth)));
   const frameMax = $derived(timelineFrameMax(duration, width, cellWidth, frameLimit));
   let canvasFocused = $state(false);
   let frames = $state<HTMLDivElement>();
-  let pan = $state<{ pointer: number; x: number; start: number; surface: HTMLCanvasElement } | null>(null);
+  let pan = $state<{ pointer: number; x: number; y: number; start: number; top: number; surface: HTMLCanvasElement } | null>(null);
   function endPan(event?: PointerEvent) {
     if (!pan || event && event.pointerId !== pan.pointer) return false;
     const current = pan;
@@ -171,7 +172,7 @@
     if (!event.isPrimary || inert || !canZoom() || !canvas) return;
     canvas.focus();
     canvas.setPointerCapture(event.pointerId);
-    pan = { pointer: event.pointerId, x: event.clientX, start: frameStart, surface: canvas };
+    pan = { pointer: event.pointerId, x: event.clientX, y: event.clientY, start: frameStart, top: layerStart, surface: canvas };
   }
   function pointerMove(event: PointerEvent) {
     if (!pan) { move(event); return; }
@@ -179,6 +180,9 @@
     if (!(event.buttons & 4) || inert || !canZoom()) { endPan(event); return; }
     event.preventDefault();
     changeFrameStart(Math.max(0, Math.min(frameMax, pan.start + Math.round((pan.x - event.clientX) / cellWidth))));
+    // Dragging up or down scrolls through the layers too, one row per row height.
+    const top = Math.max(0, Math.min(layerMax, pan.top + Math.round((pan.y - event.clientY) / layerRowHeight)));
+    if (top !== layerStart) changeLayerStart(top);
   }
   const selectionDescription = $derived.by(() => {
     if (!frameSelection) return '';
@@ -255,7 +259,7 @@
     {#each navigationHints as [action,label]}
       {#if shortcutLabel(action)}{label}: {shortcutLabel(action)}. {/if}
     {/each}
-    Drag with the middle mouse button to pan the timeline.
+    Drag with the middle mouse button to pan the timeline across frames and layers.
   </span>
   <span class="timeline-accessible-text" id={`${id}-position`} role="status"
     aria-live={canvasFocused && !playing && !inert ? 'polite' : 'off'} aria-atomic="true">{position}</span>
@@ -322,7 +326,7 @@
       vertical
       value={layerStart}
       max={layerMax}
-      step={28}
+      step={layerRowHeight}
       change={changeLayerStart}
     />
   </div>
