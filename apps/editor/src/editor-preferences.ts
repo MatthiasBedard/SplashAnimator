@@ -9,9 +9,14 @@ export const CANVAS_ZOOM_FLOOR = 0.001;
 export const CANVAS_ZOOM_CEILING = 100;
 export const SNAP_DISTANCE_MIN = 1;
 export const SNAP_DISTANCE_MAX = 32;
-export const editorPreferenceDefaults = {
+/** The Android and iOS apps; their defaults suit a phone or tablet held in the hand. */
+export const mobilePlatform = ['android', 'ios'].includes(String(import.meta.env?.TAURI_ENV_PLATFORM ?? ''));
+export function preferenceDefaults(mobile: boolean) { return {
   pinchZoom: true,
-  singleTouch: 'pan' as TouchMode,
+  // On a phone or tablet one finger draws with the selected tool and two fingers pan and zoom.
+  singleTouch: (mobile ? 'tool' : 'pan') as TouchMode,
+  // Keeps the menus and timeline out from under the status bar and the system navigation buttons.
+  avoidSystemBars: true,
   wheelZoom: true,
   minCanvasZoom: 0.05,
   maxCanvasZoom: 20,
@@ -52,12 +57,15 @@ export const editorPreferenceDefaults = {
   // Saved preferences without this marker were written while the default was off for a while;
   // they drop that value once.
   paintCoversLines: true as const,
-};
-export type EditorPreferences = typeof editorPreferenceDefaults;
+  // Saved preferences without this marker were written while one finger panned on mobile too;
+  // they take the mobile one-finger default once.
+  mobileTouchDefaults: true as const,
+}; }
+export type EditorPreferences = ReturnType<typeof preferenceDefaults>;
+export const editorPreferenceDefaults: EditorPreferences = preferenceDefaults(mobilePlatform);
 
-export function normalizeEditorPreferences(value: unknown): EditorPreferences {
+export function normalizeEditorPreferences(value: unknown, defaults: EditorPreferences = editorPreferenceDefaults): EditorPreferences {
   const data = value && typeof value === 'object' ? value as Partial<EditorPreferences> : {};
-  const defaults = editorPreferenceDefaults;
   const enabled = (key: keyof EditorPreferences) =>
     typeof data[key] === 'boolean' ? data[key] as boolean : defaults[key] as boolean;
   const number = (key: keyof EditorPreferences, min: number, max: number) => {
@@ -70,7 +78,9 @@ export function normalizeEditorPreferences(value: unknown): EditorPreferences {
   const validZoomRange = minCanvasZoom <= maxCanvasZoom;
   return {
     pinchZoom: enabled('pinchZoom'),
-    singleTouch: data.singleTouch === 'tool' || data.singleTouch === 'ignore' ? data.singleTouch : 'pan',
+    singleTouch: data.singleTouch === 'pan' || data.singleTouch === 'tool' || data.singleTouch === 'ignore'
+      ? data.singleTouch : defaults.singleTouch,
+    avoidSystemBars: enabled('avoidSystemBars'),
     wheelZoom: enabled('wheelZoom'), rulersVisible: enabled('rulersVisible'), guidesVisible: enabled('guidesVisible'),
     minCanvasZoom: validZoomRange ? minCanvasZoom : defaults.minCanvasZoom,
     maxCanvasZoom: validZoomRange ? maxCanvasZoom : defaults.maxCanvasZoom,
@@ -93,14 +103,21 @@ export function normalizeEditorPreferences(value: unknown): EditorPreferences {
     autosaveSeconds: (AUTOSAVE_CHOICES as readonly unknown[]).includes(data.autosaveSeconds)
       ? data.autosaveSeconds as AutosaveSeconds : defaults.autosaveSeconds,
     paintCoversLines: true,
+    mobileTouchDefaults: true,
   };
 }
 
 export function loadEditorPreferences(): EditorPreferences {
-  try {
-    const saved = JSON.parse(localStorage.getItem(EDITOR_PREFERENCES_KEY) ?? 'null');
-    if (saved && typeof saved === 'object' && saved.paintCoversLines !== true) delete saved.removeCoveredStrokes;
-    return normalizeEditorPreferences(saved);
-  }
+  try { return savedEditorPreferences(JSON.parse(localStorage.getItem(EDITOR_PREFERENCES_KEY) ?? 'null')); }
   catch { return { ...editorPreferenceDefaults }; }
+}
+
+/** Reads stored preferences, dropping values that were saved under an older default. */
+export function savedEditorPreferences(saved: unknown, mobile = mobilePlatform): EditorPreferences {
+  if (saved && typeof saved === 'object') {
+    const data = saved as Record<string, unknown>;
+    if (data.paintCoversLines !== true) delete data.removeCoveredStrokes;
+    if (mobile && data.mobileTouchDefaults !== true) delete data.singleTouch;
+  }
+  return normalizeEditorPreferences(saved, preferenceDefaults(mobile));
 }

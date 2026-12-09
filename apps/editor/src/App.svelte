@@ -76,6 +76,7 @@
   void loadKnownColors();
   let pinchZoom = $state(initialPreferences.pinchZoom);
   let singleTouch = $state<TouchMode>(initialPreferences.singleTouch);
+  let avoidSystemBars = $state(initialPreferences.avoidSystemBars);
   let wheelZoomByDefault = $state(initialPreferences.wheelZoom);
   let minCanvasZoom = $state(initialPreferences.minCanvasZoom);
   let maxCanvasZoom = $state(initialPreferences.maxCanvasZoom);
@@ -83,7 +84,7 @@
   let collapsedEffects = $state<SymbolEffectId[]>([]);
   function currentEditorPreferences() {
     return normalizeEditorPreferences({
-      pinchZoom, singleTouch, wheelZoom: wheelZoomByDefault, minCanvasZoom, maxCanvasZoom, maxBlur,
+      pinchZoom, singleTouch, avoidSystemBars, wheelZoom: wheelZoomByDefault, minCanvasZoom, maxCanvasZoom, maxBlur,
       rulersVisible, guidesVisible, snapObjects, snapGrid, snapGuides, snapDistance,
       pressureSize, minimumSize, brushResponse, tiltNib, twistNib, brushScreenSize, brushSize,
       pressureOpacity, contactOpacityMinimum, contactOpacityResponse,
@@ -17632,7 +17633,10 @@
             <option value="pan">Pan canvas</option><option value="tool">Use selected tool</option><option value="ignore">Ignore</option>
           </select>
         </label>
-        <p class="hint">Pinch around the midpoint of two fingers. A pen can draw while one-finger touch is set to pan.</p>
+        <p class="hint">Pinch around the midpoint of two fingers. A pen can draw while one-finger touch is set to pan.
+          With Use selected tool, a second finger ends the stroke and pans and zooms instead.</p>
+        <label>Keep app clear of system bars <input type="checkbox" bind:checked={avoidSystemBars} /></label>
+        <p class="hint">On phones and tablets, keeps the menus and timeline out from under the status bar and the navigation buttons. Turn off to use the whole screen.</p>
       </div>
     {/snippet}
     {#snippet pen()}
@@ -17687,7 +17691,7 @@
     {/snippet}
   </PreferencesWindow>
 {/if}
-<div class="app-shell">
+<div class="app-shell" class:avoid-system-bars={avoidSystemBars}>
   <nav class="menubar" class:desktop-menubar={desktop} aria-label="Application menu">
     <div class="brand" role="img" aria-label="Splash Animator">
       <img class="brand-mark" src={splashMark} alt="" /><span>SPLASH</span>
