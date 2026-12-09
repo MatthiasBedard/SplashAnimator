@@ -2482,7 +2482,7 @@
   import { prepareAutomaticTimelineTween } from './timeline-tween-automatic';
   import LayerProperties from './LayerProperties.svelte';
   import {paintRegionBounds,transformPaintRegion,preparePaintRegionTransform} from '../../../packages/geometry/src/paint-region-transform';
-  import { transformSelectionVectors, transformStrokePath } from '../../../packages/geometry/src/stroke-transform';
+  import { transformSelectionVectors } from '../../../packages/geometry/src/stroke-transform';
   import {selectionArtworkBounds,selectionTransformFrame,framePoint,transformHandles,hitSelectionTransform,selectionTransformOperation,selectionTransformCursor,type TransformMode,type TransformHit,type TransformFrame} from './selection-transform';
   import {movieLayerView} from '../../../packages/document/src';
   import {prepareMaskLayer,prepareMaskMember} from '../../../packages/document/src/mask-authoring';
@@ -16142,20 +16142,6 @@
         const maskSource=alphaOnly||masks.some(mask=>mask.maskLayerId===layer.id);
         target.save();try{if(!maskSource&&groupScope.length&&!inScope(s,groupScope))target.globalAlpha=0.2;if(!maskSource&&layer.outline)drawLayerOutline(target,s,layer.outlineColor??DEFAULT_LAYER_OUTLINE,1/zoom,source.assets,bitmapReady);else drawShape(target,s,source.assets,bitmapReady);}finally{target.restore();}
       };
-      const posedPaint = (vectors: Vector[], layer: Project['layers'][number], clip?: Path2D) =>
-        (target: CanvasRenderingContext2D, operation: Matrix) => {
-          if (clip) {
-            const posedClip = new Path2D();
-            posedClip.addPath(clip, new DOMMatrix(operation));
-            target.clip(posedClip, 'evenodd');
-          }
-          for (const shape of vectors) {
-            let posed: Vector;
-            try { posed = transformStrokePath(shape, operation, strokeOperation!); }
-            catch { continue; }
-            paint(target, posed, layer);
-          }
-        };
       const inside=new Path2D(),outside=new Path2D();
       outside.rect(view.left,view.top,view.right-view.left,view.bottom-view.top);
       const regionClip=regionOwner&&!split?paintPreviewClip():null;
@@ -16188,33 +16174,29 @@
                 target.save();try{if(eligible.has(s.id))target.clip(outside,'evenodd');paint(target,s,layer);}finally{target.restore();}
               }
             }},
-            ...selectionRasterRuns(moving,new Set(moving.map(s=>s.id)),undefined,false,
-              strokeOperation ? isEditableInk : undefined).map(run=>({
+            ...selectionRasterRuns(moving,new Set(moving.map(s=>s.id)),undefined,false).map(run=>({
                 moving:true,bounds:movingBounds,
                 paint:(target:CanvasRenderingContext2D)=>{
                   target.save();try{if(regionClip)target.clip(inside,'evenodd');run.roots.forEach(s=>paint(target,s,layer));}finally{target.restore();}
                 },
-                ...(run.posed ? {paintPose:posedPaint(run.roots,layer,regionClip ? inside : undefined)} : {}),
               })),
           ]);
         }else{
           const key=keyAt(layer,frame);
-          const runs=crossIds?selectionRasterRuns(key.shapes,crossIds,undefined,crossEditMergesPaint(layer),strokeOperation ? isEditableInk : undefined):selectionRasterRuns(key.shapes,chosen,ordinary?.gesture.strokeJunctions?.ids,
-            ordinary?.gesture.kind==='move'&&layer.drawingMode==='merge'&&!keepsTweenPaintContours(),
-            strokeOperation ? isEditableInk : undefined);
+          const runs=crossIds?selectionRasterRuns(key.shapes,crossIds,undefined,crossEditMergesPaint(layer)):selectionRasterRuns(key.shapes,chosen,ordinary?.gesture.strokeJunctions?.ids,
+            ordinary?.gesture.kind==='move'&&layer.drawingMode==='merge'&&!keepsTweenPaintContours());
           parts.set(layer.id,runs.map(run=>{
             if(run.junction)return {moving:false,bounds:null,paint:(target:CanvasRenderingContext2D)=>run.roots.forEach(s=>paint(target,ordinaryPreview?.junctionEdits?.get(s.id)??s,layer))};
             const runItems=runs.length===1?grouped:groupedSymbols?[]:undefined;
             const vectors=runs.length===1?rendered:expandSymbols(source,run.roots,frame-key.frame,
               shape=>clocks?.[layer.id+'/'+shape.id+'/'+shape.symbolId]??0,undefined,undefined,runItems);
-            if(runItems?.some(item=>item.kind==='masked-symbol'||!!item.groupBlur))return groupedPart(runItems,run.moving,!run.posed);
-            if(run.posed)return {moving:true,bounds:null,paint:target=>vectors.forEach(s=>paint(target,s,layer)),paintPose:posedPaint(vectors,layer)};
+            if(runItems?.some(item=>item.kind==='masked-symbol'||!!item.groupBlur))return groupedPart(runItems,run.moving);
             if(nodes&&run.moving)return {moving:true,bounds:null,paint:(target:CanvasRenderingContext2D)=>run.roots.forEach(s=>paint(target,ordinaryNodePreview?.edits.get(s.id)??s,layer))};return {moving:run.moving,bounds:run.moving?selectionRasterBounds(vectors,2/scale):vectors.some(s=>s.blendMode||s.kind==='text')?null:view,paint:target=>vectors.forEach(s=>paint(target,s,layer))};}));
         }
       }
       let outline:SelectionRasterPart|undefined;
       if(ordinary&&tool==='select'&&activeLayer.drawingMode==='merge'){
-        const members=strokeOperation?ordinary.originals.filter(shape=>!isEditableInk(shape)):ordinary.originals,path=worldOutlinePath(members);
+        const members=ordinary.originals,path=worldOutlinePath(members);
         outline={moving:true,bounds:selectionRasterBounds(members,2/scale),paint:target=>{target.strokeStyle='#877aff';target.lineWidth=1/zoom;target.stroke(path);}};
       }
       // Visible layers outline picked Merge Drawing artwork the same way, on every layer it is on.
@@ -16223,7 +16205,7 @@
         for(const layer of source.layers){
           const ids=cross.chosen?.get(layer.id);if(!ids||layer.drawingMode!=='merge')continue;
           const key=keyAt(layer,frame);
-          for(const shape of key.shapes)if(ids.has(shape.id)&&!region.has(multiFrameId(layer.id,key.frame,shape.id))&&!(strokeOperation&&isEditableInk(shape)))members.push(shape);
+          for(const shape of key.shapes)if(ids.has(shape.id)&&!region.has(multiFrameId(layer.id,key.frame,shape.id)))members.push(shape);
         }
         if(members.length){const path=worldOutlinePath(members);outline={moving:true,bounds:selectionRasterBounds(members,2/scale),paint:target=>{target.strokeStyle='#877aff';target.lineWidth=1/zoom;target.stroke(path);}};}
       }
