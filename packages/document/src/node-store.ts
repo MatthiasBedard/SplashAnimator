@@ -4,6 +4,8 @@ import { isScriptPath } from './script-path';
 import path from 'node:path';
 import { id, safePath } from './index';
 import type { DirectoryStore, AudioAssetStore } from './storage';
+/** The largest image file a project folder accepts. */
+export const MAX_IMAGE_ASSET_BYTES = 256 * 1024 * 1024;
 export class NodeDirectoryStore implements DirectoryStore, AudioAssetStore {
   constructor(readonly root: string) {
     if (!root.endsWith('.spl')) throw new Error('Project must be a .spl directory');
@@ -49,6 +51,29 @@ export class NodeDirectoryStore implements DirectoryStore, AudioAssetStore {
     const handle = await fs.open(file, 'wx');
     try {
       await handle.writeFile(content, 'utf8');
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+  }
+  private imagePath(relative: string) {
+    safePath(relative);
+    if (!/^assets\/bitmaps\/[A-Za-z0-9_-]+\.(png|jpg|webp)$/.test(relative)) throw new Error('Invalid image asset path');
+  }
+  async readBytes(relative: string) {
+    this.imagePath(relative);
+    const file = await this.resolve(relative);
+    if ((await fs.stat(file)).size > MAX_IMAGE_ASSET_BYTES) throw new Error('Image exceeds the size limit');
+    return new Uint8Array(await fs.readFile(file));
+  }
+  async writeNewBytes(relative: string, bytes: Uint8Array) {
+    this.imagePath(relative);
+    if (bytes.byteLength > MAX_IMAGE_ASSET_BYTES) throw new Error('Image exceeds the size limit');
+    const file = await this.resolve(relative);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    const handle = await fs.open(file, 'wx');
+    try {
+      await handle.writeFile(bytes);
       await handle.sync();
     } finally {
       await handle.close();

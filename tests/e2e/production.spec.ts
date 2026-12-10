@@ -7317,9 +7317,9 @@ test('scene linked bitmap preview waits for decode and rolls back a damaged imag
   const project=newProject();
   project.width=60;project.height=24;
   project.assets=[
-    {id:'picture',path:'assets/bitmaps/picture.json',bitmap:{name:'Picture',width:12,height:8,dataUrl:image}},
-    {id:'damaged',path:'assets/bitmaps/damaged.json',bitmap:{name:'Damaged',width:12,height:8,dataUrl:image.slice(0,66)}},
-    {id:'missing',path:'assets/bitmaps/missing.json',bitmap:{name:'Missing',width:12,height:8}},
+    {id:'picture',path:'assets/bitmaps/picture.png',bitmap:{name:'Picture',width:12,height:8,dataUrl:image}},
+    {id:'damaged',path:'assets/bitmaps/damaged.png',bitmap:{name:'Damaged',width:12,height:8,dataUrl:image.slice(0,66)}},
+    {id:'missing',path:'assets/bitmaps/missing.png',bitmap:{name:'Missing',width:12,height:8}},
   ];
   project.libraryLinks=[
     {kind:'bitmap',id:'picture',name:'art.Picture'},

@@ -38,7 +38,7 @@ function fixture() {
   p.assets = [
     {
       id: 'paper',
-      path: 'assets/bitmaps/paper.json',
+      path: 'assets/bitmaps/paper.png',
       bitmap: { name: 'Paper.png', width: 2, height: 3 },
     },
   ];

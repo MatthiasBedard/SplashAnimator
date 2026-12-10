@@ -1539,7 +1539,7 @@ test('movie export retains transitive nested bitmap assets and rich text paintin
   p.assets = [
     {
       id: 'image',
-      path: 'assets/bitmaps/nested.json',
+      path: 'assets/bitmaps/nested.png',
       bitmap: { name: 'Nested', width: 2, height: 2, dataUrl },
     },
   ];

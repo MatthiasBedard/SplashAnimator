@@ -3,63 +3,82 @@ import {
   MAX_BITMAP_FILE_BYTES, MAX_BITMAP_FILE_MIB, MAX_BITMAP_IMPORT_BYTES, MAX_BITMAP_IMPORT_MIB,
   MAX_BITMAP_IMPORT_PIXELS, MAX_BITMAP_IMPORT_SIDE,
 } from '../../../packages/document/src/bitmap-limits';
+import { bitmapFileExtension, bitmapHeaderSize, bitmapMimeType, sniffBitmapFormat, storeBitmap, type BitmapFormat } from '../../../packages/document/src/bitmap-format';
+import { bitmapWithoutMetadata } from './bitmap-metadata';
 
-/** The largest size within 4096 pixels per side and 16 megapixels, keeping the aspect ratio. */
-export function fittedBitmapSize(width: number, height: number) {
-  const scale = Math.min(1, 4096 / width, 4096 / height, Math.sqrt(16000000 / (width * height)));
+/** How imported images are kept, from the preferences, within the project's fixed limits. */
+const importLimits = { side: 4096, bytes: MAX_BITMAP_FILE_BYTES };
+export function setBitmapImportLimits(side: number, fileMiB: number) {
+  importLimits.side = Math.max(256, Math.min(4096, Math.round(side)));
+  importLimits.bytes = Math.max(1, Math.min(MAX_BITMAP_FILE_MIB, fileMiB)) * 1024 * 1024;
+}
+
+/** The largest size within the import side limit and 16 megapixels, keeping the aspect ratio. */
+export function fittedBitmapSize(width: number, height: number, side = importLimits.side) {
+  const scale = Math.min(1, side / width, side / height, Math.sqrt(16000000 / (width * height)));
   if (scale === 1) return { width, height };
   const fitted = { width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)) };
   while (fitted.width * fitted.height > 16000000) { fitted.width--; fitted.height = Math.max(1, Math.floor(fitted.width * height / width)); }
   return fitted;
 }
 
+/** Draw the image at a size that fits the stored limits, shrinking it until the file fits. */
+async function reencodeBitmap(image: ImageBitmap, format: BitmapFormat) {
+  // Photos stay JPEG so they keep a photo-sized file; other images may have transparency.
+  const type = format === 'jpeg' ? 'image/jpeg' : 'image/png';
+  let { width, height } = fittedBitmapSize(image.width, image.height);
+  for (let attempt = 0; ; attempt++) {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d')!;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(image, 0, 0, width, height);
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(result => result ? resolve(result) : reject(Error('The image could not be encoded.')), type, 0.92);
+    });
+    canvas.width = canvas.height = 0;
+    if (blob.size <= importLimits.bytes)
+      return { format: (format === 'jpeg' ? 'jpeg' : 'png') as BitmapFormat, bytes: new Uint8Array(await blob.arrayBuffer()), width, height };
+    if (attempt === 5 || width < 64 || height < 64)
+      throw new Error(`The image exceeds ${importLimits.bytes / 1024 / 1024} MiB even when scaled down. Reduce the image dimensions or raise the image file limit in Preferences.`);
+    const scale = Math.sqrt(importLimits.bytes / blob.size) * 0.95;
+    width = Math.max(1, Math.floor(width * scale));
+    height = Math.max(1, Math.floor(height * scale));
+  }
+}
+
 /**
- * Browser codecs decode raster formats; re-encode to a bounded, script-free PNG. Images larger
- * than the stored limits are scaled down to fit them.
+ * Keep the imported PNG, JPEG or WebP file as it is, without its metadata. Images larger than
+ * the stored limits, rotated photos and animated PNGs are re-encoded at a size that fits.
  */
 export async function decodeBitmap(file: File, format?: 'png'): Promise<Asset> {
   if (!file.size) throw new Error('The image file is empty.');
   if (file.size > MAX_BITMAP_IMPORT_BYTES)
     throw new Error(`Image file exceeds ${MAX_BITMAP_IMPORT_MIB} MiB.`);
-  bitmapDimensions(new Uint8Array(await file.arrayBuffer()), format, { side: MAX_BITMAP_IMPORT_SIDE, pixels: MAX_BITMAP_IMPORT_PIXELS });
-  const image = await createImageBitmap(file);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  bitmapDimensions(bytes, format, { side: MAX_BITMAP_IMPORT_SIDE, pixels: MAX_BITMAP_IMPORT_PIXELS });
+  const source = sniffBitmapFormat(bytes)!;
+  // Decode the bytes as checked, not the file again: its type comes from the header.
+  const image = await createImageBitmap(new Blob([bytes], { type: bitmapMimeType(source) }));
   try {
-    let { width, height } = fittedBitmapSize(image.width, image.height);
-    let png: Blob | undefined;
-    for (let attempt = 0; ; attempt++) {
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const context = canvas.getContext('2d')!;
-      context.imageSmoothingQuality = 'high';
-      context.drawImage(image, 0, 0, width, height);
-      png = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob(result => result ? resolve(result) : reject(Error('The image could not be encoded as PNG.')), 'image/png');
-      });
-      canvas.width = canvas.height = 0;
-      if (png.size <= MAX_BITMAP_FILE_BYTES) break;
-      // A detailed photo can need more than the stored size as a PNG: shrink it until it fits.
-      if (attempt === 5 || width < 64 || height < 64)
-        throw new Error(`The re-encoded PNG exceeds ${MAX_BITMAP_FILE_MIB} MiB. Reduce the image dimensions and try again.`);
-      const scale = Math.sqrt(MAX_BITMAP_FILE_BYTES / png.size) * 0.95;
-      width = Math.max(1, Math.floor(width * scale));
-      height = Math.max(1, Math.floor(height * scale));
-    }
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(png);
-    });
+    const fitted = fittedBitmapSize(image.width, image.height);
+    const original = fitted.width === image.width && fitted.height === image.height && bytes.length <= importLimits.bytes
+      ? bitmapWithoutMetadata(source, bytes) : undefined;
+    const header = original && bitmapHeaderSize(original);
+    const kept = header && header.width === image.width && header.height === image.height
+      ? { format: source, bytes: original as Uint8Array<ArrayBuffer>, width: image.width, height: image.height }
+      : await reencodeBitmap(image, source);
     const assetId = id();
     return {
       id: assetId,
-      path: `assets/bitmaps/${assetId}.json`,
+      path: `assets/bitmaps/${assetId}.${bitmapFileExtension(kept.format)}`,
       bitmap: {
         name: file.name.slice(0, 200) || 'Bitmap',
-        width,
-        height,
-        dataUrl,
+        width: kept.width,
+        height: kept.height,
+        // The bytes stay with the editor session; the project names them.
+        dataUrl: storeBitmap(kept.format, kept.bytes),
       },
     };
   } finally {
@@ -71,61 +90,16 @@ export async function decodeBitmap(file: File, format?: 'png'): Promise<Asset> {
 export function bitmapDimensions(
   bytes: Uint8Array, format?: 'png', limit = { side: 4096, pixels: 16000000 },
 ): { width: number; height: number } {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const text = (start: number, end: number) => String.fromCharCode(...bytes.slice(start, end));
-  let width = 0,
-    height = 0;
-  const png = bytes.length >= 24 && [137, 80, 78, 71, 13, 10, 26, 10].every((n, i) => bytes[i] === n);
-  if (format === 'png' && !png) throw new Error('The clipboard image is not a PNG.');
-  if (png) {
-    if (text(12, 16) !== 'IHDR') throw new Error('Invalid PNG header.');
-    width = view.getUint32(16);
-    height = view.getUint32(20);
-  } else if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) {
-    let offset = 2;
-    while (offset + 4 <= bytes.length) {
-      if (bytes[offset++] !== 255) break;
-      while (bytes[offset] === 255) offset++;
-      const marker = bytes[offset++];
-      if (marker === 0xd9 || marker === 0xda) break;
-      if (marker === 1 || (marker >= 0xd0 && marker <= 0xd7)) continue;
-      if (offset + 2 > bytes.length) break;
-      const length = view.getUint16(offset);
-      if (length < 2 || offset + length > bytes.length) break;
-      if (
-        [0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf].includes(
-          marker,
-        ) &&
-        length >= 7
-      ) {
-        height = view.getUint16(offset + 3);
-        width = view.getUint16(offset + 5);
-        break;
-      }
-      offset += length;
-    }
-  } else if (bytes.length >= 25 && text(0, 4) === 'RIFF' && text(8, 12) === 'WEBP') {
-    const chunk = text(12, 16);
-    if (chunk === 'VP8X' && bytes.length >= 30) {
-      if (bytes[20] & 2) throw new Error('Animated WebP is not supported.');
-      width = 1 + bytes[24] + bytes[25] * 256 + bytes[26] * 65536;
-      height = 1 + bytes[27] + bytes[28] * 256 + bytes[29] * 65536;
-    } else if (
-      chunk === 'VP8 ' &&
-      bytes.length >= 30 &&
-      bytes[23] === 0x9d &&
-      bytes[24] === 1 &&
-      bytes[25] === 0x2a
-    ) {
-      width = view.getUint16(26, true) & 0x3fff;
-      height = view.getUint16(28, true) & 0x3fff;
-    } else if (chunk === 'VP8L' && bytes[20] === 0x2f) {
-      const bits = view.getUint32(21, true);
-      width = (bits & 0x3fff) + 1;
-      height = ((bits >>> 14) & 0x3fff) + 1;
-    }
-  } else throw new Error('Only PNG, JPEG and WebP bitmap files are supported.');
-  if (!width || !height) throw new Error('Invalid bitmap dimensions/header.');
+  const sniffed = sniffBitmapFormat(bytes);
+  if (format === 'png' && sniffed !== 'png') throw new Error('The clipboard image is not a PNG.');
+  if (!sniffed) throw new Error('Only PNG, JPEG and WebP bitmap files are supported.');
+  if (sniffed === 'png' && (bytes.length < 24 || String.fromCharCode(...bytes.subarray(12, 16)) !== 'IHDR'))
+    throw new Error('Invalid PNG header.');
+  if (sniffed === 'webp' && bytes.length >= 30 && String.fromCharCode(...bytes.subarray(12, 16)) === 'VP8X' && bytes[20] & 2)
+    throw new Error('Animated WebP is not supported.');
+  const size = bitmapHeaderSize(bytes);
+  if (!size) throw new Error('Invalid bitmap dimensions/header.');
+  const { width, height } = size;
   if (width > limit.side || height > limit.side || width * height > limit.pixels)
     throw new Error(limit.side === 4096
       ? 'Bitmap exceeds 4096 pixels per side or 16 megapixels.'

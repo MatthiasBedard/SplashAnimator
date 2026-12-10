@@ -1,3 +1,4 @@
+import { inlineProjectBitmaps } from '../packages/document/src/bitmap-format';
 import { prepareLibraryDeletion } from '../packages/document/src/delete-library-items';
 import { expect, it } from 'vitest';
 import { newProject, validateProject } from '../packages/document/src';
@@ -46,7 +47,7 @@ function fixture() {
   p.assets = [
     {
       id: 'b',
-      path: 'assets/bitmaps/b.json',
+      path: 'assets/bitmaps/b.png',
       bitmap: { name: 'Apple', width: 1, height: 1, dataUrl: png },
     },
   ];
@@ -107,7 +108,7 @@ it('renames and reparents nested folders without touching item identities or byt
   setLibraryFolder(p, { id: 'child', name: 'Faces', parentId: 'b' });
   expect(libraryFolderPaths(p).find((f) => f.id === 'child')!.path).toBe('Characters / Faces');
   expect(p.assets[0].bitmap!.dataUrl).toBe(bytes);
-  expect(p.assets[0].path).toBe('assets/bitmaps/b.json');
+  expect(p.assets[0].path).toBe('assets/bitmaps/b.png');
 });
 it('deleting a folder preserves all assets/symbols and promotes items and subfolders to its parent', () => {
   const p = fixture();
@@ -256,8 +257,16 @@ it('saves and reopens folders and both item kinds through the real directory ser
     async exists(path) {
       return files.has(path);
     },
+    async readBytes(path) {
+      return Uint8Array.from(Buffer.from(files.get(path)!, 'binary'));
+    },
+    async writeNewBytes(path, bytes) {
+      if (files.has(path)) throw Error('Exists');
+      files.set(path, Buffer.from(bytes).toString('binary'));
+    },
   };
   await saveProject(store, p, null);
-  expect((await loadProject(store)).project).toEqual(p);
-  expect(files.get('assets/bitmaps/b.json')).toContain(png);
+  // Opened images are held by the session; inlined they are the saved bytes.
+  expect(inlineProjectBitmaps((await loadProject(store)).project)).toEqual(p);
+  expect(Buffer.from(files.get('assets/bitmaps/b.png')!, 'binary').toString('base64')).toBe(png.split(',')[1]);
 });

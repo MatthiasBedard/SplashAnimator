@@ -295,7 +295,7 @@ test('bitmap mask decode readiness retains source alpha and transparent pixels',
   });
   p.assets.push({
     id: 'mask-image',
-    path: 'assets/bitmaps/mask.json',
+    path: 'assets/bitmaps/mask.png',
     bitmap: { name: 'Mask', width: 40, height: 30, dataUrl: data },
   });
   p.layers[3].keys[0].shapes = [

@@ -24,6 +24,17 @@ export function directory(project: string): DirectoryStore {
     read: (path) => request('read', { project, path }),
     exists: (path) => request('exists', { project, path }),
     writeNew: (path, content) => request('write', { project, path, content }),
+    location: project,
+    // Image files travel as base64 text through the same bridge as the project's JSON.
+    async readBytes(path) {
+      const text = atob(await request<string>('readBytes', { project, path }));
+      return Uint8Array.from(text, (c) => c.charCodeAt(0));
+    },
+    async writeNewBytes(path, bytes) {
+      let text = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      await request('writeBytes', { project, path, content: btoa(text) });
+    },
     async commit(path, content, expected) {
       const args = { project, path, content, expected };
       if (native) return request<CommitReceipt>('commit', args);

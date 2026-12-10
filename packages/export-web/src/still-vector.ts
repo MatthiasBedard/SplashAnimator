@@ -1,3 +1,4 @@
+import { inlineBitmapUrl } from '../../document/src/bitmap-format';
 import { maskPaintChains } from '../../document/src/layer-masks';
 import { hasBlur } from '../../document/src/blur';
 import { paintAlpha, paintRgb } from '../../document/src/paint-color';
@@ -49,7 +50,8 @@ export function encodeSvg(
     if (!fills(shape)) return 'none';
     if (shape.bitmap) {
       const bitmap = shape.bitmap;
-      const data = frame.assets.find((asset) => asset.id === bitmap.assetId)?.bitmap?.dataUrl;
+      const stored = frame.assets.find((asset) => asset.id === bitmap.assetId)?.bitmap?.dataUrl;
+      const data = stored && inlineBitmapUrl(stored);
       if (!data) throw Error('SVG bitmap fill is missing its source image.');
       const id = `paint-${++nextId}`;
       if (!bitmap.repeat)

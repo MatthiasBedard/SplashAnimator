@@ -66,7 +66,8 @@
   import CodeEditorPreferences from './CodeEditorPreferences.svelte';
   import { CANVAS_ZOOM_CEILING, CANVAS_ZOOM_FLOOR, EDITOR_PREFERENCES_CONTEXT, EDITOR_PREFERENCES_KEY,
     SNAP_DISTANCE_MAX, SNAP_DISTANCE_MIN, VIEW_SETTLE_DELAY_MIN, VIEW_SETTLE_DELAY_MAX, VIEW_CACHE_MARGIN_MIN, VIEW_CACHE_MARGIN_MAX,
-    SELECTION_OUTLINE_CACHE_MIN, SELECTION_OUTLINE_CACHE_MAX, editorPreferenceDefaults, loadEditorPreferences, normalizeEditorPreferences, type TouchMode } from './editor-preferences';
+    SELECTION_OUTLINE_CACHE_MIN, SELECTION_OUTLINE_CACHE_MAX, IMPORT_IMAGE_FILE_MIN, IMPORT_IMAGE_FILE_MAX,
+    UNDO_HISTORY_MIB_MIN, UNDO_HISTORY_MIB_MAX, editorPreferenceDefaults, loadEditorPreferences, normalizeEditorPreferences, type TouchMode } from './editor-preferences';
   import { exportShortcuts, loadShortcuts, shortcutDisplay, shortcutAria, shortcutForKey, shortcutTooltip, isTimelineNavigationKey, shortcutText, SHORTCUTS_KEY, toolShortcut, type ShortcutAction, type ShortcutOverrides } from './editor-shortcuts';
   import { BOTTOM_DOCK_HEADER_HEIGHT, workspaceSizing, DEFAULT_WORKSPACE_SIZES, type WorkspaceSizeKey } from './workspace-sizes';
   import {PANEL_CATALOG,PANEL_LAYOUT_KEY,loadPanelLayout,defaultPanelLayout,togglePanel,activatePanel} from './panel-layout';
@@ -88,6 +89,12 @@
   let viewSettleDelay = $state(initialPreferences.viewSettleDelay);
   let viewCacheMargin = $state(initialPreferences.viewCacheMargin);
   let selectionOutlineCacheFrom = $state(initialPreferences.selectionOutlineCacheFrom);
+  let importImageSide = $state(initialPreferences.importImageSide);
+  let importImageFileMiB = $state(initialPreferences.importImageFileMiB);
+  let undoHistoryMiB = $state(initialPreferences.undoHistoryMiB);
+  // Exported images can be scaled down and compressed; the project keeps its originals.
+  let htmlImageSize = $state<WebImageSize>(initialPreferences.webImageSize);
+  let htmlImageQuality = $state<WebImageQuality>(initialPreferences.webImageQuality);
   let collapsedEffects = $state<SymbolEffectId[]>([]);
   function currentEditorPreferences() {
     return normalizeEditorPreferences({
@@ -98,9 +105,12 @@
       stabilization, brushSmoothing, brushOptimize, pencilSmoothing, pencilOptimize, eraserSmoothing, eraserOptimize, removeCoveredStrokes,
       selectionLayers, selectionGesture, heldFrameMove, autosaveSeconds,
       viewCache, viewSettleDelay, viewCacheMargin, selectionOutlineCacheFrom, brushSizeCursor, pencilSizeCursor,
+      importImageSide, importImageFileMiB, undoHistoryMiB, webImageSize: htmlImageSize, webImageQuality: htmlImageQuality,
     });
   }
   setContext(EDITOR_PREFERENCES_CONTEXT, currentEditorPreferences);
+  $effect(() => setBitmapImportLimits(importImageSide, importImageFileMiB));
+  $effect(() => history.setByteLimit(undoHistoryMiB * 1024 * 1024));
   $effect(() => {
     const preferences = currentEditorPreferences();
     try { localStorage.setItem(EDITOR_PREFERENCES_KEY, JSON.stringify(preferences)); }
@@ -2519,7 +2529,9 @@
   import { brushOpacityParts } from '../../../packages/geometry/src/drawing';
   import {authoringLayerMasks,drawLayerOutline,DEFAULT_LAYER_OUTLINE} from './layer-outline';
   import ContextMenu, { type ContextAction, type ContextEntry } from './ContextMenu.svelte';
-  import { decodeBitmap } from './bitmap';
+  import { decodeBitmap, setBitmapImportLimits } from './bitmap';
+  import { bitmapDataUrlFormat, bitmapFileExtension, inlineBitmapUrls } from '../../../packages/document/src/bitmap-format';
+  import { prepareWebImages, type WebImageQuality, type WebImageSize } from './export-images';
   import { decodeSvg, isSvgFile } from './svg-import';
   import { canvasClipboardContent, decodeClipboardImage, prepareClipboardPng, readCanvasClipboard, readClipboardPng, writeClipboardPng, type CanvasClipboardContent } from './system-clipboard';
   import { decodeClipboardArtwork, encodeClipboardArtwork } from './artwork-clipboard';
@@ -11705,7 +11717,7 @@
       } else {
         const text = encodeClipboardArtwork(artwork);
         current();
-        await system.writeText(text);
+        await system.writeText(inlineBitmapUrls(text));
         status = 'Copied editable Splash Artwork JSON';
       }
     } catch (cause) { error = String(cause); }
@@ -12068,7 +12080,7 @@
     if (!canPublishOutput()) return;
     const a = document.createElement('a');
     a.href = dataUrl;
-    a.download = name.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/\.[^.]+$/, '') + '.png';
+    a.download = name.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/\.[^.]+$/, '') + '.' + bitmapFileExtension(bitmapDataUrlFormat(dataUrl) ?? 'png');
     a.click();
   }
   let frameClipboard = $state<{ projectId: string; clip: FrameClip } | null>(null);
@@ -12159,7 +12171,7 @@
           JSON.stringify(timelineBlockSelected && selectedBatchLayers.length ? selectedBatchLayers : [layerId]) !== chosenStamp ||
           selectionTrajectoryStamp(source) !== stamp)
         throw Error('The original frame selection changed. Copy the frames again.');
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(inlineBitmapUrls(text));
       status = 'Copied Splash Frame JSON';
     } catch (cause) { error = String(cause); }
     finally { systemCopyPending = false; }
@@ -15055,6 +15067,7 @@
   async function downloadConfiguredHTML() {
     const format = htmlAudioFormat, sizing = htmlCanvasSizing;
     const precision = htmlCoordinatePrecision, shareArtwork = htmlShareArtwork;
+    const images = { size: htmlImageSize, quality: htmlImageQuality };
     const includeButtonSounds = htmlIncludeButtonSounds && htmlButtonAssets.length > 0;
     const loopMovieAudio = format === 'wav-loop';
     const independentEvents = format === 'wav-events' || loopMovieAudio, includeMovieAudio = htmlUseMovieAudio;
@@ -15074,6 +15087,7 @@
           projectFolder !== folder || manifest !== savedManifest || historyTick !== revision ||
           projectRenderSignature !== signature || htmlAudioFormat !== format || htmlUseMovieAudio !== includeMovieAudio || htmlAudioFiles !== files || htmlCanvasSizing !== sizing ||
           htmlCoordinatePrecision !== precision || htmlShareArtwork !== shareArtwork ||
+          htmlImageSize !== images.size || htmlImageQuality !== images.quality ||
           (htmlIncludeButtonSounds && htmlButtonAssets.length > 0) !== includeButtonSounds ||
           (format !== 'none' && (htmlRejectClipping !== rejectClipping || htmlAudioChannels !== channels)) ||
           (format === 'opus' && htmlOpusBitrate !== opusBitrate))
@@ -15103,7 +15117,10 @@
       active();
       const moviePlayer=usesMovieClipScripts(snapshot) ? await (await import('./standalone-script-export')).buildMovieClipPlayer(snapshot,job.signal,active) : undefined;
       active();
-      const webFiles = exportWebFolder(snapshot, soundtrack, sizing, buttonSounds, moviePlayer,
+      if (images.size !== 'original' || images.quality !== 'original') status = 'Preparing images…';
+      const webImages = await prepareWebImages(snapshot, images, job.signal);
+      active();
+      const webFiles = exportWebFolder(webImages, soundtrack, sizing, buttonSounds, moviePlayer,
         { decimals: precision === 'exact' ? undefined : Number(precision), shareArtwork });
       const name = snapshot.name.replace(/[^a-zA-Z0-9 _-]/g, '_');
       const published = await publishWebFolder(name, webFiles, () => {
@@ -18147,9 +18164,27 @@
           min={SELECTION_OUTLINE_CACHE_MIN} max={SELECTION_OUTLINE_CACHE_MAX} value={selectionOutlineCacheFrom} disabled={!viewCache}
           onchange={e => selectionOutlineCacheFrom = integerPreference(e.currentTarget, selectionOutlineCacheFrom)} /></label>
         <p class="hint">Large selections draw their outlines once and move them with the view.</p>
+        <label>Undo history memory per document (MiB) <input aria-label="Undo history memory" type="number" step="1"
+          min={UNDO_HISTORY_MIB_MIN} max={UNDO_HISTORY_MIB_MAX} value={undoHistoryMiB}
+          onchange={e => undoHistoryMiB = integerPreference(e.currentTarget, undoHistoryMiB)} /></label>
+        <p class="hint">More memory keeps more Undo steps for large artwork. Images do not count against it. Older steps are dropped on the next edit when the history is over this size.</p>
+        <label>Scale imported images down to
+          <select aria-label="Imported image size" bind:value={importImageSide}>
+            <option value={4096}>4096 pixels per side</option>
+            <option value={2048}>2048 pixels per side</option>
+            <option value={1024}>1024 pixels per side</option>
+          </select>
+        </label>
+        <p class="hint">Larger images are scaled down when you import them. 4096 pixels per side and 16 megapixels is the most a project can hold.</p>
+        <label>Keep imported image files up to (MiB) <input aria-label="Imported image file limit" type="number" step="1"
+          min={IMPORT_IMAGE_FILE_MIN} max={IMPORT_IMAGE_FILE_MAX} value={importImageFileMiB}
+          onchange={e => importImageFileMiB = integerPreference(e.currentTarget, importImageFileMiB)} /></label>
+        <p class="hint">Imported files up to this size are kept exactly as they are. Larger files are re-encoded, and scaled down until they fit. The most a project can hold is {IMPORT_IMAGE_FILE_MAX} MiB per image.</p>
         <button type="button" onclick={() => {
           viewCache = editorPreferenceDefaults.viewCache; viewSettleDelay = editorPreferenceDefaults.viewSettleDelay;
           viewCacheMargin = editorPreferenceDefaults.viewCacheMargin; selectionOutlineCacheFrom = editorPreferenceDefaults.selectionOutlineCacheFrom;
+          undoHistoryMiB = editorPreferenceDefaults.undoHistoryMiB; importImageSide = editorPreferenceDefaults.importImageSide;
+          importImageFileMiB = editorPreferenceDefaults.importImageFileMiB;
         }}>Restore defaults</button>
       </div>
     {/snippet}
@@ -21280,6 +21315,21 @@
               </select></label>
               <label><input type="checkbox" disabled={busy} bind:checked={htmlShareArtwork}/>Store repeated artwork once</label>
               <p>Rounding shortens every path coordinate. Storing repeated artwork once keeps tweens small, because a tween repeats its shapes on every frame.</p>
+              {#if project.assets.some(asset => asset.bitmap)}
+                <label title="Scale exported images down so their longest side is no larger than this. The project keeps its original images.">Image size<select aria-label="HTML image size" disabled={busy} bind:value={htmlImageSize}>
+                  <option value="original">Original size</option>
+                  <option value="4096">Up to 4096 pixels</option>
+                  <option value="2048">Up to 2048 pixels</option>
+                  <option value="1024">Up to 1024 pixels</option>
+                </select></label>
+                <label title="Keep each image file as it was imported, or compress it as WebP for a smaller download. The project keeps its original images.">Image compression<select aria-label="HTML image compression" disabled={busy} bind:value={htmlImageQuality}>
+                  <option value="original">Keep original files</option>
+                  <option value="high">WebP, high quality</option>
+                  <option value="medium">WebP, medium quality</option>
+                  <option value="low">WebP, smallest files</option>
+                </select></label>
+                <p>Smaller images make the web page load faster. Images are only changed in the export; an image already smaller than the compressed version is kept.</p>
+              {/if}
               <label>{htmlButtonAssets.length ? 'Timeline audio' : 'Audio'}<select aria-label="HTML audio format" disabled={busy||!offlineHasSoundtrack} bind:value={htmlAudioFormat}>
                 <option value="none">{htmlButtonAssets.length ? 'No timeline audio' : 'No audio'}</option>
                 <option value="opus" disabled={!htmlOpusAvailable}>{independentAudioAvailable ? 'Mixed Opus (bake Event sounds into soundtrack)' : 'Opus (smaller file)'}</option>

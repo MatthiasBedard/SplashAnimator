@@ -1,4 +1,5 @@
 use serde::Deserialize;
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde_json::{json, Value};
 use std::{collections::HashMap, fs::{self, OpenOptions}, io::{Read, Write}, path::{Component, Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}};
 use tauri::Manager;
@@ -543,6 +544,19 @@ fn project_operation(request: Request, state: tauri::State<Projects>, window: ta
             })?;
             Ok(json!(true))
         },
+        "readBytes" => {
+            image_asset_path(name)?;
+            if fs::metadata(&file).map_err(err)?.len() > IMAGE_ASSET_LIMIT { return Err("Image exceeds the size limit".into()); }
+            Ok(json!(STANDARD.encode(fs::read(&file).map_err(err)?)))
+        },
+        "writeBytes" => {
+            image_asset_path(name)?;
+            let content = required(&q.content)?;
+            if content.len() as u64 > IMAGE_ASSET_LIMIT / 3 * 4 + 4 { return Err("Image exceeds the size limit".into()); }
+            let bytes = STANDARD.decode(content).map_err(|_| "Invalid image data")?;
+            save_publication::write_component(root, &file, |stage| stage.write_all(&bytes), || folder.verify())?;
+            Ok(json!(true))
+        },
         "commit" => {
             let content = required(&q.content)?;
             let receipt = commit_with_publish_check(root, name, content, q.expected.as_deref(), || {
@@ -571,6 +585,17 @@ fn project_operation(request: Request, state: tauri::State<Projects>, window: ta
         },
         _ => Err("Unknown project operation".into())
     }
+}
+/// Image files a project keeps in its folder, saved as the bytes that were imported.
+const IMAGE_ASSET_LIMIT: u64 = 256 * 1024 * 1024;
+fn image_asset_path(name: &str) -> Result<()> {
+    let file = name.strip_prefix("assets/bitmaps/").ok_or("Invalid image asset path")?;
+    let (stem, extension) = file.rsplit_once('.').ok_or("Invalid image asset path")?;
+    if stem.is_empty() || !stem.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        || !matches!(extension, "png" | "jpg" | "webp") {
+        return Err("Invalid image asset path".into());
+    }
+    Ok(())
 }
 fn packaged_editor_url(url: &tauri::Url) -> bool {
     url.username().is_empty()
@@ -802,6 +827,17 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn image_files_are_only_named_images_in_the_bitmap_folder() {
+        for path in ["assets/bitmaps/a1.png", "assets/bitmaps/b_2.jpg", "assets/bitmaps/c-3.webp"] {
+            assert!(image_asset_path(path).is_ok(), "{path}");
+        }
+        for path in ["assets/bitmaps/a.json", "assets/bitmaps/.png", "assets/audio/a.png",
+            "assets/bitmaps/../a.png", "assets/bitmaps/sub/a.png", "project.json"] {
+            assert!(image_asset_path(path).is_err(), "{path}");
+        }
+    }
 
     #[test]
     fn mobile_library_lists_saved_projects_by_name() {

@@ -3,6 +3,7 @@ import {audioAssetHandler} from './audio-server';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import {
+  MAX_IMAGE_ASSET_BYTES,
   NodeDirectoryStore,
   createDirectory,
   duplicateDirectory,
@@ -39,7 +40,8 @@ export function projectServer(): Plugin {
           let body = '';
           for await (const chunk of req) {
             body += String(chunk);
-            if (body.length > 32 * 1024 * 1024) throw new Error('Request exceeds limit');
+            // Image files travel as base64 text.
+            if (body.length > Math.ceil(MAX_IMAGE_ASSET_BYTES / 3) * 4 + 4096) throw new Error('Request exceeds limit');
           }
           const q = JSON.parse(body) as {
             op: string;
@@ -83,6 +85,13 @@ export function projectServer(): Plugin {
                 break;
               case 'exists':
                 result = await store.exists(q.path);
+                break;
+              case 'readBytes':
+                result = Buffer.from(await store.readBytes(q.path)).toString('base64');
+                break;
+              case 'writeBytes':
+                await store.writeNewBytes(q.path, new Uint8Array(Buffer.from(q.content, 'base64')));
+                result = true;
                 break;
               case 'write':
                 await store.writeNew(q.path, q.content);

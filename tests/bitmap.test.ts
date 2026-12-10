@@ -16,7 +16,7 @@ it('validates bitmap payload format, dimensions, identities and metadata', () =>
   p.assets = [
     {
       id: 'a',
-      path: 'assets/bitmaps/a.json',
+      path: 'assets/bitmaps/a.png',
       bitmap: { name: 'Pixel', width: 1, height: 1, dataUrl },
     },
   ];
@@ -26,7 +26,7 @@ it('validates bitmap payload format, dimensions, identities and metadata', () =>
   expect(() => validateProject(bad)).toThrow('dimensions');
   bad.assets[0].bitmap!.width = 1;
   bad.assets[0].bitmap!.dataUrl = 'data:image/svg+xml,<svg/>';
-  expect(() => validateProject(bad)).toThrow('PNG payload');
+  expect(() => validateProject(bad)).toThrow('image payload');
   p.assets.push(clone(p.assets[0]));
   expect(() => validateProject(p)).toThrow('duplicate asset');
 });
@@ -48,7 +48,7 @@ it('bitmap paint mapping survives normalization/resize and missing assets block 
   p.assets = [
     {
       id: 'a',
-      path: 'assets/bitmaps/a.json',
+      path: 'assets/bitmaps/a.png',
       bitmap: { name: 'Pixel', width: 1, height: 1, dataUrl },
     },
   ];

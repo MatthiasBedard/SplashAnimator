@@ -42,7 +42,7 @@ for (const mode of ['missing bitmap', 'missing font', 'unrelated damaged bitmap'
       imageContext.fillRect(0, 0, 8, 8);
       const dataUrl = imageCanvas.toDataURL();
       project.assets.push({
-        id: 'image', path: 'assets/bitmaps/image.json',
+        id: 'image', path: 'assets/bitmaps/image.png',
         bitmap: { name: 'Red', width: 8, height: 8, dataUrl: mode === 'missing bitmap' ? undefined : dataUrl },
       });
       const art: Vector = {
@@ -56,7 +56,7 @@ for (const mode of ['missing bitmap', 'missing font', 'unrelated damaged bitmap'
       project.layers[0].keys[0].shapes = [api.symbolInstance(parent, 0, 0)];
       if (mode === 'unrelated damaged bitmap')
         project.assets.push({
-          id: 'unused', path: 'assets/bitmaps/unused.json',
+          id: 'unused', path: 'assets/bitmaps/unused.png',
           bitmap: { name: 'Damaged', width: 8, height: 8, dataUrl: dataUrl.slice(0, 66) },
         });
       if (mode === 'missing font' || mode === 'loaded font') {

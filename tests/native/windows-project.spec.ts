@@ -3363,7 +3363,7 @@ function fixture(bitmap: string): Project {
   project.assets = [
     {
       id: 'native-bitmap',
-      path: 'assets/bitmaps/native-bitmap.json',
+      path: 'assets/bitmaps/native-bitmap.png',
       bitmap: { name: 'Native bitmap', width: 1, height: 1, dataUrl: bitmap },
     },
   ];
@@ -6237,7 +6237,7 @@ test('Windows project folders save, reopen and recover edited nested artwork', a
     expect(await readFile(unrelated, 'utf8')).toBe('replacement artwork');
 
     const beforeReuse = await loadProject(copied);
-    const bitmapPath = 'assets/bitmaps/native-bitmap.json';
+    const bitmapPath = 'assets/bitmaps/native-bitmap.png';
     const existingBitmap = await copied.read(bitmapPath);
     const reuseMarker = path.join(copied.root, '.splash', 'native-test-reuse-failure');
     await writeFile(reuseMarker, 'fixture', { flag: 'wx' });

@@ -2,6 +2,7 @@ import { MAX_VECTOR_POINTS, type BitmapAsset, type Vector } from '../../../packa
 import { MAX_BITMAP_DATA_URL_LENGTH } from '../../../packages/document/src/bitmap-limits';
 import { validateLiveGraphicData } from '../../../packages/document/src/live-motion';
 import { bitmapDimensions } from './bitmap';
+import { bitmapDataUrlBytes, bitmapDataUrlFormat, bitmapMimeType } from '../../../packages/document/src/bitmap-format';
 import { BITMAP_TRACE_DETAILS, validateTraceOptions, type BitmapTraceDetail, type BitmapTraceOptions } from '../../../packages/geometry/src/bitmap-trace';
 import { traceBitmapInWorker } from './geometry-worker';
 
@@ -29,17 +30,18 @@ export async function prepareBitmapTrace(bitmap: BitmapAsset, settings: BitmapTr
   signal.throwIfAborted();
   const { detail, ...requested } = settings;
   const options = validateTraceOptions(requested);
-  if (!BITMAP_TRACE_DETAILS.includes(detail) || !bitmap.dataUrl?.startsWith('data:image/png;base64,') ||
+  if (!BITMAP_TRACE_DETAILS.includes(detail) || !bitmap.dataUrl || !bitmapDataUrlFormat(bitmap.dataUrl) ||
       bitmap.dataUrl.length > MAX_BITMAP_DATA_URL_LENGTH)
     throw Error('Invalid bitmap or trace detail.');
-  const bytes = Uint8Array.from(atob(bitmap.dataUrl.slice(22)), character => character.charCodeAt(0));
+  // Any stored format traces: the browser decodes it to pixels here.
+  const { format, bytes } = bitmapDataUrlBytes(bitmap.dataUrl);
   const size = bitmapDimensions(bytes);
   if (size.width !== bitmap.width || size.height !== bitmap.height)
     throw Error('The bitmap dimensions changed before tracing.');
   const scale = Math.min(1, detail / Math.max(size.width, size.height));
   const width = Math.max(1, Math.round(size.width * scale));
   const height = Math.max(1, Math.round(size.height * scale));
-  const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }), {
+  const image = await createImageBitmap(new Blob([bytes], { type: bitmapMimeType(format) }), {
     resizeWidth: width, resizeHeight: height, resizeQuality: 'high',
   });
   let rgba: Uint8ClampedArray;

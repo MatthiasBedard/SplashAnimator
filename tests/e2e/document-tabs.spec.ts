@@ -344,7 +344,7 @@ test('a delayed Brush worker keeps ownership of its original document', async ({
   expect(await read()).toEqual(committed);
 });
 
-test('byte-limited Undo retains current artwork and independent tab recovery', async ({ page }) => {
+test('a large image does not use up Undo history and tabs recover independently', async ({ page }) => {
   const alpha = newProject('Large artwork');
   alpha.layers[0].keys[0].shapes = [{
     id: 'keep', kind: 'rectangle', x: 30, y: 30, width: 80, height: 50,
@@ -370,7 +370,7 @@ test('byte-limited Undo retains current artwork and independent tab recovery', a
   });
   expect(dataUrl.length).toBeGreaterThan(2_000_000);
   expect(dataUrl.length).toBeLessThan(2_800_001);
-  alpha.assets = [{ id: 'large', path: 'assets/bitmaps/large.json',
+  alpha.assets = [{ id: 'large', path: 'assets/bitmaps/large.png',
     bitmap: { name: 'Large bitmap', width: 735, height: 735, dataUrl } }];
   await page.addInitScript(project => {
     if (!localStorage.getItem('splash-recovery-v1'))
@@ -394,8 +394,9 @@ test('byte-limited Undo retains current artwork and independent tab recovery', a
   expect(final.layers).toHaveLength(11);
   expect(final.layers[0].keys[0].shapes).toEqual(alpha.layers[0].keys[0].shapes);
   expect(final.assets).toEqual(alpha.assets);
+  // The image is held once for the session, so Undo keeps every step.
   const notice = page.getByRole('status').filter({ hasText: 'Older Undo history was trimmed.' });
-  await expect(notice).toBeVisible();
+  await expect(notice).toHaveCount(0);
 
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('button', { name: 'New project', exact: true }).click();
@@ -406,7 +407,7 @@ test('byte-limited Undo retains current artwork and independent tab recovery', a
   const first = page.getByRole('button', { name: 'Switch to Large artwork', exact: true });
   const second = page.getByRole('button', { name: 'Switch to Untitled', exact: true });
   await first.click();
-  await expect(notice).toBeVisible();
+  await expect(notice).toHaveCount(0);
   const stage = page.getByLabel('Drawing stage', { exact: true });
   await stage.press('Control+z');
   expect((await read()).project.layers).toHaveLength(10);
@@ -414,8 +415,7 @@ test('byte-limited Undo retains current artwork and independent tab recovery', a
   expect((await read()).project).toEqual(final);
   for (let i = 0; i < 10; i++) await stage.press('Control+z');
   const retained = (await read()).project;
-  expect(retained.layers.length).toBeGreaterThan(1);
-  expect(retained.layers.length).toBeLessThan(11);
+  expect(retained.layers).toHaveLength(1);
   expect(retained.layers[0]).toEqual(alpha.layers[0]);
   expect(retained.assets).toEqual(alpha.assets);
   expect((await read()).documents.map(entry => entry.project)).toEqual([beta]);

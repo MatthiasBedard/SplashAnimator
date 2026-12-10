@@ -91,7 +91,7 @@ async function setup(
     p.assets = [
       {
         id: 'bitmap',
-        path: 'assets/bitmaps/bitmap.json',
+        path: 'assets/bitmaps/bitmap.png',
         bitmap: { name: 'Blue', width: 2, height: 2, dataUrl },
       },
     ];

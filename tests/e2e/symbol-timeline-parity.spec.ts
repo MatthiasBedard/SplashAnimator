@@ -309,7 +309,7 @@ test('Trace bitmap, Embed project font and PNG copy are available inside a symbo
   const p = newProject();
   p.width = 500;
   p.height = 300;
-  p.assets.push({ id: 'tiles', path: 'assets/bitmaps/tiles.json', bitmap: { width: 8, height: 4, dataUrl, name: 'tiles.png' } });
+  p.assets.push({ id: 'tiles', path: 'assets/bitmaps/tiles.png', bitmap: { width: 8, height: 4, dataUrl, name: 'tiles.png' } });
   const picture: Vector = { ...art, id: 'picture', width: 80, height: 40, bitmap: { assetId: 'tiles', x: 0, y: 0, width: 80, height: 40 } };
   const definition: SymbolDefinition = { id: 'clip', name: 'Parity clip', width: 100, height: 80, shapes: [picture] };
   p.symbols = [definition];

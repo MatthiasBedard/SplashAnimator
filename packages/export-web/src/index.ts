@@ -1,3 +1,4 @@
+import { bitmapDataUrlFormat, bitmapFileExtension, inlineProjectBitmaps } from '../../document/src/bitmap-format';
 import {blurAxes} from '../../document/src/blur';
 import {createMovieClipArtwork} from './movie-clip-artwork';
 import { publishedStopFrames, createFrameStopCursor, playWithFrameStops } from './frame-stops';
@@ -125,6 +126,8 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
   replayText?: readonly ReplayTextChange[], replayWave?:Uint8Array, replayCapture = false, interactiveArtwork = false,
   soundtrack?: HTMLSoundtrack, web?: { files: WebFolderFiles; sizing: WebCanvasSizing; buttonSounds?: HTMLButtonSounds; dataOptions?: WebDataOptions }, embeddedButtonSounds?: HTMLButtonSounds, movieScripts = false): string {
   const webFiles = web?.files;
+  // The page plays without the editor that holds session images, so they travel inline.
+  project = inlineProjectBitmaps(project);
   validateLiveMotionData(project);
   const authored = validateProject(project);
   // A standalone movie owns only the timeline it plays.
@@ -869,7 +872,8 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
     ...(spawnLayer?{spawnVariants}:{}),
     assets: webFiles ? bitmapAssets.map((asset, index) => {
       const { dataUrl, ...bitmap } = asset.bitmap!;
-      return { ...asset, bitmap: { ...bitmap, src: folderMedia(`assets/images/image-${index + 1}.png`, dataUrl) } };
+      const extension = bitmapFileExtension(bitmapDataUrlFormat(dataUrl ?? '') ?? 'png');
+      return { ...asset, bitmap: { ...bitmap, src: folderMedia(`assets/images/image-${index + 1}.${extension}`, dataUrl) } };
     }) : bitmapAssets,
     ...(fonts.length ? { fonts: fonts.map((font, index) => webFiles
       ? { family: font.family, src: folderMedia(`assets/fonts/font-${index + 1}.ttf`, font.dataUrl) }

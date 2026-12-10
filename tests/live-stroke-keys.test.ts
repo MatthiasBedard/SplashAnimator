@@ -246,7 +246,7 @@ it.each(['gradient', 'bitmap', 'disabled'])(
       p.assets = [
         {
           id: 'paper',
-          path: 'assets/bitmaps/paper.json',
+          path: 'assets/bitmaps/paper.png',
           bitmap: { name: 'Paper', width: 2, height: 2 },
         },
       ];

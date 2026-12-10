@@ -195,7 +195,7 @@ for (const part of ['origin', 'x', 'y'] as BitmapHandle[])
     project.assets = [
       {
         id: 'a',
-        path: 'assets/bitmaps/a.json',
+        path: 'assets/bitmaps/a.png',
         bitmap: { name: 'red', width: 8, height: 8, dataUrl },
       },
     ];

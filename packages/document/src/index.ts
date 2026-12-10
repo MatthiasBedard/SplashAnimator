@@ -3,7 +3,8 @@ import { appendHistory, HISTORY_BYTE_LIMIT, HistoryCapture, HistoryEntry, histor
 import {validateSavedLayerMasks} from './layer-masks';
 import { validateBoneAttachment, validateBoneBinding, type BoneAttachment, type BoneBinding } from './bone-binding';
 import { EMBEDDED_FONT_PROJECT_BYTES, validateEmbeddedFont, type EmbeddedFont } from './embedded-font';
-import { MAX_BITMAP_DATA_URL_LENGTH, MAX_PROJECT_BITMAP_DATA_URL_LENGTH } from './bitmap-limits';
+import { MAX_BITMAP_DATA_URL_LENGTH, MAX_BITMAP_FILE_BYTES, MAX_PROJECT_BITMAP_DATA_URL_LENGTH } from './bitmap-limits';
+import { bitmapDataUrlFormat, bitmapFileExtension, bitmapHeaderSize, storedBitmap } from './bitmap-format';
 import { resolveGuideArtwork, type LiveColorKey, type LiveNumericKey, validateLiveMotionData, validateLiveMotionLayer, preflightLiveGraphicSource, type LiveMotionSpan } from './live-motion';
 export type { LiveMotionSpan } from './live-motion';
 import { isPaintColor } from './paint-color';
@@ -1188,27 +1189,47 @@ function validateDocument(input: unknown, references?: Set<string>): void {
           b.width * b.height <= 16000000,
         'bitmap dimensions',
       );
-      assert(a.path.startsWith('assets/bitmaps/') && a.path.endsWith('.json'), 'bitmap location');
+      // An image is saved as its own file, named for the format it was imported in.
+      const extension = /^assets\/bitmaps\/[^/]+\.(png|jpg|webp)$/.exec(a.path)?.[1];
+      const known = typeof b.dataUrl === 'string' ? bitmapDataUrlFormat(b.dataUrl) : undefined;
+      assert(!!extension && (!known || bitmapFileExtension(known) === extension), 'bitmap location');
       if (b.dataUrl !== undefined) {
-        assert(
-          typeof b.dataUrl === 'string' &&
-            b.dataUrl.length <= MAX_BITMAP_DATA_URL_LENGTH &&
-            /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(b.dataUrl),
-          'bitmap PNG payload',
-        );
-        const header = atob(b.dataUrl.slice(22, 66));
-        const dimension = (offset: number) =>
-          Array.from(header.slice(offset, offset + 4)).reduce(
-            (n, c) => n * 256 + c.charCodeAt(0),
-            0,
+        assert(typeof b.dataUrl === 'string', 'bitmap image payload');
+        const stored = storedBitmap(b.dataUrl);
+        if (stored || b.dataUrl.startsWith('blob:')) {
+          // Bytes stored for this session were checked when they were stored. A worker sees
+          // only the name of bytes that the editor holds.
+          assert(b.dataUrl.length <= 512, 'bitmap image payload');
+          if (stored) {
+            const header = bitmapHeaderSize(stored.bytes.subarray(0, 30));
+            assert(
+              stored.bytes.length <= MAX_BITMAP_FILE_BYTES &&
+                (stored.format === 'jpeg' || (header?.width === b.width && header.height === b.height)),
+              'bitmap image dimensions',
+            );
+            bitmapBytes += Math.ceil(stored.bytes.length / 3) * 4;
+          }
+        } else {
+          const format = bitmapDataUrlFormat(b.dataUrl);
+          assert(
+            !!format &&
+              b.dataUrl.length <= MAX_BITMAP_DATA_URL_LENGTH &&
+              /^[A-Za-z0-9+/]*={0,2}$/.test(b.dataUrl.slice(b.dataUrl.indexOf(',') + 1)),
+            'bitmap image payload',
           );
-        assert(
-          header.slice(12, 16) === 'IHDR' &&
-            dimension(16) === b.width &&
-            dimension(20) === b.height,
-          'bitmap PNG dimensions',
-        );
-        bitmapBytes += b.dataUrl.length;
+          // PNG and WebP declare their size up front; a JPEG's frame header can follow its
+          // metadata, so its size is checked when it is imported.
+          const start = b.dataUrl.indexOf(',') + 1;
+          const head = atob(b.dataUrl.slice(start, start + 40));
+          const header = bitmapHeaderSize(Uint8Array.from(head, (c) => c.charCodeAt(0)));
+          assert(
+            format === 'jpeg'
+              ? head.charCodeAt(0) === 255 && head.charCodeAt(1) === 216
+              : header?.format === format && header.width === b.width && header.height === b.height,
+            'bitmap image dimensions',
+          );
+          bitmapBytes += b.dataUrl.length;
+        }
       }
     }
   });
@@ -1284,8 +1305,14 @@ export class History {
   private future: HistoryEntry<Project>[] = [];
   private notice = '';
 
-  constructor(private readonly byteLimit = HISTORY_BYTE_LIMIT) {
+  constructor(private byteLimit = HISTORY_BYTE_LIMIT) {
     if (!Number.isSafeInteger(byteLimit) || byteLimit < 1) throw Error('Invalid Undo history byte budget.');
+  }
+
+  /** The Undo memory budget, from the preferences; older steps are trimmed on the next edit. */
+  setByteLimit(byteLimit: number) {
+    if (!Number.isSafeInteger(byteLimit) || byteLimit < 1) throw Error('Invalid Undo history byte budget.');
+    this.byteLimit = byteLimit;
   }
 
   get undoLabel() { return this.past.at(-1)?.label; }
