@@ -665,6 +665,45 @@ async fn script_panel_window(window: tauri::WebviewWindow, session: String, acti
 
 #[cfg(desktop)]
 #[tauri::command]
+async fn frame_picker_window(window: tauri::WebviewWindow, session: String, action: String, x: Option<f64>, y: Option<f64>, width: Option<f64>, height: Option<f64>) -> Result<()> {
+    use tauri::{Emitter, WebviewUrl, WebviewWindowBuilder};
+    if window.label() != "main" || session.len() != 36 || !session.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+        return Err("Invalid frame picker session".into());
+    }
+    let app = window.app_handle();
+    if !editor_window_origin(&window)? {
+        return Err("Frame Picker windows belong to the local editor".into());
+    }
+    let label = format!("frame-picker-{session}");
+    if let Some(picker) = app.get_webview_window(&label) {
+        return match action.as_str() {
+            "close" => picker.destroy().map_err(err),
+            "focus" | "open" => picker.set_focus().map_err(err),
+            _ => Err("Unknown frame picker action".into()),
+        };
+    }
+    if action == "close" { return Ok(()); }
+    if action != "open" { return Err("Frame Picker is closed".into()); }
+    let finite = |value: Option<f64>| value.filter(|v| v.is_finite());
+    let width = finite(width).unwrap_or(420.0).clamp(240.0, 4000.0);
+    let height = finite(height).unwrap_or(520.0).clamp(200.0, 4000.0);
+    let url = WebviewUrl::App(format!("index.html#frame-picker={session}").into());
+    let mut builder = WebviewWindowBuilder::new(app, label, url).title("Frame Picker · Splash Animator")
+        .inner_size(width, height).min_inner_size(240.0, 200.0);
+    // Opens where the in-app panel was dropped, in logical screen pixels.
+    if let (Some(x), Some(y)) = (finite(x), finite(y)) {
+        builder = builder.position(x, y);
+    }
+    let picker = builder.build().map_err(err)?;
+    let owner = window.clone();
+    picker.on_window_event(move |event| {
+        if let tauri::WindowEvent::Destroyed = event { let _ = owner.emit("frame-picker-closed", &session); }
+    });
+    Ok(())
+}
+
+#[cfg(desktop)]
+#[tauri::command]
 async fn documentation_window(window: tauri::WebviewWindow) -> Result<()> {
     use tauri::{WebviewUrl, WebviewWindowBuilder};
     let app = window.app_handle();
@@ -722,14 +761,14 @@ pub fn run() {
             web_server::stop(&window.state::<web_server::WebServer>());
             audio_storage::close_upload();
             for (label, panel) in window.app_handle().webview_windows() {
-                if label.starts_with("script-panel-") || label == "documentation" || label == script_playback::LABEL { let _ = panel.close(); }
+                if label.starts_with("script-panel-") || label.starts_with("frame-picker-") || label == "documentation" || label == script_playback::LABEL { let _ = panel.close(); }
             }
         }
         if window.label() == script_playback::LABEL && matches!(event, tauri::WindowEvent::Destroyed) {
             window.state::<script_playback::ScriptPlayback>().clear();
         }
     }).manage(Projects::default()).manage(native_ffmpeg::FFmpeg::default()).manage(web_server::WebServer::default()).invoke_handler({
-        let route: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![script_panel_window, documentation_window, script_playback::open_script_playback, project_operation, export_file::save_script_preview, export_file::save_image_export, audio_export::export_audio_file, audio_storage::project_audio_read, audio_storage::project_audio_write, audio_storage::project_audio_read_chunk, audio_storage::project_audio_begin_upload, audio_storage::project_audio_write_chunk, audio_storage::project_audio_finish_upload, audio_storage::project_audio_abort_upload, font_catalog::installed_font_families, read_license, write_license, desktop_plugins::desktop_plugins_discover, desktop_plugins::desktop_plugins_choose_folder, desktop_themes::desktop_theme_catalog, desktop_themes::desktop_theme_choose_folder, desktop_themes::desktop_theme_select, known_colors::desktop_known_colors, encoder_update::encoder_installed, encoder_update::encoder_check, encoder_update::encoder_install, desktop_update::desktop_update_check, desktop_update::desktop_update_download, desktop_update::desktop_update_install, native_ffmpeg::ffmpeg_choose, native_ffmpeg::ffmpeg_choose_capture, native_ffmpeg::ffmpeg_push_frame, native_ffmpeg::ffmpeg_push_audio, native_ffmpeg::ffmpeg_encode, native_ffmpeg::ffmpeg_publish, native_ffmpeg::ffmpeg_cancel, web_server::web_server_status, web_server::web_server_start, web_server::web_server_stop, web_server::web_server_send];
+        let route: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![script_panel_window, frame_picker_window, documentation_window, script_playback::open_script_playback, project_operation, export_file::save_script_preview, export_file::save_image_export, audio_export::export_audio_file, audio_storage::project_audio_read, audio_storage::project_audio_write, audio_storage::project_audio_read_chunk, audio_storage::project_audio_begin_upload, audio_storage::project_audio_write_chunk, audio_storage::project_audio_finish_upload, audio_storage::project_audio_abort_upload, font_catalog::installed_font_families, read_license, write_license, desktop_plugins::desktop_plugins_discover, desktop_plugins::desktop_plugins_choose_folder, desktop_themes::desktop_theme_catalog, desktop_themes::desktop_theme_choose_folder, desktop_themes::desktop_theme_select, known_colors::desktop_known_colors, encoder_update::encoder_installed, encoder_update::encoder_check, encoder_update::encoder_install, desktop_update::desktop_update_check, desktop_update::desktop_update_download, desktop_update::desktop_update_install, native_ffmpeg::ffmpeg_choose, native_ffmpeg::ffmpeg_choose_capture, native_ffmpeg::ffmpeg_push_frame, native_ffmpeg::ffmpeg_push_audio, native_ffmpeg::ffmpeg_encode, native_ffmpeg::ffmpeg_publish, native_ffmpeg::ffmpeg_cancel, web_server::web_server_status, web_server::web_server_start, web_server::web_server_stop, web_server::web_server_send];
         move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
             if invoke.message.webview().label() == script_playback::LABEL {
                 invoke.resolver.reject("Script Preview has no access to editor commands.");
