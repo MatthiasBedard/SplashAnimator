@@ -41,3 +41,17 @@ it('checks stored images against the bitmap size', () => {
   p.assets = [{ id: 'a', path: 'assets/bitmaps/a.png', bitmap: { name: 'Pixel', width: 2, height: 1, dataUrl: internBitmapDataUrl(dataUrl) } }];
   expect(() => validateProject(p)).toThrow('bitmap image dimensions');
 });
+
+it('accepts images far larger than the old 10 MiB limit, up to 64 MiB each', () => {
+  const header = Buffer.from(dataUrl.split(',')[1], 'base64');
+  const image = (size: number) => {
+    const bytes = new Uint8Array(size);
+    bytes.set(header);
+    return storeBitmap('png', bytes);
+  };
+  const p = newProject();
+  p.assets = [{ id: 'a', path: 'assets/bitmaps/a.png', bitmap: { name: 'Large', width: 1, height: 1, dataUrl: image(40 * 1024 * 1024) } }];
+  expect(() => validateProject(p)).not.toThrow();
+  p.assets[0].bitmap!.dataUrl = image(65 * 1024 * 1024);
+  expect(() => validateProject(p)).toThrow('bitmap image dimensions');
+});

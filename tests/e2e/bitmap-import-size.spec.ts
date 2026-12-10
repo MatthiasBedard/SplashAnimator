@@ -1,8 +1,8 @@
 import { openLibraryRecord } from './library-helpers';
 import { test, expect } from '@playwright/test';
 
-// A photo larger than the stored bitmap limits imports scaled down instead of failing: the
-// source file may be well over 10 MiB, and its PNG is shrunk until it fits.
+// A photo larger than the bitmap limits (4096 pixels a side) imports scaled down instead of
+// failing.
 test('a large detailed photo imports scaled down to fit the bitmap limits', async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto('/');
@@ -33,7 +33,7 @@ test('a large detailed photo imports scaled down to fit the bitmap limits', asyn
   expect(size.width).toBeLessThanOrEqual(4096);
   expect(size.width * size.height).toBeLessThanOrEqual(16000000);
   expect(size.width / size.height).toBeCloseTo(1.5, 1);
-  expect(size.bytes).toBeLessThanOrEqual(10 * 1024 * 1024);
+  expect(size.bytes).toBeLessThanOrEqual(64 * 1024 * 1024);
 });
 
 test('a JPEG that fits the limits is stored as the original file', async ({ page }) => {
