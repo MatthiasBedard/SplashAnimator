@@ -175,9 +175,11 @@ describe('erasing leaves the rest of a curved fill alone', () => {
     const cut = prepareEraseDrawing(notched, { trail: [{ x: 0, y: 60 }], radius: 6, mode: 'all', merge: true }).artwork;
     const ring = cut[0].contours![0];
     // The lower left quarter keeps one curve from the bottom to near the cut, not a run of points.
-    const lower = ring.filter(node => node.y + cut[0].y > 66 && node.y + cut[0].y < 119 && node.x + cut[0].x < 99);
-    expect(lower.length).toBeLessThanOrEqual(2);
-    expect(lower.some(node => node.in || node.out)).toBe(true);
+    // Points below the cut's own edge (y 54 to 66) belong to that curve, not to a run of points.
+    const lower = ring.filter(node => node.y + cut[0].y > 67 && node.y + cut[0].y < 119 && node.x + cut[0].x < 99);
+    expect(lower.length).toBeLessThanOrEqual(1);
+    const end = ring.find(node => Math.abs(node.x + cut[0].x) < 2 && node.y + cut[0].y > 64 && node.y + cut[0].y < 67);
+    expect(end?.in || end?.out).toBeTruthy();
   });
 
   it('Optimize cuts with a few fitted curves and Simplify steadies the path', () => {
@@ -211,5 +213,59 @@ describe('erasing across curved paint', () => {
     expect(strokes[0].nodes!.every(node => node.in || node.out)).toBe(true);
     // Nothing of the stroke is left under the eraser.
     expect(strokes.some(s => hit(s, { x: 200, y: 60 }, 0))).toBe(false);
+  });
+});
+
+describe('optimized eraser outline', () => {
+  it('keeps a small, wobbly erase inside a fill to a few curves on every side', () => {
+    let seed = 28;
+    const rand = () => {
+      seed = (seed + 0x6D2B79F5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const trail = [];
+    let x = 80, y = 100, angle = 0.3;
+    for (let i = 0; i < 300; i++) {
+      angle += (rand() - 0.5) * 0.3;
+      x += Math.cos(angle) * 0.8;
+      y += Math.sin(angle) * 0.8;
+      trail.push({ x: x + (rand() - 0.5) * 0.8, y: y + (rand() - 0.5) * 0.8 });
+    }
+    const fill: Vector = { ...box(), width: 400, height: 250, strokeWidth: 0 };
+    for (const radius of [2.5, 4, 12]) for (const smoothing of [0, 0.5, 2]) {
+      const { artwork } = prepareEraseDrawing([fill], { trail, radius, mode: 'all', merge: true, smoothing, optimize: true });
+      const rings = artwork.flatMap(s => s.contours ?? []);
+      const hole = rings.find(ring => ring.length > 4)!;
+      expect(hole.length).toBeLessThan(40);
+      expect(hole.filter(node => node.in || node.out).length).toBeGreaterThan(hole.length * 0.7);
+    }
+  });
+});
+
+describe('erasing across touching colors in Merge Drawing', () => {
+  it('cuts like a Brush stroke: shared curves stay joined and the cut edges stay curves', () => {
+    const face = (fill: string, ring: NonNullable<Vector['contours']>[number]): Vector => ({
+      id: id(), kind: 'polygon', x: 0, y: 0, width: 300, height: 200, rotation: 0, fill, stroke: '#000000', strokeWidth: 0,
+      points: [], closed: true, fillRule: 'evenodd', drawingMode: 'merge', contours: [ring],
+    });
+    const left = face('#ff0000', [{ x: 0, y: 0 }, { x: 150, y: 0, out: { x: 220, y: 70 } },
+      { x: 150, y: 200, in: { x: 80, y: 130 } }, { x: 0, y: 200 }]);
+    const right = face('#0000ff', [{ x: 150, y: 0, in: { x: 220, y: 70 } }, { x: 300, y: 0 }, { x: 300, y: 200 },
+      { x: 150, y: 200, out: { x: 80, y: 130 } }]);
+    const trail = Array.from({ length: 200 }, (_, i) => ({ x: 60 + i, y: 100 + Math.sin(i / 20) * 10 + Math.cos(i * 1.3) * 0.4 }));
+    for (const smoothing of [0, 0.5]) for (const radius of [3, 8]) {
+      const { artwork } = prepareEraseDrawing([left, right], { trail, radius, mode: 'all', merge: true, smoothing, optimize: true });
+      expect(artwork.map(s => s.fill).sort()).toEqual(['#0000ff', '#ff0000']);
+      for (const shape of artwork) {
+        const ring = shape.contours![0];
+        expect(ring.length).toBeLessThan(20);
+        expect(ring.filter(node => node.in || node.out).length).toBeGreaterThan(ring.length / 2);
+      }
+      // The S-curve both colors share still ends at the same places on each side.
+      const ends = (shape: Vector) => shape.contours![0].filter(node => Math.abs(node.x + shape.x - 150) < 0.01).map(node => node.y + shape.y);
+      expect(ends(artwork.find(s => s.fill === '#ff0000')!).sort()).toEqual(ends(artwork.find(s => s.fill === '#0000ff')!).sort());
+    }
   });
 });

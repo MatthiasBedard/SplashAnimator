@@ -1,13 +1,15 @@
 import clipping, { UnresolvedPaintContour, withSelectionClipping } from './paint-clipping';
-import { id, clone, type Point, type Vector } from '@splash/document';
+import { id, clone, type BezierNode, type Point, type Vector } from '@splash/document';
 import { paintRegionBounds } from './paint-region-transform';
 import { mayIntersectPaint, vectorPolygons, contains } from './merge';
 import { worldStrokePolygons, polygonVectors } from './strokes';
 import { hasRestorableFillCurves, OVERLAY_CURVE_TOLERANCE, restoreClippedFillCurves } from './clip-fill-curves';
 import { smoothBrushSamples } from './pressure';
-import { optimizeNewPaint } from './stroke-optimize';
+import { curveFitWork, fitPolyline, FIT_WINDOW_SAMPLES, splitCubic, type Cubic } from './curve-fit';
 import { expandStrokeMask, isEditableInk, prepareStrokeCut } from './stroke-cut';
 import { mergeEditedPieces } from './merge-selection';
+import { planarMergeLayer } from './planar-merge';
+import { validateLiveGraphicData } from '../../document/src/live-motion';
 import { cutStrokePath } from './stroke-path-cut';
 import type { PaintRegion } from './paint-region';
 
@@ -17,6 +19,50 @@ import type { PaintRegion } from './paint-region';
 function eraseInk(shape: Vector, region: PaintRegion): Vector[] {
   if (!clipping.intersection(worldStrokePolygons(shape), region).length) return [shape];
   return prepareStrokeCut(expandStrokeMask(shape, region))(shape, 'outside');
+}
+/** Fit each ring of the eraser's outline on its own, keeping the sharp inner corners of tight
+ * turns as corners. The shared paint fitter proves whole outlines simple and otherwise keeps
+ * almost every point, which the inside of a tight turn often caused. The outline only cuts,
+ * so a ring that cannot be fitted keeps its points without costing the others their curves. */
+function fitEraserOutline(pieces: Vector[]): Vector[] {
+  return pieces.map(piece => ({
+    ...piece,
+    fillRule: 'nonzero',
+    contours: piece.contours!.map(ring => {
+      if (ring.length < 8) return ring;
+      try {
+        const fit = ring.length <= FIT_WINDOW_SAMPLES
+          ? fitPolyline(ring, ERASER_FIT_TOLERANCE, true, ERASER_FIT_TOLERANCE)
+          : fitPolyline(ring, ERASER_FIT_TOLERANCE, true, ERASER_FIT_TOLERANCE, { workLimit: curveFitWork(ring.length) });
+        const nodes = monotoneNodes(fit.curves);
+        return nodes.length < ring.length ? nodes : ring;
+      } catch {
+        return ring;
+      }
+    }),
+  }));
+}
+const ERASER_FIT_TOLERANCE = 0.725;
+/** Closed-ring nodes for the curves, splitting any curve that turns back along its own chord,
+ * such as one going round the eraser's end cap. Restoring curves onto the cut edges only
+ * accepts curves that keep moving the same way. */
+function monotoneNodes(curves: Cubic[]): BezierNode[] {
+  const monotone = (c: Cubic) => {
+    const chord = { x: c[3].x - c[0].x, y: c[3].y - c[0].y };
+    return c.slice(1).every((p, i) => (p.x - c[i].x) * chord.x + (p.y - c[i].y) * chord.y >= 0);
+  };
+  const pieces: Cubic[] = [];
+  const add = (c: Cubic, depth: number) => {
+    if (depth >= 4 || monotone(c)) pieces.push(c);
+    else for (const half of splitCubic(c, 0.5)) add(half, depth + 1);
+  };
+  for (const c of curves) add(c, 0);
+  return pieces.map((c, i) => ({ x: c[0].x, y: c[0].y, in: { ...pieces[(i + pieces.length - 1) % pieces.length][2] }, out: { ...c[1] } }));
+}
+function ringArea(ring: [number, number][]) {
+  let area = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) area += (ring[j][0] - ring[i][0]) * (ring[j][1] + ring[i][1]);
+  return area / 2;
 }
 export type VectorEraseRequest = {
   trail: Point[];
@@ -48,6 +94,10 @@ export function prepareVectorErase(
 
 export function prepareEraseDrawing(shapes: Vector[], request: VectorEraseRequest): VectorEraseResult {
   const { trail, radius, mode, eligible, merge, smoothing, optimize } = request;
+  if (merge && !eligible && (mode === 'all' || mode === 'fills')) {
+    const painted = eraseLikeBrush(shapes, request);
+    if (painted) return painted;
+  }
   const result = prepareVectorErase(shapes, trail, radius, mode, eligible, { smoothing, optimize });
   // A partial erase already has complete replacement pieces in source order.
   // Rebuilding a connected face could reach a protected original outside the cut.
@@ -61,10 +111,51 @@ export function prepareEraseDrawing(shapes: Vector[], request: VectorEraseReques
     return { ...result, retainedBoundaries: true };
   }
 }
-function eraseArtwork(
-  shapes: Vector[], trail: Point[], radius: number, mode: VectorEraseRequest['mode'], eligible?: string[],
-  finish: EraseFinish = {},
-): VectorEraseResult {
+/** A color no artwork on the layer uses, so the eraser's paint never joins other paint. */
+function unusedColor(shapes: Vector[]) {
+  const used = new Set(shapes.flatMap(shape => [shape.fill, shape.stroke].map(color => color?.toLowerCase())));
+  for (let value = 0x10fe01; ; value = (value * 7919 + 104729) % 0xffffff) {
+    const color = '#' + value.toString(16).padStart(6, '0');
+    if (!used.has(color)) return color;
+  }
+}
+
+/**
+ * Merge Drawing erases the way a Brush stroke paints: the eraser's outline (with its Simplify
+ * and Optimize) is painted in a color nobody uses and merged into the layer's planar map of
+ * exact curves, like Brush paint. It cuts every fill it covers there; touching colors keep their
+ * shared curves, and edges away from the cut are not rebuilt. Then that paint is removed, leaving
+ * the hole. Lines stay over the paint and are cut along their paths afterwards. Undefined when the
+ * planar merge declines; the caller then cuts each shape on its own.
+ */
+function eraseLikeBrush(shapes: Vector[], request: VectorEraseRequest): VectorEraseResult | undefined {
+  const { trail, radius, mode, smoothing, optimize } = request;
+  const color = unusedColor(shapes);
+  const footprint = eraserFootprint(trail, radius, { smoothing, optimize });
+  if (!footprint.pieces.length) return { artwork: shapes, preserved: 0 };
+  const paint = footprint.pieces.map(piece => ({
+    ...piece, id: id(), fill: color, stroke: color, gradient: undefined, bitmap: undefined,
+    fillEnabled: true, fillRule: 'evenodd' as const, drawingMode: 'merge' as const,
+  }));
+  const seeds = new Set(paint.map((_, i) => shapes.length + i));
+  const settled = planarMergeLayer([...shapes, ...paint], seeds, { keepCoveredLines: true, simpleSeeds: true });
+  if (!settled) return undefined;
+  let artwork = settled.shapes.filter(shape => !(shape.fill === color && shape.fillEnabled !== false && !shape.strokeWidth));
+  if (artwork.some(shape => shape.fill === color || shape.stroke === color)) return undefined;
+  try {
+    validateLiveGraphicData(artwork);
+  } catch {
+    return undefined;
+  }
+  if (mode === 'all' && artwork.some(shape => shape.strokeWidth > 0)) {
+    // Lines stay over the eraser's paint; cut the ones it crossed along their paths.
+    const lines = prepareVectorErase(artwork, trail, radius, 'strokes', undefined, { smoothing, optimize });
+    if (lines.preserved) return undefined;
+    artwork = lines.artwork;
+  }
+  return { artwork, preserved: 0 };
+}
+function eraserFootprint(trail: Point[], radius: number, finish: EraseFinish) {
   if (!trail.length || !Number.isFinite(radius) || radius <= 0 || radius > 100)
     throw new Error('Invalid eraser geometry');
   const smoothing = finish.smoothing ?? 0;
@@ -72,32 +163,37 @@ function eraseArtwork(
   // Simplify steadies the path the eraser followed, like the Brush's Simplify.
   if (smoothing > 0 && trail.length > 2) trail = smoothBrushSamples(trail, smoothing);
   const cutter: Vector = {
-    id: id(),
-    kind: 'brush',
-    x: 0,
-    y: 0,
-    width: 0,
-    height: 0,
-    rotation: 0,
-    fill: '#000000',
-    stroke: '#000000',
-    strokeWidth: radius * 2,
-    points: trail,
+    id: id(), kind: 'brush', x: 0, y: 0, width: 0, height: 0, rotation: 0,
+    fill: '#000000', stroke: '#000000', strokeWidth: radius * 2, points: trail,
     brush: { pressure: false, minimum: 1, aspect: 1, tilt: false, angle: 0 },
   };
-  let clip = vectorPolygons(cutter);
-  // Optimize fits the eraser's outline with curves. The cut follows those curves, and
-  // they are put back on the cut edges afterwards instead of many short polygon edges.
-  const curvedCutters = new Set<Vector>();
-  if (finish.optimize && clip.length) {
-    const paint: Vector = { ...cutter, id: id(), kind: 'polygon', strokeWidth: 0, points: [], brush: undefined };
-    const fitted = optimizeNewPaint(polygonVectors(paint, clip, true));
+  // A drag that wobbles back over itself leaves specks inside its outline, smaller than the
+  // eraser. They are not islands anyone meant to keep, and fitting curves around them fails,
+  // which left the outline as hundreds of points, so the eraser removes them too.
+  const speck = radius * radius;
+  let clip = vectorPolygons(cutter).map(([outer, ...holes]) => [outer, ...holes.filter(hole => Math.abs(ringArea(hole)) >= speck)]);
+  const paint: Vector = { ...cutter, id: id(), kind: 'polygon', strokeWidth: 0, points: [], brush: undefined };
+  let pieces = clip.length ? polygonVectors(paint, clip, true) : [];
+  let curved = false;
+  if (finish.optimize && pieces.length) {
+    const fitted = fitEraserOutline(pieces);
     if (fitted.some(piece => piece.contours?.some(ring => ring.some(node => node.in || node.out)))) {
       const [first, ...rest] = fitted.map(piece => vectorPolygons(piece, OVERLAY_CURVE_TOLERANCE));
       clip = rest.length ? clipping.union(first, ...rest) : first;
-      for (const piece of fitted) curvedCutters.add(piece);
+      pieces = fitted;
+      curved = true;
     }
   }
+  return { trail, clip, pieces, curved };
+}
+function eraseArtwork(
+  shapes: Vector[], trail: Point[], radius: number, mode: VectorEraseRequest['mode'], eligible?: string[],
+  finish: EraseFinish = {},
+): VectorEraseResult {
+  const footprint = eraserFootprint(trail, radius, finish);
+  trail = footprint.trail;
+  let clip = footprint.clip;
+  const curvedCutters = new Set<Vector>(footprint.curved ? footprint.pieces : []);
   const bounds=paintRegionBounds(clip);
   if (!bounds) return { artwork: shapes, preserved: 0 };
   let target: Vector | undefined;
