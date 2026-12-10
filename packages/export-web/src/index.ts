@@ -119,6 +119,19 @@ export function exportWebFolder(project: Project, soundtrack?: HTMLSoundtrack, s
   files.set('index.html', moviePlayer ? html.replace('</html>',()=>moviePlayer+'</html>') : html);
   return files;
 }
+/** Whether any artwork, layer or symbol uses blur, blend or tint, which read pixels back. */
+function usesPixelEffects(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(usesPixelEffects);
+  if (!value || typeof value !== 'object') return false;
+  for (const [key, item] of Object.entries(value)) {
+    if (key === 'groupBlur' && item) return true;
+    if (key === 'blurRadius' && (typeof item === 'number' ? item > 0 : !!item && typeof item === 'object')) return true;
+    if (key === 'blendMode' && typeof item === 'string' && item !== 'normal') return true;
+    if (key === 'tint' && item && typeof item === 'object' && Number((item as { amount?: unknown }).amount) > 0) return true;
+    if (typeof item === 'object' && usesPixelEffects(item)) return true;
+  }
+  return false;
+}
 // Build the same admitted playback model for standalone, captured, and folder
 // output. Output packaging and soundtrack settings do not edit the source project.
 function compileHTML(project: Project, captureFrame: number | 'sequence' | undefined, transparentCapture: boolean,
@@ -846,8 +859,11 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
   const { bitmapAssets, fonts } = resolveExportPaintAssets(
     p.assets, [...movieArtwork, ...p.layers.flatMap(layer => layer.keys.flatMap(key => key.shapes))], spawnBitmaps,
   );
-  // Local file URLs cannot reliably supply font bytes or readable Canvas pixels.
+  // Local file URLs cannot reliably supply font bytes or readable Canvas pixels. A page opened
+  // from disk can draw its image files, and masks only composite them; it reads image pixels
+  // back only for blur, blend and tint effects and for button hit areas.
   const localMedia: Record<string, string> = {};
+  const imagePixelsRead = buttonDefinitions.size > 0 || usesPixelEffects(valid);
   const audioPaths = new Map<string, string>();
   const folderMedia = (path: string, dataUrl?: string, localFallback = true) => {
     if (!webFiles || !dataUrl) throw Error(`Cannot export missing media for ${path}.`);
@@ -873,7 +889,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
     assets: webFiles ? bitmapAssets.map((asset, index) => {
       const { dataUrl, ...bitmap } = asset.bitmap!;
       const extension = bitmapFileExtension(bitmapDataUrlFormat(dataUrl ?? '') ?? 'png');
-      return { ...asset, bitmap: { ...bitmap, src: folderMedia(`assets/images/image-${index + 1}.${extension}`, dataUrl) } };
+      return { ...asset, bitmap: { ...bitmap, src: folderMedia(`assets/images/image-${index + 1}.${extension}`, dataUrl, imagePixelsRead) } };
     }) : bitmapAssets,
     ...(fonts.length ? { fonts: fonts.map((font, index) => webFiles
       ? { family: font.family, src: folderMedia(`assets/fonts/font-${index + 1}.ttf`, font.dataUrl) }

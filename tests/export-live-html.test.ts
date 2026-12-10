@@ -186,6 +186,10 @@ it('leaves out the from-disk media copy when the export is only for a website', 
   project.layers[0].keys[0].shapes = [{ id: 'art', kind: 'rectangle', x: 0, y: 0, width: 20, height: 20, rotation: 0,
     fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [],
     bitmap: { assetId: 'image', x: 0, y: 0, width: 20, height: 20, repeat: false } }];
+  // A page opened from disk can draw and mask its own image files, so they need no copy.
+  expect(exportWebFolder(project).has('data/local-media.js')).toBe(false);
+  // Blur reads the image's pixels back, which a page opened from disk may not do.
+  project.layers[0].keys[0].shapes[0].blurRadius = 4;
   const local = exportWebFolder(project);
   expect(local.has('data/local-media.js')).toBe(true);
   const website = exportWebFolder(project, undefined, 'fit', undefined, undefined,
