@@ -83,6 +83,8 @@
   let maxCanvasZoom = $state(initialPreferences.maxCanvasZoom);
   let maxBlur = $state(initialPreferences.maxBlur);
   let viewCache = $state(initialPreferences.viewCache);
+  let brushSizeCursor = $state(initialPreferences.brushSizeCursor);
+  let pencilSizeCursor = $state(initialPreferences.pencilSizeCursor);
   let viewSettleDelay = $state(initialPreferences.viewSettleDelay);
   let viewCacheMargin = $state(initialPreferences.viewCacheMargin);
   let selectionOutlineCacheFrom = $state(initialPreferences.selectionOutlineCacheFrom);
@@ -95,7 +97,7 @@
       pressureOpacity, contactOpacityMinimum, contactOpacityResponse,
       stabilization, brushSmoothing, brushOptimize, pencilSmoothing, pencilOptimize, removeCoveredStrokes,
       selectionLayers, selectionGesture, heldFrameMove, autosaveSeconds,
-      viewCache, viewSettleDelay, viewCacheMargin, selectionOutlineCacheFrom,
+      viewCache, viewSettleDelay, viewCacheMargin, selectionOutlineCacheFrom, brushSizeCursor, pencilSizeCursor,
     });
   }
   setContext(EDITOR_PREFERENCES_CONTEXT, currentEditorPreferences);
@@ -3423,6 +3425,42 @@
     ),
   );
   const activeLayer = $derived(project.layers.find((l) => l.id === layerId) ?? project.layers[0]);
+  // Where the mouse or pen hovers over the canvas, for the brush and pencil size cursor.
+  let sizeCursorPoint = $state<{ x: number; y: number } | null>(null);
+  const sizeCursor = $derived.by(() => {
+    if (!sizeCursorPoint || temporaryHand || canvasPanButtons || temporarySelectionCursor || canvasResize || playing) return null;
+    let width: number, aspect = 1, angle = 0;
+    if (tool === 'brush' && brushSizeCursor) {
+      width = brushDocumentSize * zoom;
+      aspect = Math.max(0.1, Math.min(1, Number(nibAspect) || 1));
+      angle = (Number(nibAngle) || 0) + viewRotation;
+    } else if (tool === 'path' && pencilSizeCursor) width = Math.max(0, Math.min(200, Number(pencilWidth) || 0)) * zoom;
+    else return null;
+    width = Math.max(2, width);
+    return { ...sizeCursorPoint, width, height: Math.max(2, width * aspect), angle };
+  });
+  $effect(() => {
+    if (!brushSizeCursor && !pencilSizeCursor) { sizeCursorPoint = null; return; }
+    // Listens on the window so a pen that leaves the canvas mid-stroke still hides the outline.
+    const move = (event: PointerEvent) => {
+      const element = viewport;
+      if (event.pointerType === 'touch' || !element || event.target !== canvas) {
+        sizeCursorPoint = null;
+        return;
+      }
+      const box = element.getBoundingClientRect();
+      sizeCursorPoint = { x: event.clientX - box.left, y: event.clientY - box.top };
+    };
+    const leave = () => { sizeCursorPoint = null; };
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerdown', move, true);
+    document.documentElement.addEventListener('pointerleave', leave);
+    return () => {
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerdown', move, true);
+      document.documentElement.removeEventListener('pointerleave', leave);
+    };
+  });
   /** A layer showing a live tween's sampled in-between pose on frame `at`. Its artwork is read-only
    * there: picking, snapping and both selection modes skip it, and a click on it picks the tween. */
   function tweenInterior(layer:Project['layers'][number],at=frame){return !!layer.liveMotionSpans?.some(span=>span.start<at&&at<span.end);}
@@ -17994,6 +18032,7 @@
         <label>Brush simplify (%) <input type="number" min="0" max="200" value={brushSmoothing}
           onchange={e => brushSmoothing = preferenceNumber(e.currentTarget, brushSmoothing, 0, 200)} /></label>
         <label>Optimize brush strokes <input type="checkbox" bind:checked={brushOptimize} /></label>
+        <label title="While the Brush is chosen, outline on the canvas the size and nib shape a stroke will have at full pressure.">Show brush size as the cursor <input type="checkbox" bind:checked={brushSizeCursor} /></label>
         <label>Remove covered strokes in Merge Drawing <input type="checkbox" bind:checked={removeCoveredStrokes} /></label>
       </div>
     {/snippet}
@@ -18002,6 +18041,7 @@
         <label>Pencil simplify (%) <input type="number" min="0" max="200" value={pencilSmoothing}
           onchange={e => pencilSmoothing = preferenceNumber(e.currentTarget, pencilSmoothing, 0, 200)} /></label>
         <label>Optimize pencil lines <input type="checkbox" bind:checked={pencilOptimize} /></label>
+        <label title="While the Pencil is chosen, outline on the canvas the width a line will have.">Show pencil width as the cursor <input type="checkbox" bind:checked={pencilSizeCursor} /></label>
       </div>
     {/snippet}
     {#snippet workspace()}
@@ -18697,6 +18737,12 @@
             else openContext(e, 'canvas');
           }}
         ></canvas>
+        {#if sizeCursor}
+          <div class="size-cursor" aria-hidden="true" data-testid="size-cursor"
+            style:left="{sizeCursor.x}px" style:top="{sizeCursor.y}px"
+            style:width="{sizeCursor.width}px" style:height="{sizeCursor.height}px"
+            style:transform="translate(-50%, -50%) rotate({sizeCursor.angle}deg)"></div>
+        {/if}
         {#if canvasResize}
           <CanvasResizeOverlay bounds={canvasResize.bounds} matrix={camera.matrix} {viewWidth} {viewHeight}
             limit={documentSizeLimit} change={previewCanvasResize} />
