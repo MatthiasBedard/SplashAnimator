@@ -3,7 +3,9 @@ import { id, clone, type Point, type Vector } from '@splash/document';
 import { paintRegionBounds } from './paint-region-transform';
 import { mayIntersectPaint, vectorPolygons, contains } from './merge';
 import { worldStrokePolygons, polygonVectors } from './strokes';
-import { hasRestorableFillCurves, restoreClippedFillCurves } from './clip-fill-curves';
+import { hasRestorableFillCurves, OVERLAY_CURVE_TOLERANCE, restoreClippedFillCurves } from './clip-fill-curves';
+import { smoothBrushSamples } from './pressure';
+import { optimizeNewPaint } from './stroke-optimize';
 import { expandStrokeMask, isEditableInk, prepareStrokeCut } from './stroke-cut';
 import { mergeEditedPieces } from './merge-selection';
 import type { PaintRegion } from './paint-region';
@@ -21,7 +23,12 @@ export type VectorEraseRequest = {
   mode: 'all' | 'fills' | 'strokes' | 'inside';
   merge: boolean;
   eligible?: string[];
+  /** Brush-style Simplify for the eraser path, 0 to 2 (0 to 200%). */
+  smoothing?: number;
+  /** Fit the eraser's outline with curves, so cut edges are smooth curves instead of many points. */
+  optimize?: boolean;
 };
+type EraseFinish = Pick<VectorEraseRequest, 'smoothing' | 'optimize'>;
 
 export type VectorEraseResult = { artwork: Vector[]; preserved: number; retainedBoundaries?: true };
 
@@ -33,13 +40,14 @@ export function eraseVectors(
 
 export function prepareVectorErase(
   shapes: Vector[], trail: Point[], radius: number, mode: VectorEraseRequest['mode'], eligible?: string[],
+  finish: EraseFinish = {},
 ): VectorEraseResult {
-  return withSelectionClipping(() => eraseArtwork(shapes, trail, radius, mode, eligible));
+  return withSelectionClipping(() => eraseArtwork(shapes, trail, radius, mode, eligible, finish));
 }
 
 export function prepareEraseDrawing(shapes: Vector[], request: VectorEraseRequest): VectorEraseResult {
-  const { trail, radius, mode, eligible, merge } = request;
-  const result = prepareVectorErase(shapes, trail, radius, mode, eligible);
+  const { trail, radius, mode, eligible, merge, smoothing, optimize } = request;
+  const result = prepareVectorErase(shapes, trail, radius, mode, eligible, { smoothing, optimize });
   // A partial erase already has complete replacement pieces in source order.
   // Rebuilding a connected face could reach a protected original outside the cut.
   if (!merge || result.preserved) return result;
@@ -54,9 +62,14 @@ export function prepareEraseDrawing(shapes: Vector[], request: VectorEraseReques
 }
 function eraseArtwork(
   shapes: Vector[], trail: Point[], radius: number, mode: VectorEraseRequest['mode'], eligible?: string[],
+  finish: EraseFinish = {},
 ): VectorEraseResult {
   if (!trail.length || !Number.isFinite(radius) || radius <= 0 || radius > 100)
     throw new Error('Invalid eraser geometry');
+  const smoothing = finish.smoothing ?? 0;
+  if (!Number.isFinite(smoothing) || smoothing < 0 || smoothing > 2) throw new Error('Invalid eraser smoothing');
+  // Simplify steadies the path the eraser followed, like the Brush's Simplify.
+  if (smoothing > 0 && trail.length > 2) trail = smoothBrushSamples(trail, smoothing);
   const cutter: Vector = {
     id: id(),
     kind: 'brush',
@@ -72,6 +85,18 @@ function eraseArtwork(
     brush: { pressure: false, minimum: 1, aspect: 1, tilt: false, angle: 0 },
   };
   let clip = vectorPolygons(cutter);
+  // Optimize fits the eraser's outline with curves. The cut follows those curves, and
+  // they are put back on the cut edges afterwards instead of many short polygon edges.
+  const curvedCutters = new Set<Vector>();
+  if (finish.optimize && clip.length) {
+    const paint: Vector = { ...cutter, id: id(), kind: 'polygon', strokeWidth: 0, points: [], brush: undefined };
+    const fitted = optimizeNewPaint(polygonVectors(paint, clip, true));
+    if (fitted.some(piece => piece.contours?.some(ring => ring.some(node => node.in || node.out)))) {
+      const [first, ...rest] = fitted.map(piece => vectorPolygons(piece, OVERLAY_CURVE_TOLERANCE));
+      clip = rest.length ? clipping.union(first, ...rest) : first;
+      for (const piece of fitted) curvedCutters.add(piece);
+    }
+  }
   const bounds=paintRegionBounds(clip);
   if (!bounds) return { artwork: shapes, preserved: 0 };
   let target: Vector | undefined;
@@ -127,7 +152,7 @@ function eraseArtwork(
       result.push(...polygonVectors(paint, clipping.difference(stroke, clip), true));
     } else if (s.kind !== 'brush' && s.strokeWidth > 0)
       result.push({ ...clone(s), id: result.length ? id() : s.id, fillEnabled: false });
-    if (cutFills.length && hasRestorableFillCurves(s))
+    if (cutFills.length && (curvedCutters.size || hasRestorableFillCurves(s)))
       for (const piece of cutFills) cutFillOwners.set(piece, s);
     return result;
   };
@@ -141,5 +166,5 @@ function eraseArtwork(
       return [s];
     }
   });
-  return { artwork: restoreClippedFillCurves(artwork, cutFillOwners, clip), preserved };
+  return { artwork: restoreClippedFillCurves(artwork, cutFillOwners, clip, curvedCutters), preserved };
 }

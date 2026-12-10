@@ -95,7 +95,7 @@
       rulersVisible, guidesVisible, snapObjects, snapGrid, snapGuides, snapDistance,
       pressureSize, minimumSize, brushResponse, tiltNib, twistNib, brushScreenSize, brushSize,
       pressureOpacity, contactOpacityMinimum, contactOpacityResponse,
-      stabilization, brushSmoothing, brushOptimize, pencilSmoothing, pencilOptimize, removeCoveredStrokes,
+      stabilization, brushSmoothing, brushOptimize, pencilSmoothing, pencilOptimize, eraserSmoothing, eraserOptimize, removeCoveredStrokes,
       selectionLayers, selectionGesture, heldFrameMove, autosaveSeconds,
       viewCache, viewSettleDelay, viewCacheMargin, selectionOutlineCacheFrom, brushSizeCursor, pencilSizeCursor,
     });
@@ -2745,6 +2745,7 @@
     pencilMode = $state<'ink' | 'smooth' | 'straight'>('smooth');
   let pencilSmoothing=$state(initialPreferences.pencilSmoothing);
   let pencilOptimize=$state(initialPreferences.pencilOptimize), brushOptimize=$state(initialPreferences.brushOptimize);
+  let eraserSmoothing = $state(initialPreferences.eraserSmoothing), eraserOptimize = $state(initialPreferences.eraserOptimize);
   let eraserSize = $state(24),
     bucketGap = $state(0),
     eraserSelectedOnly = $state(false),
@@ -3411,7 +3412,7 @@
   onDestroy(drawingWorker.cancel);
   type QueuedPencil = { kind: 'pencil'; shape: Vector; objects: boolean; strokeGradient?: Gradient } & NonNullable<EditorGesture['pencilFilter']>;
   type QueuedShape = { kind: 'shape'; shape: Vector; smoothPen?: boolean; removeCoveredStrokes: boolean };
-  type QueuedErase = { kind: 'erase'; trail: Point[]; radius: number; mode: typeof eraserMode; selection?: string[] };
+  type QueuedErase = { kind: 'erase'; trail: Point[]; radius: number; mode: typeof eraserMode; selection?: string[]; smoothing: number; optimize: boolean };
   type QueuedPaint = { kind: 'paint'; tool: 'bucket' | 'ink'; point: Point; radius: number;
     fill: string; stroke: string; width: number; gap: number; inkScope: typeof inkScope;
     /** Current Color panel gradients and Lock Fill, captured when the click is queued. */
@@ -7011,6 +7012,8 @@
     eraserTrail = [p];
     gesture = { before, start: p, last: p, kind: 'erase', basePan: pan };
   }
+      smoothing: Math.max(0, Math.min(2, (Number(eraserSmoothing) || 0) / 100)),
+      optimize: !!eraserOptimize,
   function paintEraserTrail(ctx: CanvasRenderingContext2D, trail: Point[], radius: number) {
     ctx.save();
     ctx.globalAlpha = 0.45;
@@ -7028,7 +7031,7 @@
   async function commitQueuedErase(owner: DrawingQueueOwner, job: QueuedErase) {
     const stamp = JSON.stringify(project), before: Project = JSON.parse(stamp), revision = historyTick;
     const key = keyAt(activeLayer, frame), input = keyAt(before.layers.find(l => l.id === owner.layer)!, frame).shapes;
-    const { mode, trail, radius, selection } = job, merge = activeLayer.drawingMode === 'merge';
+    const { mode, trail, radius, selection, smoothing, optimize } = job, merge = activeLayer.drawingMode === 'merge';
     const eligible = (s: Vector) => directMember(s) && (!selection || selection.includes(s.id));
     let result: Vector[], nextSelection: string[] = [], preserved = 0, retainedBoundaries: true | undefined;
     if (mode === 'objects') {
@@ -7036,7 +7039,7 @@
       if (merge && !selection && result.length !== input.length) result = (await mergeEditedPiecesInWorker(result, [])).artwork;
       nextSelection = result.filter(s => selection?.includes(s.id)).map(s => s.id);
     } else {
-      const options = { trail, radius, mode, merge };
+      const options = { trail, radius, mode, merge, smoothing, optimize };
       if (mode === 'inside' || selection || input.some(s => s.groups?.length)) {
         const ids = input.filter(eligible).map(shape => shape.id);
         const allowed = new Set(ids);
@@ -19723,6 +19726,10 @@
           <PropNumber tooltip="Roundness of new rectangle corners, in pixels. 0 draws square corners." label="Corner radius" ariaLabel="Corner radius" unit="px" min={0} max={1000} default={20} bind:value={cornerRadius} />
         </DockPanel>{/if}
       {#if tool === 'star'}<DockPanel id="star" heading="POLYSTAR" blocked={liveInputBlocked()||!!liveCurveConfig}>
+          {#if eraserMode !== 'objects'}
+            <PropNumber tooltip="How much the eraser's path is smoothed before it cuts, as with the Brush. 0 follows every point of the drag." label="Simplify" ariaLabel="Eraser simplify" unit="%" int min={0} max={200} default={50} bind:value={eraserSmoothing} />
+            <PropBool tooltip="Fit the eraser's outline with smooth curves, so cut edges are curves with few points instead of many short lines." label="Optimize" ariaLabel="Eraser optimize" bind:checked={eraserOptimize} />
+          {/if}
           <PropNumber tooltip="Number of points on a new star, or sides on a new polygon." label="Points" ariaLabel="Star points" int min={3} max={32} default={5} bind:value={starSides} />
           <PropChoice tooltip="Depth of the star's inner points as a share of its size. Polygon draws flat sides with no inner points." label="Inner radius" ariaLabel="Star inner radius"
             options={[{ value: 0.25, label: '25%' }, { value: 0.45, label: '45%' }, { value: 0.7, label: '70%' }, { value: 1, label: 'Polygon' }]}

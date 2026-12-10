@@ -49,6 +49,9 @@ export function preferenceDefaults(mobile: boolean) { return {
   brushOptimize: true,
   pencilSmoothing: 50,
   pencilOptimize: true,
+  /** The Eraser's Simplify (%) and Optimize, as for the Brush: smoother cut edges with fewer points. */
+  eraserSmoothing: 50,
+  eraserOptimize: true,
   /** Show the stroke's size and nib as the canvas cursor. */
   brushSizeCursor: false,
   pencilSizeCursor: false,
@@ -114,6 +117,7 @@ export function normalizeEditorPreferences(value: unknown, defaults: EditorPrefe
     stabilization: number('stabilization', 0, 100), brushSmoothing: number('brushSmoothing', 0, 200),
     brushOptimize: enabled('brushOptimize'), pencilSmoothing: number('pencilSmoothing', 0, 200),
     pencilOptimize: enabled('pencilOptimize'),
+    eraserSmoothing: number('eraserSmoothing', 0, 200), eraserOptimize: enabled('eraserOptimize'),
     brushSizeCursor: enabled('brushSizeCursor'), pencilSizeCursor: enabled('pencilSizeCursor'), removeCoveredStrokes: enabled('removeCoveredStrokes'),
     selectionLayers: data.selectionLayers === 'visible' ? 'visible' : 'active',
     selectionGesture: data.selectionGesture === 'lasso' || data.selectionGesture === 'polygon' ? data.selectionGesture : 'box',

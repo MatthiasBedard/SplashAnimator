@@ -152,3 +152,42 @@ it('keeps an unresolved contour exact while independently erasing Brush fill and
   expect(settled.artwork.some(s=>hit(s,{x:60,y:255},0))).toBe(false);
   expect(art).toEqual(snapshot);
 });
+
+describe('erasing leaves the rest of a curved fill alone', () => {
+  const oval = (): Vector => ({ id: 'oval', kind: 'ellipse', x: 0, y: 0, width: 200, height: 120, rotation: 0,
+    fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [], drawingMode: 'merge' }) as Vector;
+  const curved = (shape: Vector) => (shape.contours ?? []).map(ring => ring.filter(node => node.in || node.out).length);
+
+  it('keeps every outline curve when a hole is erased inside the fill', () => {
+    const notched = prepareEraseDrawing([oval()], { trail: [{ x: 100, y: 0 }], radius: 6, mode: 'all', merge: true }).artwork;
+    const holed = prepareEraseDrawing(notched, { trail: [{ x: 30, y: 90 }, { x: 60, y: 100 }], radius: 5, mode: 'all', merge: true }).artwork;
+    expect(holed).toHaveLength(1);
+    expect(holed[0].contours).toHaveLength(2);
+    // The notched outline comes back node for node; only the new hole is added.
+    // The ring may start at another node, so compare the nodes as sets in world space.
+    const world = (shape: Vector, ring: number) => shape.contours![ring]
+      .map(node => `${(node.x + shape.x).toFixed(6)},${(node.y + shape.y).toFixed(6)},${!!(node.in || node.out)}`).sort();
+    expect(world(holed[0], 0)).toEqual(world(notched[0], 0));
+  });
+
+  it('keeps a cut curve as a curve when the cut ends next to one of its samples', () => {
+    const notched = prepareEraseDrawing([oval()], { trail: [{ x: 100, y: 0 }], radius: 6, mode: 'all', merge: true }).artwork;
+    const cut = prepareEraseDrawing(notched, { trail: [{ x: 0, y: 60 }], radius: 6, mode: 'all', merge: true }).artwork;
+    const ring = cut[0].contours![0];
+    // The lower left quarter keeps one curve from the bottom to near the cut, not a run of points.
+    const lower = ring.filter(node => node.y + cut[0].y > 66 && node.y + cut[0].y < 119 && node.x + cut[0].x < 99);
+    expect(lower.length).toBeLessThanOrEqual(2);
+    expect(lower.some(node => node.in || node.out)).toBe(true);
+  });
+
+  it('Optimize cuts with a few fitted curves and Simplify steadies the path', () => {
+    const trail = Array.from({ length: 30 }, (_, i) => ({ x: 30 + i * 4, y: 50 + Math.sin(i / 4) * 12 }));
+    const plain = prepareEraseDrawing([oval()], { trail, radius: 6, mode: 'all', merge: true }).artwork;
+    const optimized = prepareEraseDrawing([oval()], { trail, radius: 6, mode: 'all', merge: true, smoothing: 0.5, optimize: true }).artwork;
+    const hole = (shapes: Vector[]) => shapes[0].contours![1];
+    expect(hole(optimized).length).toBeLessThan(hole(plain).length / 4);
+    expect(curved(optimized[0])[1]).toBeGreaterThan(0);
+    expect(curved(optimized[0])[0]).toBe(4);
+    expect(() => prepareEraseDrawing([oval()], { trail, radius: 6, mode: 'all', merge: true, smoothing: 3 })).toThrow('Invalid eraser smoothing');
+  });
+});

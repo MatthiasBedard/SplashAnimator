@@ -194,8 +194,20 @@ function restoreCurves(
               length = k;
             }
             if (length < 1) continue;
-            const match = matchInterval(span, direction, index, i, length);
-            if (!admit || admit(s, span.source, placedCurve(path, match))) matches.push(match);
+            const admitted = (from: number, count: number, sample: number) => {
+              const match = matchInterval(span, direction, sample, from % path.length, count);
+              return !admit || admit(s, span.source, placedCurve(path, match)) ? match : undefined;
+            };
+            let match = admitted(i, length, index);
+            // A cut (an Eraser stroke) can end within the admission clearance of the last
+            // surviving sample. Give back the few samples nearest the cut and keep the rest
+            // of the original curve, instead of flattening the whole surviving interval.
+            for (let trim = 1; !match && trim <= 3 && trim < length; trim++)
+              for (let head = 0; !match && head <= trim; head++) {
+                tick();
+                match = admitted(i + head, length - trim, index + direction * head);
+              }
+            if (match) matches.push(match);
           }
         }
         const occupied = new Set<number>();
