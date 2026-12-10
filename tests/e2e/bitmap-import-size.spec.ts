@@ -28,7 +28,7 @@ test('a large detailed photo imports scaled down to fit the bitmap limits', asyn
   await expect(image).toBeVisible({ timeout: 60_000 });
   const size = await image.evaluate(async (n: HTMLImageElement) => {
     await n.decode();
-    return { width: n.naturalWidth, height: n.naturalHeight, bytes: Math.floor((n.src.length - 22) * 3 / 4) };
+    return { width: n.naturalWidth, height: n.naturalHeight, bytes: (await (await fetch(n.src)).blob()).size };
   });
   expect(size.width).toBeLessThanOrEqual(4096);
   expect(size.width * size.height).toBeLessThanOrEqual(16000000);
@@ -57,5 +57,11 @@ test('a JPEG that fits the limits is stored as the original file', async ({ page
   await openLibraryRecord(page);
   const image = page.getByRole('img', { name: 'photo.jpg', exact: true });
   await expect(image).toBeVisible();
-  expect(await image.getAttribute('src')).toBe('data:image/jpeg;base64,' + bytes);
+  const stored = await image.evaluate(async (element: HTMLImageElement) => {
+    const raw = new Uint8Array(await (await fetch(element.src)).arrayBuffer());
+    let text = '';
+    for (let i = 0; i < raw.length; i += 0x8000) text += String.fromCharCode(...raw.subarray(i, i + 0x8000));
+    return [btoa(text), (await (await fetch(element.src)).blob()).type];
+  });
+  expect(stored).toEqual([bytes, 'image/jpeg']);
 });

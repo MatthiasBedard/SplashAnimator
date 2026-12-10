@@ -1,9 +1,20 @@
 import { openLibraryRecord } from './library-helpers';
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 import { promises as fs } from 'node:fs';
 import { newProject, type Project, type Vector } from '../../packages/document/src';
 import { createDirectory, NodeDirectoryStore } from '../../packages/document/src/node-store';
 import { loadProject, saveProject } from '../../packages/document/src/storage';
+import { inlineProjectBitmaps } from '../../packages/document/src/bitmap-format';
+
+/** The stored file behind a library image, which the editor shows through a session URL. */
+const imageData = (image: Locator) => image.evaluate(async (element: HTMLImageElement) => {
+  const blob = await (await fetch(element.src)).blob();
+  return new Promise<string>(resolve => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.readAsDataURL(blob);
+  });
+});
 
 test('copy selection to system PNG preserves transparency, group pixels and clipboard on a stale pick', async ({
   page, context,
@@ -310,7 +321,7 @@ for (const { width, height, exceedsOldSourceLimit } of [
       await fs.mkdir(testInfo.outputDir, { recursive: true });
       await createDirectory(destination);
       const store = new NodeDirectoryStore(destination);
-      const dataUrl = (await image.getAttribute('src'))!;
+      const dataUrl = await imageData(image);
       expect(dataUrl.length).toBeGreaterThan(5 * 1024 * 1024);
       const project = newProject();
       project.assets.push({
@@ -319,7 +330,7 @@ for (const { width, height, exceedsOldSourceLimit } of [
         bitmap: { name, width, height, dataUrl },
       });
       await saveProject(store, project, null);
-      expect((await loadProject(store)).project.assets).toEqual(project.assets);
+      expect(inlineProjectBitmaps((await loadProject(store)).project).assets).toEqual(project.assets);
     }
   });
 }
@@ -357,5 +368,5 @@ for (const format of ['jpeg', 'webp'])
     expect(pixel[0]).toBeGreaterThan(245);
     expect(pixel[1]).toBeLessThan(10);
     expect(pixel[3]).toBe(255);
-    await expect(image).toHaveAttribute('src', new RegExp(`^data:image/${format};base64,`));
+    expect(await imageData(image)).toMatch(new RegExp(`^data:image/${format};base64,`));
   });

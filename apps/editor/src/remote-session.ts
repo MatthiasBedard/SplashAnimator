@@ -10,6 +10,7 @@ import {
   ClientDocument, HostDocument,
   type ClientMessage, type HostMessage, type RemoteDocument,
 } from './remote-sync';
+import { inlineBitmapUrls, internBitmapReviver } from '../../../packages/document/src/bitmap-format';
 
 export const REMOTE_FOLDER_PREFIX = 'remote:';
 export const remoteFolder = (doc: string) => REMOTE_FOLDER_PREFIX + doc;
@@ -66,7 +67,7 @@ export class RemoteHost {
     return invoke<T>(command, args);
   }
   private send(message: HostMessage, client?: number) {
-    void this.invoke('web_server_send', { client: client ?? null, message: JSON.stringify(message) }).catch(console.warn);
+    void this.invoke('web_server_send', { client: client ?? null, message: inlineBitmapUrls(JSON.stringify(message)) }).catch(console.warn);
   }
   private setStatus(status: WebServerStatus) {
     this.status = status;
@@ -97,7 +98,7 @@ export class RemoteHost {
     type Event = { kind: 'connect' | 'disconnect'; client: number } | { kind: 'message'; client: number; message: string };
     this.unlisten = await listen<Event>('web-server', ({ payload }) => {
       if (payload.kind === 'message') {
-        try { this.receive(payload.client, JSON.parse(payload.message) as ClientMessage); } catch (cause) { console.warn(cause); }
+        try { this.receive(payload.client, JSON.parse(payload.message, internBitmapReviver) as ClientMessage); } catch (cause) { console.warn(cause); }
       } else {
         this.status = { ...this.status, clients: Math.max(0, this.status.clients + (payload.kind === 'connect' ? 1 : -1)) };
         this.editor.changed(this.status);
@@ -212,7 +213,7 @@ export class RemoteClient {
     this.socket = socket;
     socket.onopen = () => { this.retry = 500; socket.send(JSON.stringify({ t: 'hello', client: '' } satisfies ClientMessage)); };
     socket.onmessage = event => {
-      try { this.receive(JSON.parse(String(event.data)) as HostMessage); } catch (cause) { console.warn(cause); }
+      try { this.receive(JSON.parse(String(event.data), internBitmapReviver) as HostMessage); } catch (cause) { console.warn(cause); }
     };
     socket.onclose = () => {
       if (this.socket !== socket) return;
@@ -228,7 +229,7 @@ export class RemoteClient {
   get connected() { return this.socket?.readyState === WebSocket.OPEN; }
 
   private send(message: ClientMessage) {
-    if (this.connected) this.socket!.send(JSON.stringify(message));
+    if (this.connected) this.socket!.send(inlineBitmapUrls(JSON.stringify(message)));
   }
 
   private receive(message: HostMessage) {

@@ -1,3 +1,4 @@
+import { inlineProjectBitmaps } from '../packages/document/src/bitmap-format';
 import {
   convertToSymbol,
   symbolInstance,
@@ -303,7 +304,8 @@ it('persists immutable bitmap payloads outside manifests and detects missing/con
   });
   const manifest = await saveProject(store, p, null);
   expect(manifest).not.toContain('data:image');
-  expect((await loadProject(store)).project).toEqual(p);
+  // Opened images are held by the session; inlined they are the saved bytes.
+  expect(inlineProjectBitmaps((await loadProject(store)).project)).toEqual(p);
   p.layers[0].keys[0].shapes = [
     {
       id: 'text',
@@ -341,7 +343,7 @@ it('persists immutable bitmap payloads outside manifests and detects missing/con
   ];
   p.assets[0].bitmap!.name = 'Renamed';
   const next = await saveProject(store, p, manifest);
-  expect((await loadProject(store)).project).toEqual(p);
+  expect(inlineProjectBitmaps((await loadProject(store)).project)).toEqual(p);
   await fs.writeFile(path.join(project, p.assets[0].path), '{}');
   await expect(saveProject(store, p, next)).rejects.toThrow('conflict');
   expect(await store.read('project.json')).toBe(next);

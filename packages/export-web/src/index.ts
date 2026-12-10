@@ -1,4 +1,4 @@
-import { bitmapDataUrlFormat, bitmapFileExtension } from '../../document/src/bitmap-format';
+import { bitmapDataUrlFormat, bitmapFileExtension, inlineProjectBitmaps } from '../../document/src/bitmap-format';
 import {blurAxes} from '../../document/src/blur';
 import {createMovieClipArtwork} from './movie-clip-artwork';
 import { publishedStopFrames, createFrameStopCursor, playWithFrameStops } from './frame-stops';
@@ -126,6 +126,8 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
   replayText?: readonly ReplayTextChange[], replayWave?:Uint8Array, replayCapture = false, interactiveArtwork = false,
   soundtrack?: HTMLSoundtrack, web?: { files: WebFolderFiles; sizing: WebCanvasSizing; buttonSounds?: HTMLButtonSounds; dataOptions?: WebDataOptions }, embeddedButtonSounds?: HTMLButtonSounds, movieScripts = false): string {
   const webFiles = web?.files;
+  // The page plays without the editor that holds session images, so they travel inline.
+  project = inlineProjectBitmaps(project);
   validateLiveMotionData(project);
   const authored = validateProject(project);
   // A standalone movie owns only the timeline it plays.

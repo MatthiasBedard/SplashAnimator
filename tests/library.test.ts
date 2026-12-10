@@ -1,3 +1,4 @@
+import { inlineProjectBitmaps } from '../packages/document/src/bitmap-format';
 import { prepareLibraryDeletion } from '../packages/document/src/delete-library-items';
 import { expect, it } from 'vitest';
 import { newProject, validateProject } from '../packages/document/src';
@@ -258,6 +259,7 @@ it('saves and reopens folders and both item kinds through the real directory ser
     },
   };
   await saveProject(store, p, null);
-  expect((await loadProject(store)).project).toEqual(p);
+  // Opened images are held by the session; inlined they are the saved bytes.
+  expect(inlineProjectBitmaps((await loadProject(store)).project)).toEqual(p);
   expect(files.get('assets/bitmaps/b.json')).toContain(png);
 });

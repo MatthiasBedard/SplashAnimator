@@ -1,4 +1,5 @@
 import { validateProject } from '../../../packages/document/src';
+import { inlineBitmapUrls, internProjectBitmaps } from '../../../packages/document/src/bitmap-format';
 import type { EditorRecovery } from './editor-state-types';
 
 export const DOCUMENT_RECOVERY_KEY = 'splash-recovery-v1';
@@ -62,7 +63,9 @@ async function flushRecoveryOverflow() {
 }
 
 /** Use the existing synchronous cache when it fits and IndexedDB for larger projects. */
-export function cacheDocumentRecovery(value: string | null, onError: () => void) {
+export function cacheDocumentRecovery(snapshot: string | null, onError: () => void) {
+  // Recovery outlives the session that holds the images, so it keeps them inline.
+  const value = snapshot === null ? null : inlineBitmapUrls(snapshot);
   const revision = ++recoveryRevision;
   const hadOverflow = localStorage.getItem(DOCUMENT_RECOVERY_KEY) === RECOVERY_OVERFLOW;
   try {
@@ -135,7 +138,7 @@ export function readDocumentRecovery(raw: string): EditorRecovery[] {
     const { project, folder, manifest } = entry as EditorRecovery;
     if ((folder !== null && typeof folder !== 'string') || (manifest !== null && typeof manifest !== 'string'))
       throw Error('Invalid document recovery location.');
-    return { project: validateProject(project), folder, manifest };
+    return { project: internProjectBitmaps(validateProject(project)), folder, manifest };
   };
   if (data?.documents !== undefined && !Array.isArray(data.documents)) throw Error('Invalid document recovery list.');
   return [read(data), ...(data.documents ?? []).map(read)];

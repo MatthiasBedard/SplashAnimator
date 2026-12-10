@@ -3,7 +3,7 @@ import {
   MAX_BITMAP_FILE_BYTES, MAX_BITMAP_FILE_MIB, MAX_BITMAP_IMPORT_BYTES, MAX_BITMAP_IMPORT_MIB,
   MAX_BITMAP_IMPORT_PIXELS, MAX_BITMAP_IMPORT_SIDE,
 } from '../../../packages/document/src/bitmap-limits';
-import { bitmapHeaderSize, bitmapMimeType, sniffBitmapFormat, type BitmapFormat } from '../../../packages/document/src/bitmap-format';
+import { bitmapHeaderSize, bitmapMimeType, sniffBitmapFormat, storeBitmap, type BitmapFormat } from '../../../packages/document/src/bitmap-format';
 import { bitmapWithoutMetadata } from './bitmap-metadata';
 
 /** The largest size within 4096 pixels per side and 16 megapixels, keeping the aspect ratio. */
@@ -13,15 +13,6 @@ export function fittedBitmapSize(width: number, height: number) {
   const fitted = { width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)) };
   while (fitted.width * fitted.height > 16000000) { fitted.width--; fitted.height = Math.max(1, Math.floor(fitted.width * height / width)); }
   return fitted;
-}
-
-function dataUrlOf(blob: Blob) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
 }
 
 /** Draw the image at a size that fits the stored limits, shrinking it until the file fits. */
@@ -40,7 +31,8 @@ async function reencodeBitmap(image: ImageBitmap, format: BitmapFormat) {
       canvas.toBlob(result => result ? resolve(result) : reject(Error('The image could not be encoded.')), type, 0.92);
     });
     canvas.width = canvas.height = 0;
-    if (blob.size <= MAX_BITMAP_FILE_BYTES) return { blob, width, height };
+    if (blob.size <= MAX_BITMAP_FILE_BYTES)
+      return { format: (format === 'jpeg' ? 'jpeg' : 'png') as BitmapFormat, bytes: new Uint8Array(await blob.arrayBuffer()), width, height };
     if (attempt === 5 || width < 64 || height < 64)
       throw new Error(`The image exceeds ${MAX_BITMAP_FILE_MIB} MiB even when scaled down. Reduce the image dimensions and try again.`);
     const scale = Math.sqrt(MAX_BITMAP_FILE_BYTES / blob.size) * 0.95;
@@ -68,7 +60,7 @@ export async function decodeBitmap(file: File, format?: 'png'): Promise<Asset> {
       ? bitmapWithoutMetadata(source, bytes) : undefined;
     const header = original && bitmapHeaderSize(original);
     const kept = header && header.width === image.width && header.height === image.height
-      ? { blob: new Blob([original as Uint8Array<ArrayBuffer>], { type: bitmapMimeType(source) }), width: image.width, height: image.height }
+      ? { format: source, bytes: original as Uint8Array<ArrayBuffer>, width: image.width, height: image.height }
       : await reencodeBitmap(image, source);
     const assetId = id();
     return {
@@ -78,7 +70,8 @@ export async function decodeBitmap(file: File, format?: 'png'): Promise<Asset> {
         name: file.name.slice(0, 200) || 'Bitmap',
         width: kept.width,
         height: kept.height,
-        dataUrl: await dataUrlOf(kept.blob),
+        // The bytes stay with the editor session; the project names them.
+        dataUrl: storeBitmap(kept.format, kept.bytes),
       },
     };
   } finally {

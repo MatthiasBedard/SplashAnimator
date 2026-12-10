@@ -2,6 +2,7 @@ import { id, validateProject, safePath, type Project, type Layer, type Vector } 
 import { EMBEDDED_FONT_PAYLOAD_LIMIT } from './embedded-font';
 import { MAX_BITMAP_DATA_URL_LENGTH } from './bitmap-limits';
 import { projectScenes } from './scenes';
+import { inlineBitmapUrl, inlineBitmapUrls, internBitmapDataUrl } from './bitmap-format';
 export type CommitReceipt = { warning: string | null };
 
 /** Repository adapters write immutable parts first and publish a revision through commit. */
@@ -44,7 +45,10 @@ export type EncodedRevision = {
 };
 
 async function writeVisualAssets(store: DirectoryStore, assets: EncodedRevision['assets']) {
-  for (const { path, payload, font } of assets) {
+  for (const { path, payload: encoded, font } of assets) {
+    // A revision encoded in a worker names session images; the editor's thread holds them.
+    const payload = inlineBitmapUrls(encoded);
+    if (payload.includes('"blob:')) throw new Error('Bitmap asset data is unavailable; original asset preserved.');
     if (!(await store.exists(path))) {
       await store.writeNew(path, payload);
       continue;
@@ -105,7 +109,7 @@ export function encodeProjectRevision(project: Project, autosave = false): Encod
   const assets: EncodedRevision['assets'] = [];
   for (const asset of valid.assets) {
     const dataUrl = asset.bitmap?.dataUrl ?? asset.font?.dataUrl;
-    if (dataUrl) assets.push({ path: asset.path, payload: JSON.stringify({ dataUrl }), font: !!asset.font });
+    if (dataUrl) assets.push({ path: asset.path, payload: JSON.stringify({ dataUrl: inlineBitmapUrl(dataUrl) }), font: !!asset.font });
   }
 
   const { layers, scenes, ...document } = valid;
@@ -208,7 +212,7 @@ export async function loadProject(store: DirectoryStore, autosave = false): Prom
       const payload = JSON.parse(content) as { dataUrl?: string };
       if (typeof payload.dataUrl !== 'string')
         throw new Error(`Invalid ${type.toLowerCase()} asset payload.`);
-      visual.dataUrl = payload.dataUrl;
+      visual.dataUrl = asset.bitmap ? internBitmapDataUrl(payload.dataUrl) : payload.dataUrl;
     }
   }
   return { project: validateProject(project), manifest: raw, missingAssets };

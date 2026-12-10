@@ -3,8 +3,8 @@ import { appendHistory, HISTORY_BYTE_LIMIT, HistoryCapture, HistoryEntry, histor
 import {validateSavedLayerMasks} from './layer-masks';
 import { validateBoneAttachment, validateBoneBinding, type BoneAttachment, type BoneBinding } from './bone-binding';
 import { EMBEDDED_FONT_PROJECT_BYTES, validateEmbeddedFont, type EmbeddedFont } from './embedded-font';
-import { MAX_BITMAP_DATA_URL_LENGTH, MAX_PROJECT_BITMAP_DATA_URL_LENGTH } from './bitmap-limits';
-import { bitmapDataUrlFormat, bitmapHeaderSize } from './bitmap-format';
+import { MAX_BITMAP_DATA_URL_LENGTH, MAX_BITMAP_FILE_BYTES, MAX_PROJECT_BITMAP_DATA_URL_LENGTH } from './bitmap-limits';
+import { bitmapDataUrlFormat, bitmapHeaderSize, storedBitmap } from './bitmap-format';
 import { resolveGuideArtwork, type LiveColorKey, type LiveNumericKey, validateLiveMotionData, validateLiveMotionLayer, preflightLiveGraphicSource, type LiveMotionSpan } from './live-motion';
 export type { LiveMotionSpan } from './live-motion';
 import { isPaintColor } from './paint-color';
@@ -1191,25 +1191,42 @@ function validateDocument(input: unknown, references?: Set<string>): void {
       );
       assert(a.path.startsWith('assets/bitmaps/') && a.path.endsWith('.json'), 'bitmap location');
       if (b.dataUrl !== undefined) {
-        const format = typeof b.dataUrl === 'string' ? bitmapDataUrlFormat(b.dataUrl) : undefined;
-        assert(
-          !!format &&
-            b.dataUrl.length <= MAX_BITMAP_DATA_URL_LENGTH &&
-            /^[A-Za-z0-9+/]*={0,2}$/.test(b.dataUrl.slice(b.dataUrl.indexOf(',') + 1)),
-          'bitmap image payload',
-        );
-        // PNG and WebP declare their size up front; a JPEG's frame header can follow its
-        // metadata, so its size is checked when it is imported.
-        const start = b.dataUrl.indexOf(',') + 1;
-        const head = atob(b.dataUrl.slice(start, start + 40));
-        const header = bitmapHeaderSize(Uint8Array.from(head, (c) => c.charCodeAt(0)));
-        assert(
-          format === 'jpeg'
-            ? head.charCodeAt(0) === 255 && head.charCodeAt(1) === 216
-            : header?.format === format && header.width === b.width && header.height === b.height,
-          'bitmap image dimensions',
-        );
-        bitmapBytes += b.dataUrl.length;
+        assert(typeof b.dataUrl === 'string', 'bitmap image payload');
+        const stored = storedBitmap(b.dataUrl);
+        if (stored || b.dataUrl.startsWith('blob:')) {
+          // Bytes stored for this session were checked when they were stored. A worker sees
+          // only the name of bytes that the editor holds.
+          assert(b.dataUrl.length <= 512, 'bitmap image payload');
+          if (stored) {
+            const header = bitmapHeaderSize(stored.bytes.subarray(0, 30));
+            assert(
+              stored.bytes.length <= MAX_BITMAP_FILE_BYTES &&
+                (stored.format === 'jpeg' || (header?.width === b.width && header.height === b.height)),
+              'bitmap image dimensions',
+            );
+            bitmapBytes += Math.ceil(stored.bytes.length / 3) * 4;
+          }
+        } else {
+          const format = bitmapDataUrlFormat(b.dataUrl);
+          assert(
+            !!format &&
+              b.dataUrl.length <= MAX_BITMAP_DATA_URL_LENGTH &&
+              /^[A-Za-z0-9+/]*={0,2}$/.test(b.dataUrl.slice(b.dataUrl.indexOf(',') + 1)),
+            'bitmap image payload',
+          );
+          // PNG and WebP declare their size up front; a JPEG's frame header can follow its
+          // metadata, so its size is checked when it is imported.
+          const start = b.dataUrl.indexOf(',') + 1;
+          const head = atob(b.dataUrl.slice(start, start + 40));
+          const header = bitmapHeaderSize(Uint8Array.from(head, (c) => c.charCodeAt(0)));
+          assert(
+            format === 'jpeg'
+              ? head.charCodeAt(0) === 255 && head.charCodeAt(1) === 216
+              : header?.format === format && header.width === b.width && header.height === b.height,
+            'bitmap image dimensions',
+          );
+          bitmapBytes += b.dataUrl.length;
+        }
       }
     }
   });

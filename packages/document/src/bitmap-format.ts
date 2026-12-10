@@ -8,7 +8,7 @@ const payload = /^data:image\/(png|jpeg|webp);base64,/;
 
 /** The image format of a bitmap data URL, or undefined when it is not one. */
 export function bitmapDataUrlFormat(dataUrl: string): BitmapFormat | undefined {
-  return payload.exec(dataUrl)?.[1] as BitmapFormat | undefined;
+  return storedByUrl.get(dataUrl)?.format ?? payload.exec(dataUrl)?.[1] as BitmapFormat | undefined;
 }
 
 export function bitmapMimeType(format: BitmapFormat) {
@@ -21,6 +21,8 @@ export function bitmapFileExtension(format: BitmapFormat) {
 
 /** The bytes of a bitmap data URL, and its format. */
 export function bitmapDataUrlBytes(dataUrl: string): { format: BitmapFormat; bytes: Uint8Array<ArrayBuffer> } {
+  const stored = storedByUrl.get(dataUrl);
+  if (stored) return { format: stored.format, bytes: stored.bytes };
   const format = bitmapDataUrlFormat(dataUrl);
   if (!format) throw Error('The bitmap is not a PNG, JPEG or WebP image.');
   const text = atob(dataUrl.slice(dataUrl.indexOf(',') + 1));
@@ -85,4 +87,95 @@ export function bitmapHeaderSize(bytes: Uint8Array): { format: BitmapFormat; wid
   }
   if (!width || !height) return;
   return { format, width, height };
+}
+
+// Image bytes live once per editor session, outside the project data. A bitmap's dataUrl is
+// then a short blob: URL that names them, so Undo, change checks and copies of the project
+// do not carry the image. Anything that leaves the editor (saved files, recovery, exports,
+// other windows) gets the image inlined again as a data: URL.
+type StoredBitmap = { format: BitmapFormat; bytes: Uint8Array<ArrayBuffer>; url: string };
+const storedByUrl = new Map<string, StoredBitmap>();
+const storedByDataUrl = new Map<string, string>();
+
+/** Keep image bytes for this session and name them with a blob: URL. */
+export function storeBitmap(format: BitmapFormat, bytes: Uint8Array<ArrayBuffer>): string {
+  const url = URL.createObjectURL(new Blob([bytes], { type: bitmapMimeType(format) }));
+  storedByUrl.set(url, { format, bytes, url });
+  return url;
+}
+
+function fingerprint(text: string) {
+  let sample = '';
+  for (let i = 0; i < 64; i++) sample += text[Math.floor((text.length - 1) * i / 63)];
+  return `${text.length}:${text.slice(0, 96)}:${text.slice(-96)}:${sample}`;
+}
+
+/** The session's blob: URL for a bitmap data URL, storing its bytes the first time. */
+export function internBitmapDataUrl(dataUrl: string): string {
+  if (!dataUrl.startsWith('data:')) return dataUrl;
+  // The same image arrives again with recovery, other windows and pasted artwork. A short
+  // fingerprint finds it without keeping the whole data: URL as a key.
+  const key = fingerprint(dataUrl);
+  const known = storedByDataUrl.get(key);
+  if (known && storedByUrl.has(known) && inlineBitmapUrl(known) === dataUrl) return known;
+  const { format, bytes } = bitmapDataUrlBytes(dataUrl);
+  const url = storeBitmap(format, bytes);
+  storedByDataUrl.set(key, url);
+  return url;
+}
+
+export function storedBitmap(url: string): StoredBitmap | undefined {
+  return storedByUrl.get(url);
+}
+
+function base64(bytes: Uint8Array) {
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+}
+
+/** A data: URL for a bitmap, whether it is stored for the session or already inline. */
+export function inlineBitmapUrl(url: string): string {
+  const stored = storedByUrl.get(url);
+  if (!stored) return url;
+  const dataUrl = `data:${bitmapMimeType(stored.format)};base64,${base64(stored.bytes)}`;
+  // The same data: URL coming back (from another window, recovery or a pasted copy) finds
+  // this session's URL again.
+  storedByDataUrl.set(fingerprint(dataUrl), url);
+  return dataUrl;
+}
+
+const blobUrl = /blob:[^"'\s)\\]+/g;
+
+/** Text (JSON, HTML, SVG) with every stored bitmap's blob: URL replaced by its data: URL. */
+export function inlineBitmapUrls(text: string): string {
+  if (!text.includes('blob:')) return text;
+  return text.replace(blobUrl, (url) => (storedByUrl.has(url) ? inlineBitmapUrl(url) : url));
+}
+
+/** A project whose bitmaps carry data: URLs, for code that needs the image inline. */
+export function inlineProjectBitmaps<T extends { assets?: { bitmap?: { dataUrl?: string } }[] }>(project: T): T {
+  if (!project.assets?.some((asset) => asset.bitmap?.dataUrl && storedByUrl.has(asset.bitmap.dataUrl))) return project;
+  return {
+    ...project,
+    assets: project.assets.map((asset) => asset.bitmap?.dataUrl && storedByUrl.has(asset.bitmap.dataUrl)
+      ? { ...asset, bitmap: { ...asset.bitmap, dataUrl: inlineBitmapUrl(asset.bitmap.dataUrl) } }
+      : asset),
+  };
+}
+
+/** A project whose inline bitmaps are stored for the session and named by blob: URLs. */
+export function internProjectBitmaps<T extends { assets?: { bitmap?: { dataUrl?: string } }[] }>(project: T): T {
+  if (!project.assets?.some((asset) => asset.bitmap?.dataUrl?.startsWith('data:'))) return project;
+  return {
+    ...project,
+    assets: project.assets.map((asset) => asset.bitmap?.dataUrl?.startsWith('data:')
+      ? { ...asset, bitmap: { ...asset.bitmap, dataUrl: internBitmapDataUrl(asset.bitmap.dataUrl) } }
+      : asset),
+  };
+}
+
+/** JSON.parse reviver that stores inline bitmaps for the session as they arrive. */
+export function internBitmapReviver(key: string, value: unknown) {
+  return key === 'dataUrl' && typeof value === 'string' && payload.test(value) ? internBitmapDataUrl(value) : value;
 }

@@ -2512,7 +2512,7 @@
   import {authoringLayerMasks,drawLayerOutline,DEFAULT_LAYER_OUTLINE} from './layer-outline';
   import ContextMenu, { type ContextAction, type ContextEntry } from './ContextMenu.svelte';
   import { decodeBitmap } from './bitmap';
-  import { bitmapDataUrlFormat, bitmapFileExtension } from '../../../packages/document/src/bitmap-format';
+  import { bitmapDataUrlFormat, bitmapFileExtension, inlineBitmapUrls } from '../../../packages/document/src/bitmap-format';
   import { decodeSvg, isSvgFile } from './svg-import';
   import { canvasClipboardContent, decodeClipboardImage, prepareClipboardPng, readCanvasClipboard, readClipboardPng, writeClipboardPng, type CanvasClipboardContent } from './system-clipboard';
   import { decodeClipboardArtwork, encodeClipboardArtwork } from './artwork-clipboard';
@@ -11540,7 +11540,7 @@
       } else {
         const text = encodeClipboardArtwork(artwork);
         current();
-        await system.writeText(text);
+        await system.writeText(inlineBitmapUrls(text));
         status = 'Copied editable Splash Artwork JSON';
       }
     } catch (cause) { error = String(cause); }
@@ -11994,7 +11994,7 @@
           JSON.stringify(timelineBlockSelected && selectedBatchLayers.length ? selectedBatchLayers : [layerId]) !== chosenStamp ||
           selectionTrajectoryStamp(source) !== stamp)
         throw Error('The original frame selection changed. Copy the frames again.');
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(inlineBitmapUrls(text));
       status = 'Copied Splash Frame JSON';
     } catch (cause) { error = String(cause); }
     finally { systemCopyPending = false; }
