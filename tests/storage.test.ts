@@ -299,13 +299,15 @@ it('persists immutable bitmap payloads outside manifests and detects missing/con
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX9sAAAAASUVORK5CYII=';
   p.assets.push({
     id: 'bitmap',
-    path: 'assets/bitmaps/bitmap.json',
+    path: 'assets/bitmaps/bitmap.png',
     bitmap: { name: 'Pixel', width: 1, height: 1, dataUrl },
   });
   const manifest = await saveProject(store, p, null);
   expect(manifest).not.toContain('data:image');
   // Opened images are held by the session; inlined they are the saved bytes.
   expect(inlineProjectBitmaps((await loadProject(store)).project)).toEqual(p);
+  // The image is saved as the PNG file itself.
+  expect((await fs.readFile(path.join(project, 'assets/bitmaps/bitmap.png'))).toString('base64')).toBe(dataUrl.split(',')[1]);
   p.layers[0].keys[0].shapes = [
     {
       id: 'text',
@@ -351,6 +353,26 @@ it('persists immutable bitmap payloads outside manifests and detects missing/con
   const missing = await loadProject(store);
   expect(missing.missingAssets).toEqual([p.assets[0].path]);
   expect(missing.project.assets[0].bitmap!.dataUrl).toBeUndefined();
+});
+
+it('opens images saved as JSON by earlier versions and saves them as image files', async () => {
+  const { project, store } = await fixture();
+  const p = newProject();
+  const dataUrl =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX9sAAAAASUVORK5CYII=';
+  p.assets.push({ id: 'old', path: 'assets/bitmaps/old.png', bitmap: { name: 'Pixel', width: 1, height: 1, dataUrl } });
+  const manifest = await saveProject(store, p, null);
+  // Rewrite the save the way earlier versions kept images.
+  await fs.unlink(path.join(project, 'assets/bitmaps/old.png'));
+  await store.writeNew('assets/bitmaps/old.json', JSON.stringify({ dataUrl }));
+  const raw = await store.read('project.json');
+  await store.commit('project.json', raw.replace('assets/bitmaps/old.png', 'assets/bitmaps/old.json'), manifest);
+  const opened = await loadProject(store);
+  expect(opened.missingAssets).toEqual([]);
+  expect(opened.project.assets[0].path).toBe('assets/bitmaps/old.png');
+  expect(inlineProjectBitmaps(opened.project).assets).toEqual(p.assets);
+  await saveProject(store, opened.project, opened.manifest);
+  expect((await fs.readFile(path.join(project, 'assets/bitmaps/old.png'))).toString('base64')).toBe(dataUrl.split(',')[1]);
 });
 
 it('roundtrips styled text runs with gradient paint', async () => {

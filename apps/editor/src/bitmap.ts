@@ -3,7 +3,7 @@ import {
   MAX_BITMAP_FILE_BYTES, MAX_BITMAP_FILE_MIB, MAX_BITMAP_IMPORT_BYTES, MAX_BITMAP_IMPORT_MIB,
   MAX_BITMAP_IMPORT_PIXELS, MAX_BITMAP_IMPORT_SIDE,
 } from '../../../packages/document/src/bitmap-limits';
-import { bitmapHeaderSize, bitmapMimeType, sniffBitmapFormat, storeBitmap, type BitmapFormat } from '../../../packages/document/src/bitmap-format';
+import { bitmapFileExtension, bitmapHeaderSize, bitmapMimeType, sniffBitmapFormat, storeBitmap, type BitmapFormat } from '../../../packages/document/src/bitmap-format';
 import { bitmapWithoutMetadata } from './bitmap-metadata';
 
 /** The largest size within 4096 pixels per side and 16 megapixels, keeping the aspect ratio. */
@@ -65,7 +65,7 @@ export async function decodeBitmap(file: File, format?: 'png'): Promise<Asset> {
     const assetId = id();
     return {
       id: assetId,
-      path: `assets/bitmaps/${assetId}.json`,
+      path: `assets/bitmaps/${assetId}.${bitmapFileExtension(kept.format)}`,
       bitmap: {
         name: file.name.slice(0, 200) || 'Bitmap',
         width: kept.width,

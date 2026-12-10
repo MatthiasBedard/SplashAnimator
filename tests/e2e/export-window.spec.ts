@@ -642,7 +642,7 @@ test('Web folder download plays locally and over HTTP with separate media', asyn
   const audioPath = 'assets/audio/cue.wav';
   const frames = 4800;
   project.assets = [
-    { id: 'pixel', path: 'assets/bitmaps/pixel.json', bitmap: { name: 'Pixel', width: 1, height: 1, dataUrl: 'data:image/png;base64,' + png } },
+    { id: 'pixel', path: 'assets/bitmaps/pixel.png', bitmap: { name: 'Pixel', width: 1, height: 1, dataUrl: 'data:image/png;base64,' + png } },
     { id: 'font', path: 'assets/fonts/codicon.json', font: { name: 'codicon.ttf', family: 'Splash Font Folder Icons', bytes: font.length, dataUrl: encodeEmbeddedFont(font) } },
     { id: 'cue', path: audioPath, audio: { name: 'cue.wav', format: 'pcm16-wav', sampleRate: 48000, frames, channels: 1 } },
   ];

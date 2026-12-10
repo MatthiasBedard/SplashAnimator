@@ -16,7 +16,7 @@ it('validates bitmap payload format, dimensions, identities and metadata', () =>
   p.assets = [
     {
       id: 'a',
-      path: 'assets/bitmaps/a.json',
+      path: 'assets/bitmaps/a.png',
       bitmap: { name: 'Pixel', width: 1, height: 1, dataUrl },
     },
   ];
@@ -48,7 +48,7 @@ it('bitmap paint mapping survives normalization/resize and missing assets block 
   p.assets = [
     {
       id: 'a',
-      path: 'assets/bitmaps/a.json',
+      path: 'assets/bitmaps/a.png',
       bitmap: { name: 'Pixel', width: 1, height: 1, dataUrl },
     },
   ];

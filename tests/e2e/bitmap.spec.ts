@@ -32,7 +32,7 @@ test('copy selection to system PNG preserves transparency, group pixels and clip
     return tile.toDataURL('image/png');
   });
   p.assets.push({
-    id: 'sample', path: 'assets/bitmaps/sample.json',
+    id: 'sample', path: 'assets/bitmaps/sample.png',
     bitmap: { name: 'Sample.png', width: 20, height: 20, dataUrl },
   });
   const rectangle = (id: string, x: number, fill: string): Vector => ({
@@ -326,7 +326,7 @@ for (const { width, height, exceedsOldSourceLimit } of [
       const project = newProject();
       project.assets.push({
         id: 'large',
-        path: 'assets/bitmaps/large.json',
+        path: 'assets/bitmaps/large.png',
         bitmap: { name, width, height, dataUrl },
       });
       await saveProject(store, project, null);

@@ -4,7 +4,7 @@ import {validateSavedLayerMasks} from './layer-masks';
 import { validateBoneAttachment, validateBoneBinding, type BoneAttachment, type BoneBinding } from './bone-binding';
 import { EMBEDDED_FONT_PROJECT_BYTES, validateEmbeddedFont, type EmbeddedFont } from './embedded-font';
 import { MAX_BITMAP_DATA_URL_LENGTH, MAX_BITMAP_FILE_BYTES, MAX_PROJECT_BITMAP_DATA_URL_LENGTH } from './bitmap-limits';
-import { bitmapDataUrlFormat, bitmapHeaderSize, storedBitmap } from './bitmap-format';
+import { bitmapDataUrlFormat, bitmapFileExtension, bitmapHeaderSize, storedBitmap } from './bitmap-format';
 import { resolveGuideArtwork, type LiveColorKey, type LiveNumericKey, validateLiveMotionData, validateLiveMotionLayer, preflightLiveGraphicSource, type LiveMotionSpan } from './live-motion';
 export type { LiveMotionSpan } from './live-motion';
 import { isPaintColor } from './paint-color';
@@ -1189,7 +1189,10 @@ function validateDocument(input: unknown, references?: Set<string>): void {
           b.width * b.height <= 16000000,
         'bitmap dimensions',
       );
-      assert(a.path.startsWith('assets/bitmaps/') && a.path.endsWith('.json'), 'bitmap location');
+      // An image is saved as its own file, named for the format it was imported in.
+      const extension = /^assets\/bitmaps\/[^/]+\.(png|jpg|webp)$/.exec(a.path)?.[1];
+      const known = typeof b.dataUrl === 'string' ? bitmapDataUrlFormat(b.dataUrl) : undefined;
+      assert(!!extension && (!known || bitmapFileExtension(known) === extension), 'bitmap location');
       if (b.dataUrl !== undefined) {
         assert(typeof b.dataUrl === 'string', 'bitmap image payload');
         const stored = storedBitmap(b.dataUrl);

@@ -126,7 +126,7 @@ for (const scenario of [
       project.assets = [
         {
           id: 'a',
-          path: 'assets/bitmaps/a.json',
+          path: 'assets/bitmaps/a.png',
           bitmap: { name: 'colors', width: 16, height: 16, dataUrl },
         },
       ];

@@ -25,12 +25,12 @@ export function maskResourceFixture(dataUrl: string, style = 'same') {
   p.assets = [
     {
       id: 'image',
-      path: 'assets/bitmaps/image.json',
+      path: 'assets/bitmaps/image.png',
       bitmap: { name: 'Image', width: 40, height: 30, dataUrl },
     },
     {
       id: 'alias',
-      path: 'assets/bitmaps/alias.json',
+      path: 'assets/bitmaps/alias.png',
       bitmap: { name: 'Alias', width: 40, height: 30, dataUrl },
     },
   ];

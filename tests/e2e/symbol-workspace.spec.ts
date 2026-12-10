@@ -40,7 +40,7 @@ async function setup(
       ctx.fillRect(0, 0, 20, 20);
       return canvas.toDataURL('image/png');
     });
-    p.assets.push({ id: 'tiles', path: 'assets/bitmaps/tiles.json', bitmap: { width: 20, height: 20, dataUrl, name: 'tiles.png' } });
+    p.assets.push({ id: 'tiles', path: 'assets/bitmaps/tiles.png', bitmap: { width: 20, height: 20, dataUrl, name: 'tiles.png' } });
   }
   p.width = 500;
   p.height = 300;

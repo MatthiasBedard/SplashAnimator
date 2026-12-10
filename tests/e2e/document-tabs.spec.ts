@@ -370,7 +370,7 @@ test('a large image does not use up Undo history and tabs recover independently'
   });
   expect(dataUrl.length).toBeGreaterThan(2_000_000);
   expect(dataUrl.length).toBeLessThan(2_800_001);
-  alpha.assets = [{ id: 'large', path: 'assets/bitmaps/large.json',
+  alpha.assets = [{ id: 'large', path: 'assets/bitmaps/large.png',
     bitmap: { name: 'Large bitmap', width: 735, height: 735, dataUrl } }];
   await page.addInitScript(project => {
     if (!localStorage.getItem('splash-recovery-v1'))

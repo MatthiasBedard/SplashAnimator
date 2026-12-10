@@ -395,7 +395,7 @@ for (const mode of ['bitmap', 'text', 'affine', 'reflected'])
         p.assets = [
           {
             id: 'green',
-            path: 'assets/bitmaps/green.json',
+            path: 'assets/bitmaps/green.png',
             bitmap: { name: 'Green', width: 2, height: 2, dataUrl: tile.toDataURL() },
           },
         ];

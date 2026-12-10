@@ -51,7 +51,7 @@ async function measureSave(page: Page, browser: Browser, changing: boolean) {
   project.assets = [
     {
       id: 'noise',
-      path: 'assets/bitmaps/texture.json',
+      path: 'assets/bitmaps/texture.png',
       bitmap: {
         name: 'Texture',
         width,

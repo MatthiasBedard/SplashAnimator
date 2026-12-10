@@ -33,7 +33,7 @@ async function setup(page: Page, used = false, duration = 48) {
   p.assets = [
     {
       id: 'b',
-      path: 'assets/bitmaps/b.json',
+      path: 'assets/bitmaps/b.png',
       bitmap: { name: 'Apple', width: 2, height: 2, dataUrl: png },
     },
     {

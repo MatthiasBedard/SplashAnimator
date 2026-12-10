@@ -410,7 +410,7 @@ for (const kind of ['brush', 'bezier', 'polygon', 'text', 'bitmap', 'reflected']
       });
       p.assets.push({
         id: 'image',
-        path: 'assets/bitmaps/image.json',
+        path: 'assets/bitmaps/image.png',
         bitmap: { name: 'Image', width: 4, height: 4, dataUrl },
       });
       s.bitmap = { assetId: 'image', x: 0, y: 0, width: 100, height: 100 };

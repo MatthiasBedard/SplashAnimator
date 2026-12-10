@@ -705,7 +705,7 @@ test('selected sparse FFmpeg bundle preserves video and PCM after stale preparat
   const family = 'Splash Font Codec Fixture';
   project.assets.push(
     { id: 'pcm', path: wavPath, audio: { name: 'Stereo PCM', format: 'pcm16-wav', sampleRate: 48000, channels: 2, frames: 5000 } },
-    { id: 'codec-bitmap', path: 'assets/bitmaps/codec.json', bitmap: { name: 'Green tile', width: 8, height: 8, dataUrl: bitmap } },
+    { id: 'codec-bitmap', path: 'assets/bitmaps/codec.png', bitmap: { name: 'Green tile', width: 8, height: 8, dataUrl: bitmap } },
     { id: 'codec-font', path: 'assets/fonts/codec.json', font: { name: 'codicon.ttf', family, bytes: font.length, dataUrl: encodeEmbeddedFont(font) } },
   );
   const tile: Vector = {

@@ -125,7 +125,7 @@ async function setup(page: Page, mode = 'plain') {
     p.assets = [
       {
         id: 'image',
-        path: 'assets/bitmaps/image.json',
+        path: 'assets/bitmaps/image.png',
         bitmap: { name: 'Mask image', width: 80, height: 60, dataUrl },
       },
     ];

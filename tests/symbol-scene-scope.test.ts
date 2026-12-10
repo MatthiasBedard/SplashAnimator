@@ -83,7 +83,7 @@ describe('shared symbol scene scope', () => {
 
   it('carries only newly owned bitmap assets from a child into the parent and enclosing scene', () => {
     const { definition, source } = fixture();
-    const bitmap = (id: string) => ({ id, path: 'assets/bitmaps/' + id + '.json',
+    const bitmap = (id: string) => ({ id, path: 'assets/bitmaps/' + id + '.png',
       bitmap: { name: id + '.png', width: 1, height: 1, dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jT1sAAAAASUVORK5CYII=' } });
     source.assets.push(bitmap('existing'));
     const parent = prepareSymbolScene(source, definition)!;
@@ -102,7 +102,7 @@ describe('shared symbol scene scope', () => {
     staged.assets[0].bitmap!.name = 'renamed';
     expect(() => finishSymbolScene(definition, parent.original, staged)).not.toThrow();
     // Changing its image is not.
-    staged.assets[0].path = 'assets/bitmaps/other.json';
+    staged.assets[0].path = 'assets/bitmaps/other.png';
     expect(() => finishSymbolScene(definition, parent.original, staged)).toThrow(/unowned library assets/);
   });
 

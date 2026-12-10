@@ -76,7 +76,7 @@ for (const paint of ['gradient', 'bitmap'] as const)
       project.assets = [
         {
           id: 'tile',
-          path: 'assets/bitmaps/tile.json',
+          path: 'assets/bitmaps/tile.png',
           bitmap: { name: 'tile', width: 16, height: 16, dataUrl },
         },
       ];

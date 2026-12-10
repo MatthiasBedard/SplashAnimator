@@ -341,7 +341,7 @@ for (const paint of ['gradient', 'bitmap'] as const)
         p.assets = [
           {
             id: 'tile',
-            path: 'assets/bitmaps/tile.json',
+            path: 'assets/bitmaps/tile.png',
             bitmap: { name: 'tile', width: 2, height: 2, dataUrl },
           },
         ];
@@ -462,7 +462,7 @@ for (const compatible of [true, false])
     p.assets = [
       {
         id: 'tile',
-        path: 'assets/bitmaps/tile.json',
+        path: 'assets/bitmaps/tile.png',
         bitmap: { name: 'Tile', width: 2, height: 2, dataUrl },
       },
     ];

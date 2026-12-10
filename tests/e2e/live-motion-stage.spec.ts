@@ -42,7 +42,7 @@ for (const mode of ['graphic', 'movie', 'button', 'bitmap', 'text'])
         p.assets = [
           {
             id: 'green',
-            path: 'assets/bitmaps/green.json',
+            path: 'assets/bitmaps/green.png',
             bitmap: { name: 'Green', width: 2, height: 2, dataUrl: c.toDataURL() },
           },
         ];

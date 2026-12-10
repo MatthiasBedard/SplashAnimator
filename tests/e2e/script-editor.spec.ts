@@ -1948,8 +1948,8 @@ test('script replay HTML paints spawned Graphics, bitmaps and timeline clocks at
       frameScripts:[{frame:0,source:'throw new Error("Descendant source must stay idle");'}]},defaultPlayback:'movie'},
   ];
   project.assets=[
-    {id:'image',path:'assets/bitmaps/image.json',bitmap:{name:'Image',width:4,height:4,dataUrl}},
-    {id:'damaged',path:'assets/bitmaps/damaged.json',bitmap:{name:'Damaged',width:4,height:4,dataUrl:dataUrl.slice(0,66)}},
+    {id:'image',path:'assets/bitmaps/image.png',bitmap:{name:'Image',width:4,height:4,dataUrl}},
+    {id:'damaged',path:'assets/bitmaps/damaged.png',bitmap:{name:'Damaged',width:4,height:4,dataUrl:dataUrl.slice(0,66)}},
   ];
   project.libraryLinks=[
     {id:'graphic',kind:'symbol',name:'art.Graphic'},

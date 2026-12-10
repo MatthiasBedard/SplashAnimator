@@ -396,7 +396,7 @@ for (const gate of ['bitmap', 'font'] as const)
         assets: [
           {
             id: 'bitmap',
-            path: 'assets/bitmaps/a.json',
+            path: 'assets/bitmaps/a.png',
             bitmap: { name: 'Green', width: 2, height: 2, dataUrl: canvas.toDataURL() },
           },
         ],

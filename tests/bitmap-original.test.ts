@@ -68,7 +68,7 @@ it('keeps plain WebP files and re-encodes ones with EXIF or XMP', () => {
 it('validates stored JPEG and WebP bitmaps as well as PNG', () => {
   const p = newProject();
   const jpegUrl = 'data:image/jpeg;base64,' + Buffer.from(bitmapWithoutMetadata('jpeg', jpeg(1))!).toString('base64');
-  p.assets = [{ id: 'j', path: 'assets/bitmaps/j.json', bitmap: { name: 'Photo', width: 3, height: 2, dataUrl: jpegUrl } }];
+  p.assets = [{ id: 'j', path: 'assets/bitmaps/j.jpg', bitmap: { name: 'Photo', width: 3, height: 2, dataUrl: jpegUrl } }];
   expect(validateProject(p)).toEqual(p);
   expect(bitmapDataUrlBytes(jpegUrl).format).toBe('jpeg');
   p.assets[0].bitmap!.dataUrl = 'data:image/jpeg;base64,' + Buffer.from(png).toString('base64');

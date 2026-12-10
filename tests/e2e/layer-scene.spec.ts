@@ -332,7 +332,7 @@ test('decoded bitmap resources load once, deduplicate, survive view changes and 
       p.assets = [
         {
           id: 'image',
-          path: 'assets/bitmaps/image.json',
+          path: 'assets/bitmaps/image.png',
           bitmap: { name: 'Image', width: 40, height: 30, dataUrl: source.toDataURL() },
         },
       ];
@@ -353,7 +353,7 @@ test('decoded bitmap resources load once, deduplicate, survive view changes and 
           bitmap: { assetId: 'image', x: 0, y: 0, width: 40, height: 30 },
         },
       ];
-      p.assets.push({ ...p.assets[0], id: 'image-copy', path: 'assets/bitmaps/copy.json' });
+      p.assets.push({ ...p.assets[0], id: 'image-copy', path: 'assets/bitmaps/copy.png' });
       p.layers[3].keys[0].shapes.push({
         ...p.layers[3].keys[0].shapes[0],
         id: 'bitmap-copy',
@@ -507,7 +507,7 @@ for (const phase of ['abort', 'source'] as const)
           p.assets = [
             {
               id: 'image',
-              path: 'assets/bitmaps/image.json',
+              path: 'assets/bitmaps/image.png',
               bitmap: { name: 'Image', width: 40, height: 30, dataUrl: c.toDataURL() },
             },
           ];

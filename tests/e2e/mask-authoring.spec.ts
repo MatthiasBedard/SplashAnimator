@@ -520,7 +520,7 @@ test('bitmap mask artwork clips a nested graphic without losing saved mask owner
   p.layers[1].keys[0].shapes = [{ ...art, kind: 'symbol', symbolId: 'graphic' }];
   p.assets.push({
     id: 'image',
-    path: 'assets/bitmaps/image.json',
+    path: 'assets/bitmaps/image.png',
     bitmap: { name: 'Mask bitmap', width: 4, height: 4, dataUrl: url },
   });
   p.layers[2].keys[0].shapes[0].bitmap = { assetId: 'image', x: 0, y: 0, width: 50, height: 60 };

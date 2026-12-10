@@ -24,7 +24,7 @@ it('names an image with a short URL and inlines the same bytes again', () => {
 
 it('keeps session images out of project JSON and puts them back for output', () => {
   const p = newProject();
-  p.assets = [{ id: 'a', path: 'assets/bitmaps/a.json', bitmap: { name: 'Pixel', width: 1, height: 1, dataUrl } }];
+  p.assets = [{ id: 'a', path: 'assets/bitmaps/a.png', bitmap: { name: 'Pixel', width: 1, height: 1, dataUrl } }];
   const held = internProjectBitmaps(p);
   expect(validateProject(held)).toEqual(held);
   const json = JSON.stringify(held);
@@ -38,6 +38,6 @@ it('keeps session images out of project JSON and puts them back for output', () 
 
 it('checks stored images against the bitmap size', () => {
   const p = internProjectBitmaps(newProject());
-  p.assets = [{ id: 'a', path: 'assets/bitmaps/a.json', bitmap: { name: 'Pixel', width: 2, height: 1, dataUrl: internBitmapDataUrl(dataUrl) } }];
+  p.assets = [{ id: 'a', path: 'assets/bitmaps/a.png', bitmap: { name: 'Pixel', width: 2, height: 1, dataUrl: internBitmapDataUrl(dataUrl) } }];
   expect(() => validateProject(p)).toThrow('bitmap image dimensions');
 });

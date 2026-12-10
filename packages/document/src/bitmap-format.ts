@@ -99,10 +99,19 @@ const storedByDataUrl = new Map<string, string>();
 
 /** Keep image bytes for this session and name them with a blob: URL. */
 export function storeBitmap(format: BitmapFormat, bytes: Uint8Array<ArrayBuffer>): string {
+  // Opening the same project again, or importing the same file, reuses the image.
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < bytes.length; i += Math.max(1, Math.floor(bytes.length / 4096))) hash = Math.imul(hash ^ bytes[i], 16777619);
+  const key = `${format}:${bytes.length}:${hash >>> 0}`;
+  const known = storedByBytes.get(key);
+  const same = known && storedByUrl.get(known);
+  if (same && same.bytes.length === bytes.length && same.bytes.every((value, i) => value === bytes[i])) return same.url;
   const url = URL.createObjectURL(new Blob([bytes], { type: bitmapMimeType(format) }));
   storedByUrl.set(url, { format, bytes, url });
+  storedByBytes.set(key, url);
   return url;
 }
+const storedByBytes = new Map<string, string>();
 
 function fingerprint(text: string) {
   let sample = '';

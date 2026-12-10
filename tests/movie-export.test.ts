@@ -186,7 +186,7 @@ it.each([false, true])(
     p.assets = [
       {
         id: 'image',
-        path: 'assets/bitmaps/image.json',
+        path: 'assets/bitmaps/image.png',
         bitmap: { name: 'Image', width: 1, height: 1 },
       },
     ];
