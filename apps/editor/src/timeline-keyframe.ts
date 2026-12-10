@@ -193,11 +193,20 @@ export function prepareTimelineFrameInsertion(
       !['key', 'blank', 'frame', 'plain', 'remove-motion', 'remove-shape'].includes(action)
     )
       throw Error('Choose a frame from 1 to 100000 and a valid insertion type.');
-    if (!Number.isSafeInteger(count) || count < 1 || (action !== 'frame' && action !== 'key' && count !== 1))
+    if (!Number.isSafeInteger(count) || count < 1 || (action !== 'frame' && action !== 'key' && action !== 'blank' && count !== 1))
       throw Error('Choose a valid number of frames to insert.');
     const blank = action === 'blank';
     const sourceLayer = source.layers.find(layer => layer.id === layerId);
     if (!sourceLayer || sourceLayer.locked) throw Error('Timeline layer is locked or missing.');
+    if (blank && count > 1) {
+      // Every selected frame becomes a blank key, as in Flash. The far end goes first so each
+      // earlier blank key never holds artwork carried from a later one.
+      if (at + count - 1 >= 100000) throw Error('Timeline duration limit exceeded.');
+      let blanked = structuredClone(source);
+      for (let cell = at + count - 1; cell >= at; cell--)
+        blanked = prepareTimelineFrameInsertion(blanked, layerId, cell, 'blank', current, symbolId);
+      return blanked;
+    }
     const keyRange = action === 'key' && count > 1;
     const end = keyRange ? at + count - 1 : at;
     if (end >= 100000) throw Error('Timeline duration limit exceeded.');

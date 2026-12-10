@@ -111,6 +111,32 @@ test('timeline context menu preserves ranges and inserts at the clicked frame', 
   ).toEqual(p);
 });
 
+test('Insert blank keyframe on a selected range makes every selected frame a blank key', async ({ page }) => {
+  const p = newProject();
+  p.duration = 12;
+  await page.addInitScript(
+    (p) => localStorage.setItem('splash-recovery-v1', JSON.stringify({ project: p, folder: null, manifest: null })),
+    p,
+  );
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes' }).click();
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
+  const canvas = page.getByLabel('Timeline frames'),
+    b = (await canvas.boundingBox())!;
+  await page.mouse.click(b.x + 27, b.y + 40);
+  await page.keyboard.down('Shift');
+  await page.mouse.click(b.x + 81, b.y + 40);
+  await page.keyboard.up('Shift');
+  await page.mouse.click(b.x + 45, b.y + 40, { button: 'right' });
+  await expect(page.getByText('Frames 2–5 · 4 selected', { exact: true })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Insert blank keyframe' }).click();
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project);
+  await expect.poll(async () => (await read()).layers[0].keys.map((k: { frame: number }) => k.frame)).toEqual([0, 1, 2, 3, 4]);
+  await page.getByLabel('Drawing stage').focus();
+  await page.keyboard.press('Control+z');
+  await expect.poll(read).toEqual(p);
+});
+
 test('a keyboard-selected scene frame range can be picked up and moved by dragging', async ({ page }) => {
   const project = newProject();
   project.duration = 12;

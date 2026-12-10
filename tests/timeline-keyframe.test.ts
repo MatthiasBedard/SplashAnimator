@@ -401,3 +401,17 @@ it.each([[2, 5], [5, 2]])('replaces occupied tween key %i at %i identically in s
   }
   expect(drag('symbol')).toEqual(drag());
 });
+
+it('turns every frame of a selected range into a blank key', () => {
+  const p = newProject();
+  p.duration = 10;
+  const art: Vector = { id: 'art', kind: 'rectangle', x: 0, y: 0, width: 10, height: 10, rotation: 0,
+    fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [] };
+  p.layers[0].keys = [{ frame: 0, shapes: [art] }];
+  const before = structuredClone(p);
+  const next = prepareTimelineFrameInsertion(p, p.layers[0].id, 3, 'blank', () => {}, undefined, 4);
+  expect(p).toEqual(before);
+  expect(next.layers[0].keys.map(key => [key.frame, key.shapes.length])).toEqual([[0, 1], [3, 0], [4, 0], [5, 0], [6, 0]]);
+  expect(next.duration).toBe(10);
+  validateProject(next);
+});

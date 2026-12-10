@@ -13560,7 +13560,7 @@
         const removing=action==='remove-motion'||action==='remove-shape';
         if(removing&&multiFrameArtworkMode)return;
         const insertion = timelineInsertionRange(at);
-        const useRange = action === 'frame' || action === 'key';
+        const useRange = action === 'frame' || action === 'key' || action === 'blank';
         const position = useRange ? insertion.start : at;
         const count = useRange ? insertion.end - insertion.start + 1 : 1;
         const targetFrame = count > 1 ? insertion.end : at;
