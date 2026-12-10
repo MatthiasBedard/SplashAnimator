@@ -94,9 +94,12 @@ export function restoreClippedFillCurves(artwork: Vector[], owners: ReadonlyMap<
     const probe = pointAt(curve, 0.5);
     return cutters.every(i=>(work+=sizes[i])<=maxWork && !regionContains([clip[i]],probe));
   }
-  const restored = restorePaintCurves(artwork, [...new Set([...curvedCutters, ...owners.values()])], (piece, source, curve) =>
+  // Only the cut fills are restored; other artwork (such as cut strokes) is left as it is.
+  const owned = artwork.filter(shape => owners.has(shape));
+  const restored = restorePaintCurves(owned, [...new Set([...curvedCutters, ...owners.values()])], (piece, source, curve) =>
     (curvedCutters.has(source) && owners.has(piece)) || (owners.get(piece) === source && clearsCutter(curve)),
     source => curvedCutters.has(source) || fineSources?.has(source) ? OVERLAY_CURVE_TOLERANCE : 0.25,
   );
-  return artwork.map((shape, index) => owners.has(shape) ? restored[index] : shape);
+  const replaced = new Map(owned.map((shape, index) => [shape, restored[index]]));
+  return artwork.map(shape => replaced.get(shape) ?? shape);
 }

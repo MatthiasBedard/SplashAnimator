@@ -8,6 +8,7 @@ import { smoothBrushSamples } from './pressure';
 import { optimizeNewPaint } from './stroke-optimize';
 import { expandStrokeMask, isEditableInk, prepareStrokeCut } from './stroke-cut';
 import { mergeEditedPieces } from './merge-selection';
+import { cutStrokePath } from './stroke-path-cut';
 import type { PaintRegion } from './paint-region';
 
 /** A stroke eraser removes editable runs at full width. Expand the eraser in
@@ -140,7 +141,15 @@ function eraseArtwork(
     if (fillChanged) result.push(...cutFills);
     else if (fills.length)
       result.push({ ...clone(s), strokeWidth: s.kind === 'brush' ? s.strokeWidth : 0 });
-    if (strokeChanged) {
+    // A shape's stroke stays a stroke: its path is cut where the eraser covers it, and the
+    // rest keeps its curves. A Brush stroke is paint, so it is cut as a fill.
+    const strokePieces = strokeChanged && s.kind !== 'brush' ? cutStrokePath(s, clip) : undefined;
+    if (strokePieces) {
+      const first = result.length;
+      result.push(...strokePieces.map((piece, index) => ({ ...piece, id: first + index ? id() : s.id })));
+    } else if (strokeChanged && s.kind !== 'brush') {
+      result.push({ ...clone(s), id: result.length ? id() : s.id, fillEnabled: false });
+    } else if (strokeChanged) {
       const paint: Vector = {
         ...clone(s),
         id: result.length ? id() : s.id,

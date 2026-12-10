@@ -191,3 +191,25 @@ describe('erasing leaves the rest of a curved fill alone', () => {
     expect(() => prepareEraseDrawing([oval()], { trail, radius: 6, mode: 'all', merge: true, smoothing: 3 })).toThrow('Invalid eraser smoothing');
   });
 });
+
+describe('erasing across curved paint', () => {
+  it('keeps the fill outline curves and keeps a cut stroke as a curved stroke', () => {
+    const shape: Vector = { ...box(), kind: 'ellipse', width: 200, height: 120, strokeWidth: 4 };
+    const { artwork } = prepareEraseDrawing([shape], {
+      trail: [{ x: 190, y: 50 }, { x: 210, y: 70 }], radius: 6, mode: 'all', merge: true, smoothing: 0.5, optimize: true,
+    });
+    const fill = artwork.find(s => s.fillEnabled !== false)!;
+    const fillNodes = fill.contours!.flat();
+    // The outline away from the cut stays four quarter curves; only the cut adds a few nodes.
+    expect(fillNodes.length).toBeLessThan(20);
+    expect(fillNodes.filter(node => node.in || node.out).length).toBeGreaterThan(fillNodes.length / 2);
+    const strokes = artwork.filter(s => s.fillEnabled === false);
+    expect(strokes).toHaveLength(1);
+    expect(strokes[0]).toMatchObject({ kind: 'bezier', strokeWidth: 4, stroke: '#000000' });
+    expect(strokes[0].closed).toBeFalsy();
+    expect(strokes[0].nodes!.length).toBeLessThan(8);
+    expect(strokes[0].nodes!.every(node => node.in || node.out)).toBe(true);
+    // Nothing of the stroke is left under the eraser.
+    expect(strokes.some(s => hit(s, { x: 200, y: 60 }, 0))).toBe(false);
+  });
+});
