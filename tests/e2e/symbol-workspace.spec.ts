@@ -3049,3 +3049,36 @@ for (const mode of ['active', 'visible'] as const) {
     });
   }
 }
+
+test('Frame Picker shows a graphic symbol\'s frames, filters them and sets the first frame on click', async ({ page }) => {
+  const f = await setup(page, false, false, false, false, false, true);
+  const point = await f.screen(110, 90);
+  await page.mouse.click(point.x, point.y);
+  const panel = page.getByRole('region', { name: 'Symbol instance', exact: true });
+  await expect(panel.getByLabel('Symbol instance type')).toHaveValue('graphic');
+  await panel.getByRole('button', { name: 'Frame Picker…' }).click();
+  const picker = page.getByRole('dialog', { name: 'Frame Picker' });
+  const frames = picker.getByRole('listbox', { name: 'Frames of My graphic' });
+  await expect(frames.getByRole('option')).toHaveCount(8);
+  await expect(frames.getByRole('option').first()).toHaveAttribute('aria-selected', 'true');
+  // Screenshots are drawn for the frames in view.
+  await expect.poll(() => frames.locator('img').evaluateAll(images =>
+    images.filter(image => (image as HTMLImageElement).naturalWidth > 0).length)).toBe(8);
+  await picker.getByLabel('Frames shown').selectOption('keyframes');
+  await expect(frames.getByRole('option')).toHaveText(['1', '5']);
+  await picker.getByLabel('Frame click action').selectOption('once');
+  await frames.getByRole('option', { name: '5' }).click();
+  const expected = structuredClone(f.p);
+  expected.layers[0].keys[0].shapes[1].symbolPlayback = { mode: 'once', firstFrame: 4 };
+  await expect.poll(f.read).toEqual(expected);
+  await expect(frames.getByRole('option', { name: '5' })).toHaveAttribute('aria-selected', 'true');
+  // Pinned, the picker keeps the symbol when the selection changes, but clicks do nothing.
+  await picker.getByRole('button', { name: 'Pin symbol' }).click();
+  await f.stage.press('Escape');
+  await expect(frames).toBeVisible();
+  await expect(frames.getByRole('option', { name: '1' })).toHaveAttribute('aria-disabled', 'true');
+  await picker.getByRole('button', { name: 'Unpin symbol' }).click();
+  await expect(picker.getByText('Select a graphic symbol instance on the canvas to see its frames.')).toBeVisible();
+  await picker.getByRole('button', { name: 'Close Frame Picker' }).click();
+  await expect(picker).toHaveCount(0);
+});

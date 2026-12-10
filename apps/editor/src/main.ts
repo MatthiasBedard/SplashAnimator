@@ -104,6 +104,7 @@ async function boot() {
 }
 
 const panelSession = location.hash.match(/^#script-panel=([a-f0-9-]{36})$/)?.[1];
+const framePickerSession = location.hash.match(/^#frame-picker=([a-f0-9-]{36})$/)?.[1];
 if (panelSession) {
   startup.remove();
   app.inert = false;
@@ -115,6 +116,20 @@ if (panelSession) {
     import('./style.css'),
   ]).then(([{ mount }, { default: Panel }]) => {
     mount(Panel, { target: app, props: { session: panelSession } });
+    if (desktop) followDesktopTheme();
+    else followWebTheme();
+  });
+} else if (framePickerSession) {
+  startup.remove();
+  app.inert = false;
+  app.removeAttribute('aria-hidden');
+  document.title = 'Frame Picker · Splash Animator';
+  void Promise.all([
+    import('svelte'),
+    import('./FramePickerWindow.svelte'),
+    import('./style.css'),
+  ]).then(([{ mount }, { default: Picker }]) => {
+    mount(Picker, { target: app, props: { session: framePickerSession } });
     if (desktop) followDesktopTheme();
     else followWebTheme();
   });

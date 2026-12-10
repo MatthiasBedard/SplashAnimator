@@ -1004,6 +1004,11 @@
   import PopupWindow from './PopupWindow.svelte';
   import {openScriptWindow,supportsScriptPictureInPicture} from './script-panel-window';
   import ScriptFloatingSurface from './ScriptFloatingSurface.svelte';
+  import FramePicker from './FramePicker.svelte';
+  import { loadFramePickerSettings, type FramePickerSettings } from './frame-picker-settings';
+  import FramePickerSurface from './FramePickerSurface.svelte';
+  import { FramePickerController } from './frame-picker-controller';
+  import { openFramePickerWindow, type FramePickerWindowState } from './frame-picker-window';
 
   let scriptDraft=$state("const count = state.count;\nstate.count = typeof count === \"number\" ? count + 1 : 1;\ntimeline.stop();");
   import MotionNodeHints from './MotionNodeHints.svelte';
@@ -1620,11 +1625,13 @@
       inspectorMembers.includes(instance) && inspectorLayer.visible && !inspectorLocked &&
       !penDraft && !busy && !pendingDrawingJobs && !playing && (!liveInputBlocked() || !!pickedTweenRoots && rangeStart === rangeEnd) && !liveCurveConfig;
   }
+  /** Without `createKey`, an instance held by an earlier key is changed on that key (Animate's Frame Picker with Create Keyframe off). */
   function editSymbolInstance(instance: Vector, label: string,
-    update: (target: Vector, layer: Project['layers'][number], document: Project) => void) {
+    update: (target: Vector, layer: Project['layers'][number], document: Project) => void, createKey = true) {
     if (gesture || !canEditSymbolInstance(instance)) return;
     const layer = inspectorLayer, at = frame;
-    if (keyAt(layer, at).frame === at) {
+    const held = keyAt(layer, at);
+    if (held.frame === at || !createKey && held.shapes.includes(instance)) {
       editInspected(label, () => update(instance, layer, project), true);
       return;
     }
@@ -1649,7 +1656,7 @@
       error = '';
     } catch (cause) { error = String(cause); }
   }
-  function setSymbolPlayback(instance: Vector, mode: NonNullable<Vector['symbolPlayback']>['mode'], firstFrame: number) {
+  function setSymbolPlayback(instance: Vector, mode: NonNullable<Vector['symbolPlayback']>['mode'], firstFrame: number, createKey = true) {
     if (!['loop', 'once', 'single', 'movie'].includes(mode) ||
         !Number.isInteger(firstFrame) || firstFrame < 0 || firstFrame >= 10000) return;
     if (mode === (instance.symbolPlayback?.mode ?? 'loop') && firstFrame === (instance.symbolPlayback?.firstFrame ?? 0)) return;
@@ -1676,8 +1683,9 @@
         }
       }
       if (layer.liveMotionSpans?.length) validateProject(document);
-    });
+    }, createKey);
   }
+
   function renameSymbolInstance(instance: Vector, value: string) {
     const name = value.trim();
     if (name.length > 200 || name === (instance.instanceName ?? '')) return;
@@ -3474,6 +3482,95 @@
   const inspectorObject = $derived(stageTextPreview ?? crossInspectorSelection?.shape ?? primary);
   const inspectorLayer = $derived(crossInspectorSelection?.layer ?? activeLayer);
   const inspectorCount = $derived(crossInspectorSelection ? 1 : selected.length);
+  // Frame Picker: screenshots of every frame of the selected graphic instance's symbol.
+  let framePickerOpen = $state(false), framePickerTick = $state(0), framePickerPinned = $state<string>();
+  let framePickerSettings = $state<FramePickerSettings>(loadFramePickerSettings());
+  let framePickerTarget = $state.raw<FramePickerController['target']>();
+  let framePickerWindow = $state.raw<ReturnType<typeof openFramePickerWindow>>();
+  let framePickerController: FramePickerController | undefined;
+  /** A graphic instance (not a movie clip or button) selected on the canvas, on the scene or inside a symbol. */
+  const framePickerInstance = $derived.by(() => {
+    const instance = inspectorObject;
+    if (instance?.kind !== 'symbol' || inspectorCount !== 1 || instance.symbolPlayback?.mode === 'movie') return;
+    const definition = project.symbols?.find(item => item.id === instance.symbolId);
+    return definition && !definition.buttonStates ? { instance, definition } : undefined;
+  });
+  const framePickerCanPick = $derived(!!framePickerInstance && framePickerTarget?.symbolId === framePickerInstance.definition.id &&
+    canEditSymbolInstance(framePickerInstance.instance));
+  const framePickerCurrent = $derived(framePickerInstance && framePickerTarget?.symbolId === framePickerInstance.definition.id
+    ? framePickerInstance.instance.symbolPlayback?.firstFrame ?? 0 : undefined);
+  const framePickerMessage = $derived(inspectorObject?.kind === 'symbol' && inspectorCount === 1
+    ? 'The Frame Picker works with graphic symbols. Movie clips and buttons are not supported.'
+    : 'Select a graphic symbol instance on the canvas to see its frames.');
+  function framePickerControl() {
+    if (framePickerController) return framePickerController;
+    const controller = framePickerController = new FramePickerController();
+    controller.subscribe(event => {
+      if (event.type === 'target') {
+        framePickerTarget = event.target;
+        framePickerTick++;
+      } else {
+        framePickerTick++;
+        framePickerWindow?.thumbnail(event.version, event.frame, event.size, event.thumbnail.blob);
+      }
+    });
+    return controller;
+  }
+  onDestroy(() => { framePickerWindow?.close(); framePickerController?.dispose(); });
+  $effect(() => {
+    if (!framePickerOpen) return;
+    const symbols = project.symbols, assets = project.assets, selected = framePickerInstance?.definition.id;
+    untrack(() => framePickerControl().update({ symbols: symbols ?? [], assets }, selected));
+  });
+  function framePickerState(): FramePickerWindowState {
+    return {
+      title: framePickerTarget?.name, version: framePickerTarget && framePickerTarget.symbolId + '|' + framePickerTarget.version,
+      message: framePickerMessage, cells: framePickerTarget?.cells ?? [], settings: $state.snapshot(framePickerSettings),
+      pinned: !!framePickerPinned, canPin: !!framePickerTarget, canPick: framePickerCanPick, current: framePickerCurrent,
+    };
+  }
+  $effect(() => {
+    // Keep the detached window in step with the selection, settings and symbol.
+    void [framePickerTarget, framePickerSettings.filter, framePickerSettings.size, framePickerSettings.action,
+      framePickerSettings.createKeyframe, framePickerPinned, framePickerCanPick, framePickerCurrent, framePickerMessage];
+    untrack(() => framePickerWindow?.update());
+  });
+  function toggleFramePicker() {
+    menu = '';
+    if (framePickerOpen) closeFramePicker();
+    else framePickerOpen = true;
+  }
+  function closeFramePicker() {
+    framePickerWindow?.close();
+    framePickerWindow = undefined;
+    framePickerOpen = false;
+    framePickerPinned = undefined;
+    framePickerController?.pin(undefined);
+  }
+  function pinFramePicker() {
+    const controller = framePickerControl();
+    framePickerPinned = framePickerPinned ? undefined : framePickerTarget?.symbolId;
+    controller.pin(framePickerPinned);
+    controller.update({ symbols: project.symbols ?? [], assets: project.assets }, framePickerInstance?.definition.id);
+  }
+  function pickFrame(frameIndex: number) {
+    const picked = framePickerInstance;
+    if (!picked || !framePickerCanPick || !Number.isInteger(frameIndex)) return;
+    setSymbolPlayback(picked.instance, framePickerSettings.action, frameIndex, framePickerSettings.createKeyframe);
+  }
+  function detachFramePicker(place: { x: number; y: number; width: number; height: number }) {
+    if (!desktop || framePickerWindow) return;
+    framePickerWindow = openFramePickerWindow(place, framePickerState, message => {
+      if (message.type === 'visible') framePickerControl().request(message.frames, message.size);
+      else if (message.type === 'pick') pickFrame(message.frame);
+      else if (message.type === 'settings') framePickerSettings = message.settings;
+      else if (message.type === 'pin') pinFramePicker();
+      else framePickerControl().refresh();
+    }, where => {
+      framePickerWindow = undefined;
+      if (where === 'closed') closeFramePicker();
+    }, failure => { error = failure; });
+  }
   const inspectorMembers = $derived.by(() => crossInspectorSelection ? [crossInspectorSelection.shape] : ordinaryTransformMembers);
   const inspectorUnitCount = $derived(crossInspectorSelection ? 1 : selectedUnitCount);
   const inspectorLocked = $derived(inspectorLayer.locked);
@@ -17836,6 +17933,7 @@
                   <button disabled={busy} onclick={()=>openBrowserScriptPanel('picture-in-picture')}>Always-on-top Script Editor</button>
                 {/if}
               {/if}
+              <button aria-pressed={framePickerOpen} onclick={toggleFramePicker}>Frame Picker<span class="menu-check" aria-hidden="true">{framePickerOpen ? '✓' : '　'}</span></button>
               <button disabled={documentActionBlocked()} onclick={()=>{menu='';workspaceManagerOpen=true;}}>Workspaces…</button>
               <hr />
               {#each PANEL_CATALOG as [id,label]}<button aria-pressed={!panelLayout.hidden.includes(id)} onclick={()=>{panelLayout=togglePanel(panelLayout,id,'hidden');if(!panelLayout.hidden.includes(id))panelLayout={...panelLayout,sidebarVisible:true,sidebarCollapsed:false};}}>{label}<span class="menu-check" aria-hidden="true">{panelLayout.hidden.includes(id)?'　':'✓'}</span></button>{/each}
@@ -18154,6 +18252,26 @@
       <ScriptFloatingSurface label={panelScratch ? 'Check frame TypeScript' : 'Edit frame source'} close={() => scriptPanel?.closeAfterSave()}>
         {@render scriptEditor('floating')}
       </ScriptFloatingSurface>
+    {/if}
+    {#if framePickerOpen && !framePickerWindow}
+      <FramePickerSurface close={closeFramePicker} detach={desktop ? detachFramePicker : undefined}>
+        <FramePicker
+          title={framePickerTarget?.name}
+          message={framePickerMessage}
+          cells={framePickerTarget?.cells ?? []}
+          bind:settings={framePickerSettings}
+          pinned={!!framePickerPinned}
+          canPin={!!framePickerTarget}
+          canPick={framePickerCanPick}
+          current={framePickerCurrent}
+          thumbnail={(frameIndex, size) => framePickerController?.thumbnail(frameIndex, size)?.url}
+          tick={framePickerTick}
+          visible={(frames, size) => framePickerControl().request(frames, size)}
+          pick={pickFrame}
+          pin={pinFramePicker}
+          refresh={() => framePickerControl().refresh()}
+        />
+      </FramePickerSurface>
     {/if}
     {#snippet canvasScriptSurface()}
       {#if panelOpen&&!panelFloating&&scriptDock==='canvas'}
@@ -19275,6 +19393,7 @@
                   <option value="once">Play once</option>
                   <option value="single">Single frame</option>
                 </select></label>
+                <button onclick={() => { if (framePickerOpen) framePickerWindow?.focus(); else framePickerOpen = true; }}>Frame Picker…</button>
               {/if}
               <label class="property-line">First frame<input
                 aria-label="Symbol first frame"
