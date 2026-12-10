@@ -76,7 +76,10 @@ export function webDataScript(variable: 'animation' | 'localMedia', data: unknow
   return `globalThis.${variable} = ${json};\n`;
 }
 
-export function webPlayerScript(player: string, hasLocalMedia: boolean): string {
+export function webPlayerScript(player: string, hasLocalMedia: boolean, websiteOnly = false): string {
+  const failure = JSON.stringify('The animation could not be loaded. Open index.html from the complete export folder.');
+  // Exported without the copy of its media, the page cannot play from disk.
+  const diskFailure = JSON.stringify('This animation was exported for a website. Upload the export folder to a website, or export it again with “Also play when opened from disk”.');
   return `(async () => {
   const animation = globalThis.animation;
   delete globalThis.animation;
@@ -97,7 +100,7 @@ export function webPlayerScript(player: string, hasLocalMedia: boolean): string 
   const message = document.createElement('p');
   message.className = 'asset-error';
   message.setAttribute('role', 'alert');
-  message.textContent = 'The animation could not be loaded. Open index.html from the complete export folder.';
+  message.textContent = ${websiteOnly ? `location.protocol === 'file:' ? ${diskFailure} : ${failure}` : failure};
   document.querySelector('canvas')?.replaceWith(message);
 });\n`;
 }

@@ -13,14 +13,24 @@ function encodeBinaryEntry(bytes: Uint8Array) {
   return encoded;
 }
 
+/** The folder name the user typed, or the project's name, made safe as a folder name:
+ * letters, digits, spaces, "_", "-" and ".". */
+export function webFolderName(typed: string, projectName: string) {
+  const source = typed.trim() || `${projectName.trim() || 'animation'}-web`;
+  let name = source.replace(/[^A-Za-z0-9 _.-]/g, '_').replace(/^[ .]+|[ .]+$/g, '').slice(0, 74).replace(/[ .]+$/, '');
+  if (!name) name = 'animation-web';
+  // Windows reserves these names for devices.
+  if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name)) name = `${name.slice(0, 70)}-web`;
+  return name;
+}
+
 /** Publish a complete compiled folder through the OS chooser or a browser download. */
 export async function publishWebFolder(
-  name: string,
+  folder: string,
   files: WebFolderFiles,
   check: () => void,
   signal: AbortSignal,
 ) {
-  const folder = `${name.trim().replace(/ +/g, '-').slice(0, 70) || 'animation'}-web`;
   if (desktop) {
     const entries = Array.from(files, ([path, content]) =>
       typeof content === 'string'

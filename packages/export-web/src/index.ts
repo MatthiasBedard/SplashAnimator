@@ -1119,8 +1119,9 @@ ${playback ?? (trajectory ? `Promise.all([ready,document.fonts.ready]).then(asyn
 `;
   if (webFiles) {
     const hasLocalMedia = Object.keys(localMedia).length > 0;
-    if (hasLocalMedia) webFiles.set('data/local-media.js', webDataScript('localMedia', localMedia));
-    webFiles.set('scripts/player.js', webPlayerScript(player, hasLocalMedia));
+    const playFromDisk = web?.dataOptions?.playFromDisk !== false;
+    if (hasLocalMedia && playFromDisk) webFiles.set('data/local-media.js', webDataScript('localMedia', localMedia));
+    webFiles.set('scripts/player.js', webPlayerScript(player, hasLocalMedia && playFromDisk, hasLocalMedia && !playFromDisk));
     return page + '<script defer src="data/animation.js"></script><script defer src="scripts/player.js"></script></html>';
   }
   return page + '<script>' + player + '</script></html>';

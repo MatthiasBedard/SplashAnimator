@@ -16,6 +16,9 @@ export type WebDataOptions = {
   decimals?: number;
   /** Write repeated geometry once and later shapes as references. */
   shareArtwork: boolean;
+  /** Write data/local-media.js, a copy of the media that lets index.html play when opened
+   * from disk. A website never loads it. Defaults to true. */
+  playFromDisk?: boolean;
 };
 export const defaultWebDataOptions: WebDataOptions = { decimals: 3, shareArtwork: true };
 

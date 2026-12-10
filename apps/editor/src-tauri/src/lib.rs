@@ -460,13 +460,25 @@ fn project_operation(request: Request, state: tauri::State<Projects>, window: ta
             let Some(parent) = project_dialog(&window, &format!("Choose where to create {name}"), "SPLASH_NATIVE_PROJECT_SAVE_FOLDER")
                 .pick_folder() else { return Ok(Value::Null) };
             let folder = web_folder_export::publish(&parent, name, &entries, |_| {
-                rfd::MessageDialog::new()
+                use rfd::MessageDialogResult as Choice;
+                use web_folder_export::Existing;
+                let (replace, keep) = ("Replace".to_string(), "Keep both".to_string());
+                let choice = rfd::MessageDialog::new()
                     .set_parent(&window)
-                    .set_title("Replace HTML export folder?")
-                    .set_description(format!("Replace {name} and all of its contents with this HTML export?"))
+                    .set_title("HTML export folder already exists")
+                    .set_description(format!(
+                        "{name} already exists here. Replace it and all of its contents, or keep both and export to a new numbered folder such as {name}-2?"))
                     .set_level(rfd::MessageLevel::Warning)
-                    .set_buttons(rfd::MessageButtons::YesNo)
-                    .show() == rfd::MessageDialogResult::Yes
+                    .set_buttons(rfd::MessageButtons::YesNoCancelCustom(replace.clone(), keep.clone(), "Cancel".into()))
+                    .show();
+                // Some platforms answer with the button's label, others with its position.
+                match choice {
+                    Choice::Custom(label) if label == replace => Existing::Replace,
+                    Choice::Custom(label) if label == keep => Existing::KeepBoth,
+                    Choice::Yes => Existing::Replace,
+                    Choice::No => Existing::KeepBoth,
+                    _ => Existing::Cancel,
+                }
             })?;
             return Ok(json!(folder.as_deref().map(|path| path.to_string_lossy())));
         }

@@ -178,3 +178,19 @@ it('applies the web folder coordinate precision and artwork sharing options', ()
   expect(data({ shareArtwork: false })).toContain('"x":1.123456');
   expect(data({ decimals: 2, shareArtwork: true })).toMatch(/"x":1.12[,}]/);
 });
+
+it('leaves out the from-disk media copy when the export is only for a website', () => {
+  const project = newProject();
+  project.assets = [{ id: 'image', path: 'assets/bitmaps/image.png', bitmap: { name: 'Image', width: 1, height: 1,
+    dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==' } }];
+  project.layers[0].keys[0].shapes = [{ id: 'art', kind: 'rectangle', x: 0, y: 0, width: 20, height: 20, rotation: 0,
+    fill: '#ff0000', stroke: '#000000', strokeWidth: 0, points: [],
+    bitmap: { assetId: 'image', x: 0, y: 0, width: 20, height: 20, repeat: false } }];
+  const local = exportWebFolder(project);
+  expect(local.has('data/local-media.js')).toBe(true);
+  const website = exportWebFolder(project, undefined, 'fit', undefined, undefined,
+    { decimals: 3, shareArtwork: true, playFromDisk: false });
+  expect(website.has('data/local-media.js')).toBe(false);
+  expect([...website.keys()].some(path => path.startsWith('assets/images/'))).toBe(true);
+  expect(String(website.get('scripts/player.js'))).toContain('exported for a website');
+});

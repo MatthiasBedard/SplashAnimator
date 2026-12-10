@@ -72,19 +72,47 @@ fn validate(entries: &[Entry]) -> Result<()> {
     Ok(())
 }
 
+/// What to do when the export folder already exists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Existing {
+    Replace,
+    /// Export to the first free name with a number appended, such as "Name-2".
+    KeepBoth,
+    Cancel,
+}
+
+/// Folder names the user may type: letters, digits, spaces, "_", "-" and ".", not starting
+/// or ending with a space or dot, and not a name Windows reserves for devices.
+pub fn valid_folder_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    !name.is_empty()
+        && name.len() <= 74
+        && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b" _-.".contains(&byte))
+        && !name.starts_with([' ', '.'])
+        && !name.ends_with([' ', '.'])
+        && !matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        && !((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && stem.as_bytes()[3].is_ascii_digit())
+}
+
+fn create_export(parent: &Path, parent_identity: &same_file::Handle, name: &str, entries: &[Entry]) -> Result<PathBuf> {
+    let folder = tempfile::Builder::new()
+        .prefix(name)
+        .rand_bytes(0)
+        .tempdir_in(parent)
+        .map_err(err)?;
+    write_export(folder, parent, parent_identity, entries)
+}
+
 pub fn publish(
     parent: &Path,
     name: &str,
     entries: &[Entry],
-    confirm_replace: impl FnOnce(&Path) -> bool,
+    existing: impl FnOnce(&Path) -> Existing,
 ) -> Result<Option<PathBuf>> {
-    if name.len() > 74
-        || !name.ends_with("-web")
-        || !name
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b" _-".contains(&byte))
-    {
-        return Err("Invalid web export folder name.".into());
+    if !valid_folder_name(name) {
+        return Err("Folder names can use letters, digits, spaces, '_', '-' and '.'.".into());
     }
     validate(entries)?;
     no_links(parent)?;
@@ -101,12 +129,7 @@ pub fn publish(
     let metadata = match fs::symlink_metadata(&target) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let folder = tempfile::Builder::new()
-                .prefix(name)
-                .rand_bytes(0)
-                .tempdir_in(&parent)
-                .map_err(err)?;
-            return write_export(folder, &parent, &parent_identity, entries).map(Some);
+            return create_export(&parent, &parent_identity, name, entries).map(Some);
         }
         Err(error) => return Err(err(error)),
     };
@@ -119,8 +142,22 @@ pub fn publish(
         return Err(format!("{name} already exists as a file."));
     }
     let original = same_file::Handle::from_path(&target).map_err(err)?;
-    if !confirm_replace(&target) {
-        return Ok(None);
+    match existing(&target) {
+        Existing::Cancel => return Ok(None),
+        Existing::KeepBoth => {
+            for number in 2..1000 {
+                let numbered = format!("{name}-{number}");
+                match fs::symlink_metadata(parent.join(&numbered)) {
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        return create_export(&parent, &parent_identity, &numbered, entries).map(Some);
+                    }
+                    Err(error) => return Err(err(error)),
+                    Ok(_) => {}
+                }
+            }
+            return Err(format!("Too many folders named {name}. Choose another name."));
+        }
+        Existing::Replace => {}
     }
     let mut scratch = tempfile::Builder::new()
         .prefix(".splash-web-")
@@ -243,7 +280,7 @@ mod tests {
                 base64: Some("AQID".into()),
             },
         ];
-        let folder = publish(parent.path(), "Example-web", &entries, |_| {
+        let folder = publish(parent.path(), "Example-web", &entries, |_| -> Existing {
             panic!("unexpected prompt")
         })
         .unwrap()
@@ -259,7 +296,7 @@ mod tests {
         assert_eq!(
             publish(parent.path(), "Example-web", &entries, |path| {
                 assert_eq!(path, folder);
-                false
+                Existing::Cancel
             })
             .unwrap(),
             None
@@ -274,11 +311,35 @@ mod tests {
             entry(DATA, "{}"),
         ];
         assert_eq!(
-            publish(parent.path(), "Example-web", &updated, |_| true).unwrap(),
+            publish(parent.path(), "Example-web", &updated, |_| Existing::Replace).unwrap(),
             Some(folder.clone())
         );
         assert_eq!(fs::read_to_string(folder.join(INDEX)).unwrap(), "updated");
         assert!(!folder.join("assets").exists());
+    }
+
+    #[test]
+    fn keep_both_exports_to_the_next_numbered_folder() {
+        let parent = crate::test_tempdir().unwrap();
+        let entries = [entry(INDEX, "new"), entry(PLAYER, ""), entry(DATA, "{}")];
+        for name in ["My film", "My film-2"] {
+            fs::create_dir(parent.path().join(name)).unwrap();
+            fs::write(parent.path().join(name).join(INDEX), "old").unwrap();
+        }
+        let folder = publish(parent.path(), "My film", &entries, |_| Existing::KeepBoth).unwrap().unwrap();
+        assert_eq!(folder, parent.path().canonicalize().unwrap().join("My film-3"));
+        assert_eq!(fs::read_to_string(folder.join(INDEX)).unwrap(), "new");
+        assert_eq!(fs::read_to_string(parent.path().join("My film").join(INDEX)).unwrap(), "old");
+    }
+
+    #[test]
+    fn folder_names_are_plain_names() {
+        for name in ["Example-web", "My film", "v1.2 final"] {
+            assert!(valid_folder_name(name), "{name}");
+        }
+        for name in ["", " lead", "trail.", "../up", "a/b", "CON", "com1", "LPT9.txt", "x".repeat(75).as_str()] {
+            assert!(!valid_folder_name(name), "{name}");
+        }
     }
 
     #[test]
@@ -291,7 +352,7 @@ mod tests {
             fs::rename(path, parent.path().join("moved")).unwrap();
             fs::create_dir(path).unwrap();
             fs::write(path.join(INDEX), "different export").unwrap();
-            true
+            Existing::Replace
         });
         assert!(result.is_err());
         assert_eq!(
@@ -313,18 +374,18 @@ mod tests {
                 base64: Some("bad!".into()),
             },
         ];
-        assert!(publish(parent.path(), "Example-web", &entries, |_| true).is_err());
+        assert!(publish(parent.path(), "Example-web", &entries, |_| Existing::Replace).is_err());
         assert!(!parent.path().join("Example-web").exists());
         let original = parent.path().join("Original-web");
         fs::create_dir(&original).unwrap();
         fs::write(original.join(INDEX), "original").unwrap();
-        assert!(publish(parent.path(), "Original-web", &entries, |_| true).is_err());
+        assert!(publish(parent.path(), "Original-web", &entries, |_| Existing::Replace).is_err());
         assert_eq!(
             fs::read_to_string(original.join(INDEX)).unwrap(),
             "original"
         );
         entries[3].path = "../outside.png".into();
-        assert!(publish(parent.path(), "Example-web", &entries, |_| true).is_err());
+        assert!(publish(parent.path(), "Example-web", &entries, |_| Existing::Replace).is_err());
         assert!(!parent.path().join("Example-web").exists());
     }
 }

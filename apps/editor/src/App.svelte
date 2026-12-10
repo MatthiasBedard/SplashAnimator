@@ -95,6 +95,9 @@
   // Exported images can be scaled down and compressed; the project keeps its originals.
   let htmlImageSize = $state<WebImageSize>(initialPreferences.webImageSize);
   let htmlImageQuality = $state<WebImageQuality>(initialPreferences.webImageQuality);
+  let htmlPlayFromDisk = $state(initialPreferences.webPlayFromDisk);
+  // The HTML export folder's name; empty uses the project's name.
+  let htmlFolderName = $state('');
   let collapsedEffects = $state<SymbolEffectId[]>([]);
   function currentEditorPreferences() {
     return normalizeEditorPreferences({
@@ -106,6 +109,7 @@
       selectionLayers, selectionGesture, heldFrameMove, autosaveSeconds,
       viewCache, viewSettleDelay, viewCacheMargin, selectionOutlineCacheFrom, brushSizeCursor, pencilSizeCursor,
       importImageSide, importImageFileMiB, undoHistoryMiB, webImageSize: htmlImageSize, webImageQuality: htmlImageQuality,
+      webPlayFromDisk: htmlPlayFromDisk,
     });
   }
   setContext(EDITOR_PREFERENCES_CONTEXT, currentEditorPreferences);
@@ -2532,6 +2536,7 @@
   import { decodeBitmap, setBitmapImportLimits } from './bitmap';
   import { bitmapDataUrlFormat, bitmapFileExtension, inlineBitmapUrls } from '../../../packages/document/src/bitmap-format';
   import { prepareWebImages, type WebImageQuality, type WebImageSize } from './export-images';
+  import { webFolderName } from './export-web-folder';
   import { decodeSvg, isSvgFile } from './svg-import';
   import { canvasClipboardContent, decodeClipboardImage, prepareClipboardPng, readCanvasClipboard, readClipboardPng, writeClipboardPng, type CanvasClipboardContent } from './system-clipboard';
   import { decodeClipboardArtwork, encodeClipboardArtwork } from './artwork-clipboard';
@@ -15068,6 +15073,7 @@
     const format = htmlAudioFormat, sizing = htmlCanvasSizing;
     const precision = htmlCoordinatePrecision, shareArtwork = htmlShareArtwork;
     const images = { size: htmlImageSize, quality: htmlImageQuality };
+    const playFromDisk = htmlPlayFromDisk, folderName = webFolderName(htmlFolderName, project.name);
     const includeButtonSounds = htmlIncludeButtonSounds && htmlButtonAssets.length > 0;
     const loopMovieAudio = format === 'wav-loop';
     const independentEvents = format === 'wav-events' || loopMovieAudio, includeMovieAudio = htmlUseMovieAudio;
@@ -15087,7 +15093,7 @@
           projectFolder !== folder || manifest !== savedManifest || historyTick !== revision ||
           projectRenderSignature !== signature || htmlAudioFormat !== format || htmlUseMovieAudio !== includeMovieAudio || htmlAudioFiles !== files || htmlCanvasSizing !== sizing ||
           htmlCoordinatePrecision !== precision || htmlShareArtwork !== shareArtwork ||
-          htmlImageSize !== images.size || htmlImageQuality !== images.quality ||
+          htmlImageSize !== images.size || htmlImageQuality !== images.quality || htmlPlayFromDisk !== playFromDisk ||
           (htmlIncludeButtonSounds && htmlButtonAssets.length > 0) !== includeButtonSounds ||
           (format !== 'none' && (htmlRejectClipping !== rejectClipping || htmlAudioChannels !== channels)) ||
           (format === 'opus' && htmlOpusBitrate !== opusBitrate))
@@ -15121,9 +15127,8 @@
       const webImages = await prepareWebImages(snapshot, images, job.signal);
       active();
       const webFiles = exportWebFolder(webImages, soundtrack, sizing, buttonSounds, moviePlayer,
-        { decimals: precision === 'exact' ? undefined : Number(precision), shareArtwork });
-      const name = snapshot.name.replace(/[^a-zA-Z0-9 _-]/g, '_');
-      const published = await publishWebFolder(name, webFiles, () => {
+        { decimals: precision === 'exact' ? undefined : Number(precision), shareArtwork, playFromDisk });
+      const published = await publishWebFolder(folderName, webFiles, () => {
         active();
         if (desktop) htmlAudioExport = null;
       }, job.signal);
@@ -21296,6 +21301,12 @@
 </fieldset>{/if}
 {#if exportFormat==='all'||exportFormat==='html'}<fieldset><legend>HTML animation</legend>
               <p>{desktop ? 'Export a web folder.' : 'Extract the exported ZIP.'} Open index.html directly or upload the complete folder to your website.</p>
+              <label title="The name of the exported folder. Letters, digits, spaces, '_', '-' and '.' are kept; other characters become '_'.">Folder name<input aria-label="HTML export folder name" disabled={busy} maxlength="74"
+                placeholder={webFolderName('', project.name)} bind:value={htmlFolderName} /></label>
+              {#if htmlFolderName.trim() && webFolderName(htmlFolderName, project.name) !== htmlFolderName.trim()}<p>Exports as {webFolderName(htmlFolderName, project.name)}</p>{/if}
+              {#if desktop}<p>If a folder with this name already exists, you can replace it or keep both and export to a new numbered folder.</p>{/if}
+              <label title="Adds data/local-media.js, a second copy of the images, fonts and sounds that lets index.html play when opened straight from disk. Websites never download it."><input type="checkbox" disabled={busy} bind:checked={htmlPlayFromDisk}/>Also play when opened from disk (adds data/local-media.js)</label>
+              <p>{htmlPlayFromDisk ? 'Browsers block a page opened from disk from reading its own files, so the export includes a copy of its media for that. Turn this off for folders you upload to a website: with images or sound they become much smaller.' : 'Upload the folder to a website to play it. Opened from disk, its images, fonts and sounds may not load.'}</p>
               {#if project.frameScripts?.length}
                 <p>HTML playback follows main-timeline keyframes scripted with <code>timeline.stop()</code> or <code>timeline.play()</code>.</p>
                 {@const unsupported = project.frameScripts.filter(script => !publishedFrameTransport(script.source))}

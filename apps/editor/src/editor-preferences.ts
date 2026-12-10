@@ -89,6 +89,8 @@ export function preferenceDefaults(mobile: boolean) { return {
   // The HTML export's image size and compression, as last chosen.
   webImageSize: 'original' as WebImageSize,
   webImageQuality: 'original' as WebImageQuality,
+  // HTML export writes data/local-media.js so index.html also plays when opened from disk.
+  webPlayFromDisk: true,
   // Saved preferences without this marker were written while the default was off for a while;
   // they drop that value once.
   paintCoversLines: true as const,
@@ -148,6 +150,7 @@ export function normalizeEditorPreferences(value: unknown, defaults: EditorPrefe
     undoHistoryMiB: Math.round(number('undoHistoryMiB', UNDO_HISTORY_MIB_MIN, UNDO_HISTORY_MIB_MAX)),
     webImageSize: (['original', '4096', '2048', '1024'] as unknown[]).includes(data.webImageSize) ? data.webImageSize! : defaults.webImageSize,
     webImageQuality: (['original', 'high', 'medium', 'low'] as unknown[]).includes(data.webImageQuality) ? data.webImageQuality! : defaults.webImageQuality,
+    webPlayFromDisk: enabled('webPlayFromDisk'),
     paintCoversLines: true,
     mobileTouchDefaults: true,
   };
