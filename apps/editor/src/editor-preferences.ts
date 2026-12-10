@@ -49,6 +49,9 @@ export function preferenceDefaults(mobile: boolean) { return {
   brushOptimize: true,
   pencilSmoothing: 50,
   pencilOptimize: true,
+  /** Show the stroke's size and nib as the canvas cursor. */
+  brushSizeCursor: false,
+  pencilSizeCursor: false,
   // New paint in Merge Drawing removes the parts of earlier lines it covers.
   removeCoveredStrokes: true,
   // The Selection tool's layer scope and drag gesture stay as last chosen.
@@ -110,7 +113,8 @@ export function normalizeEditorPreferences(value: unknown, defaults: EditorPrefe
     brushScreenSize: enabled('brushScreenSize'), brushSize: number('brushSize', 1, 200),
     stabilization: number('stabilization', 0, 100), brushSmoothing: number('brushSmoothing', 0, 200),
     brushOptimize: enabled('brushOptimize'), pencilSmoothing: number('pencilSmoothing', 0, 200),
-    pencilOptimize: enabled('pencilOptimize'), removeCoveredStrokes: enabled('removeCoveredStrokes'),
+    pencilOptimize: enabled('pencilOptimize'),
+    brushSizeCursor: enabled('brushSizeCursor'), pencilSizeCursor: enabled('pencilSizeCursor'), removeCoveredStrokes: enabled('removeCoveredStrokes'),
     selectionLayers: data.selectionLayers === 'visible' ? 'visible' : 'active',
     selectionGesture: data.selectionGesture === 'lasso' || data.selectionGesture === 'polygon' ? data.selectionGesture : 'box',
     heldFrameMove: data.heldFrameMove === 'source' ? 'source' : 'key',
