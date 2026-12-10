@@ -269,3 +269,31 @@ describe('erasing across touching colors in Merge Drawing', () => {
     }
   });
 });
+
+describe('erasing objects keeps their curves', () => {
+  const ellipse = (fill: string, x: number, extra: Partial<Vector> = {}): Vector => ({
+    id: id(), kind: 'ellipse', x, y: 0, width: 200, height: 120, rotation: 0, fill, stroke: '#000000', strokeWidth: 3,
+    points: [], ...extra,
+  });
+  const trail = Array.from({ length: 200 }, (_, i) => ({ x: 20 + i * 1.6, y: 60 + Math.sin(i / 20) * 15 + Math.cos(i * 1.3) * 0.4 }));
+  const cases: [string, Vector[], boolean][] = [
+    ['an Object Drawing layer', [ellipse('#ff0000', 0), ellipse('#0000ff', 120)], false],
+    ['object shapes on a Merge Drawing layer', [ellipse('#ff0000', 0, { drawingMode: 'object' }), ellipse('#0000ff', 120, { drawingMode: 'object' })], true],
+    ['a group', [ellipse('#ff0000', 0, { groups: ['g'] }), ellipse('#0000ff', 120)], false],
+  ];
+  for (const [name, shapes, merge] of cases)
+    it(`in ${name}`, () => {
+      const { artwork } = prepareEraseDrawing(shapes, { trail, radius: 8, mode: 'all', merge, smoothing: 0.5, optimize: true,
+        eligible: merge ? undefined : shapes.map(s => s.id) });
+      const fills = artwork.filter(s => s.fillEnabled !== false);
+      // Both ellipses are cut through: red into one piece around the cut, blue into two.
+      expect(fills.length).toBe(3);
+      for (const fill of fills) {
+        const ring = fill.contours![0];
+        expect(ring.length).toBeLessThan(20);
+        expect(ring.every(node => node.in || node.out)).toBe(true);
+        for (const field of ['drawingMode', 'groups'] as const)
+          expect(fill[field]).toEqual(shapes.find(s => s.fill === fill.fill)![field]);
+      }
+    });
+});

@@ -8,7 +8,7 @@ import { smoothBrushSamples } from './pressure';
 import { curveFitWork, fitPolyline, FIT_WINDOW_SAMPLES, splitCubic, type Cubic } from './curve-fit';
 import { expandStrokeMask, isEditableInk, prepareStrokeCut } from './stroke-cut';
 import { mergeEditedPieces } from './merge-selection';
-import { planarMergeLayer } from './planar-merge';
+import { planarMergeable, planarMergeLayer } from './planar-merge';
 import { validateLiveGraphicData } from '../../document/src/live-motion';
 import { cutStrokePath } from './stroke-path-cut';
 import type { PaintRegion } from './paint-region';
@@ -128,15 +128,64 @@ function unusedColor(shapes: Vector[]) {
  * the hole. Lines stay over the paint and are cut along their paths afterwards. Undefined when the
  * planar merge declines; the caller then cuts each shape on its own.
  */
+/** The eraser's outline as paint in a color no artwork uses, so it never joins other paint. */
+function footprintPaint(pieces: Vector[], shapes: Vector[]) {
+  if (!pieces.length) return undefined;
+  const color = unusedColor(shapes);
+  return {
+    color,
+    paint: pieces.map(piece => ({
+      ...piece, id: id(), fill: color, stroke: color, gradient: undefined, bitmap: undefined, strokeWidth: 0,
+      fillEnabled: true, fillRule: 'evenodd' as const, drawingMode: 'merge' as const,
+    })),
+  };
+}
+type EraserPaint = NonNullable<ReturnType<typeof footprintPaint>>;
+const objectFields = ['drawingMode', 'groups', 'blendMode', 'tint', 'blurRadius', 'groupBlur', 'bone', 'boneAttachment'] as const;
+/**
+ * Cut one shape's fill as Brush paint cuts it: the shape and the eraser's paint go through the
+ * planar map of exact curves on their own, and the shape's pieces come back. The outline away
+ * from the cut keeps its curves as they were, and the cut edges follow the eraser's outline
+ * (curves with Optimize). Object settings (Object Drawing, groups, effects) carry over to every
+ * piece. Undefined when the planar map declines; the caller then clips polygons.
+ */
+function planarFillCut(s: Vector, { color, paint }: EraserPaint): Vector[] | undefined {
+  if (s.brush?.opacityProfile || s.kind === 'text' || s.kind === 'symbol') return undefined;
+  const fill: Vector = { ...clone(s), strokeWidth: s.kind === 'brush' ? s.strokeWidth : 0 };
+  for (const field of objectFields) delete fill[field];
+  if (!planarMergeable(fill)) return undefined;
+  const seeds = new Set(paint.map((_, i) => 1 + i));
+  let settled;
+  try {
+    settled = planarMergeLayer([fill, ...paint], seeds, { simpleSeeds: true });
+  } catch (cause) {
+    if (cause instanceof UnresolvedPaintContour) return undefined;
+    throw cause;
+  }
+  if (!settled) return undefined;
+  const pieces = settled.shapes.filter(shape => shape.fill !== color || shape.fillEnabled === false);
+  if (pieces.some(piece => piece.fill === color || piece.stroke === color || piece.strokeWidth)) return undefined;
+  const kept = pieces.map((piece, index) => {
+    const result: Vector = { ...piece, id: index ? id() : s.id };
+    for (const field of objectFields) {
+      if (s[field] === undefined) delete result[field];
+      else (result as Record<string, unknown>)[field] = clone(s[field]);
+    }
+    return result;
+  });
+  try {
+    validateLiveGraphicData(kept);
+  } catch {
+    return undefined;
+  }
+  return kept;
+}
 function eraseLikeBrush(shapes: Vector[], request: VectorEraseRequest): VectorEraseResult | undefined {
   const { trail, radius, mode, smoothing, optimize } = request;
-  const color = unusedColor(shapes);
   const footprint = eraserFootprint(trail, radius, { smoothing, optimize });
-  if (!footprint.pieces.length) return { artwork: shapes, preserved: 0 };
-  const paint = footprint.pieces.map(piece => ({
-    ...piece, id: id(), fill: color, stroke: color, gradient: undefined, bitmap: undefined,
-    fillEnabled: true, fillRule: 'evenodd' as const, drawingMode: 'merge' as const,
-  }));
+  const eraser = footprintPaint(footprint.pieces, shapes);
+  if (!eraser) return { artwork: shapes, preserved: 0 };
+  const { color, paint } = eraser;
   const seeds = new Set(paint.map((_, i) => shapes.length + i));
   const settled = planarMergeLayer([...shapes, ...paint], seeds, { keepCoveredLines: true, simpleSeeds: true });
   if (!settled) return undefined;
@@ -147,13 +196,25 @@ function eraseLikeBrush(shapes: Vector[], request: VectorEraseRequest): VectorEr
   } catch {
     return undefined;
   }
-  if (mode === 'all' && artwork.some(shape => shape.strokeWidth > 0)) {
-    // Lines stay over the eraser's paint; cut the ones it crossed along their paths.
-    const lines = prepareVectorErase(artwork, trail, radius, 'strokes', undefined, { smoothing, optimize });
-    if (lines.preserved) return undefined;
-    artwork = lines.artwork;
+  // Objects (Object Drawing shapes, groups, effects) stay out of the merge; they are cut on
+  // their own. Lines stay over the eraser's paint and are cut along their paths.
+  const objects = shapes.filter(shape => !planarMergeable(shape) && artwork.includes(shape)).map(shape => shape.id);
+  const objectIds = new Set(objects);
+  let preserved = 0;
+  if (objects.length) {
+    const cut = prepareVectorErase(artwork, trail, radius, mode, objects, { smoothing, optimize });
+    preserved += cut.preserved;
+    artwork = cut.artwork;
   }
-  return { artwork, preserved: 0 };
+  if (mode === 'all') {
+    const lines = artwork.filter(shape => shape.strokeWidth > 0 && !objectIds.has(shape.id)).map(shape => shape.id);
+    if (lines.length) {
+      const cut = prepareVectorErase(artwork, trail, radius, 'strokes', lines, { smoothing, optimize });
+      preserved += cut.preserved;
+      artwork = cut.artwork;
+    }
+  }
+  return { artwork, preserved };
 }
 function eraserFootprint(trail: Point[], radius: number, finish: EraseFinish) {
   if (!trail.length || !Number.isFinite(radius) || radius <= 0 || radius > 100)
@@ -220,6 +281,8 @@ function eraseArtwork(
     if (!target) return { artwork: shapes, preserved: 0 };
   }
   const cutFillOwners = new Map<Vector, Vector>();
+  // Outside Inside mode, fills are cut the way Brush paint cuts them (see planarFillCut).
+  const eraserPaint = mode === 'inside' ? undefined : footprintPaint(footprint.pieces, shapes);
   const erase = (s: Vector): Vector[] => {
     if ((target && s !== target) || !reached(s) || (mode === 'strokes' && !s.strokeWidth)) return [s];
     if (isEditableInk(s)) {
@@ -233,7 +296,10 @@ function eraseArtwork(
     const strokeChanged = stroke.length > 0 && clipping.intersection(stroke, clip).length > 0;
     if (!fillChanged && !strokeChanged) return [s];
     const result: Vector[] = [];
-    const cutFills = fillChanged ? polygonVectors(s, clipping.difference(fills, clip), true) : [];
+    const exactFills = fillChanged && eraserPaint ? planarFillCut(s, eraserPaint) : undefined;
+    // A Brush stroke is all paint: its exact cut is complete.
+    if (exactFills && s.kind === 'brush') return exactFills;
+    const cutFills = exactFills ?? (fillChanged ? polygonVectors(s, clipping.difference(fills, clip), true) : []);
     if (fillChanged) result.push(...cutFills);
     else if (fills.length)
       result.push({ ...clone(s), strokeWidth: s.kind === 'brush' ? s.strokeWidth : 0 });
@@ -257,7 +323,7 @@ function eraseArtwork(
       result.push(...polygonVectors(paint, clipping.difference(stroke, clip), true));
     } else if (s.kind !== 'brush' && s.strokeWidth > 0)
       result.push({ ...clone(s), id: result.length ? id() : s.id, fillEnabled: false });
-    if (cutFills.length && (curvedCutters.size || hasRestorableFillCurves(s)))
+    if (!exactFills && cutFills.length && (curvedCutters.size || hasRestorableFillCurves(s)))
       for (const piece of cutFills) cutFillOwners.set(piece, s);
     return result;
   };
