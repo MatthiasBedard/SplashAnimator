@@ -18861,7 +18861,7 @@
           class:eyedropper-cursor={tool === 'eyedropper' && !temporaryHand && !canvasPanButtons}
           class:bucket-cursor={tool === 'bucket' && !temporaryHand && !canvasPanButtons}
           class:ink-cursor={tool === 'ink' && !temporaryHand && !canvasPanButtons}
-          style:cursor={temporaryHand||canvasPanButtons?undefined:temporarySelectionCursor?'default':subselectionCursor??penAnchorCursor(penAnchorHover)??(ordinaryTransformCursor||crossTransformCursor||undefined)}
+          style:cursor={temporaryHand||canvasPanButtons?undefined:temporarySelectionCursor?'default':sizeCursor?'none':subselectionCursor??penAnchorCursor(penAnchorHover)??(ordinaryTransformCursor||crossTransformCursor||undefined)}
           aria-label="Drawing stage"
           data-context="canvas"
           tabindex="0"
