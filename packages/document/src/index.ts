@@ -1305,8 +1305,14 @@ export class History {
   private future: HistoryEntry<Project>[] = [];
   private notice = '';
 
-  constructor(private readonly byteLimit = HISTORY_BYTE_LIMIT) {
+  constructor(private byteLimit = HISTORY_BYTE_LIMIT) {
     if (!Number.isSafeInteger(byteLimit) || byteLimit < 1) throw Error('Invalid Undo history byte budget.');
+  }
+
+  /** The Undo memory budget, from the preferences; older steps are trimmed on the next edit. */
+  setByteLimit(byteLimit: number) {
+    if (!Number.isSafeInteger(byteLimit) || byteLimit < 1) throw Error('Invalid Undo history byte budget.');
+    this.byteLimit = byteLimit;
   }
 
   get undoLabel() { return this.past.at(-1)?.label; }

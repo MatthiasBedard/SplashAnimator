@@ -1,4 +1,5 @@
 import { MAX_BLUR_RADIUS } from '../../../packages/document/src/blur';
+import type { WebImageQuality, WebImageSize } from './export-images';
 
 export type TouchMode = 'pan' | 'tool' | 'ignore';
 export const AUTOSAVE_CHOICES = [0, 15, 60, 300] as const;
@@ -15,6 +16,11 @@ export const VIEW_CACHE_MARGIN_MIN = 0;
 export const VIEW_CACHE_MARGIN_MAX = 128;
 export const SELECTION_OUTLINE_CACHE_MIN = 1;
 export const SELECTION_OUTLINE_CACHE_MAX = 100000;
+export const IMPORT_IMAGE_SIDES = [1024, 2048, 4096] as const;
+export const IMPORT_IMAGE_FILE_MIN = 1;
+export const IMPORT_IMAGE_FILE_MAX = 64;
+export const UNDO_HISTORY_MIB_MIN = 4;
+export const UNDO_HISTORY_MIB_MAX = 512;
 /** The Android and iOS apps; their defaults suit a phone or tablet held in the hand. */
 export const mobilePlatform = ['android', 'ios'].includes(String(import.meta.env?.TAURI_ENV_PLATFORM ?? ''));
 export function preferenceDefaults(mobile: boolean) { return {
@@ -71,6 +77,15 @@ export function preferenceDefaults(mobile: boolean) { return {
   viewCacheMargin: 24,
   // From this many selected items, their outlines are drawn once and reused while the view moves.
   selectionOutlineCacheFrom: 64,
+  // Imported images larger than this many pixels on a side are scaled down to it.
+  importImageSide: 4096,
+  // Imported files up to this many MiB are kept as they are; larger ones are re-encoded smaller.
+  importImageFileMiB: 64,
+  // Memory for Undo and Redo steps of each open document.
+  undoHistoryMiB: 16,
+  // The HTML export's image size and compression, as last chosen.
+  webImageSize: 'original' as WebImageSize,
+  webImageQuality: 'original' as WebImageQuality,
   // Saved preferences without this marker were written while the default was off for a while;
   // they drop that value once.
   paintCoversLines: true as const,
@@ -124,6 +139,11 @@ export function normalizeEditorPreferences(value: unknown, defaults: EditorPrefe
     viewSettleDelay: Math.round(number('viewSettleDelay', VIEW_SETTLE_DELAY_MIN, VIEW_SETTLE_DELAY_MAX)),
     viewCacheMargin: Math.round(number('viewCacheMargin', VIEW_CACHE_MARGIN_MIN, VIEW_CACHE_MARGIN_MAX)),
     selectionOutlineCacheFrom: Math.round(number('selectionOutlineCacheFrom', SELECTION_OUTLINE_CACHE_MIN, SELECTION_OUTLINE_CACHE_MAX)),
+    importImageSide: (IMPORT_IMAGE_SIDES as readonly unknown[]).includes(data.importImageSide) ? data.importImageSide as number : defaults.importImageSide,
+    importImageFileMiB: Math.round(number('importImageFileMiB', IMPORT_IMAGE_FILE_MIN, IMPORT_IMAGE_FILE_MAX)),
+    undoHistoryMiB: Math.round(number('undoHistoryMiB', UNDO_HISTORY_MIB_MIN, UNDO_HISTORY_MIB_MAX)),
+    webImageSize: (['original', '4096', '2048', '1024'] as unknown[]).includes(data.webImageSize) ? data.webImageSize! : defaults.webImageSize,
+    webImageQuality: (['original', 'high', 'medium', 'low'] as unknown[]).includes(data.webImageQuality) ? data.webImageQuality! : defaults.webImageQuality,
     paintCoversLines: true,
     mobileTouchDefaults: true,
   };

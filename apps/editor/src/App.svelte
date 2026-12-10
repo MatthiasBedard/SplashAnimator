@@ -66,7 +66,8 @@
   import CodeEditorPreferences from './CodeEditorPreferences.svelte';
   import { CANVAS_ZOOM_CEILING, CANVAS_ZOOM_FLOOR, EDITOR_PREFERENCES_CONTEXT, EDITOR_PREFERENCES_KEY,
     SNAP_DISTANCE_MAX, SNAP_DISTANCE_MIN, VIEW_SETTLE_DELAY_MIN, VIEW_SETTLE_DELAY_MAX, VIEW_CACHE_MARGIN_MIN, VIEW_CACHE_MARGIN_MAX,
-    SELECTION_OUTLINE_CACHE_MIN, SELECTION_OUTLINE_CACHE_MAX, editorPreferenceDefaults, loadEditorPreferences, normalizeEditorPreferences, type TouchMode } from './editor-preferences';
+    SELECTION_OUTLINE_CACHE_MIN, SELECTION_OUTLINE_CACHE_MAX, IMPORT_IMAGE_FILE_MIN, IMPORT_IMAGE_FILE_MAX,
+    UNDO_HISTORY_MIB_MIN, UNDO_HISTORY_MIB_MAX, editorPreferenceDefaults, loadEditorPreferences, normalizeEditorPreferences, type TouchMode } from './editor-preferences';
   import { exportShortcuts, loadShortcuts, shortcutDisplay, shortcutAria, shortcutForKey, shortcutTooltip, isTimelineNavigationKey, shortcutText, SHORTCUTS_KEY, toolShortcut, type ShortcutAction, type ShortcutOverrides } from './editor-shortcuts';
   import { BOTTOM_DOCK_HEADER_HEIGHT, workspaceSizing, DEFAULT_WORKSPACE_SIZES, type WorkspaceSizeKey } from './workspace-sizes';
   import {PANEL_CATALOG,PANEL_LAYOUT_KEY,loadPanelLayout,defaultPanelLayout,togglePanel,activatePanel} from './panel-layout';
@@ -88,6 +89,12 @@
   let viewSettleDelay = $state(initialPreferences.viewSettleDelay);
   let viewCacheMargin = $state(initialPreferences.viewCacheMargin);
   let selectionOutlineCacheFrom = $state(initialPreferences.selectionOutlineCacheFrom);
+  let importImageSide = $state(initialPreferences.importImageSide);
+  let importImageFileMiB = $state(initialPreferences.importImageFileMiB);
+  let undoHistoryMiB = $state(initialPreferences.undoHistoryMiB);
+  // Exported images can be scaled down and compressed; the project keeps its originals.
+  let htmlImageSize = $state<WebImageSize>(initialPreferences.webImageSize);
+  let htmlImageQuality = $state<WebImageQuality>(initialPreferences.webImageQuality);
   let collapsedEffects = $state<SymbolEffectId[]>([]);
   function currentEditorPreferences() {
     return normalizeEditorPreferences({
@@ -98,9 +105,12 @@
       stabilization, brushSmoothing, brushOptimize, pencilSmoothing, pencilOptimize, removeCoveredStrokes,
       selectionLayers, selectionGesture, heldFrameMove, autosaveSeconds,
       viewCache, viewSettleDelay, viewCacheMargin, selectionOutlineCacheFrom, brushSizeCursor, pencilSizeCursor,
+      importImageSide, importImageFileMiB, undoHistoryMiB, webImageSize: htmlImageSize, webImageQuality: htmlImageQuality,
     });
   }
   setContext(EDITOR_PREFERENCES_CONTEXT, currentEditorPreferences);
+  $effect(() => setBitmapImportLimits(importImageSide, importImageFileMiB));
+  $effect(() => history.setByteLimit(undoHistoryMiB * 1024 * 1024));
   $effect(() => {
     const preferences = currentEditorPreferences();
     try { localStorage.setItem(EDITOR_PREFERENCES_KEY, JSON.stringify(preferences)); }
@@ -2511,7 +2521,7 @@
   import { brushOpacityParts } from '../../../packages/geometry/src/drawing';
   import {authoringLayerMasks,drawLayerOutline,DEFAULT_LAYER_OUTLINE} from './layer-outline';
   import ContextMenu, { type ContextAction, type ContextEntry } from './ContextMenu.svelte';
-  import { decodeBitmap } from './bitmap';
+  import { decodeBitmap, setBitmapImportLimits } from './bitmap';
   import { bitmapDataUrlFormat, bitmapFileExtension, inlineBitmapUrls } from '../../../packages/document/src/bitmap-format';
   import { prepareWebImages, type WebImageQuality, type WebImageSize } from './export-images';
   import { decodeSvg, isSvgFile } from './svg-import';
@@ -13959,9 +13969,6 @@
   // Web data size: decimal places kept for path coordinates, and whether repeated artwork is stored once.
   let htmlCoordinatePrecision = $state<'exact' | '3' | '2'>('3');
   let htmlShareArtwork = $state(true);
-  // Exported images can be scaled down and compressed; the project keeps its originals.
-  let htmlImageSize = $state<WebImageSize>('original');
-  let htmlImageQuality = $state<WebImageQuality>('original');
   let stillFrame = $state(1);
   let stillFormat = $state<StillFormat>('png');
   let stillTransparent = $state(false);
@@ -17991,9 +17998,27 @@
           min={SELECTION_OUTLINE_CACHE_MIN} max={SELECTION_OUTLINE_CACHE_MAX} value={selectionOutlineCacheFrom} disabled={!viewCache}
           onchange={e => selectionOutlineCacheFrom = integerPreference(e.currentTarget, selectionOutlineCacheFrom)} /></label>
         <p class="hint">Large selections draw their outlines once and move them with the view.</p>
+        <label>Undo history memory per document (MiB) <input aria-label="Undo history memory" type="number" step="1"
+          min={UNDO_HISTORY_MIB_MIN} max={UNDO_HISTORY_MIB_MAX} value={undoHistoryMiB}
+          onchange={e => undoHistoryMiB = integerPreference(e.currentTarget, undoHistoryMiB)} /></label>
+        <p class="hint">More memory keeps more Undo steps for large artwork. Images do not count against it. Older steps are dropped on the next edit when the history is over this size.</p>
+        <label>Scale imported images down to
+          <select aria-label="Imported image size" bind:value={importImageSide}>
+            <option value={4096}>4096 pixels per side</option>
+            <option value={2048}>2048 pixels per side</option>
+            <option value={1024}>1024 pixels per side</option>
+          </select>
+        </label>
+        <p class="hint">Larger images are scaled down when you import them. 4096 pixels per side and 16 megapixels is the most a project can hold.</p>
+        <label>Keep imported image files up to (MiB) <input aria-label="Imported image file limit" type="number" step="1"
+          min={IMPORT_IMAGE_FILE_MIN} max={IMPORT_IMAGE_FILE_MAX} value={importImageFileMiB}
+          onchange={e => importImageFileMiB = integerPreference(e.currentTarget, importImageFileMiB)} /></label>
+        <p class="hint">Imported files up to this size are kept exactly as they are. Larger files are re-encoded, and scaled down until they fit. The most a project can hold is {IMPORT_IMAGE_FILE_MAX} MiB per image.</p>
         <button type="button" onclick={() => {
           viewCache = editorPreferenceDefaults.viewCache; viewSettleDelay = editorPreferenceDefaults.viewSettleDelay;
           viewCacheMargin = editorPreferenceDefaults.viewCacheMargin; selectionOutlineCacheFrom = editorPreferenceDefaults.selectionOutlineCacheFrom;
+          undoHistoryMiB = editorPreferenceDefaults.undoHistoryMiB; importImageSide = editorPreferenceDefaults.importImageSide;
+          importImageFileMiB = editorPreferenceDefaults.importImageFileMiB;
         }}>Restore defaults</button>
       </div>
     {/snippet}

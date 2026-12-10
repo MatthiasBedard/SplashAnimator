@@ -6,9 +6,16 @@ import {
 import { bitmapFileExtension, bitmapHeaderSize, bitmapMimeType, sniffBitmapFormat, storeBitmap, type BitmapFormat } from '../../../packages/document/src/bitmap-format';
 import { bitmapWithoutMetadata } from './bitmap-metadata';
 
-/** The largest size within 4096 pixels per side and 16 megapixels, keeping the aspect ratio. */
-export function fittedBitmapSize(width: number, height: number) {
-  const scale = Math.min(1, 4096 / width, 4096 / height, Math.sqrt(16000000 / (width * height)));
+/** How imported images are kept, from the preferences, within the project's fixed limits. */
+const importLimits = { side: 4096, bytes: MAX_BITMAP_FILE_BYTES };
+export function setBitmapImportLimits(side: number, fileMiB: number) {
+  importLimits.side = Math.max(256, Math.min(4096, Math.round(side)));
+  importLimits.bytes = Math.max(1, Math.min(MAX_BITMAP_FILE_MIB, fileMiB)) * 1024 * 1024;
+}
+
+/** The largest size within the import side limit and 16 megapixels, keeping the aspect ratio. */
+export function fittedBitmapSize(width: number, height: number, side = importLimits.side) {
+  const scale = Math.min(1, side / width, side / height, Math.sqrt(16000000 / (width * height)));
   if (scale === 1) return { width, height };
   const fitted = { width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)) };
   while (fitted.width * fitted.height > 16000000) { fitted.width--; fitted.height = Math.max(1, Math.floor(fitted.width * height / width)); }
@@ -31,11 +38,11 @@ async function reencodeBitmap(image: ImageBitmap, format: BitmapFormat) {
       canvas.toBlob(result => result ? resolve(result) : reject(Error('The image could not be encoded.')), type, 0.92);
     });
     canvas.width = canvas.height = 0;
-    if (blob.size <= MAX_BITMAP_FILE_BYTES)
+    if (blob.size <= importLimits.bytes)
       return { format: (format === 'jpeg' ? 'jpeg' : 'png') as BitmapFormat, bytes: new Uint8Array(await blob.arrayBuffer()), width, height };
     if (attempt === 5 || width < 64 || height < 64)
-      throw new Error(`The image exceeds ${MAX_BITMAP_FILE_MIB} MiB even when scaled down. Reduce the image dimensions and try again.`);
-    const scale = Math.sqrt(MAX_BITMAP_FILE_BYTES / blob.size) * 0.95;
+      throw new Error(`The image exceeds ${importLimits.bytes / 1024 / 1024} MiB even when scaled down. Reduce the image dimensions or raise the image file limit in Preferences.`);
+    const scale = Math.sqrt(importLimits.bytes / blob.size) * 0.95;
     width = Math.max(1, Math.floor(width * scale));
     height = Math.max(1, Math.floor(height * scale));
   }
@@ -56,7 +63,7 @@ export async function decodeBitmap(file: File, format?: 'png'): Promise<Asset> {
   const image = await createImageBitmap(new Blob([bytes], { type: bitmapMimeType(source) }));
   try {
     const fitted = fittedBitmapSize(image.width, image.height);
-    const original = fitted.width === image.width && fitted.height === image.height && bytes.length <= MAX_BITMAP_FILE_BYTES
+    const original = fitted.width === image.width && fitted.height === image.height && bytes.length <= importLimits.bytes
       ? bitmapWithoutMetadata(source, bytes) : undefined;
     const header = original && bitmapHeaderSize(original);
     const kept = header && header.width === image.width && header.height === image.height
