@@ -3532,6 +3532,8 @@
   const inspectorCount = $derived(crossInspectorSelection ? 1 : selected.length);
   // Frame Picker: screenshots of every frame of the selected graphic instance's symbol.
   let framePickerOpen = $state(false), framePickerTick = $state(0), framePickerPinned = $state<string>();
+  /** The instance that was selected when the symbol was pinned; clicks keep changing it while it is on screen. */
+  let framePickerPinnedPlacement = $state.raw<{ layerId: string; instanceId: string }>();
   let framePickerSettings = $state<FramePickerSettings>(loadFramePickerSettings());
   let framePickerTarget = $state.raw<FramePickerController['target']>();
   let framePickerWindow = $state.raw<ReturnType<typeof openFramePickerWindow>>();
@@ -3543,13 +3545,40 @@
     const definition = project.symbols?.find(item => item.id === instance.symbolId);
     return definition && !definition.buttonStates ? { instance, definition } : undefined;
   });
-  const framePickerCanPick = $derived(!!framePickerInstance && framePickerTarget?.symbolId === framePickerInstance.definition.id &&
-    canEditSymbolInstance(framePickerInstance.instance));
-  const framePickerCurrent = $derived(framePickerInstance && framePickerTarget?.symbolId === framePickerInstance.definition.id
-    ? framePickerInstance.instance.symbolPlayback?.firstFrame ?? 0 : undefined);
+  /**
+   * The instance a click changes. Unpinned: the selected graphic instance. Pinned: the selected
+   * instance if it is of the pinned symbol, else the pinned instance (or another instance of the
+   * pinned symbol) on screen at the playhead.
+   */
+  const framePickerPlacement = $derived.by(() => {
+    const shown = framePickerTarget?.symbolId;
+    if (!shown) return;
+    const picked = framePickerInstance;
+    if (picked?.definition.id === shown) return { layerId: inspectorLayer.id, instance: picked.instance, selected: true };
+    if (!framePickerPinned) return;
+    const graphic = (shape: Vector) => shape.kind === 'symbol' && shape.symbolId === shown && shape.symbolPlayback?.mode !== 'movie';
+    const layers = project.layers.filter(layer => layer.visible && !layer.guideLayer);
+    const remembered = framePickerPinnedPlacement, held = remembered && layers.find(layer => layer.id === remembered.layerId);
+    const same = held && keyAt(held, frame).shapes.find(shape => shape.id === remembered.instanceId && graphic(shape));
+    if (held && same) return { layerId: held.id, instance: same, selected: false };
+    for (const layer of layers) {
+      const other = keyAt(layer, frame).shapes.find(graphic);
+      if (other) return { layerId: layer.id, instance: other, selected: false };
+    }
+  });
+  const framePickerCanPick = $derived.by(() => {
+    const placement = framePickerPlacement;
+    if (!placement) return false;
+    if (placement.selected) return canEditSymbolInstance(placement.instance);
+    const layer = project.layers.find(item => item.id === placement.layerId);
+    return !!layer && !layer.locked && !placement.instance.groups?.length && !groupScope.length && !gesture &&
+      !penDraft && !busy && !pendingDrawingJobs && !playing && !liveCurveConfig;
+  });
+  const framePickerCurrent = $derived(framePickerPlacement ? framePickerPlacement.instance.symbolPlayback?.firstFrame ?? 0 : undefined);
   const framePickerMessage = $derived(inspectorObject?.kind === 'symbol' && inspectorCount === 1
     ? 'The Frame Picker works with graphic symbols. Movie clips and buttons are not supported.'
     : 'Select a graphic symbol instance on the canvas to see its frames.');
+  const framePickerVersion = (target: { symbolId: string; version: string }) => target.symbolId + '|' + target.version;
   function framePickerControl() {
     if (framePickerController) return framePickerController;
     const controller = framePickerController = new FramePickerController();
@@ -3559,7 +3588,7 @@
         framePickerTick++;
       } else {
         framePickerTick++;
-        framePickerWindow?.thumbnail(event.version, event.frame, event.size, event.thumbnail.blob);
+        framePickerWindow?.thumbnail(framePickerVersion(event), event.frame, event.size, event.thumbnail.blob);
       }
     });
     return controller;
@@ -3572,7 +3601,7 @@
   });
   function framePickerState(): FramePickerWindowState {
     return {
-      title: framePickerTarget?.name, version: framePickerTarget && framePickerTarget.symbolId + '|' + framePickerTarget.version,
+      title: framePickerTarget?.name, version: framePickerTarget && framePickerVersion(framePickerTarget),
       message: framePickerMessage, cells: framePickerTarget?.cells ?? [], settings: $state.snapshot(framePickerSettings),
       pinned: !!framePickerPinned, canPin: !!framePickerTarget, canPick: framePickerCanPick, current: framePickerCurrent,
     };
@@ -3593,31 +3622,63 @@
     framePickerWindow = undefined;
     framePickerOpen = false;
     framePickerPinned = undefined;
+    framePickerPinnedPlacement = undefined;
     framePickerController?.pin(undefined);
   }
   function pinFramePicker() {
     const controller = framePickerControl();
     framePickerPinned = framePickerPinned ? undefined : framePickerTarget?.symbolId;
+    const placement = framePickerPlacement;
+    framePickerPinnedPlacement = framePickerPinned && placement ? { layerId: placement.layerId, instanceId: placement.instance.id } : undefined;
     controller.pin(framePickerPinned);
     controller.update({ symbols: project.symbols ?? [], assets: project.assets }, framePickerInstance?.definition.id);
   }
   function pickFrame(frameIndex: number) {
-    const picked = framePickerInstance;
-    if (!picked || !framePickerCanPick || !Number.isInteger(frameIndex)) return;
-    setSymbolPlayback(picked.instance, framePickerSettings.action, frameIndex, framePickerSettings.createKeyframe);
+    const placement = framePickerPlacement;
+    if (!placement || !framePickerCanPick || !Number.isInteger(frameIndex)) return;
+    if (!placement.selected) {
+      // The pinned instance is on screen but not selected: select it, then change it.
+      if (crossLayerMode) {
+        setCrossLayerSelection([multiFrameId(placement.layerId, frame, placement.instance.id)]);
+        multiSelectionScope = currentMultiSelectionScope();
+      } else {
+        if (layerId !== placement.layerId) {
+          layerId = placement.layerId;
+          revealActiveLayer();
+        }
+        selected = [placement.instance.id];
+      }
+    }
+    const instance = inspectorObject;
+    if (instance?.kind !== 'symbol' || instance.id !== placement.instance.id) return;
+    framePickerPinnedPlacement = framePickerPinned ? { layerId: inspectorLayer.id, instanceId: instance.id } : undefined;
+    setSymbolPlayback(instance, framePickerSettings.action, frameIndex, framePickerSettings.createKeyframe);
+  }
+  function framePickerRequest(frames: number[], size: number) {
+    const controller = framePickerControl(), target = framePickerTarget;
+    // The window keeps what it was sent; cached screenshots go to it as it scrolls to them.
+    if (target && framePickerWindow) for (const at of frames) {
+      const cached = controller.cache.get(target.symbolId, target.version, at, size);
+      if (cached) framePickerWindow.thumbnail(framePickerVersion(target), at, size, cached.blob);
+    }
+    controller.request(frames, size);
   }
   function detachFramePicker(place: { x: number; y: number; width: number; height: number }) {
-    if (!desktop || framePickerWindow) return;
+    if (framePickerWindow) return;
     framePickerWindow = openFramePickerWindow(place, framePickerState, message => {
-      if (message.type === 'visible') framePickerControl().request(message.frames, message.size);
+      if (message.type === 'visible') framePickerRequest(message.frames, message.size);
       else if (message.type === 'pick') pickFrame(message.frame);
-      else if (message.type === 'settings') framePickerSettings = message.settings;
-      else if (message.type === 'pin') pinFramePicker();
-      else framePickerControl().refresh();
+      else if (message.type === 'settings') {
+        if (JSON.stringify(message.settings) !== JSON.stringify($state.snapshot(framePickerSettings))) framePickerSettings = message.settings;
+      } else if (message.type === 'pin') pinFramePicker();
+      else {
+        framePickerWindow?.forget();
+        framePickerControl().refresh();
+      }
     }, where => {
       framePickerWindow = undefined;
       if (where === 'closed') closeFramePicker();
-    }, failure => { error = failure; });
+    }, failure => { error = failure; }, desktop ? 'desktop' : 'popup');
   }
   const inspectorMembers = $derived.by(() => crossInspectorSelection ? [crossInspectorSelection.shape] : ordinaryTransformMembers);
   const inspectorUnitCount = $derived(crossInspectorSelection ? 1 : selectedUnitCount);
@@ -18623,7 +18684,7 @@
       </ScriptFloatingSurface>
     {/if}
     {#if framePickerOpen && !framePickerWindow}
-      <FramePickerSurface close={closeFramePicker} detach={desktop ? detachFramePicker : undefined}>
+      <FramePickerSurface close={closeFramePicker} detach={detachFramePicker}>
         <FramePicker
           title={framePickerTarget?.name}
           message={framePickerMessage}

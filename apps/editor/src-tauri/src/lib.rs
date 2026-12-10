@@ -688,8 +688,10 @@ async fn frame_picker_window(window: tauri::WebviewWindow, session: String, acti
     let width = finite(width).unwrap_or(420.0).clamp(240.0, 4000.0);
     let height = finite(height).unwrap_or(520.0).clamp(200.0, 4000.0);
     let url = WebviewUrl::App(format!("index.html#frame-picker={session}").into());
+    // Owned by the editor window, like a Flash panel: always above it (not above other apps)
+    // and hidden with it when it is minimized.
     let mut builder = WebviewWindowBuilder::new(app, label, url).title("Frame Picker · Splash Animator")
-        .inner_size(width, height).min_inner_size(240.0, 200.0);
+        .inner_size(width, height).min_inner_size(240.0, 200.0).parent(&window).map_err(err)?;
     // Opens where the in-app panel was dropped, in logical screen pixels.
     if let (Some(x), Some(y)) = (finite(x), finite(y)) {
         builder = builder.position(x, y);

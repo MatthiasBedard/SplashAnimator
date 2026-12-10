@@ -3072,13 +3072,53 @@ test('Frame Picker shows a graphic symbol\'s frames, filters them and sets the f
   expected.layers[0].keys[0].shapes[1].symbolPlayback = { mode: 'once', firstFrame: 4 };
   await expect.poll(f.read).toEqual(expected);
   await expect(frames.getByRole('option', { name: '5' })).toHaveAttribute('aria-selected', 'true');
-  // Pinned, the picker keeps the symbol when the selection changes, but clicks do nothing.
+  // Pinned, the picker keeps the symbol when the selection and playhead change, and a click
+  // changes the pinned instance on screen at the playhead (a new key, with Create keyframe on).
   await picker.getByRole('button', { name: 'Pin symbol' }).click();
-  await f.stage.press('Escape');
+  await page.getByLabel('Timeline frames', { exact: true }).click({ position: { x: 44, y: 40 } });
+  await expect(page.getByText('Frame 3 / 16')).toBeVisible();
   await expect(frames).toBeVisible();
-  await expect(frames.getByRole('option', { name: '1' })).toHaveAttribute('aria-disabled', 'true');
+  await expect(frames.getByRole('option', { name: '5' })).toHaveAttribute('aria-selected', 'true');
+  await picker.getByLabel('Frames shown').selectOption('all');
+  await frames.getByRole('option', { name: '2' }).click();
+  const id = f.p.layers[0].keys[0].shapes[1].id;
+  await expect.poll(async () => {
+    const key = (await f.read()).layers[0].keys.find(key => key.frame === 2);
+    return key?.shapes.find(shape => shape.id === id)?.symbolPlayback;
+  }).toEqual({ mode: 'once', firstFrame: 1 });
+  expect((await f.read()).layers[0].keys[0].shapes[1].symbolPlayback).toEqual({ mode: 'once', firstFrame: 4 });
   await picker.getByRole('button', { name: 'Unpin symbol' }).click();
+  await f.stage.press('Escape');
   await expect(picker.getByText('Select a graphic symbol instance on the canvas to see its frames.')).toBeVisible();
   await picker.getByRole('button', { name: 'Close Frame Picker' }).click();
   await expect(picker).toHaveCount(0);
+});
+
+test('Frame Picker opens in its own window, gets the screenshots and changes the instance from there', async ({ page }) => {
+  const f = await setup(page, false, false, false, false, false, true);
+  const point = await f.screen(110, 90);
+  await page.mouse.click(point.x, point.y);
+  await page.getByRole('region', { name: 'Symbol instance', exact: true }).getByRole('button', { name: 'Frame Picker…' }).click();
+  const panel = page.getByRole('dialog', { name: 'Frame Picker' });
+  // Screenshots drawn in the app are cached; the window must still receive them.
+  await expect.poll(() => panel.locator('img').evaluateAll(images =>
+    images.filter(image => (image as HTMLImageElement).naturalWidth > 0).length)).toBe(8);
+  const opened = page.waitForEvent('popup');
+  await panel.getByRole('button', { name: 'Open in its own window' }).click();
+  const popup = await opened;
+  await expect(panel).toHaveCount(0);
+  const frames = popup.getByRole('listbox', { name: 'Frames of My graphic' });
+  await expect(frames.getByRole('option')).toHaveCount(8, { timeout: 30_000 });
+  await expect.poll(() => frames.locator('img').evaluateAll(images =>
+    images.filter(image => (image as HTMLImageElement).naturalWidth > 0).length)).toBe(8);
+  await popup.getByLabel('Frame click action').selectOption('loop');
+  await frames.getByRole('option', { name: '4' }).click();
+  const expected = structuredClone(f.p);
+  expected.layers[0].keys[0].shapes[1].symbolPlayback = { mode: 'loop', firstFrame: 3 };
+  await expect.poll(f.read).toEqual(expected);
+  await expect(frames.getByRole('option', { name: '4' })).toHaveAttribute('aria-selected', 'true');
+  // A setting changed in the window is the app's setting too.
+  await popup.getByRole('button', { name: 'Return to app' }).click();
+  await expect(panel.getByLabel('Frame click action')).toHaveValue('loop');
+  await expect(panel.getByRole('listbox', { name: 'Frames of My graphic' })).toBeVisible();
 });

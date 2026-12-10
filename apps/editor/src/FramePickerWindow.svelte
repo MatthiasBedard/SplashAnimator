@@ -4,7 +4,7 @@
   import { loadFramePickerSettings, type FramePickerSettings } from './frame-picker-settings';
   import { framePickerChannel, type FramePickerWindowState } from './frame-picker-window';
 
-  /** The Frame Picker in its own desktop window. The editor window draws the screenshots and sends them here. */
+  /** The Frame Picker in its own window. The editor window draws the screenshots and sends them here. */
   let { session }: { session: string } = $props();
   const channel = new BroadcastChannel(framePickerChannel(untrack(() => session)));
   let view = $state.raw<FramePickerWindowState>();
@@ -14,7 +14,8 @@
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   const urls = new Map<string, string>();
   let version: string | undefined;
-  let applying = false;
+  /** The settings as the editor last sent them; only the user's own changes go back. */
+  let received = '';
 
   function clear() {
     for (const url of urls.values()) URL.revokeObjectURL(url);
@@ -25,18 +26,22 @@
     return urls.get(size + ':' + frame) ?? urls.get('256:' + frame) ?? urls.get('128:' + frame) ?? urls.get('64:' + frame);
   }
   $effect(() => {
-    const snapshot = $state.snapshot(settings);
-    if (!applying && view) channel.postMessage({ type: 'settings', settings: snapshot });
+    const snapshot = $state.snapshot(settings), text = JSON.stringify(snapshot);
+    if (view && text !== received) {
+      received = text;
+      channel.postMessage({ type: 'settings', settings: snapshot });
+    }
   });
   onMount(() => {
     channel.onmessage = ({ data }) => {
       if (data?.type === 'state') {
         const next = data.state as FramePickerWindowState;
         if (next.version !== version) { clear(); version = next.version; tick++; }
-        applying = true;
-        settings = next.settings;
+        const text = JSON.stringify(next.settings);
+        if (text !== received) { received = text; settings = next.settings; }
+        // Keep the same frame list when it did not change, so the grid isn't rebuilt.
+        if (view && JSON.stringify(view.cells) === JSON.stringify(next.cells)) next.cells = view.cells;
         view = next;
-        queueMicrotask(() => (applying = false));
       } else if (data?.type === 'thumbnail' && data.version === version && data.blob instanceof Blob) {
         const key = data.size + ':' + data.frame;
         const old = urls.get(key);
@@ -67,7 +72,7 @@
     visible={(frames, size) => channel.postMessage({ type: 'visible', frames, size })}
     pick={(frame) => channel.postMessage({ type: 'pick', frame })}
     pin={() => channel.postMessage({ type: 'pin' })}
-    refresh={() => channel.postMessage({ type: 'refresh' })}
+    refresh={() => { channel.postMessage({ type: 'refresh' }); clear(); tick++; if (view) view = { ...view, cells: [...view.cells] }; }}
   >
     {#snippet extraActions()}
       <button type="button" class="dock" title="Put the Frame Picker back inside the app" onclick={() => channel.postMessage({ type: 'dock' })}>Return to app</button>

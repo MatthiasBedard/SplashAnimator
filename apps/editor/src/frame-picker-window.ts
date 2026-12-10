@@ -24,7 +24,8 @@ export type FramePickerWindowRequest =
 export const framePickerChannel = (session: string) => 'splash-frame-picker-' + session;
 
 /**
- * Opens the Frame Picker as its own desktop window at `place` (logical screen pixels).
+ * Opens the Frame Picker as its own window at `place` (logical screen pixels): a desktop
+ * window owned by the editor, or on the web a browser popup.
  * `returned` runs when the window closes or asks to go back into the app.
  */
 export function openFramePickerWindow(
@@ -33,10 +34,13 @@ export function openFramePickerWindow(
   request: (message: FramePickerWindowRequest) => void,
   returned: (where: 'app' | 'closed') => void,
   failed: (error: string) => void,
+  kind: 'desktop' | 'popup' = 'desktop',
 ) {
   const session = crypto.randomUUID();
   const channel = new BroadcastChannel(framePickerChannel(session));
-  let closed = false, ready = false, unlisten: (() => void) | undefined;
+  let closed = false, ready = false, unlisten: (() => void) | undefined, popup: Window | null = null, popupPoll: number | undefined;
+  /** Screenshots the window has, so cached ones are sent once and only when it asks. */
+  const sent = new Set<string>();
   const invoke = (action: string, extra: Record<string, number> = {}) =>
     import('@tauri-apps/api/core').then((api) => api.invoke('frame_picker_window', { session, action, ...extra }));
   const timer = window.setTimeout(() => {
@@ -47,10 +51,12 @@ export function openFramePickerWindow(
     closed = true;
     clearTimeout(timer);
     unlisten?.();
+    clearInterval(popupPoll);
     window.removeEventListener('pagehide', shutdown);
     channel.postMessage({ type: 'shutdown' });
     channel.close();
-    void invoke('close').catch(() => {});
+    if (kind === 'popup') popup?.close();
+    else void invoke('close').catch(() => {});
     returned(where);
   }
   const shutdown = () => dispose('closed');
@@ -59,6 +65,7 @@ export function openFramePickerWindow(
     if (data.type === 'ready') {
       ready = true;
       clearTimeout(timer);
+      sent.clear();
       channel.postMessage({ type: 'state', state: state() });
       return;
     }
@@ -70,7 +77,19 @@ export function openFramePickerWindow(
     else if (data.type === 'pin' || data.type === 'refresh') request({ type: data.type });
   };
   window.addEventListener('pagehide', shutdown);
-  void (async () => {
+  if (kind === 'popup') {
+    // Opened from the click itself so the browser allows the popup.
+    const url = new URL(window.location.href);
+    url.hash = 'frame-picker=' + session;
+    popup = window.open('about:blank', '_blank', `popup,width=${Math.round(place.width)},height=${Math.round(place.height)},left=${Math.round(place.x)},top=${Math.round(place.y)},resizable=yes`);
+    if (!popup) {
+      dispose('app');
+      failed('The browser blocked the Frame Picker window. Allow popups for Splash Animator and try again.');
+    } else {
+      popup.location.replace(url.href);
+      popupPoll = window.setInterval(() => { if (popup?.closed) dispose('closed'); }, 300);
+    }
+  } else void (async () => {
     const { listen } = await import('@tauri-apps/api/event');
     const off = await listen<string>('frame-picker-closed', (event) => {
       if (event.payload === session) dispose('closed');
@@ -92,10 +111,20 @@ export function openFramePickerWindow(
     update() {
       if (ready && !closed) channel.postMessage({ type: 'state', state: state() });
     },
+    /** Send a screenshot unless the window already has it. */
     thumbnail(version: string, frame: number, size: number, blob: Blob) {
-      if (ready && !closed) channel.postMessage({ type: 'thumbnail', version, frame, size, blob });
+      const key = version + '|' + size + ':' + frame;
+      if (!ready || closed || sent.has(key)) return;
+      if (sent.size > 4000) sent.clear();
+      sent.add(key);
+      channel.postMessage({ type: 'thumbnail', version, frame, size, blob });
     },
-    focus() { void invoke('focus').catch(() => {}); },
+    /** A refresh: the window must get the screenshots again. */
+    forget() { sent.clear(); },
+    focus() {
+      if (kind === 'popup') popup?.focus();
+      else void invoke('focus').catch(() => {});
+    },
     close() { dispose('closed'); },
     get open() { return !closed; },
   };
