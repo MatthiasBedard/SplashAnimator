@@ -4,6 +4,7 @@ import {validateSavedLayerMasks} from './layer-masks';
 import { validateBoneAttachment, validateBoneBinding, type BoneAttachment, type BoneBinding } from './bone-binding';
 import { EMBEDDED_FONT_PROJECT_BYTES, validateEmbeddedFont, type EmbeddedFont } from './embedded-font';
 import { MAX_BITMAP_DATA_URL_LENGTH, MAX_PROJECT_BITMAP_DATA_URL_LENGTH } from './bitmap-limits';
+import { bitmapDataUrlFormat, bitmapHeaderSize } from './bitmap-format';
 import { resolveGuideArtwork, type LiveColorKey, type LiveNumericKey, validateLiveMotionData, validateLiveMotionLayer, preflightLiveGraphicSource, type LiveMotionSpan } from './live-motion';
 export type { LiveMotionSpan } from './live-motion';
 import { isPaintColor } from './paint-color';
@@ -1190,23 +1191,23 @@ function validateDocument(input: unknown, references?: Set<string>): void {
       );
       assert(a.path.startsWith('assets/bitmaps/') && a.path.endsWith('.json'), 'bitmap location');
       if (b.dataUrl !== undefined) {
+        const format = typeof b.dataUrl === 'string' ? bitmapDataUrlFormat(b.dataUrl) : undefined;
         assert(
-          typeof b.dataUrl === 'string' &&
+          !!format &&
             b.dataUrl.length <= MAX_BITMAP_DATA_URL_LENGTH &&
-            /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(b.dataUrl),
-          'bitmap PNG payload',
+            /^[A-Za-z0-9+/]*={0,2}$/.test(b.dataUrl.slice(b.dataUrl.indexOf(',') + 1)),
+          'bitmap image payload',
         );
-        const header = atob(b.dataUrl.slice(22, 66));
-        const dimension = (offset: number) =>
-          Array.from(header.slice(offset, offset + 4)).reduce(
-            (n, c) => n * 256 + c.charCodeAt(0),
-            0,
-          );
+        // PNG and WebP declare their size up front; a JPEG's frame header can follow its
+        // metadata, so its size is checked when it is imported.
+        const start = b.dataUrl.indexOf(',') + 1;
+        const head = atob(b.dataUrl.slice(start, start + 40));
+        const header = bitmapHeaderSize(Uint8Array.from(head, (c) => c.charCodeAt(0)));
         assert(
-          header.slice(12, 16) === 'IHDR' &&
-            dimension(16) === b.width &&
-            dimension(20) === b.height,
-          'bitmap PNG dimensions',
+          format === 'jpeg'
+            ? head.charCodeAt(0) === 255 && head.charCodeAt(1) === 216
+            : header?.format === format && header.width === b.width && header.height === b.height,
+          'bitmap image dimensions',
         );
         bitmapBytes += b.dataUrl.length;
       }

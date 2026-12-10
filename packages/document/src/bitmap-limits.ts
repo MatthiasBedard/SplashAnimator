@@ -9,6 +9,6 @@ export const MAX_BITMAP_IMPORT_SIDE = 16384;
 export const MAX_BITMAP_IMPORT_PIXELS = 268_435_456;
 
 // Keep the encoded assets within the project history snapshot budget.
-export const MAX_BITMAP_DATA_URL_LENGTH = 'data:image/png;base64,'.length +
+export const MAX_BITMAP_DATA_URL_LENGTH = 'data:image/jpeg;base64,'.length +
   Math.ceil(MAX_BITMAP_FILE_BYTES / 3) * 4;
 export const MAX_PROJECT_BITMAP_DATA_URL_LENGTH = 15 * 1024 * 1024;

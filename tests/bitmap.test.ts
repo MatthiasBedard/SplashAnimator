@@ -26,7 +26,7 @@ it('validates bitmap payload format, dimensions, identities and metadata', () =>
   expect(() => validateProject(bad)).toThrow('dimensions');
   bad.assets[0].bitmap!.width = 1;
   bad.assets[0].bitmap!.dataUrl = 'data:image/svg+xml,<svg/>';
-  expect(() => validateProject(bad)).toThrow('PNG payload');
+  expect(() => validateProject(bad)).toThrow('image payload');
   p.assets.push(clone(p.assets[0]));
   expect(() => validateProject(p)).toThrow('duplicate asset');
 });

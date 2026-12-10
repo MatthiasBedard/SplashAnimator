@@ -35,3 +35,27 @@ test('a large detailed photo imports scaled down to fit the bitmap limits', asyn
   expect(size.width / size.height).toBeCloseTo(1.5, 1);
   expect(size.bytes).toBeLessThanOrEqual(10 * 1024 * 1024);
 });
+
+test('a JPEG that fits the limits is stored as the original file', async ({ page }) => {
+  await page.goto('/');
+  const bytes = await page.evaluate(async () => {
+    const c = document.createElement('canvas');
+    c.width = 800;
+    c.height = 600;
+    const context = c.getContext('2d')!;
+    context.fillStyle = '#3366cc';
+    context.fillRect(0, 0, 800, 600);
+    context.fillStyle = '#ffcc00';
+    context.fillRect(100, 100, 300, 200);
+    const blob = await new Promise<Blob>(resolve => c.toBlob(b => resolve(b!), 'image/jpeg', 0.9));
+    const raw = new Uint8Array(await blob.arrayBuffer());
+    let text = '';
+    for (let i = 0; i < raw.length; i += 0x8000) text += String.fromCharCode(...raw.subarray(i, i + 0x8000));
+    return btoa(text);
+  });
+  await page.getByLabel('Import bitmap', { exact: true }).setInputFiles({ name: 'photo.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(bytes, 'base64') });
+  await openLibraryRecord(page);
+  const image = page.getByRole('img', { name: 'photo.jpg', exact: true });
+  await expect(image).toBeVisible();
+  expect(await image.getAttribute('src')).toBe('data:image/jpeg;base64,' + bytes);
+});

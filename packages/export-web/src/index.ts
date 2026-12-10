@@ -1,3 +1,4 @@
+import { bitmapDataUrlFormat, bitmapFileExtension } from '../../document/src/bitmap-format';
 import {blurAxes} from '../../document/src/blur';
 import {createMovieClipArtwork} from './movie-clip-artwork';
 import { publishedStopFrames, createFrameStopCursor, playWithFrameStops } from './frame-stops';
@@ -869,7 +870,8 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
     ...(spawnLayer?{spawnVariants}:{}),
     assets: webFiles ? bitmapAssets.map((asset, index) => {
       const { dataUrl, ...bitmap } = asset.bitmap!;
-      return { ...asset, bitmap: { ...bitmap, src: folderMedia(`assets/images/image-${index + 1}.png`, dataUrl) } };
+      const extension = bitmapFileExtension(bitmapDataUrlFormat(dataUrl ?? '') ?? 'png');
+      return { ...asset, bitmap: { ...bitmap, src: folderMedia(`assets/images/image-${index + 1}.${extension}`, dataUrl) } };
     }) : bitmapAssets,
     ...(fonts.length ? { fonts: fonts.map((font, index) => webFiles
       ? { family: font.family, src: folderMedia(`assets/fonts/font-${index + 1}.ttf`, font.dataUrl) }

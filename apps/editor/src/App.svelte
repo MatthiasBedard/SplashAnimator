@@ -2512,6 +2512,7 @@
   import {authoringLayerMasks,drawLayerOutline,DEFAULT_LAYER_OUTLINE} from './layer-outline';
   import ContextMenu, { type ContextAction, type ContextEntry } from './ContextMenu.svelte';
   import { decodeBitmap } from './bitmap';
+  import { bitmapDataUrlFormat, bitmapFileExtension } from '../../../packages/document/src/bitmap-format';
   import { decodeSvg, isSvgFile } from './svg-import';
   import { canvasClipboardContent, decodeClipboardImage, prepareClipboardPng, readCanvasClipboard, readClipboardPng, writeClipboardPng, type CanvasClipboardContent } from './system-clipboard';
   import { decodeClipboardArtwork, encodeClipboardArtwork } from './artwork-clipboard';
@@ -11902,7 +11903,7 @@
     if (!canPublishOutput()) return;
     const a = document.createElement('a');
     a.href = dataUrl;
-    a.download = name.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/\.[^.]+$/, '') + '.png';
+    a.download = name.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/\.[^.]+$/, '') + '.' + bitmapFileExtension(bitmapDataUrlFormat(dataUrl) ?? 'png');
     a.click();
   }
   let frameClipboard = $state<{ projectId: string; clip: FrameClip } | null>(null);

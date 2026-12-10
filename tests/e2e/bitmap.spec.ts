@@ -325,7 +325,7 @@ for (const { width, height, exceedsOldSourceLimit } of [
 }
 
 for (const format of ['jpeg', 'webp'])
-  test(`bitmap library normalizes ${format} pixels to PNG`, async ({ page }) => {
+  test(`bitmap library keeps ${format} files in their own format`, async ({ page }) => {
     await page.goto('/');
     const bytes = await page.evaluate((format) => {
       const c = document.createElement('canvas');
@@ -357,5 +357,5 @@ for (const format of ['jpeg', 'webp'])
     expect(pixel[0]).toBeGreaterThan(245);
     expect(pixel[1]).toBeLessThan(10);
     expect(pixel[3]).toBe(255);
-    await expect(image).toHaveAttribute('src', /^data:image\/png;base64,/);
+    await expect(image).toHaveAttribute('src', new RegExp(`^data:image/${format};base64,`));
   });
