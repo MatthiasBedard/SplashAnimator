@@ -313,4 +313,22 @@ describe('a long eraser drag', () => {
     expect(nodes.length).toBeLessThan(400);
     expect(nodes.filter(node => !node.in && !node.out).length).toBeLessThan(10);
   });
+  it('still cuts with curves when the scribble runs back along its own edge', () => {
+    // Fitting this outline makes it cross itself where the drag returns along the band it
+    // just erased; Merge Drawing then declined it and rebuilt the paint as points.
+    const fill: Vector = { ...box(), width: 900, height: 500, strokeWidth: 0, drawingMode: 'merge' } as Vector;
+    const rows = [[780, 65], [810, 95], [740, 120], [560, 145], [545, 160], [560, 175], [740, 185], [750, 205], [720, 215], [840, 220],
+      [865, 245], [820, 270], [320, 262], [600, 280], [440, 330], [445, 360], [700, 345], [710, 370], [450, 410], [470, 430]];
+    const trail: { x: number; y: number }[] = [];
+    for (let i = 1; i < rows.length; i++) {
+      const [a, b] = [rows[i - 1], rows[i]], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 3);
+      for (let k = 0; k < n; k++) trail.push({ x: a[0] + (b[0] - a[0]) * k / n + Math.sin(trail.length * 0.05) * 0.3, y: a[1] + (b[1] - a[1]) * k / n + Math.cos(trail.length * 0.07) * 0.3 });
+    }
+    const { artwork } = prepareEraseDrawing([fill], { trail, radius: 12, mode: 'all', merge: true, smoothing: 0.5, optimize: true });
+    const nodes = artwork.flatMap(s => (s.contours ?? []).flat());
+    expect(nodes.filter(node => !node.in && !node.out).length).toBeLessThan(10);
+    // No paint is left anywhere along the drag.
+    for (const p of trail.filter((_, i) => i % 10 === 0))
+      expect(artwork.some(s => hit(s, p, 0))).toBe(false);
+  });
 });

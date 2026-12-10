@@ -23,25 +23,48 @@ function eraseInk(shape: Vector, region: PaintRegion): Vector[] {
 /** Fit each ring of the eraser's outline on its own, keeping the sharp inner corners of tight
  * turns as corners. The shared paint fitter proves whole outlines simple and otherwise keeps
  * almost every point, which the inside of a tight turn often caused. The outline only cuts,
- * so a ring that cannot be fitted keeps its points without costing the others their curves. */
+ * so a ring that cannot be fitted keeps its points without costing the others their curves.
+ * Where a scribble runs back along its own edge, fitting can make the outline touch or cross
+ * itself. Merge Drawing could not cut with such an outline and rebuilt every shape it touched
+ * as points, so the crossings are resolved the way overlapping paint is: the planar map splits
+ * the outline there, keeping its curves, and everything inside either side stays erased. */
 function fitEraserOutline(pieces: Vector[]): Vector[] {
-  return pieces.map(piece => ({
-    ...piece,
-    fillRule: 'nonzero',
-    contours: piece.contours!.map(ring => {
-      if (ring.length < 8) return ring;
-      try {
-        // A long drag's outline is fitted in windows, within a work budget that grows with it.
-        const fit = ring.length <= 1024
-          ? fitPolyline(ring, ERASER_FIT_TOLERANCE, true, ERASER_FIT_TOLERANCE)
-          : fitPolyline(ring, ERASER_FIT_TOLERANCE, true, ERASER_FIT_TOLERANCE, { workLimit: curveFitWork(ring.length), windowSamples: 256 });
-        const nodes = monotoneNodes(fit.curves);
-        return nodes.length < ring.length ? nodes : ring;
-      } catch {
-        return ring;
-      }
-    }),
-  }));
+  return pieces.flatMap(piece => {
+    const fitted = fitEraserPiece(piece, ERASER_FIT_TOLERANCE);
+    if (fitted === piece || !crossesItself(fitted)) return [fitted];
+    try {
+      const resolved = planarMergeLayer([fitted], new Set([0]), {})?.shapes;
+      if (resolved?.length && !resolved.some(crossesItself)) return resolved;
+    } catch { /* keep the outline's points */ }
+    return [piece];
+  });
+}
+function fitEraserPiece(piece: Vector, tolerance: number): Vector {
+  let changed = false;
+  const contours = piece.contours!.map(ring => {
+    if (ring.length < 8) return ring;
+    try {
+      // A long drag's outline is fitted in windows, within a work budget that grows with it.
+      const fit = ring.length <= 1024
+        ? fitPolyline(ring, tolerance, true, tolerance)
+        : fitPolyline(ring, tolerance, true, tolerance, { workLimit: curveFitWork(ring.length), windowSamples: 256 });
+      const nodes = monotoneNodes(fit.curves);
+      if (nodes.length >= ring.length) return ring;
+      changed = true;
+      return nodes;
+    } catch {
+      return ring;
+    }
+  });
+  return changed ? { ...piece, fillRule: 'nonzero', contours } : piece;
+}
+/** Whether the outline touches or crosses itself, the way Merge Drawing's planar map sees it. */
+function crossesItself(piece: Vector) {
+  try {
+    return !planarMergeLayer([piece], new Set([0]), { simpleSeeds: true });
+  } catch {
+    return true;
+  }
 }
 const ERASER_FIT_TOLERANCE = 0.725;
 /** Closed-ring nodes for the curves, splitting any curve that turns back along its own chord,
