@@ -6,7 +6,7 @@ import {
 } from '../packages/geometry/src/bitmap';
 import { normalizeVector, scaleVector, worldPoint } from '../packages/geometry/src';
 import { exportHTML } from '../packages/export-web/src';
-import { bitmapDimensions } from '../apps/editor/src/bitmap';
+import { bitmapDimensions, fittedBitmapSize } from '../apps/editor/src/bitmap';
 import { it, expect } from 'vitest';
 import { newProject, validateProject, clone } from '../packages/document/src';
 const dataUrl =
@@ -141,4 +141,20 @@ it('moves bitmap handles independently and rejects collapsed axes without mutati
   });
   expect(() => moveBitmapHandle(next, 'y', { x: 50, y: 40 })).toThrow();
   expect(bitmapHandle(next, 'y')).toEqual({ x: 10, y: 60 });
+});
+
+it('fits imported images within the stored bitmap limits, keeping their shape', () => {
+  expect(fittedBitmapSize(800, 600)).toEqual({ width: 800, height: 600 });
+  expect(fittedBitmapSize(8000, 2000)).toEqual({ width: 4096, height: 1024 });
+  const photo = fittedBitmapSize(6000, 4000);
+  expect(photo.width * photo.height).toBeLessThanOrEqual(16000000);
+  expect(photo.width / photo.height).toBeCloseTo(1.5, 2);
+  // Imports may declare larger images than stored bitmaps, since they are scaled to fit.
+  const header = new Uint8Array(Buffer.from(dataUrl.split(',')[1], 'base64'));
+  new DataView(header.buffer).setUint32(16, 6000);
+  new DataView(header.buffer).setUint32(20, 4000);
+  expect(() => bitmapDimensions(header)).toThrow('4096');
+  expect(bitmapDimensions(header, undefined, { side: 16384, pixels: 268_435_456 })).toEqual({ width: 6000, height: 4000 });
+  new DataView(header.buffer).setUint32(16, 20000);
+  expect(() => bitmapDimensions(header, undefined, { side: 16384, pixels: 268_435_456 })).toThrow('16384');
 });

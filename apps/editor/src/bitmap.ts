@@ -1,24 +1,50 @@
 import { id, type Asset } from '../../../packages/document/src';
-import { MAX_BITMAP_FILE_BYTES, MAX_BITMAP_FILE_MIB } from '../../../packages/document/src/bitmap-limits';
-/** Browser codecs decode raster formats; re-encode to a bounded, script-free PNG. */
+import {
+  MAX_BITMAP_FILE_BYTES, MAX_BITMAP_FILE_MIB, MAX_BITMAP_IMPORT_BYTES, MAX_BITMAP_IMPORT_MIB,
+  MAX_BITMAP_IMPORT_PIXELS, MAX_BITMAP_IMPORT_SIDE,
+} from '../../../packages/document/src/bitmap-limits';
+
+/** The largest size within 4096 pixels per side and 16 megapixels, keeping the aspect ratio. */
+export function fittedBitmapSize(width: number, height: number) {
+  const scale = Math.min(1, 4096 / width, 4096 / height, Math.sqrt(16000000 / (width * height)));
+  if (scale === 1) return { width, height };
+  const fitted = { width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)) };
+  while (fitted.width * fitted.height > 16000000) { fitted.width--; fitted.height = Math.max(1, Math.floor(fitted.width * height / width)); }
+  return fitted;
+}
+
+/**
+ * Browser codecs decode raster formats; re-encode to a bounded, script-free PNG. Images larger
+ * than the stored limits are scaled down to fit them.
+ */
 export async function decodeBitmap(file: File, format?: 'png'): Promise<Asset> {
   if (!file.size) throw new Error('The image file is empty.');
-  if (file.size > MAX_BITMAP_FILE_BYTES)
-    throw new Error(`Image file exceeds ${MAX_BITMAP_FILE_MIB} MiB.`);
-  bitmapDimensions(new Uint8Array(await file.arrayBuffer()), format);
+  if (file.size > MAX_BITMAP_IMPORT_BYTES)
+    throw new Error(`Image file exceeds ${MAX_BITMAP_IMPORT_MIB} MiB.`);
+  bitmapDimensions(new Uint8Array(await file.arrayBuffer()), format, { side: MAX_BITMAP_IMPORT_SIDE, pixels: MAX_BITMAP_IMPORT_PIXELS });
   const image = await createImageBitmap(file);
   try {
-    if (image.width > 4096 || image.height > 4096 || image.width * image.height > 16000000)
-      throw new Error('Bitmap exceeds 4096 pixels per side or 16 megapixels.');
-    const canvas = document.createElement('canvas');
-    canvas.width = image.width;
-    canvas.height = image.height;
-    canvas.getContext('2d')!.drawImage(image, 0, 0);
-    const png = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(result => result ? resolve(result) : reject(Error('The image could not be encoded as PNG.')), 'image/png');
-    });
-    if (png.size > MAX_BITMAP_FILE_BYTES)
-      throw new Error(`The re-encoded PNG exceeds ${MAX_BITMAP_FILE_MIB} MiB. Reduce the image dimensions and try again.`);
+    let { width, height } = fittedBitmapSize(image.width, image.height);
+    let png: Blob | undefined;
+    for (let attempt = 0; ; attempt++) {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext('2d')!;
+      context.imageSmoothingQuality = 'high';
+      context.drawImage(image, 0, 0, width, height);
+      png = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(result => result ? resolve(result) : reject(Error('The image could not be encoded as PNG.')), 'image/png');
+      });
+      canvas.width = canvas.height = 0;
+      if (png.size <= MAX_BITMAP_FILE_BYTES) break;
+      // A detailed photo can need more than the stored size as a PNG: shrink it until it fits.
+      if (attempt === 5 || width < 64 || height < 64)
+        throw new Error(`The re-encoded PNG exceeds ${MAX_BITMAP_FILE_MIB} MiB. Reduce the image dimensions and try again.`);
+      const scale = Math.sqrt(MAX_BITMAP_FILE_BYTES / png.size) * 0.95;
+      width = Math.max(1, Math.floor(width * scale));
+      height = Math.max(1, Math.floor(height * scale));
+    }
     const dataUrl = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result as string);
@@ -31,8 +57,8 @@ export async function decodeBitmap(file: File, format?: 'png'): Promise<Asset> {
       path: `assets/bitmaps/${assetId}.json`,
       bitmap: {
         name: file.name.slice(0, 200) || 'Bitmap',
-        width: image.width,
-        height: image.height,
+        width,
+        height,
         dataUrl,
       },
     };
@@ -42,7 +68,9 @@ export async function decodeBitmap(file: File, format?: 'png'): Promise<Asset> {
 }
 
 /** Check declared dimensions before invoking a browser decoder. */
-export function bitmapDimensions(bytes: Uint8Array, format?: 'png'): { width: number; height: number } {
+export function bitmapDimensions(
+  bytes: Uint8Array, format?: 'png', limit = { side: 4096, pixels: 16000000 },
+): { width: number; height: number } {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const text = (start: number, end: number) => String.fromCharCode(...bytes.slice(start, end));
   let width = 0,
@@ -98,7 +126,9 @@ export function bitmapDimensions(bytes: Uint8Array, format?: 'png'): { width: nu
     }
   } else throw new Error('Only PNG, JPEG and WebP bitmap files are supported.');
   if (!width || !height) throw new Error('Invalid bitmap dimensions/header.');
-  if (width > 4096 || height > 4096 || width * height > 16000000)
-    throw new Error('Bitmap exceeds 4096 pixels per side or 16 megapixels.');
+  if (width > limit.side || height > limit.side || width * height > limit.pixels)
+    throw new Error(limit.side === 4096
+      ? 'Bitmap exceeds 4096 pixels per side or 16 megapixels.'
+      : `Image exceeds ${limit.side} pixels per side or ${Math.round(limit.pixels / 1e6)} megapixels.`);
   return { width, height };
 }
