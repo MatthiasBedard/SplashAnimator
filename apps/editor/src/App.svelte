@@ -2513,6 +2513,7 @@
   import ContextMenu, { type ContextAction, type ContextEntry } from './ContextMenu.svelte';
   import { decodeBitmap } from './bitmap';
   import { bitmapDataUrlFormat, bitmapFileExtension, inlineBitmapUrls } from '../../../packages/document/src/bitmap-format';
+  import { prepareWebImages, type WebImageQuality, type WebImageSize } from './export-images';
   import { decodeSvg, isSvgFile } from './svg-import';
   import { canvasClipboardContent, decodeClipboardImage, prepareClipboardPng, readCanvasClipboard, readClipboardPng, writeClipboardPng, type CanvasClipboardContent } from './system-clipboard';
   import { decodeClipboardArtwork, encodeClipboardArtwork } from './artwork-clipboard';
@@ -13958,6 +13959,9 @@
   // Web data size: decimal places kept for path coordinates, and whether repeated artwork is stored once.
   let htmlCoordinatePrecision = $state<'exact' | '3' | '2'>('3');
   let htmlShareArtwork = $state(true);
+  // Exported images can be scaled down and compressed; the project keeps its originals.
+  let htmlImageSize = $state<WebImageSize>('original');
+  let htmlImageQuality = $state<WebImageQuality>('original');
   let stillFrame = $state(1);
   let stillFormat = $state<StillFormat>('png');
   let stillTransparent = $state(false);
@@ -14890,6 +14894,7 @@
   async function downloadConfiguredHTML() {
     const format = htmlAudioFormat, sizing = htmlCanvasSizing;
     const precision = htmlCoordinatePrecision, shareArtwork = htmlShareArtwork;
+    const images = { size: htmlImageSize, quality: htmlImageQuality };
     const includeButtonSounds = htmlIncludeButtonSounds && htmlButtonAssets.length > 0;
     const loopMovieAudio = format === 'wav-loop';
     const independentEvents = format === 'wav-events' || loopMovieAudio, includeMovieAudio = htmlUseMovieAudio;
@@ -14909,6 +14914,7 @@
           projectFolder !== folder || manifest !== savedManifest || historyTick !== revision ||
           projectRenderSignature !== signature || htmlAudioFormat !== format || htmlUseMovieAudio !== includeMovieAudio || htmlAudioFiles !== files || htmlCanvasSizing !== sizing ||
           htmlCoordinatePrecision !== precision || htmlShareArtwork !== shareArtwork ||
+          htmlImageSize !== images.size || htmlImageQuality !== images.quality ||
           (htmlIncludeButtonSounds && htmlButtonAssets.length > 0) !== includeButtonSounds ||
           (format !== 'none' && (htmlRejectClipping !== rejectClipping || htmlAudioChannels !== channels)) ||
           (format === 'opus' && htmlOpusBitrate !== opusBitrate))
@@ -14938,7 +14944,10 @@
       active();
       const moviePlayer=usesMovieClipScripts(snapshot) ? await (await import('./standalone-script-export')).buildMovieClipPlayer(snapshot,job.signal,active) : undefined;
       active();
-      const webFiles = exportWebFolder(snapshot, soundtrack, sizing, buttonSounds, moviePlayer,
+      if (images.size !== 'original' || images.quality !== 'original') status = 'Preparing images…';
+      const webImages = await prepareWebImages(snapshot, images, job.signal);
+      active();
+      const webFiles = exportWebFolder(webImages, soundtrack, sizing, buttonSounds, moviePlayer,
         { decimals: precision === 'exact' ? undefined : Number(precision), shareArtwork });
       const name = snapshot.name.replace(/[^a-zA-Z0-9 _-]/g, '_');
       const published = await publishWebFolder(name, webFiles, () => {
@@ -21089,6 +21098,21 @@
               </select></label>
               <label><input type="checkbox" disabled={busy} bind:checked={htmlShareArtwork}/>Store repeated artwork once</label>
               <p>Rounding shortens every path coordinate. Storing repeated artwork once keeps tweens small, because a tween repeats its shapes on every frame.</p>
+              {#if project.assets.some(asset => asset.bitmap)}
+                <label title="Scale exported images down so their longest side is no larger than this. The project keeps its original images.">Image size<select aria-label="HTML image size" disabled={busy} bind:value={htmlImageSize}>
+                  <option value="original">Original size</option>
+                  <option value="4096">Up to 4096 pixels</option>
+                  <option value="2048">Up to 2048 pixels</option>
+                  <option value="1024">Up to 1024 pixels</option>
+                </select></label>
+                <label title="Keep each image file as it was imported, or compress it as WebP for a smaller download. The project keeps its original images.">Image compression<select aria-label="HTML image compression" disabled={busy} bind:value={htmlImageQuality}>
+                  <option value="original">Keep original files</option>
+                  <option value="high">WebP, high quality</option>
+                  <option value="medium">WebP, medium quality</option>
+                  <option value="low">WebP, smallest files</option>
+                </select></label>
+                <p>Smaller images make the web page load faster. Images are only changed in the export; an image already smaller than the compressed version is kept.</p>
+              {/if}
               <label>{htmlButtonAssets.length ? 'Timeline audio' : 'Audio'}<select aria-label="HTML audio format" disabled={busy||!offlineHasSoundtrack} bind:value={htmlAudioFormat}>
                 <option value="none">{htmlButtonAssets.length ? 'No timeline audio' : 'No audio'}</option>
                 <option value="opus" disabled={!htmlOpusAvailable}>{independentAudioAvailable ? 'Mixed Opus (bake Event sounds into soundtrack)' : 'Opus (smaller file)'}</option>
