@@ -3079,6 +3079,9 @@ test('Frame Picker shows a graphic symbol\'s frames, filters them and sets the f
   await expect(page.getByText('Frame 3 / 16')).toBeVisible();
   await expect(frames).toBeVisible();
   await expect(frames.getByRole('option', { name: '5' })).toHaveAttribute('aria-selected', 'true');
+  // Clicking empty stage (a stage gesture) must not leave the picker disabled.
+  const empty = await f.screen(400, 300);
+  await page.mouse.click(empty.x, empty.y);
   await picker.getByLabel('Frames shown').selectOption('all');
   await frames.getByRole('option', { name: '2' }).click();
   const id = f.p.layers[0].keys[0].shapes[1].id;
@@ -3092,6 +3095,27 @@ test('Frame Picker shows a graphic symbol\'s frames, filters them and sets the f
   await expect(picker.getByText('Select a graphic symbol instance on the canvas to see its frames.')).toBeVisible();
   await picker.getByRole('button', { name: 'Close Frame Picker' }).click();
   await expect(picker).toHaveCount(0);
+});
+
+test('pinned Frame Picker changes the instance at the playhead in Visible layers selection', async ({ page }) => {
+  const f = await setup(page, false, false, false, false, false, true);
+  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  const point = await f.screen(110, 90);
+  await page.mouse.click(point.x, point.y);
+  await page.getByRole('region', { name: 'Symbol instance', exact: true }).getByRole('button', { name: 'Frame Picker…' }).click();
+  const picker = page.getByRole('dialog', { name: 'Frame Picker' });
+  const frames = picker.getByRole('listbox', { name: 'Frames of My graphic' });
+  await expect(frames.getByRole('option')).toHaveCount(8);
+  await picker.getByRole('button', { name: 'Pin symbol' }).click();
+  await page.getByLabel('Timeline frames', { exact: true }).click({ position: { x: 44, y: 40 } });
+  await expect(page.getByText('Frame 3 / 16')).toBeVisible();
+  const empty = await f.screen(400, 300);
+  await page.mouse.click(empty.x, empty.y);
+  await frames.getByRole('option', { name: '6' }).click();
+  await expect.poll(async () => {
+    const key = (await f.read()).layers[0].keys.find(key => key.frame === 2);
+    return key?.shapes.find(shape => shape.id === 'first')?.symbolPlayback;
+  }).toEqual({ mode: 'single', firstFrame: 5 });
 });
 
 test('Frame Picker opens in its own window, gets the screenshots and changes the instance from there', async ({ page }) => {

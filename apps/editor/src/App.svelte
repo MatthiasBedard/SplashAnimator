@@ -3572,7 +3572,9 @@
     if (!placement) return false;
     if (placement.selected) return canEditSymbolInstance(placement.instance);
     const layer = project.layers.find(item => item.id === placement.layerId);
-    return !!layer && !layer.locked && !placement.instance.groups?.length && !groupScope.length && !gesture &&
+    // `gesture` is not reactive: reading it here would keep the picker disabled after any stage click.
+    // pickFrame checks it when a screenshot is clicked.
+    return !!layer && !layer.locked && !placement.instance.groups?.length && !groupScope.length &&
       !penDraft && !busy && !pendingDrawingJobs && !playing && !liveCurveConfig;
   });
   const framePickerCurrent = $derived(framePickerPlacement ? framePickerPlacement.instance.symbolPlayback?.firstFrame ?? 0 : undefined);
@@ -3636,11 +3638,14 @@
   }
   function pickFrame(frameIndex: number) {
     const placement = framePickerPlacement;
-    if (!placement || !framePickerCanPick || !Number.isInteger(frameIndex)) return;
+    if (!placement || !framePickerCanPick || gesture || !Number.isInteger(frameIndex)) return;
     if (!placement.selected) {
       // The pinned instance is on screen but not selected: select it, then change it.
       if (crossLayerMode) {
-        setCrossLayerSelection([multiFrameId(placement.layerId, frame, placement.instance.id)]);
+        // Visible layers selection names the key that holds the instance, which can be an earlier frame.
+        const layer = project.layers.find(item => item.id === placement.layerId);
+        const at = layer ? keyAt(layer, frame).frame : frame;
+        setCrossLayerSelection([multiFrameId(placement.layerId, at, placement.instance.id)]);
         multiSelectionScope = currentMultiSelectionScope();
       } else {
         if (layerId !== placement.layerId) {
@@ -7007,13 +7012,13 @@
       kind: 'erase',
       mode: eraserMode,
       radius: Math.max(1, Math.min(200, Number(eraserSize) || 24)) / 2,
+      smoothing: Math.max(0, Math.min(2, (Number(eraserSmoothing) || 0) / 100)),
+      optimize: !!eraserOptimize,
       ...(eraserSelectedOnly ? { selection: [...selected] } : {}),
     };
     eraserTrail = [p];
     gesture = { before, start: p, last: p, kind: 'erase', basePan: pan };
   }
-      smoothing: Math.max(0, Math.min(2, (Number(eraserSmoothing) || 0) / 100)),
-      optimize: !!eraserOptimize,
   function paintEraserTrail(ctx: CanvasRenderingContext2D, trail: Point[], radius: number) {
     ctx.save();
     ctx.globalAlpha = 0.45;
@@ -19721,15 +19726,15 @@
             options={[{ value: 'all', label: 'All vector paint' }, { value: 'fills', label: 'Fills only' }, { value: 'strokes', label: 'Stroke segments' }, { value: 'inside', label: 'Inside starting fill' }, { value: 'objects', label: 'Whole objects' }]}
             bind:value={eraserMode} />
           <PropBool label="Selected only" ariaLabel="Erase selected only" tooltip="Protects unselected artwork; select objects first." bind:checked={eraserSelectedOnly} />
+          {#if eraserMode !== 'objects'}
+            <PropNumber tooltip="How much the eraser's path is smoothed before it cuts, as with the Brush. 0 follows every point of the drag." label="Simplify" ariaLabel="Eraser simplify" unit="%" int min={0} max={200} default={50} bind:value={eraserSmoothing} />
+            <PropBool tooltip="Fit the eraser's outline with smooth curves, so cut edges are curves with few points instead of many short lines." label="Optimize" ariaLabel="Eraser optimize" bind:checked={eraserOptimize} />
+          {/if}
         </DockPanel>{/if}
       {#if tool === 'rounded'}<DockPanel id="rounded" heading="ROUNDED RECTANGLE" blocked={liveInputBlocked()||!!liveCurveConfig}>
           <PropNumber tooltip="Roundness of new rectangle corners, in pixels. 0 draws square corners." label="Corner radius" ariaLabel="Corner radius" unit="px" min={0} max={1000} default={20} bind:value={cornerRadius} />
         </DockPanel>{/if}
       {#if tool === 'star'}<DockPanel id="star" heading="POLYSTAR" blocked={liveInputBlocked()||!!liveCurveConfig}>
-          {#if eraserMode !== 'objects'}
-            <PropNumber tooltip="How much the eraser's path is smoothed before it cuts, as with the Brush. 0 follows every point of the drag." label="Simplify" ariaLabel="Eraser simplify" unit="%" int min={0} max={200} default={50} bind:value={eraserSmoothing} />
-            <PropBool tooltip="Fit the eraser's outline with smooth curves, so cut edges are curves with few points instead of many short lines." label="Optimize" ariaLabel="Eraser optimize" bind:checked={eraserOptimize} />
-          {/if}
           <PropNumber tooltip="Number of points on a new star, or sides on a new polygon." label="Points" ariaLabel="Star points" int min={3} max={32} default={5} bind:value={starSides} />
           <PropChoice tooltip="Depth of the star's inner points as a share of its size. Polygon draws flat sides with no inner points." label="Inner radius" ariaLabel="Star inner radius"
             options={[{ value: 0.25, label: '25%' }, { value: 0.45, label: '45%' }, { value: 0.7, label: '70%' }, { value: 1, label: 'Polygon' }]}
