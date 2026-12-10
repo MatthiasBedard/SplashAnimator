@@ -24,14 +24,14 @@
   const keys = ['x1', 'y1', 'x2', 'y2'] as const;
 </script>
 
-<PropChoice label="Easing" ariaLabel={label} {options} value={mode} onchange={choose} />
+<PropChoice tooltip="How the tween speeds up and slows down between its keys." label="Easing" ariaLabel={label} {options} value={mode} onchange={choose} />
 {#if typeof value === 'object' && value.kind === 'curve'}
   <PropNote>This tween uses a curve drawn in the timeline. Expand the layer in the timeline to edit it, or choose another easing here to replace it.</PropNote>
 {:else if typeof value === 'object' && value.kind === 'cubic'}
   {@const cubic = value}
   <PropGroup title="Custom easing controls" tooltip={`X controls time; Y controls progress. Values from 0 to 1 keep motion and opacity within the endpoints. ${help}`}>
     {#each keys as key (key)}
-      <PropNumber label={key.toUpperCase()} ariaLabel={`${label} ${key.toUpperCase()}`} min={0} max={1} step={0.05} live value={cubic[key]} onchange={(number) => control(key, number)} />
+      <PropNumber tooltip={key[0] === 'x' ? `Time of control point ${key[1]}, from 0 to 1.` : `Progress at control point ${key[1]}; outside 0 to 1 overshoots.`} label={key.toUpperCase()} ariaLabel={`${label} ${key.toUpperCase()}`} min={0} max={1} step={0.05} live value={cubic[key]} onchange={(number) => control(key, number)} />
     {/each}
   </PropGroup>
 {/if}
