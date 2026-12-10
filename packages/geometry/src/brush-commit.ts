@@ -151,7 +151,7 @@ function prepareBrushArtwork(
         const spacing = Math.min(.44,brushNib(brush,centerline[0]).rx/6);
         const candidate = prepareTracedRoundBrush(brush,centerline,request.amount,spacing,sourceSweep[0]);
         const tracedAnchors = candidate?.contours?.reduce((count,ring)=>count+ring.length,0);
-        if (candidate && tracedAnchors !== undefined && tracedAnchors <= anchors * .8) certified = candidate;
+        if (candidate && tracedAnchors !== undefined && tracedAnchors < anchors) certified = candidate;
       }
       if (!certified && sourceSweep?.length) footprint = finish(sourceSweep);
     }

@@ -211,7 +211,9 @@ function finishBrushCandidate(
     }
     // A long, self-crossing stroke can be too large for the joint fit, or have one ring it
     // cannot fit. Simplify it at the chosen level one ring at a time rather than not at all.
-    if (best === s && simplificationWork >= 0) {
+    // Only a dense outline takes this route: on an ordinary stroke the joint fit is the only one
+    // that keeps near-resolution holes and touching rings, so a rejected fit keeps the exact outline.
+    if (best === s && originalPaths && simplificationWork >= 0) {
       const allowance = allowanceAt(level);
       try {
         const rings = reduce(allowance);

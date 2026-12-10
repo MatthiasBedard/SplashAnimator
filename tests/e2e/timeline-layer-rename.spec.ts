@@ -149,9 +149,11 @@ test('scene layer context menu returns keyboard focus to the invoking control', 
 
   await lock.press('ContextMenu');
   await page.keyboard.press('End');
-  // The Scene Audio toggle is the last layer command; Unlock layer sits just above it.
+  // The Scene Audio toggle is the last layer command. Unlock layer sits above the layer
+  // organizing commands; on a locked layer the arrow keys skip the disabled Delete layer,
+  // Bring to front and Send to back, leaving Unlock all, Lock others, Show all and Show only.
   await expect(menu.getByRole('menuitem', { name: 'Show Scene Audio', exact: true })).toBeFocused();
-  await page.keyboard.press('ArrowUp');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowUp');
   await expect(menu.getByRole('menuitem', { name: 'Unlock layer', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(menu).toHaveCount(0);

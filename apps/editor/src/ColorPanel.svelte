@@ -145,7 +145,7 @@
       </label>
       {#if alphaAllowed}
         <div class="alpha">
-          <PropNumber label="Alpha %" ariaLabel={editing ? 'Palette swatch alpha' : 'Paint alpha'} int min={0} max={100} default={100}
+          <PropNumber tooltip="Opacity of the color, from 0 (clear) to 100 (solid)." label="Alpha %" ariaLabel={editing ? 'Palette swatch alpha' : 'Paint alpha'} int min={0} max={100} default={100}
             stacked={!accessibility.colorBlindSwatches} value={currentAlpha} disabled={!editing && !canApply}
             onchange={percent => apply(withPaintAlpha(current, percent / 100))} />
         </div>

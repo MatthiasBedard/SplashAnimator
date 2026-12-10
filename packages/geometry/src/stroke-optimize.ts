@@ -101,7 +101,7 @@ export function optimizeNewPaint(shapes: Vector[]): Vector[] {
       try {
         fitted = fitBrushContoursWithCorners(input, fitTolerance);
       } catch {
-        try { fitted = fitBrushContoursByRing(input, fitTolerance); console.log('BYRING ok', fitted.reduce((n,r)=>n+r.nodes.length,0), input.reduce((n,r)=>n+r.length,0)); } catch (e) { console.log('BYRING fail', String(e)); throw e; }
+        fitted = fitBrushContoursByRing(input, fitTolerance);
       }
     }
     let ring = 0;
@@ -115,8 +115,7 @@ export function optimizeNewPaint(shapes: Vector[]): Vector[] {
       return original;
     validateLiveGraphicData(result);
     return result;
-  } catch (e) {
-    console.log('OPT fail', String(e));
+  } catch {
     return original;
   }
 }
