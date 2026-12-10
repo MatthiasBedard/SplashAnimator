@@ -10,7 +10,7 @@ export function fitFreehand(input: Point[], tolerance: number, cornerTolerance =
     ? fitPolyline(input, tolerance, false, cornerTolerance)
     : fitPolyline(input, tolerance, false, cornerTolerance, { workLimit: curveFitWork(input.length) });
 }
-export const FIT_WINDOW_SAMPLES = 8192;
+const FIT_WINDOW_SAMPLES = 8192;
 const mix = (a: Point, b: Point, t: number): Point => ({
   x: a.x + (b.x - a.x) * t,
   y: a.y + (b.y - a.y) * t,

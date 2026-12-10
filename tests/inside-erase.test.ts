@@ -297,3 +297,20 @@ describe('erasing objects keeps their curves', () => {
       }
     });
 });
+
+describe('a long eraser drag', () => {
+  it('still cuts with curves (its outline is fitted in windows)', () => {
+    const fill: Vector = { ...box(), width: 900, height: 500, strokeWidth: 0, drawingMode: 'merge' } as Vector;
+    const rows = [[850, 115], [600, 105], [400, 105], [320, 125], [270, 165], [275, 215], [320, 240], [500, 245], [830, 262], [800, 300],
+      [400, 307], [200, 315], [185, 340], [220, 355], [500, 352], [760, 355], [775, 380], [760, 395], [400, 405], [350, 410]];
+    const trail: { x: number; y: number }[] = [];
+    for (let i = 1; i < rows.length; i++) {
+      const [a, b] = [rows[i - 1], rows[i]], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2);
+      for (let k = 0; k < n; k++) trail.push({ x: a[0] + (b[0] - a[0]) * k / n + Math.sin(trail.length) * 0.3, y: a[1] + (b[1] - a[1]) * k / n + Math.cos(trail.length * 1.7) * 0.3 });
+    }
+    const { artwork } = prepareEraseDrawing([fill], { trail, radius: 12, mode: 'all', merge: true, smoothing: 0.5, optimize: true });
+    const nodes = artwork.flatMap(s => (s.contours ?? []).flat());
+    expect(nodes.length).toBeLessThan(400);
+    expect(nodes.filter(node => !node.in && !node.out).length).toBeLessThan(10);
+  });
+});

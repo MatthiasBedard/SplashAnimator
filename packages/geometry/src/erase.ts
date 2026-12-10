@@ -5,7 +5,7 @@ import { mayIntersectPaint, vectorPolygons, contains } from './merge';
 import { worldStrokePolygons, polygonVectors } from './strokes';
 import { hasRestorableFillCurves, OVERLAY_CURVE_TOLERANCE, restoreClippedFillCurves } from './clip-fill-curves';
 import { smoothBrushSamples } from './pressure';
-import { curveFitWork, fitPolyline, FIT_WINDOW_SAMPLES, splitCubic, type Cubic } from './curve-fit';
+import { curveFitWork, fitPolyline, splitCubic, type Cubic } from './curve-fit';
 import { expandStrokeMask, isEditableInk, prepareStrokeCut } from './stroke-cut';
 import { mergeEditedPieces } from './merge-selection';
 import { planarMergeable, planarMergeLayer } from './planar-merge';
@@ -31,9 +31,10 @@ function fitEraserOutline(pieces: Vector[]): Vector[] {
     contours: piece.contours!.map(ring => {
       if (ring.length < 8) return ring;
       try {
-        const fit = ring.length <= FIT_WINDOW_SAMPLES
+        // A long drag's outline is fitted in windows, within a work budget that grows with it.
+        const fit = ring.length <= 1024
           ? fitPolyline(ring, ERASER_FIT_TOLERANCE, true, ERASER_FIT_TOLERANCE)
-          : fitPolyline(ring, ERASER_FIT_TOLERANCE, true, ERASER_FIT_TOLERANCE, { workLimit: curveFitWork(ring.length) });
+          : fitPolyline(ring, ERASER_FIT_TOLERANCE, true, ERASER_FIT_TOLERANCE, { workLimit: curveFitWork(ring.length), windowSamples: 256 });
         const nodes = monotoneNodes(fit.curves);
         return nodes.length < ring.length ? nodes : ring;
       } catch {
