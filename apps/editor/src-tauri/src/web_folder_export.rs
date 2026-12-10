@@ -43,7 +43,9 @@ fn validate(entries: &[Entry]) -> Result<()> {
         let size = match (&entry.text, &entry.base64) {
             (Some(text), None) if matches!(path, INDEX | PLAYER | DATA | LOCAL_MEDIA) => text.len(),
             (None, Some(encoded))
-                if numbered_asset(path, "assets/images/image-", ".png")
+                if [".png", ".jpg", ".webp"]
+                    .iter()
+                    .any(|extension| numbered_asset(path, "assets/images/image-", extension))
                     || numbered_asset(path, "assets/fonts/font-", ".ttf")
                     || numbered_asset(path, "assets/audio/event-", ".wav")
                     || numbered_asset(path, "assets/audio/button-", ".wav")
