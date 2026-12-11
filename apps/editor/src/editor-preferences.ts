@@ -31,6 +31,10 @@ export function preferenceDefaults(mobile: boolean) { return {
   singleTouch: (mobile ? 'tool' : 'pan') as TouchMode,
   // Keeps the menus and timeline out from under the status bar and the system navigation buttons.
   avoidSystemBars: true,
+  // Press and hold with a finger opens the context menu: on by default in the timeline, off on the
+  // canvas, where holding still is part of drawing.
+  longPressTimeline: true,
+  longPressCanvas: false,
   wheelZoom: true,
   minCanvasZoom: 0.05,
   maxCanvasZoom: 20,
@@ -128,6 +132,7 @@ export function normalizeEditorPreferences(value: unknown, defaults: EditorPrefe
     singleTouch: data.singleTouch === 'pan' || data.singleTouch === 'tool' || data.singleTouch === 'ignore'
       ? data.singleTouch : defaults.singleTouch,
     avoidSystemBars: enabled('avoidSystemBars'),
+    longPressTimeline: enabled('longPressTimeline'), longPressCanvas: enabled('longPressCanvas'),
     wheelZoom: enabled('wheelZoom'), rulersVisible: enabled('rulersVisible'), guidesVisible: enabled('guidesVisible'),
     minCanvasZoom: validZoomRange ? minCanvasZoom : defaults.minCanvasZoom,
     maxCanvasZoom: validZoomRange ? maxCanvasZoom : defaults.maxCanvasZoom,

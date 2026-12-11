@@ -59,6 +59,7 @@
   import BottomDock from './BottomDock.svelte';
   import { createCanvasPan } from './canvas-pan';
   import { createCanvasTouch } from './canvas-touch';
+  import { installLongPress } from './long-press';
   import { createStagePointer } from './stage-pointer';
   import { createTimelineScrub } from './timeline-scrub';
   import { createTimelineEditGesture, timelineBlockMappings } from './timeline-edit-gesture';
@@ -103,7 +104,7 @@
   let collapsedEffects = $state<SymbolEffectId[]>([]);
   function currentEditorPreferences() {
     return normalizeEditorPreferences({
-      pinchZoom, singleTouch, avoidSystemBars, wheelZoom: wheelZoomByDefault, minCanvasZoom, maxCanvasZoom, maxBlur,
+      pinchZoom, singleTouch, avoidSystemBars, longPressTimeline, longPressCanvas, wheelZoom: wheelZoomByDefault, minCanvasZoom, maxCanvasZoom, maxBlur,
       rulersVisible, guidesVisible, snapObjects, snapGrid, snapGuides, snapDistance,
       pressureSize, minimumSize, brushResponse, tiltNib, twistNib, brushScreenSize, brushSize,
       pressureOpacity, contactOpacityMinimum, contactOpacityResponse,
@@ -2773,6 +2774,16 @@
   let quickMenuLayout = $state.raw<QuickMenuLayout>(initialPreferences.quickMenu);
   let quickMenuShortcuts = $state.raw<QuickMenuShortcuts>(initialPreferences.quickMenuShortcuts);
   let quickMenuWrap = $state(initialPreferences.quickMenuWrap);
+  let longPressTimeline = $state(initialPreferences.longPressTimeline);
+  let longPressCanvas = $state(initialPreferences.longPressCanvas);
+  // Press and hold opens the context menu in the timeline and, when turned on, on the canvas.
+  $effect(() => installLongPress(window, {
+    accept: target => {
+      if (longPressCanvas && target === canvas) return target;
+      const timeline = longPressTimeline ? target.closest('section.timeline') : null;
+      return timeline ? target : null;
+    },
+  }));
   let toolbarLayout = $state.raw(initialPreferences.toolbar);
   const toolbarButtons = $derived(toolbarTools(toolbarLayout));
   /** A Quick Menu shortcut button runs its command as if its shortcut had been typed on the stage. */
@@ -18461,6 +18472,8 @@
         </label>
         <p class="hint">Pinch around the midpoint of two fingers. A pen can draw while one-finger touch is set to pan.
           With Use selected tool, a second finger ends the stroke and pans and zooms instead.</p>
+        <label title="Hold a finger still on a layer or frame to open its menu, as a right-click does.">Press and hold in the timeline opens the context menu <input type="checkbox" bind:checked={longPressTimeline} /></label>
+        <label title="Hold a finger still on the canvas to open its menu. Off by default, since holding still can be part of drawing.">Press and hold on the canvas opens the context menu <input type="checkbox" bind:checked={longPressCanvas} /></label>
         <label>Keep app clear of system bars <input type="checkbox" bind:checked={avoidSystemBars} /></label>
         <p class="hint">On phones and tablets, keeps the menus and timeline out from under the status bar and the navigation buttons. Turn off to use the whole screen.</p>
       </div>
