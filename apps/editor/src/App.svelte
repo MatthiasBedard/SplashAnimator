@@ -18656,9 +18656,10 @@
               <button disabled={documentActionBlocked()} onclick={()=>{menu='';workspaceManagerOpen=true;}}>Workspaces…</button>
               <hr />
               <button aria-pressed={!panelLayout.quickMenuHidden} onclick={()=>panelLayout={...panelLayout,quickMenuHidden:!panelLayout.quickMenuHidden}}>Quick Menu<span class="menu-check" aria-hidden="true">{panelLayout.quickMenuHidden?'　':'✓'}</span></button>
+              <button aria-pressed={!panelLayout.statusBarHidden} onclick={()=>panelLayout={...panelLayout,statusBarHidden:!panelLayout.statusBarHidden}}>Status Bar<span class="menu-check" aria-hidden="true">{panelLayout.statusBarHidden?'　':'✓'}</span></button>
               {#each PANEL_CATALOG as [id,label]}<button aria-pressed={!panelLayout.hidden.includes(id)} onclick={()=>{panelLayout=togglePanel(panelLayout,id,'hidden');if(!panelLayout.hidden.includes(id))panelLayout={...panelLayout,sidebarVisible:true,sidebarCollapsed:false};}}>{label}<span class="menu-check" aria-hidden="true">{panelLayout.hidden.includes(id)?'　':'✓'}</span></button>{/each}
               <hr />
-              <button onclick={()=>panelLayout={...panelLayout,sidebarVisible:true,sidebarCollapsed:false,hidden:[],sceneAudioVisible:true,quickMenuHidden:false}}>Show all panels</button>
+              <button onclick={()=>panelLayout={...panelLayout,sidebarVisible:true,sidebarCollapsed:false,hidden:[],sceneAudioVisible:true,quickMenuHidden:false,statusBarHidden:false}}>Show all panels</button>
               <button onclick={()=>panelLayout={...panelLayout,collapsed:[]}}>Expand all panels</button>
               <button onclick={()=>panelLayout=defaultPanelLayout()}>Reset panel layout</button>
             {:else if name === 'View'}
@@ -21089,7 +21090,8 @@
       onpointerup={e=>{updateRegrab(e);endRegrab(e,true);}}
       onpointercancel={e=>endRegrab(e)} onlostpointercapture={e=>endRegrab(e)}></button>
   {/if}
-  <footer class="statusbar">
+  <!-- The Window menu can hide the status bar; it still appears while it holds a Cancel button for running work. -->
+  {#if !panelLayout.statusBarHidden || crossLayerJob || smoothArtworkJob || videoExport || gifExport || pngExport}<footer class="statusbar">
     {#if crossLayerMode}<button aria-label="Cancel cross-layer edit" disabled={!crossLayerJob} onclick={cancelCrossLayerChange}>Cancel edit</button>{/if}
     {#if smoothArtworkJob}<button onclick={cancelArtworkSimplification}>Cancel simplification</button>{/if}
     <span class="accent-dot"></span>{#if modal!=='export'}<span class="status-message">{status}</span>{/if}
@@ -21107,7 +21109,7 @@
     <span>{tools.find((t) => t.id === tool)?.label}</span><span class="status-shortcut"
       >{tool === 'select' ? [shortcutLabel('tool:select'), 'Shift for multi-select'].filter(Boolean).join(' · ') : 'Shift constrains shapes'}</span
     >
-  </footer>
+  </footer>{/if}
 </div>
 
 {#if scopedDeletion}

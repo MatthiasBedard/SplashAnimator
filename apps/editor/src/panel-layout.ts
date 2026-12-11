@@ -53,6 +53,8 @@ export interface PanelLayout {
   sceneAudioVisible?: boolean;
   /** The Quick Menu above the stage, which shows a few of the active tool's settings. */
   quickMenuHidden?: boolean;
+  /** The status bar along the bottom of the window. */
+  statusBarHidden?: boolean;
   timelineLayerWidth?: number;
   sidebarDock?: 'left' | 'right';
   hidden: PanelId[];
@@ -95,6 +97,7 @@ export function readPanelLayout(value: string | null, strict = false): PanelLayo
       (data.timelineLayerWidth !== undefined && (!Number.isSafeInteger(data.timelineLayerWidth) || data.timelineLayerWidth < 1)) ||
       (data.sceneAudioVisible !== undefined && typeof data.sceneAudioVisible !== 'boolean') ||
       (data.quickMenuHidden !== undefined && typeof data.quickMenuHidden !== 'boolean') ||
+      (data.statusBarHidden !== undefined && typeof data.statusBarHidden !== 'boolean') ||
       (data.bottomCollapsed !== undefined && typeof data.bottomCollapsed !== 'boolean') ||
       (data.sidebarDock !== undefined && data.sidebarDock !== 'left' && data.sidebarDock !== 'right') ||
       !validList(data.hidden) ||
