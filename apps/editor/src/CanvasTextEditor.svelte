@@ -34,6 +34,8 @@
     apply,
     cancel,
     outside,
+    navigate,
+    wheel,
     selection,
     formatting,
   }: {
@@ -48,6 +50,10 @@
     apply: (shape: Vector, admit: () => void) => string | null;
     cancel: () => void;
     outside?: (e: PointerEvent) => void;
+    /** The middle button pans the view, as it does over the stage, without ending the edit. */
+    navigate?: (e: PointerEvent) => void;
+    /** The mouse wheel zooms the view, as it does over the stage. */
+    wheel?: (e: WheelEvent) => void;
     selection?: (start: number, end: number, content: string) => void;
     formatting?: (style: TextStyle) => void;
   } = $props();
@@ -433,6 +439,11 @@
     return p;
   }
   function pick(e: PointerEvent) {
+    if (e.button === 1 && !drag) {
+      e.preventDefault();
+      navigate?.(e);
+      return;
+    }
     if (drag || e.isPrimary === false) {
       e.preventDefault();
       return;
@@ -715,6 +726,12 @@
     void focus;
     void blink;
     paint();
+  });
+  // The wheel zooms the view over the editor too; the listener is not passive so the page does not scroll.
+  onMount(() => {
+    const zoom = (e: WheelEvent) => wheel?.(e);
+    root.addEventListener('wheel', zoom, { passive: false });
+    return () => root.removeEventListener('wheel', zoom);
   });
   onMount(() => {
     if (selectAll) {

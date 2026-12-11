@@ -15,6 +15,7 @@ test('one Text panel sets up new text with the Text tool and edits selected text
   if (await launch.isVisible()) await launch.click();
   await page.getByRole('button', { name: 'Text', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'TEXT', exact: true })).toBeVisible();
+
   // Type comes first, then the character settings.
   const type = page.getByLabel('Text type', { exact: true });
   const size = page.getByLabel('Text size', { exact: true });
@@ -35,6 +36,7 @@ test('one Text panel sets up new text with the Text tool and edits selected text
 
   // Selected, the same panel edits that text.
   await page.mouse.click(b.x + 312, b.y + 268);
+
   await expect(type).toHaveValue('input');
   await expect(page.getByLabel('Instance name', { exact: true })).toHaveValue('text1');
   await size.fill('64');
@@ -44,4 +46,40 @@ test('one Text panel sets up new text with the Text tool and edits selected text
     expect.not.objectContaining({ dynamicBinding: expect.anything() }),
   ]);
   expect((await texts(page))[0].text!.size).toBe(64);
+});
+
+test('the middle button pans and the wheel zooms while text is edited on the canvas', async ({ page }) => {
+  await page.goto('/');
+  const launch = page.getByRole('button', { name: 'Open editor', exact: true });
+  const select = page.getByRole('button', { name: 'Selection', exact: true });
+  await expect(launch.or(select).first()).toBeVisible({ timeout: 30_000 });
+  if (await launch.isVisible()) await launch.click();
+  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  const b = (await page.getByLabel('Drawing stage').boundingBox())!;
+  await page.mouse.click(b.x + 300, b.y + 250);
+  await page.keyboard.type('Hello');
+  const editor = page.getByLabel('Edit text on canvas', { exact: true });
+  // Left edge of the text the editor draws, in its own canvas's pixels.
+  const where = () => page.locator('.text-editing canvas').evaluate((node: HTMLCanvasElement) => {
+    const { width, height } = node, data = node.getContext('2d')!.getImageData(0, 0, width, height).data;
+    let left = width;
+    for (let y = 0; y < height; y++) for (let x = 0; x < left; x++) if (data[(y * width + x) * 4 + 3] > 200) { left = x; break; }
+    return { x: left / (width / node.clientWidth) };
+  });
+  const before = await where();
+  await page.mouse.move(b.x + 500, b.y + 300);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(b.x + 560, b.y + 340, { steps: 5 });
+  await page.mouse.up({ button: 'middle' });
+  await expect.poll(async () => Math.round((await where()).x - before.x)).toBe(60);
+  await expect(editor).toBeVisible();
+  const zoom = page.getByRole('combobox', { name: 'Zoom', exact: true });
+  const zoomBefore = await zoom.inputValue();
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -200);
+  await page.keyboard.up('Control');
+  await expect.poll(() => zoom.inputValue()).not.toBe(zoomBefore);
+  await expect(editor).toBeVisible();
+  await page.keyboard.type(' world');
+  await expect(editor).toHaveValue('Hello world');
 });

@@ -26,7 +26,9 @@ export function createCanvasPan(host: CanvasPanHost) {
       session.surface.releasePointerCapture(session.pointer);
   }
 
-  function start(event: PointerSample, buttons: PanButtons) {
+  /** Pans while the pointer is held. The stage takes focus unless keepFocus is set, as when text
+   * is being edited on it and the edit must stay open. */
+  function start(event: PointerSample, buttons: PanButtons, keepFocus = false) {
     event.preventDefault();
     if (active || event.pointerType === 'touch' || host.blocked() ||
         !Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return false;
@@ -38,7 +40,7 @@ export function createCanvasPan(host: CanvasPanHost) {
       start, origin: { ...origin } };
     active = session;
     try {
-      session.surface.focus({ preventScroll: true });
+      if (!keepFocus) session.surface.focus({ preventScroll: true });
       if (active !== session) return true;
       session.surface.setPointerCapture(session.pointer);
       if (active === session) host.setButtons(buttons);

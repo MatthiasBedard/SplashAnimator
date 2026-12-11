@@ -19444,7 +19444,8 @@
             preview={value=>stageTextPreview=value} apply={finishStageText} formatting={style=>stageTextStyle=style}
             selection={(start,end,content)=>{if(stageText)textSelection={owner:stageText.shape.id,start,end,content};}}
             cancel={()=>{const owner=stageText?.owner;stageText=null;stageTextPreview=null;selected=owner?[owner]:[];canvas.focus();}}
-            outside={event=>queueMicrotask(()=>stageDispatch.down(event))}/>{/key}
+            outside={event=>queueMicrotask(()=>stageDispatch.down(event))}
+            navigate={event=>{if(canvasNavigation.start(event,4,true))hover=null;}} wheel={wheelZoom}/>{/key}
         {/if}
         {#if !liveCurveConfig && editNodeHintsOnStage && !playing}
     {#key `${project.id}:${layerId}:${frame}:${timelineRangeStart}:${timelineRangeEnd}`}
