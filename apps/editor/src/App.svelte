@@ -1102,6 +1102,9 @@
   import LibrarySoundTest from './LibrarySoundTest.svelte';
   import { pickLibraryItem, type LibrarySelection } from './library-selection';
   import { libraryFolderPaths, libraryItemFolder, setLibraryFolder, removeLibraryFolder, moveLibraryItem, libraryLinkName, setLibraryLink, suggestLibraryLink, type LibraryItemKind } from '../../../packages/document/src/library';
+  import { LINKED_ROOT, addLinkedProject, importLinkedItems, linkedFolderId, linkedMirror, linkedSourceOf, parseLinkedFolder, pruneLinkedAssets, pullLinked, unlinkProject, writeBackLinked, libraryDependencies, type LibraryRef, type LinkedImport, type LinkedProject } from '../../../packages/document/src/linked-projects';
+  import { copyLinkedAudio, linkedProjectName, readLinkedLibrary, saveLinkedLibrary, type LinkedLibrary } from './linked-library';
+  import LinkedLibraryRow from './LinkedLibraryRow.svelte';
   let libraryFolder = $state(''), librarySearch = $state(''), libraryKind = $state('all'), librarySort = $state('name'), libraryDescending = $state(false), newLibraryFolderName = $state('New folder');
   let libraryDragging = $state(false);
   let librarySelection=$state<LibrarySelection>({selected:[]});
@@ -1112,10 +1115,298 @@
   const libraryFolders = $derived.by(() => libraryFolderPaths(project));
   const currentLibraryFolder = $derived.by(() => project.libraryFolders?.find((f) => f.id === libraryFolder));
   const allLibraryItems = $derived.by(() => [
-      ...(project.symbols ?? []).map((symbol) => ({ kind: 'symbol' as const, id: symbol.id, name: symbol.name, folder: libraryItemFolder(project, 'symbol', symbol.id), symbol })),
-      ...project.assets.filter((a) => a.bitmap).map((asset) => ({ kind: 'bitmap' as const, id: asset.id, name: asset.bitmap!.name, folder: libraryItemFolder(project, 'bitmap', asset.id), asset })),
-      ...project.assets.filter(a=>a.audio).map(asset=>({kind:'audio' as const,id:asset.id,name:asset.audio!.name,folder:libraryItemFolder(project,'audio',asset.id),asset})),
+      ...(project.symbols ?? []).map((symbol) => ({ kind: 'symbol' as const, id: symbol.id, name: symbol.name, folder: mirrorFolder('symbol', symbol.id) ?? libraryItemFolder(project, 'symbol', symbol.id), symbol })),
+      ...project.assets.filter((a) => a.bitmap).map((asset) => ({ kind: 'bitmap' as const, id: asset.id, name: asset.bitmap!.name, folder: mirrorFolder('bitmap', asset.id) ?? libraryItemFolder(project, 'bitmap', asset.id), asset })),
+      ...project.assets.filter(a=>a.audio).map(asset=>({kind:'audio' as const,id:asset.id,name:asset.audio!.name,folder:mirrorFolder('audio', asset.id) ?? libraryItemFolder(project,'audio',asset.id),asset})),
   ]);
+  // Linked projects (shared libraries). Their items are mirrored into this project when used;
+  // see packages/document/src/linked-projects.ts.
+  let linkedLibraries = $state.raw<Record<string, LinkedLibrary>>({});
+  let linkedFocus = $state('');
+  const linkedView = $derived(parseLinkedFolder(libraryFolder));
+  const linkedRef = (kind: LibraryItemKind) => kind === 'symbol' ? 'symbol' as const : 'asset' as const;
+  function linkOf(linkId?: string) { return project.linkedProjects?.find(link => link.id === linkId); }
+  function linkedLibraryOf(linkId?: string) { const link = linkOf(linkId); return link ? linkedLibraries[link.location] : undefined; }
+  /** Mirrors of linked assets are shown in their project's folder under Linked Projects. */
+  function mirrorFolder(kind: LibraryItemKind, itemId: string) {
+    const entry = linkedSourceOf(project, linkedRef(kind), itemId);
+    if (!entry || !linkOf(entry.project)) return undefined;
+    const source = linkedLibraryOf(entry.project)?.project;
+    return linkedFolderId(entry.project, source ? libraryItemFolder(source, kind, entry.source) : '');
+  }
+  function linkedOwnerName(kind: LibraryItemKind, itemId: string) {
+    const entry = linkedSourceOf(project, linkedRef(kind), itemId);
+    return entry ? linkOf(entry.project)?.name : undefined;
+  }
+  type LinkedEntry = { key: string; linkId: string; kind: LibraryItemKind; ref: LibraryRef; name: string; symbol?: SymbolDefinition; asset?: Project['assets'][number]; source: Project };
+  /** Items of linked projects that are not used in this project yet. */
+  const linkedEntries = $derived.by(() => {
+    const search = librarySearch.trim().toLowerCase(), view = linkedView;
+    if (!search && !view?.linkId) return [];
+    const entries: LinkedEntry[] = [];
+    for (const link of project.linkedProjects ?? []) {
+      if (!search && link.id !== view!.linkId) continue;
+      const source = linkedLibraries[link.location]?.project;
+      if (!source) continue;
+      const add = (kind: LibraryItemKind, itemId: string, name: string, extra: Partial<LinkedEntry>) => {
+        const ref = { kind: linkedRef(kind), id: itemId };
+        if (linkedMirror(project, link.id, ref.kind, itemId)) return;
+        if (search ? !name.toLowerCase().includes(search) : libraryItemFolder(source, kind, itemId) !== view!.folderId) return;
+        const type = kind === 'symbol' ? librarySymbolType(extra.symbol!) : kind;
+        if (libraryKind !== 'all' && libraryKind !== kind && libraryKind !== type) return;
+        entries.push({ key: `linked:${link.id}:${ref.kind}:${itemId}`, linkId: link.id, kind, ref, name, source, ...extra });
+      };
+      for (const symbol of source.symbols ?? []) add('symbol', symbol.id, symbol.name, { symbol });
+      for (const asset of source.assets) {
+        if (asset.bitmap) add('bitmap', asset.id, asset.bitmap.name, { asset });
+        else if (asset.audio) add('audio', asset.id, asset.audio.name, { asset });
+      }
+    }
+    return entries.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }) * (libraryDescending ? -1 : 1));
+  });
+  /** Folders of the linked project being shown. */
+  const linkedFolderRows = $derived.by(() => {
+    const view = linkedView;
+    if (!view?.linkId) return [];
+    const source = linkedLibraryOf(view.linkId)?.project;
+    return (source?.libraryFolders ?? []).filter(folder => (folder.parentId ?? '') === view.folderId).sort((a, b) => a.name.localeCompare(b.name));
+  });
+  function libraryFolderPathFor(folder: string) {
+    const view = parseLinkedFolder(folder);
+    if (!view) return folder ? libraryFolders.find((f) => f.id === folder)?.path ?? 'Library root' : 'Library root';
+    if (!view.linkId) return 'Linked Projects';
+    const link = linkOf(view.linkId), source = linkedLibraryOf(view.linkId)?.project;
+    const path = view.folderId && source ? libraryFolderPaths(source).find(entry => entry.id === view.folderId)?.path : '';
+    return ['Linked Projects', link?.name ?? 'Linked project', path].filter(Boolean).join(' / ');
+  }
+  const libraryFolderLabel = $derived(libraryFolderPathFor(libraryFolder));
+  function libraryParentFolder() {
+    const view = linkedView;
+    if (!view) return currentLibraryFolder?.parentId ?? '';
+    if (!view.linkId) return '';
+    if (!view.folderId) return LINKED_ROOT;
+    const parent = linkedLibraryOf(view.linkId)?.project?.libraryFolders?.find(folder => folder.id === view.folderId)?.parentId;
+    return linkedFolderId(view.linkId, parent ?? '');
+  }
+  async function loadLinkedLibrary(location: string) {
+    linkedLibraries = { ...linkedLibraries, [location]: { status: 'loading' } };
+    let library: LinkedLibrary;
+    try { library = await readLinkedLibrary(location); }
+    catch (cause) { library = { status: 'missing', error: String(cause).replace(/^Error: /, '') }; }
+    linkedLibraries = { ...linkedLibraries, [location]: library };
+    return library;
+  }
+  // Read each linked project's Library once per session; "Refresh" reads it again.
+  $effect(() => {
+    for (const link of project.linkedProjects ?? [])
+      if (!untrack(() => linkedLibraries[link.location])) void loadLinkedLibrary(link.location);
+  });
+  /** When the project opens, take the linked assets their projects changed since the last sync. */
+  async function syncLinkedProjects(owner: string) {
+    for (const link of project.linkedProjects ?? []) {
+      const library = await loadLinkedLibrary(link.location);
+      const base = project;
+      if (activeDocument !== owner || library.status !== 'ready' || !library.project) continue;
+      if (base.linkedProjects?.find(entry => entry.id === link.id)?.revision === library.revision) continue;
+      try {
+        const pulled = pullLinked(base, link.id, library.project);
+        if (!pulled.changed.length) continue;
+        if (pulled.audio.length) await copyLinkedAudioHere(library.folder!, pulled.audio);
+        if (activeDocument !== owner || project !== base) continue;
+        pulled.project.linkedProjects = pulled.project.linkedProjects!.map(entry => entry.id === link.id ? { ...entry, revision: library.revision } : entry);
+        edit('Update linked assets', () => { project = validateProject(pulled.project); }, true);
+        status = `Updated ${pulled.changed.length} linked asset${pulled.changed.length === 1 ? '' : 's'} from ${link.name}`;
+      } catch (cause) { error = `${link.name}: ${String(cause).replace(/^Error: /, '')}`; }
+    }
+  }
+  async function copyLinkedAudioHere(from: string, copies: { from: string; to: string }[]) {
+    const to = timelineAudioImportLocation;
+    if (!to) throw Error('Save this project before using linked sounds.');
+    await copyLinkedAudio(from, to, copies);
+    if (isDraftAudioLocation(to)) draftAudioProjects.add(to);
+  }
+  function linkedUseBlocked() {
+    if (scopedSymbol) { error = 'Return to the scene to use linked projects.'; return true; }
+    if (remoteDocumentOf(projectFolder)) { error = 'Use linked projects on the PC.'; return true; }
+    return libraryManagementBlocked(true);
+  }
+  async function linkProjectDialog() {
+    if (linkedUseBlocked()) return;
+    try {
+      if (desktop) {
+        await nativeFolderReleases;
+        const folder = await request<string | null>('select');
+        if (folder) await linkProject(folder);
+      } else {
+        folders = (await request<string[]>('list')).filter(folder => folder !== projectFolder &&
+          !project.linkedProjects?.some(link => link.location === folder));
+        fileDialogOrigin = document.querySelector<HTMLElement>('summary[aria-label="New library item"]') ?? undefined;
+        modal = 'link';
+      }
+    } catch (cause) { error = String(cause); }
+  }
+  async function linkProject(location: string) {
+    const owner = activeDocument;
+    busy = true;
+    let link: LinkedProject | undefined;
+    try {
+      if (location === projectFolder) throw Error('A project cannot link to itself.');
+      const library = await readLinkedLibrary(location);
+      if (activeDocument !== owner) return false;
+      if (library.project!.id === project.id && projectFolder) throw Error('This is a copy of the open project. Link a different project.');
+      busy = false;
+      edit('Link project', () => {
+        link = addLinkedProject(project, { name: library.project!.name || linkedProjectName(location), location, revision: library.revision }, projectFolder ?? undefined);
+        validateProject(project);
+      }, true);
+      linkedLibraries = { ...linkedLibraries, [location]: library };
+      if (link) {
+        libraryFolder = linkedFolderId(link.id);
+        status = `Linked ${link.name}. Its Library is under Linked Projects.`;
+        if (modal === 'link') closeProjectFileDialog();
+      }
+      return !!link;
+    } catch (cause) {
+      error = String(cause);
+      return false;
+    } finally { busy = false; }
+  }
+  function unlinkLinkedProject(link: LinkedProject) {
+    if (linkedUseBlocked()) return;
+    edit('Unlink project', () => { project = validateProject(unlinkProject(project, link.id)); }, true);
+    if (!project.linkedProjects?.some(entry => entry.id === link.id)) {
+      if (linkedView?.linkId === link.id) libraryFolder = project.linkedProjects?.length ? LINKED_ROOT : '';
+      status = `Unlinked ${link.name}. Its assets used here are now local items.`;
+    }
+  }
+  /** Applies an import computed from the current project, then returns the local items. */
+  function applyLinkedImport(label: string, base: Project, result: LinkedImport) {
+    if (project !== base) { error = 'The Library changed. Try again.'; return undefined; }
+    let done = false;
+    edit(label, () => { project = validateProject(result.project); done = true; }, true);
+    return done ? result.imported : undefined;
+  }
+  function linkedEntryUsesAudio(entry: LinkedEntry) {
+    return libraryDependencies(entry.source, [entry.ref]).some(ref => entry.source.assets.find(asset => asset.id === ref.id)?.audio && ref.kind === 'asset');
+  }
+  /** Imports a linked item (mirror) and returns its local Library key. */
+  function importLinkedNow(entry: LinkedEntry) {
+    if (linkedUseBlocked()) return undefined;
+    try {
+      if (linkedEntryUsesAudio(entry)) throw Error('Import linked sounds with Import to project first.');
+      const imported = applyLinkedImport('Import linked asset', project, importLinkedItems(project, entry.linkId, entry.source, [entry.ref], 'mirror'));
+      return imported ? entry.kind + ':' + imported[0].id : undefined;
+    } catch (cause) { error = String(cause); return undefined; }
+  }
+  async function importLinkedEntry(entry: LinkedEntry, mode: 'mirror' | 'clone') {
+    if (linkedUseBlocked()) return undefined;
+    const base = project, library = linkedLibraryOf(entry.linkId);
+    try {
+      const folder = mode === 'clone' && !linkedView && libraryFolder ? libraryFolder : undefined;
+      const result = importLinkedItems(base, entry.linkId, entry.source, [entry.ref], mode, folder);
+      if (result.audio.length) await copyLinkedAudioHere(library!.folder!, result.audio);
+      const imported = applyLinkedImport(mode === 'clone' ? 'Clone linked asset' : 'Import linked asset', base, result);
+      if (!imported) return undefined;
+      const key = entry.kind + ':' + imported[0].id;
+      status = mode === 'clone' ? `Cloned ${entry.name} into this project's Library.` : `Imported ${entry.name} from ${linkOf(entry.linkId)?.name}.`;
+      if (mode === 'clone') { libraryFolder = folder ?? ''; librarySelection = { selected: [key], focus: key, anchor: key }; }
+      return key;
+    } catch (cause) { error = String(cause); return undefined; }
+  }
+  /** Clone Asset on an imported linked item: its local copy, with this project's edits. */
+  async function cloneLinkedMirror(key: string) {
+    const item = allLibraryItems.find(entry => libraryKey(entry) === key);
+    if (!item || linkedUseBlocked()) return;
+    const entry = linkedSourceOf(project, linkedRef(item.kind), item.id);
+    if (!entry) return;
+    const base = project;
+    try {
+      const result = importLinkedItems(base, entry.project, base, [{ kind: linkedRef(item.kind), id: item.id }], 'clone');
+      const imported = applyLinkedImport('Clone linked asset', base, result);
+      if (!imported) return;
+      const copy = item.kind + ':' + imported[0].id;
+      libraryFolder = '';
+      librarySelection = { selected: [copy], focus: copy, anchor: copy };
+      status = `Cloned ${item.name} into this project's Library root.`;
+    } catch (cause) { error = String(cause); }
+  }
+  function dragLinkedEntry(e: DragEvent, entry: LinkedEntry) {
+    const key = importLinkedNow(entry);
+    if (!key) { e.preventDefault(); return; }
+    dragLibrary(e, key);
+  }
+  async function openLinkedEntry(entry: LinkedEntry) {
+    const key = await importLinkedEntry(entry, 'mirror');
+    if (!key) return;
+    librarySelection = { selected: [key], focus: key, anchor: key };
+    await tick();
+    editLibraryItem(key);
+  }
+  function openLinkedEntryContext(e: MouseEvent, entry: LinkedEntry) {
+    e.preventDefault(); e.stopPropagation();
+    if (playing || libraryImportBlocked(true, true, false)) return;
+    closeContext(); menu = '';
+    linkedFocus = entry.key;
+    const source = project, revision = historyTick;
+    const run = (fn: () => void) => () => { if (project === source && historyTick === revision) fn(); };
+    const place = async () => {
+      const key = await importLinkedEntry(entry, 'mirror');
+      const item = key ? allLibraryItems.find(candidate => libraryKey(candidate) === key) : undefined;
+      if (!item) return;
+      if (item.kind === 'symbol') placeSymbol(item.id);
+      else if (item.kind === 'bitmap') useBitmap(item.id, true);
+      else placeLibraryAudio([item.id]);
+    };
+    const actions: ContextAction[] = [
+      { label: entry.kind === 'symbol' ? 'Place symbol' : entry.kind === 'bitmap' ? 'Place bitmap on stage' : 'Place audio on timeline',
+        disabled: activeLayer.locked || !activeLayer.visible || !!groupScope.length || !!scopedSymbol, run: run(() => void place()) },
+      ...(entry.kind === 'symbol' ? [{ label: 'Edit', shortcut: 'Enter', disabled: !!scopedSymbol, run: run(() => void openLinkedEntry(entry)) }] : []),
+      { label: 'Import to project', disabled: !!scopedSymbol, run: run(() => void importLinkedEntry(entry, 'mirror')) },
+      { label: 'Clone Asset', disabled: !!scopedSymbol, run: run(() => void importLinkedEntry(entry, 'clone')) },
+    ];
+    contextReturn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-linked-key]') ?? null;
+    contextMenu = { x: e.clientX, y: e.clientY, items: actions, project: project.id, revision: historyTick };
+  }
+  function openLinkedProjectContext(e: MouseEvent, link: LinkedProject) {
+    e.preventDefault(); e.stopPropagation();
+    if (playing || libraryImportBlocked(true, true, false)) return;
+    closeContext(); menu = '';
+    const actions: ContextAction[] = [
+      { label: 'Open', run: () => libraryFolder = linkedFolderId(link.id) },
+      { label: 'Refresh', run: () => void syncLinkedProjects(activeDocument) },
+      { label: 'Unlink project', disabled: !!scopedSymbol, run: () => unlinkLinkedProject(link) },
+    ];
+    contextReturn = e.currentTarget as HTMLElement | null;
+    contextMenu = { x: e.clientX, y: e.clientY, items: actions, project: project.id, revision: historyTick };
+  }
+  /** Saving writes edited linked assets back into the projects that own them. */
+  async function writeBackLinkedProjects(snapshot: Project) {
+    const notes: string[] = [], failures: string[] = [];
+    pruneLinkedAssets(snapshot);
+    for (const link of snapshot.linkedProjects ?? []) {
+      if (!snapshot.linkedAssets?.some(entry => entry.project === link.id)) continue;
+      try {
+        const library = await loadLinkedLibrary(link.location);
+        if (library.status !== 'ready' || !library.project) throw Error(library.error ?? 'It could not be opened.');
+        const result = writeBackLinked(snapshot, link.id, library.project);
+        if (!result.source) continue;
+        if (tabForFolder(library.folder!) || tabForFolder(link.location)) throw Error('It is open in another tab. Save and close it there first.');
+        const next = validateProject(result.source);
+        if (result.audio.length) {
+          if (!timelineAudioImportLocation) throw Error('Sound files are unavailable.');
+          await copyLinkedAudio(timelineAudioImportLocation, library.folder!, result.audio);
+        }
+        const saved = await saveLinkedLibrary(library, next);
+        linkedLibraries = { ...linkedLibraries, [link.location]: saved };
+        snapshot.linkedAssets = result.project.linkedAssets;
+        link.revision = saved.revision;
+        notes.push(`${link.name} updated (${result.changed.join(', ')})`);
+      } catch (cause) {
+        failures.push(`${link.name} was not updated: ${String(cause).replace(/^Error: /, '')} Your edits stay in this project and are written on the next save.`);
+      }
+    }
+    return { notes, failures };
+  }
   const libraryItems = $derived.by(() => {
     const search = librarySearch.trim().toLowerCase();
     return allLibraryItems.filter((item) => (libraryKind === 'all' || libraryKind === item.kind || (item.kind==='symbol'&&libraryKind===librarySymbolType(item.symbol))) &&
@@ -1123,7 +1414,19 @@
       .sort((a, b) => ((librarySort === 'type' ? (a.kind==='symbol'?librarySymbolType(a.symbol):a.kind).localeCompare(b.kind==='symbol'?librarySymbolType(b.symbol):b.kind) : librarySort==='link' ? libraryLinkName(project,a.kind,a.id).localeCompare(libraryLinkName(project,b.kind,b.id)) : 0) ||
         a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }) || a.id.localeCompare(b.id)) * (libraryDescending ? -1 : 1));
   });
-  $effect(() => { if (libraryFolder && !project.libraryFolders?.some((f) => f.id === libraryFolder)) libraryFolder = ''; });
+  $effect(() => {
+    const view = linkedView;
+    if (view) {
+      // A linked folder stays open while its project exists; a folder its project removed closes.
+      if (!project.linkedProjects?.length || (view.linkId && !linkOf(view.linkId))) libraryFolder = project.linkedProjects?.length ? LINKED_ROOT : '';
+      else if (view.folderId) {
+        const source = linkedLibraryOf(view.linkId)?.project;
+        if (source && !source.libraryFolders?.some(folder => folder.id === view.folderId)) libraryFolder = linkedFolderId(view.linkId);
+      }
+      return;
+    }
+    if (libraryFolder && !project.libraryFolders?.some((f) => f.id === libraryFolder)) libraryFolder = '';
+  });
   function editLibraryFolder(name: string, parentId?: string) {
     if (!currentLibraryFolder) return;
     const folder = { id: currentLibraryFolder.id, name, ...(parentId ? { parentId } : {}) };
@@ -1253,6 +1556,10 @@
     if (libraryImportBlocked(true, true)) return false;
     const picked = libraryPicked(keys);
     if (picked.length !== keys.length || !picked.length || picked.every(item => item.folder === destination)) return false;
+    if (parseLinkedFolder(destination) || picked.some(item => linkedSourceOf(project, linkedRef(item.kind), item.id))) {
+      error = 'Linked assets stay in their project\'s folders. Use Clone Asset to keep a copy in this project.';
+      return false;
+    }
     edit('Move library items', () => {
       for (const item of picked) moveLibraryItem(project, item.kind, item.id, destination || undefined);
       validateProject(project);
@@ -1518,7 +1825,8 @@
       if(item.kind==='bitmap')actions.push({label:'Place bitmap on stage',disabled:!item.asset.bitmap?.dataUrl||activeLayer.locked||!activeLayer.visible,run:run(()=>useBitmap(item.id,true))},{label:'Apply bitmap fill',disabled:!item.asset.bitmap?.dataUrl||!selected.length||activeLayer.locked,run:run(()=>useBitmap(item.id,false))},{label:'Download bitmap PNG',disabled:!license.savingAllowed||!item.asset.bitmap?.dataUrl,run:run(()=>downloadBitmap(item.asset.bitmap!.dataUrl!,item.name))});
       actions.push({label:'Rename',shortcut:'F2',run:run(()=>libraryRenaming=libraryKey(item))},{label:'Properties…',run:run(()=>libraryProperties=libraryKey(item))});
     }
-    if(picked.length)actions.push({label:'Duplicate',disabled:picked.some(i=>i.kind!=='symbol'),run:run(()=>duplicateLibrary(keys))},{label:'Move to folder…',run:run(()=>{libraryMoveTarget=libraryFolder;libraryMoving={keys,source,revision};})});
+    if(picked.length)actions.push({label:'Duplicate',disabled:picked.some(i=>i.kind!=='symbol'),run:run(()=>duplicateLibrary(keys))},{label:'Move to folder…',disabled:picked.some(i=>!!linkedOwnerName(i.kind,i.id)),run:run(()=>{libraryMoveTarget=libraryFolder;libraryMoving={keys,source,revision};})});
+    if(item&&linkedOwnerName(item.kind,item.id))actions.push({label:'Clone Asset',run:run(()=>void cloneLinkedMirror(libraryKey(item)))});
     actions.push({label:'Select all',shortcut:shortcutText('Primary+a',macShortcuts),disabled:!libraryItems.length,run:()=>librarySelection={selected:libraryItems.map(libraryKey),anchor:libraryItems[0]?libraryKey(libraryItems[0]):undefined}},{label:'Select unused items',run:()=>librarySelection={selected:libraryItems.filter(i=>!libraryUsed(i)).map(libraryKey)}});
     }
     if (audioIds.length) {
@@ -3284,7 +3592,7 @@
     frameStart = $state(0),
     layerStart = $state(0);
   let menu = $state(''),
-    modal = $state<'closeDocument' | 'save' | 'open' | 'help' | 'scenes' | 'preferences' | 'programCheck' | 'movieClipPreview' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'scriptPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | 'symbolButtonPreview' | 'libraryOpus' | 'audioImport' | 'fontImport' | 'ffmpegExport' | 'layerProperties' | 'timelineFolder' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
+    modal = $state<'closeDocument' | 'save' | 'open' | 'link' | 'help' | 'scenes' | 'preferences' | 'programCheck' | 'movieClipPreview' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'scriptPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | 'symbolButtonPreview' | 'libraryOpus' | 'audioImport' | 'fontImport' | 'ffmpegExport' | 'layerProperties' | 'timelineFolder' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
     saveName = $state('Untitled'),
     folders = $state<string[]>([]);
   type ApplicationMenu = (typeof applicationMenuNames)[number];
@@ -13941,6 +14249,8 @@
         else recovery = entry;
       }
       refreshDocumentRecovery();
+      // Linked assets take the changes their projects saved since this project was saved.
+      if (project.linkedProjects?.length) void syncLinkedProjects(activeDocument);
       if (!fromPicker) closeProjectFileDialog(true);
       return true;
     } catch (e) {
@@ -14012,6 +14322,10 @@
       if (!folder) return;
       checkSource();
       license.assertOutputAllowed();
+      // Edited linked assets are saved into the projects that own them first, so this
+      // project records the revision it is in step with.
+      const linked = snapshot.linkedProjects?.length ? await writeBackLinkedProjects(snapshot) : { notes: [], failures: [] };
+      checkSource();
       const store = directory(folder);
       const publish = () => {
         checkSource();
@@ -14031,6 +14345,11 @@
       if (originalFolder !== folder) releaseNativeFolder(originalFolder);
       manifest = receipt.manifest;
       project.name = snapshot.name;
+      if (snapshot.linkedProjects) {
+        project.linkedProjects = clone(snapshot.linkedProjects);
+        if (snapshot.linkedAssets) project.linkedAssets = clone(snapshot.linkedAssets);
+        else delete project.linkedAssets;
+      }
       dirty = receipt.warning !== null || JSON.stringify(project) !== JSON.stringify(snapshot);
       saved = !dirty;
       refreshDocumentRecovery();
@@ -14045,8 +14364,9 @@
       }
       if (as) closeProjectFileDialog();
       else modal = null;
-      error = receipt.warning ?? (cleanupFailed ? 'Project saved. Temporary audio files could not be removed.' : '');
-      status = receipt.warning ? 'Project written · disk synchronization unconfirmed' : `Saved ${snapshot.name}.spl · all vectors editable`;
+      error = [receipt.warning ?? (cleanupFailed ? 'Project saved. Temporary audio files could not be removed.' : ''), ...linked.failures].filter(Boolean).join(' · ');
+      status = (receipt.warning ? 'Project written · disk synchronization unconfirmed' : `Saved ${snapshot.name}.spl · all vectors editable`) +
+        linked.notes.map(note => ' · ' + note).join('');
     } catch (e) {
       error = String(e);
     } finally {
@@ -20456,13 +20776,45 @@
           <LibraryHeader bind:search={librarySearch} bind:kind={libraryKind} bind:sort={librarySort} bind:descending={libraryDescending} bind:name={symbolName}
             blocked={libraryImportBlocked(false, true)} audioAvailable={!!timelineAudioImportLocation&&license.savingAllowed}
             create={kind=>newLibrarySymbol(kind)} folder={name=>{newLibraryFolderName=name;addLibraryFolder();}}
-            files={files=>void importBitmap(files)} audio={()=>openAudioImport(undefined,document.querySelector<HTMLElement>('summary[aria-label="New library item"]')??undefined)} convert={createSymbol} canConvert={!!selected.length&&!activeLayer.locked&&activeLayer.drawingMode!=='merge'&&!groupScope.length}/>
-          <label title="Library folder being shown.">Folder<select aria-label="Library folder" bind:value={libraryFolder}><option value="">Library root</option>{#each libraryFolders as folder}<option value={folder.id}>{folder.path}</option>{/each}</select></label>
-          <p class="hint">{librarySearch.trim() ? 'Searching all folders' : libraryFolder ? libraryFolders.find((f) => f.id === libraryFolder)?.path : 'Library root'} · {libraryItems.length} items</p>
-          {#if libraryFolder}<button title="Go to the parent folder." ondragover={libraryFolderDragOver} ondrop={e=>dropLibrary(e,currentLibraryFolder?.parentId??'')} onclick={() => libraryFolder = currentLibraryFolder?.parentId ?? ''}>Up one library folder</button>{/if}
+            files={files=>void importBitmap(files)} audio={()=>openAudioImport(undefined,document.querySelector<HTMLElement>('summary[aria-label="New library item"]')??undefined)} convert={createSymbol} canConvert={!!selected.length&&!activeLayer.locked&&activeLayer.drawingMode!=='merge'&&!groupScope.length}
+            link={()=>void linkProjectDialog()}/>
+          <label title="Library folder being shown.">Folder<select aria-label="Library folder" bind:value={libraryFolder}><option value="">Library root</option>{#each libraryFolders as folder}<option value={folder.id}>{folder.path}</option>{/each}
+            {#if project.linkedProjects?.length}<optgroup label="Linked Projects"><option value={LINKED_ROOT}>Linked Projects</option>{#each project.linkedProjects as link (link.id)}<option value={linkedFolderId(link.id)}>Linked Projects / {link.name}</option>{/each}
+              {#if linkedView?.folderId}<option value={libraryFolder}>{libraryFolderLabel}</option>{/if}</optgroup>{/if}</select></label>
+          <p class="hint">{librarySearch.trim() ? 'Searching all folders' : libraryFolderLabel} · {libraryItems.length + linkedEntries.length} items</p>
+          {#if libraryFolder}<button title="Go to the parent folder." ondragover={linkedView?undefined:libraryFolderDragOver} ondrop={e=>{if(!linkedView)dropLibrary(e,currentLibraryFolder?.parentId??'');}} onclick={() => libraryFolder = libraryParentFolder()}>Up one library folder</button>{/if}
+          {#if !libraryFolder && project.linkedProjects?.length}
+            <button class="library-folder-row library-linked-folder" aria-label="Open library folder Linked Projects" title="Libraries of other projects linked to this one." onclick={() => libraryFolder = LINKED_ROOT}><LibraryIcon kind="folder"/>Linked Projects<span class="library-folder-count">{project.linkedProjects.length}</span></button>
+          {/if}
+          {#if linkedView && !linkedView.linkId}
+            {#each project.linkedProjects ?? [] as link (link.id)}
+              {@const library = linkedLibraries[link.location]}
+              <button class="library-folder-row library-linked-folder" class:library-linked-missing={library?.status==='missing'} aria-label={'Open linked project ' + link.name}
+                title={library?.status==='missing' ? `${link.name} could not be opened: ${library.error}` : `${link.name} · ${link.location}. Right-click to refresh or unlink.`}
+                oncontextmenu={e=>openLinkedProjectContext(e,link)} onclick={() => libraryFolder = linkedFolderId(link.id)}>
+                <LibraryIcon kind="folder"/>{link.name}{#if library?.status==='missing'}<span class="library-linked-warning">⚠ Unavailable</span>{:else if library?.status==='loading'}<span class="library-folder-count">…</span>{/if}</button>
+            {/each}
+          {:else if linkedView?.linkId}
+            {@const link = linkOf(linkedView.linkId)}
+            {@const library = linkedLibraryOf(linkedView.linkId)}
+            {#if link}
+              <div class="library-linked-note" class:library-linked-missing={library?.status==='missing'} role="status">
+                {#if library?.status==='missing'}
+                  <span>⚠ {link.name} could not be opened ({library.error}). Assets already used here keep working.</span>
+                  <button onclick={() => void syncLinkedProjects(activeDocument)}>Try again</button>
+                {:else if library?.status==='loading'}<span>Reading {link.name}…</span>
+                {:else}<span>Assets stay in <strong>{link.name}</strong>. Drag them to the stage; edits are saved into {link.name}. Right-click for Clone Asset.</span>{/if}
+                <button title="Stop using this project's Library. Assets already used here become ordinary items." onclick={() => unlinkLinkedProject(link)}>Unlink</button>
+              </div>
+            {/if}
+            {#each linkedFolderRows as folder (folder.id)}
+              <button class="library-folder-row library-linked-folder" aria-label={'Open library folder ' + folder.name} onclick={() => libraryFolder = linkedFolderId(linkedView!.linkId, folder.id)}><LibraryIcon kind="folder"/>{folder.name}</button>
+            {/each}
+          {:else}
           {#each (project.libraryFolders ?? []).filter((f) => (f.parentId ?? '') === libraryFolder).sort((a,b) => a.name.localeCompare(b.name)) as folder (folder.id)}
             <button class="library-folder-row" aria-label={'Open library folder ' + folder.name} ondragover={libraryFolderDragOver} ondrop={e=>dropLibrary(e,folder.id)} onclick={() => libraryFolder = folder.id}><LibraryIcon kind="folder"/>{folder.name}</button>
           {/each}
+          {/if}
           {#if currentLibraryFolder}<details class="library-folder-properties" inert={liveInputBlocked()}><summary>Folder properties</summary>
             <label title="Name of this library folder.">Folder name<input aria-label="Library folder name" maxlength="200" value={currentLibraryFolder.name} onchange={(e) => editLibraryFolder(e.currentTarget.value, currentLibraryFolder?.parentId)}/></label>
             <label title="Folder that contains this one.">Parent folder<select aria-label="Library folder parent" value={currentLibraryFolder.parentId ?? ''} onchange={(e) => editLibraryFolder(currentLibraryFolder!.name, e.currentTarget.value)}><option value="">Library root</option>{#each libraryFolders.filter((f) => f.id !== libraryFolder) as folder}<option value={folder.id}>{folder.path}</option>{/each}</select></label>
@@ -20489,6 +20841,11 @@
                 <button title="Listen to this sound." data-library-audition disabled={busy||playing} onclick={()=>auditionLibraryAudio(picked.id)}>Preview library audio…</button>
               </div>
             {/if}
+          {:else if linkedEntries.find(entry=>entry.key===linkedFocus)}
+            {@const entry=linkedEntries.find(entry=>entry.key===linkedFocus)!}
+            {#if entry.symbol}<LibraryPreview symbol={entry.symbol} assets={entry.source.assets} symbols={entry.source.symbols}/>
+            {:else if entry.asset?.bitmap?.dataUrl}<img src={entry.asset.bitmap.dataUrl} alt={'Library preview '+entry.name}/>{/if}
+            <strong>{entry.name}</strong><span>{entry.symbol?librarySymbolType(entry.symbol):entry.kind} · from {linkOf(entry.linkId)?.name}</span>
           {:else}<span>{librarySelection.selected.length?librarySelection.selected.length+' items selected':'Select an item to preview'}</span>{/if}
         </div>
         <div class="library-list-heading"><span></span><button onclick={()=>{libraryDescending=librarySort==='name'?!libraryDescending:false;librarySort='name';}}>Name</button><button onclick={()=>{libraryDescending=librarySort==='link'?!libraryDescending:false;librarySort='link';}}>Link name</button></div>
@@ -20497,89 +20854,113 @@
           oncontextmenu={e=>openLibraryContext(e)} onclick={e=>{if(e.target===e.currentTarget)librarySelection={selected:[]};}}>
         {#each libraryItems as item (item.kind + ':' + item.id)}
           {@const rowKey=libraryKey(item)}
+          {@const owner=linkedOwnerName(item.kind,item.id)}
+          {#snippet linkedSource()}
+            {#if owner}
+              <div class="library-props-linked" role="note">
+                <span><strong>Linked from {owner}.</strong> Edits are saved into {owner} when you save, and every project that links it gets them.</span>
+                <button title="Copy this asset and everything it uses into this project as ordinary items." onclick={()=>void cloneLinkedMirror(rowKey)}>Clone Asset</button>
+              </div>
+            {/if}
+          {/snippet}
+          {#snippet folderField(kind: LibraryItemKind, label: string)}
+            {#if owner}<p class="hint library-props-folder">Folder: {item.folder ? libraryFolderPathFor(item.folder) : 'Library root'}</p>
+            {:else}<label title={'Library folder this '+label+' is in.'}>Folder<select aria-label={label[0].toUpperCase()+label.slice(1)+' library folder'} value={libraryItemFolder(project, kind, item.id)} onchange={(e) => moveLibrary(kind, item.id, e.currentTarget.value)}><option value="">Library root</option>{#each libraryFolders as folder}<option value={folder.id}>{folder.path}</option>{/each}</select></label>{/if}
+          {/snippet}
           {#if item.kind === 'symbol'}
             {@const symbol = item.symbol}
 
           <div role="group" aria-label={'Symbol ' + symbol.name} data-library-item="symbol">
-            <LibraryRow name={item.name} kind={librarySymbolType(symbol)} link={libraryLinkName(project,item.kind,item.id)} itemKey={rowKey}
+            <LibraryRow name={item.name} kind={librarySymbolType(symbol)} link={libraryLinkName(project,item.kind,item.id)} itemKey={rowKey} linked={owner}
               selected={librarySelection.selected.includes(rowKey)} active={librarySelection.focus===rowKey}
               error={error} properties={libraryProperties===rowKey} renaming={libraryRenaming===rowKey}
               pick={e=>pickLibrary(e,rowKey)} context={e=>openLibraryContext(e,rowKey)} edit={()=>editLibraryItem(rowKey)}
               rename={()=>{if(!libraryImportBlocked(true,true))libraryRenaming=rowKey;}} commitName={name=>renameLibrary(rowKey,name)} cancelRename={()=>{libraryRenaming='';restoreLibraryFocus(rowKey);}} closeProperties={()=>{libraryProperties='';restoreLibraryFocus(rowKey);}} drag={e=>dragLibrary(e,rowKey)}>
 
-            <div class="symbol-settings">
-              <div class="symbol-fields">
-                <label title="Name of this symbol in the Library.">Name<input aria-label="Symbol name" value={symbol.name} maxlength="200"
-                  onchange={e => {const name=e.currentTarget.value.trim(); if(name) edit('Rename symbol',()=>{symbol.name=name;validateProject(project);},true); e.currentTarget.value=symbol.name;}} /></label>
-                <label title="Graphic, movie clip or button.">Type<select aria-label="Symbol type" value={librarySymbolType(symbol)} disabled={!!symbol.buttonStates}
-                  onchange={e => {const mode=e.currentTarget.value; edit('Change symbol type', () => {symbol.defaultPlayback=mode==='movie'?'movie':'loop';});}}>
-                  {#if symbol.buttonStates}<option value="button">Button</option>{:else}
-                    <option value="graphic">Graphic symbol</option><option value="movie">Movie clip</option>
-                  {/if}
-                </select></label>
-              </div>
-              <div class="symbol-section">
+            <div class="symbol-settings library-props">
+              {@render linkedSource()}
+              <section class="library-props-section">
+                <h4>General</h4>
+                <div class="symbol-fields">
+                  <label title="Name of this symbol in the Library.">Name<input aria-label="Symbol name" value={symbol.name} maxlength="200"
+                    onchange={e => {const name=e.currentTarget.value.trim(); if(name) edit('Rename symbol',()=>{symbol.name=name;validateProject(project);},true); e.currentTarget.value=symbol.name;}} /></label>
+                  <label title="Graphic, movie clip or button.">Type<select aria-label="Symbol type" value={librarySymbolType(symbol)} disabled={!!symbol.buttonStates}
+                    onchange={e => {const mode=e.currentTarget.value; edit('Change symbol type', () => {symbol.defaultPlayback=mode==='movie'?'movie':'loop';});}}>
+                    {#if symbol.buttonStates}<option value="button">Button</option>{:else}
+                      <option value="graphic">Graphic symbol</option><option value="movie">Movie clip</option>
+                    {/if}
+                  </select></label>
+                  {@render folderField('symbol','symbol')}
+                </div>
+                <p class="hint">{Math.round(symbol.width)} × {Math.round(symbol.height)} px · {symbol.timeline ? symbol.timeline.duration + ' frame' + (symbol.timeline.duration === 1 ? '' : 's') : '1 frame'}</p>
+              </section>
+              <section class="library-props-section">
                 <RegistrationPicker value={Array.from({length:9}, (_,i)=>i).find(i =>
                   symbol.width*(i%3)/2 === (symbol.registrationOffset?.x ?? 0) &&
                   symbol.height*Math.floor(i/3)/2 === (symbol.registrationOffset?.y ?? 0)) ?? -1}
                   change={index => changeSymbolRegistration(symbol.id, index)} />
-              </div>
-              <details class="symbol-section" open><summary>Library and linkage</summary>
+              </section>
+              <section class="library-props-section">
+                <h4>Scripting</h4>
                 <div class="symbol-fields">
-            <label title="Name scripts use to create this symbol from the library.">Link name<input aria-label={'Link name '+symbol.name} placeholder="e.g. characters.Hero" value={libraryLinkName(project,'symbol',symbol.id)} maxlength="200" onchange={e=>{changeLibraryLink('symbol',symbol.id,e.currentTarget.value);e.currentTarget.value=libraryLinkName(project,'symbol',symbol.id);}}/></label>
-            <label title="Library folder this symbol is in.">Folder<select aria-label="Symbol library folder" value={libraryItemFolder(project, 'symbol', symbol.id)} onchange={(e) => moveLibrary('symbol', symbol.id, e.currentTarget.value)}><option value="">Library root</option>{#each libraryFolders as folder}<option value={folder.id}>{folder.path}</option>{/each}</select></label>
+                  <label title="Name scripts use to create this symbol from the library.">Link name<input aria-label={'Link name '+symbol.name} placeholder="e.g. characters.Hero" value={libraryLinkName(project,'symbol',symbol.id)} maxlength="200" onchange={e=>{changeLibraryLink('symbol',symbol.id,e.currentTarget.value);e.currentTarget.value=libraryLinkName(project,'symbol',symbol.id);}}/></label>
                   <label title="TypeScript class that runs for instances of this symbol.">TypeScript class<input maxlength="200" value={symbol.scriptClass ?? ''} placeholder="Optional class name"
                     onchange={e => {const value=e.currentTarget.value.trim(); edit('Change symbol class', () => {
                       if (value) symbol.scriptClass=value; else delete symbol.scriptClass;
                       validateProject(project);
                     }); e.currentTarget.value=project.symbols?.find(item=>item.id===symbol.id)?.scriptClass ?? '';}} /></label>
                 </div>
-              </details>
-              <form class="symbol-section symbol-placement" onsubmit={e => {
+              </section>
+              <form class="library-props-section symbol-placement" onsubmit={e => {
                 e.preventDefault();
                 const data=new FormData(e.currentTarget);
                 placeSymbol(symbol.id,String(data.get('instanceName') ?? ''),data.has('createLayer'));
                 libraryProperties='';
               }}>
                 <h4>Place an instance</h4>
-                <label title="Name scripts use to find the placed instance.">Instance name<input name="instanceName" maxlength="200" placeholder="Optional stage instance name" /></label>
-                <label title="Place the instance on a new layer instead of the active layer." class="layer-option"><input type="checkbox" name="createLayer" />Create new layer</label>
-                <button title="Add an instance of this symbol to the stage." type="submit" disabled={activeLayer.locked || !activeLayer.visible || !!groupScope.length}>Place symbol</button>
+                <div class="symbol-fields">
+                  <label title="Name scripts use to find the placed instance.">Instance name<input name="instanceName" maxlength="200" placeholder="Optional stage instance name" /></label>
+                </div>
+                <div class="library-props-row">
+                  <label title="Place the instance on a new layer instead of the active layer." class="layer-option"><input type="checkbox" name="createLayer" />Create new layer</label>
+                  <button class="primary-button" title="Add an instance of this symbol to the stage." type="submit" disabled={activeLayer.locked || !activeLayer.visible || !!groupScope.length}>Place symbol</button>
+                </div>
               </form>
-              <div class="symbol-commands">
-            <button title="Make a copy of this symbol in the Library."
-              disabled={!!penDraft}
-              onclick={() => {
-                if (!penDraft) duplicateLibrary(['symbol:' + symbol.id], true);
-              }}>Duplicate symbol</button
-            >
-            <button title="Open the symbol's own timeline for editing."
-              disabled={!!penDraft || foregroundBusy}
-              onclick={() => editSymbolContents(symbol.id)}>Edit symbol timeline</button
-            >
-            <button title="Replace this symbol's artwork with the selected artwork. Every instance updates."
-              disabled={!selected.length ||
-                selected.some((id) => shapes.find((s) => s.id === id)?.kind === 'symbol') ||
-                activeLayer.locked ||
-                !activeLayer.visible ||
-                activeLayer.drawingMode === 'merge' ||
-                !!groupScope.length ||
-                !!penDraft}
-              onclick={() => {
-                if (!penDraft && !groupScope.length)
-                  edit(
-                    'Replace shared symbol artwork',
-                    () => replaceSymbolArtwork(project, symbol.id, layerId, frame, selected),
-                    true,
-                  );
-              }}>Replace artwork from selection</button
-            >
-            <p class="hint">
-              Replacement updates every linked instance, including other frames and locked layers,
-              fitting its existing bounds. Selected source artwork stays on stage. Make an instance
-              unique first to edit only its definition.
-            </p>
-            <button title="Delete this symbol from the Library." onclick={()=>deleteLibraryProperty(rowKey)}>Remove symbol</button>
+              <section class="library-props-section">
+                <h4>Artwork</h4>
+                <div class="symbol-commands">
+                  <button title="Open the symbol's own timeline for editing."
+                    disabled={!!penDraft || foregroundBusy}
+                    onclick={() => editSymbolContents(symbol.id)}>Edit symbol timeline</button>
+                  <button title="Make a copy of this symbol in the Library."
+                    disabled={!!penDraft}
+                    onclick={() => {
+                      if (!penDraft) duplicateLibrary(['symbol:' + symbol.id], true);
+                    }}>Duplicate symbol</button>
+                  <button title="Replace this symbol's artwork with the selected artwork. Every instance updates, fitting its existing bounds."
+                    disabled={!selected.length ||
+                      selected.some((id) => shapes.find((s) => s.id === id)?.kind === 'symbol') ||
+                      activeLayer.locked ||
+                      !activeLayer.visible ||
+                      activeLayer.drawingMode === 'merge' ||
+                      !!groupScope.length ||
+                      !!penDraft}
+                    onclick={() => {
+                      if (!penDraft && !groupScope.length)
+                        edit(
+                          'Replace shared symbol artwork',
+                          () => replaceSymbolArtwork(project, symbol.id, layerId, frame, selected),
+                          true,
+                        );
+                    }}>Replace artwork from selection</button>
+                  <p class="hint">
+                    Replacing updates every instance, including other frames and locked layers. The
+                    selected artwork stays on stage. Make an instance unique first to change only it.
+                  </p>
+                </div>
+              </section>
+              <div class="library-props-danger">
+                <button title="Delete this symbol from the Library." onclick={()=>deleteLibraryProperty(rowKey)}>Remove symbol</button>
               </div>
             </div>
             </LibraryRow>
@@ -20597,80 +20978,124 @@
             data-context-id={asset.id}
             oncontextmenu={(e) => openLibraryContext(e, libraryKey(item))}
           >
-            <LibraryRow name={item.name} kind="bitmap" link={libraryLinkName(project,item.kind,item.id)} itemKey={rowKey}
+            <LibraryRow name={item.name} kind="bitmap" link={libraryLinkName(project,item.kind,item.id)} itemKey={rowKey} linked={owner}
               selected={librarySelection.selected.includes(rowKey)} active={librarySelection.focus===rowKey}
               error={error} properties={libraryProperties===rowKey} renaming={libraryRenaming===rowKey}
               pick={e=>pickLibrary(e,rowKey)} context={e=>openLibraryContext(e,rowKey)} edit={()=>editLibraryItem(rowKey)}
               rename={()=>{if(!libraryImportBlocked(true,true))libraryRenaming=rowKey;}} commitName={name=>renameLibrary(rowKey,name)} cancelRename={()=>{libraryRenaming='';restoreLibraryFocus(rowKey);}} closeProperties={()=>{libraryProperties='';restoreLibraryFocus(rowKey);}} drag={e=>dragLibrary(e,rowKey)}>
 
-            <label title="Name scripts use to load this bitmap from the library.">Link name<input aria-label={'Link name '+bitmap.name} placeholder="e.g. textures.Paper" value={libraryLinkName(project,'bitmap',asset.id)} maxlength="200" onchange={e=>{changeLibraryLink('bitmap',asset.id,e.currentTarget.value);e.currentTarget.value=libraryLinkName(project,'bitmap',asset.id);}}/></label>
-            <label title="Library folder this bitmap is in.">Folder<select aria-label="Bitmap library folder" value={libraryItemFolder(project, 'bitmap', asset.id)} onchange={(e) => moveLibrary('bitmap', asset.id, e.currentTarget.value)}><option value="">Library root</option>{#each libraryFolders as folder}<option value={folder.id}>{folder.path}</option>{/each}</select></label>
-            {#if bitmap.dataUrl}<img
-                src={bitmap.dataUrl}
-                alt={bitmap.name}
-                width="96"
-                height="72"
-                style="object-fit:contain;max-width:100%"
-              />{:else}<p>Missing bitmap: {bitmap.name}</p>{/if}
-            <label title="Name of this bitmap in the Library."
-              >Name<input
-                aria-label="Bitmap name"
-                value={bitmap.name}
-                maxlength="200"
-                onchange={(e) => {
-                  const name = e.currentTarget.value.trim();
-                  if (name)
-                    edit('Rename bitmap', () => {
-                      asset.bitmap!.name = name;
-                    });
-                }}
-              /></label
-            >
-            <p class="hint">{bitmap.width} × {bitmap.height}</p>
-            <button title="Place this bitmap on the stage."
-              disabled={!bitmap.dataUrl || activeLayer.locked || !activeLayer.visible}
-              onclick={() => useBitmap(asset.id, true)}>Place bitmap on stage</button
-            >
-            <button title="Use this bitmap to fill the selected shapes."
-              disabled={!bitmap.dataUrl ||
-                activeLayer.locked ||
-                !selected.some((id) =>
-                  shapes.some(
-                    (s) =>
-                      s.id === id &&
-                      (s.closed ||
-                        ['rectangle', 'ellipse', 'polygon', 'brush', 'text'].includes(s.kind)),
-                  ),
-                )}
-              onclick={() => useBitmap(asset.id, false)}>Apply bitmap fill</button
-            >
-            <button title="Save this bitmap as a PNG file."
-              disabled={!bitmap.dataUrl}
-              onclick={() => downloadBitmap(bitmap.dataUrl!, bitmap.name)}
-              >Download bitmap PNG</button
-            >
-            <button title="Delete this bitmap from the Library." onclick={()=>deleteLibraryProperty(rowKey)}>Remove bitmap</button>
+            <div class="symbol-settings library-props">
+              {@render linkedSource()}
+              <div class="library-props-preview">
+                {#if bitmap.dataUrl}<img src={bitmap.dataUrl} alt={bitmap.name} />{:else}<p>Missing bitmap: {bitmap.name}</p>{/if}
+                <span class="hint">{bitmap.width} × {bitmap.height} px</span>
+              </div>
+              <section class="library-props-section">
+                <h4>General</h4>
+                <div class="symbol-fields">
+                  <label title="Name of this bitmap in the Library."
+                    >Name<input
+                      aria-label="Bitmap name"
+                      value={bitmap.name}
+                      maxlength="200"
+                      onchange={(e) => {
+                        const name = e.currentTarget.value.trim();
+                        if (name)
+                          edit('Rename bitmap', () => {
+                            asset.bitmap!.name = name;
+                          });
+                      }}
+                    /></label
+                  >
+                  {@render folderField('bitmap','bitmap')}
+                </div>
+              </section>
+              <section class="library-props-section">
+                <h4>Scripting</h4>
+                <div class="symbol-fields">
+                  <label title="Name scripts use to load this bitmap from the library.">Link name<input aria-label={'Link name '+bitmap.name} placeholder="e.g. textures.Paper" value={libraryLinkName(project,'bitmap',asset.id)} maxlength="200" onchange={e=>{changeLibraryLink('bitmap',asset.id,e.currentTarget.value);e.currentTarget.value=libraryLinkName(project,'bitmap',asset.id);}}/></label>
+                </div>
+              </section>
+              <section class="library-props-section">
+                <h4>Use</h4>
+                <div class="symbol-commands">
+                  <button class="primary-button" title="Place this bitmap on the stage."
+                    disabled={!bitmap.dataUrl || activeLayer.locked || !activeLayer.visible}
+                    onclick={() => useBitmap(asset.id, true)}>Place bitmap on stage</button
+                  >
+                  <button title="Use this bitmap to fill the selected shapes."
+                    disabled={!bitmap.dataUrl ||
+                      activeLayer.locked ||
+                      !selected.some((id) =>
+                        shapes.some(
+                          (s) =>
+                            s.id === id &&
+                            (s.closed ||
+                              ['rectangle', 'ellipse', 'polygon', 'brush', 'text'].includes(s.kind)),
+                        ),
+                      )}
+                    onclick={() => useBitmap(asset.id, false)}>Apply bitmap fill</button
+                  >
+                  <button title="Save this bitmap as a PNG file."
+                    disabled={!bitmap.dataUrl}
+                    onclick={() => downloadBitmap(bitmap.dataUrl!, bitmap.name)}
+                    >Download bitmap PNG</button
+                  >
+                </div>
+              </section>
+              <div class="library-props-danger">
+                <button title="Delete this bitmap from the Library." onclick={()=>deleteLibraryProperty(rowKey)}>Remove bitmap</button>
+              </div>
+            </div>
             </LibraryRow>
           </div>
           {:else}
             {@const asset=item.asset}
             <div role="group" aria-label={'Audio asset '+item.name} data-library-item="audio">
-              <LibraryRow name={item.name} kind="audio" link={libraryLinkName(project,item.kind,item.id)} itemKey={rowKey}
+              <LibraryRow name={item.name} kind="audio" link={libraryLinkName(project,item.kind,item.id)} itemKey={rowKey} linked={owner}
               selected={librarySelection.selected.includes(rowKey)} active={librarySelection.focus===rowKey}
               error={error} properties={libraryProperties===rowKey} renaming={libraryRenaming===rowKey}
               pick={e=>pickLibrary(e,rowKey)} context={e=>openLibraryContext(e,rowKey)} edit={()=>editLibraryItem(rowKey)}
               rename={()=>{if(!libraryImportBlocked(true,true))libraryRenaming=rowKey;}} commitName={name=>renameLibrary(rowKey,name)} cancelRename={()=>{libraryRenaming='';restoreLibraryFocus(rowKey);}} closeProperties={()=>{libraryProperties='';restoreLibraryFocus(rowKey);}} drag={e=>dragLibrary(e,rowKey)}>
 
-                <label title="Name scripts use to load this sound from the library.">Link name<input aria-label={'Link name '+item.name} value={libraryLinkName(project,'audio',item.id)} maxlength="200" onchange={e=>{changeLibraryLink('audio',item.id,e.currentTarget.value);e.currentTarget.value=libraryLinkName(project,'audio',item.id);}}/></label>
-                <label title="Library folder this sound is in.">Folder<select aria-label="Audio library folder" value={item.folder} onchange={e=>moveLibrary('audio',item.id,e.currentTarget.value)}><option value="">Library root</option>{#each libraryFolders as folder}<option value={folder.id}>{folder.path}</option>{/each}</select></label>
-                <p class="hint">{asset.audio!.sampleRate} Hz · {asset.audio!.channels} channels · {(asset.audio!.frames/asset.audio!.sampleRate).toFixed(2)} s</p>
-                <button disabled={libraryActionBlocked(false)||!canPlaceAudioAt(activeLayer,frame)||hasKeyframeSound(layerId,frame)||(!!scopedSymbol&&scopedLibraryPlacementBlocked())} title={'Place on '+activeLayer.name+' at frame '+(frame+1)} onclick={()=>placeLibraryAudio([asset.id])}>Place audio on timeline</button>
-                <button title={shortcutTitle('Edit audio clips','editAudio')} onclick={openAudioClips}>Edit audio clips</button>
-                <button title="Delete this sound from the Library." onclick={()=>deleteLibraryProperty(rowKey)}>Remove audio</button>
+                <div class="symbol-settings library-props">
+                  {@render linkedSource()}
+                  <section class="library-props-section">
+                    <h4>General</h4>
+                    <div class="symbol-fields">
+                      <label title="Name of this sound in the Library.">Name<input aria-label="Audio name" value={item.name} maxlength="200"
+                        onchange={e=>{const name=e.currentTarget.value.trim();if(name&&name!==asset.audio!.name)edit('Rename library item',()=>{asset.audio!.name=name;validateProject(project);},true);e.currentTarget.value=asset.audio!.name;}}/></label>
+                      {@render folderField('audio','audio')}
+                    </div>
+                    <p class="hint">{(asset.audio!.frames/asset.audio!.sampleRate).toFixed(2)} s · {asset.audio!.channels===1?'Mono':'Stereo'} · {asset.audio!.sampleRate} Hz</p>
+                  </section>
+                  <section class="library-props-section">
+                    <h4>Scripting</h4>
+                    <div class="symbol-fields">
+                      <label title="Name scripts use to load this sound from the library.">Link name<input aria-label={'Link name '+item.name} value={libraryLinkName(project,'audio',item.id)} maxlength="200" onchange={e=>{changeLibraryLink('audio',item.id,e.currentTarget.value);e.currentTarget.value=libraryLinkName(project,'audio',item.id);}}/></label>
+                    </div>
+                  </section>
+                  <section class="library-props-section">
+                    <h4>Use</h4>
+                    <div class="symbol-commands">
+                      <button class="primary-button" disabled={libraryActionBlocked(false)||!canPlaceAudioAt(activeLayer,frame)||hasKeyframeSound(layerId,frame)||(!!scopedSymbol&&scopedLibraryPlacementBlocked())} title={'Place on '+activeLayer.name+' at frame '+(frame+1)} onclick={()=>placeLibraryAudio([asset.id])}>Place audio on timeline</button>
+                      <button title={shortcutTitle('Edit audio clips','editAudio')} onclick={openAudioClips}>Edit audio clips</button>
+                    </div>
+                  </section>
+                  <div class="library-props-danger">
+                    <button title="Delete this sound from the Library." onclick={()=>deleteLibraryProperty(rowKey)}>Remove audio</button>
+                  </div>
+                </div>
               </LibraryRow>
             </div>
           {/if}
-        {:else}<p>No items in this view. Import a bitmap, create a symbol or choose another folder.</p>{/each}
+        {/each}
+        {#each linkedEntries as entry (entry.key)}
+          <LinkedLibraryRow name={entry.name} kind={entry.symbol?librarySymbolType(entry.symbol):entry.kind} project={linkOf(entry.linkId)?.name ?? ''} itemKey={entry.key}
+            selected={linkedFocus===entry.key} pick={()=>{linkedFocus=entry.key;librarySelection={selected:[]};}} open={()=>void openLinkedEntry(entry)}
+            context={e=>openLinkedEntryContext(e,entry)} drag={e=>dragLinkedEntry(e,entry)}/>
+        {/each}
+        {#if !libraryItems.length && !linkedEntries.length}<p>{linkedView ? (linkedView.linkId ? 'No assets in this folder.' : 'Link a project from ＋ New → Link project.') : 'No items in this view. Import a bitmap, create a symbol or choose another folder.'}</p>{/if}
         </div>
         <div class="library-selection-footer">
           <span>{librarySelection.selected.length} selected</span>
@@ -21196,9 +21621,9 @@
   </PopupWindow>
 {/if}
 {#if modal==='ffmpegExport'&&ffmpegConfig}{#key ffmpegConfig.id}<FFmpegExport save={ffmpegConfig.save} finalizing={ffmpegFinalizing} assets={ffmpegConfig.assets} automatic={ffmpegConfig.automatic} summary={ffmpegConfig.summary} working={!!ffmpegJob} message={status} failure={ffmpegFailure} start={downloadFFmpeg} cancel={()=>ffmpegJob?.abort()} close={ffmpegCloseFor(ffmpegConfig.id)}/>{/key}
-{:else if modal==='open'||modal==='save'}
+{:else if modal==='open'||modal==='save'||modal==='link'}
   <ProjectFileDialog kind={modal} bind:name={saveName} {folders} {desktop} copy={!!projectFolder}
-    {busy} {error} save={()=>save(true)} {open} close={()=>closeProjectFileDialog()}/>
+    {busy} {error} save={()=>save(true)} open={modal==='link'?linkProject:open} close={()=>closeProjectFileDialog()}/>
 {:else if modal==='programCheck'}
   <ScriptProgramCheck config={scriptProgramSnapshot.config} sources={scriptProgramSnapshot.sources} openSource={openProgramDiagnostic} dismiss={dismissScriptDialog} />
 {:else if modal==='closeDocument' && closeDocumentPrompt}

@@ -6,7 +6,7 @@
   let {
     kind, name = $bindable(), folders, desktop, copy, busy, error, save, open, close,
   }: {
-    kind: 'open' | 'save';
+    kind: 'open' | 'save' | 'link';
     name: string;
     folders: string[];
     desktop: boolean;
@@ -43,10 +43,10 @@
 
 </script>
 
-<PopupWindow title={kind === 'save' ? 'Save project' : 'Open project'} close={close} closeDisabled={busy}
+<PopupWindow title={kind === 'save' ? 'Save project' : kind === 'link' ? 'Link project' : 'Open project'} close={close} closeDisabled={busy}
   bind:dialog
   class="dialog file-dialog popup-project-file-dialog"
-  aria-label={kind === 'save' ? 'Save project' : 'Open project'}
+  aria-label={kind === 'save' ? 'Save project' : kind === 'link' ? 'Link project' : 'Open project'}
   onkeydown={wrapDialogTab}
   oncancel={(event) => { event.preventDefault(); if (!busy) close(); }}
 >
@@ -62,6 +62,18 @@
       </p>
       <button type="submit" class="primary-button" disabled={busy}>{busy ? 'Saving…' : 'Save project folder'}</button>
     </form>
+  {:else if kind === 'link'}
+    <span class="eyebrow">SHARED LIBRARY</span>
+    <h2>Link a project</h2>
+    <p>Its Library appears under <strong>Linked Projects</strong>. Assets you use stay in that project, and your edits are saved back into it.</p>
+    {#if !folders.length}<p>No other saved .spl folders to link.</p>{/if}
+    <div class="project-list">
+      {#each folders as folder}
+        <button type="button" disabled={busy} onclick={() => void run(() => open(folder))}>
+          ▣ <span>{folder}</span><span>→</span>
+        </button>
+      {/each}
+    </div>
   {:else}
     <span class="eyebrow">LOCAL PROJECTS</span>
     <h2>Open a project</h2>
@@ -75,7 +87,7 @@
     </div>
   {/if}
   {#if busy}
-    <p role="status" tabindex="-1" bind:this={progress}>{kind === 'save' ? 'Saving project…' : 'Opening project…'}</p>
+    <p role="status" tabindex="-1" bind:this={progress}>{kind === 'save' ? 'Saving project…' : kind === 'link' ? 'Linking project…' : 'Opening project…'}</p>
   {/if}
   {#if error}<p role="alert">{error}</p>{/if}
 </PopupWindow>

@@ -22,6 +22,7 @@
     cancelRename,
     closeProperties,
     drag,
+    linked = '',
     children,
   }: {
     name: string;
@@ -41,6 +42,8 @@
     cancelRename: () => void;
     closeProperties: () => void;
     drag: (e: DragEvent) => void;
+    /** Name of the linked project this item belongs to, if any. */
+    linked?: string;
     children: Snippet;
   } = $props();
   function focusInput(input: HTMLInputElement) {
@@ -79,6 +82,8 @@
     aria-label={'Library item ' + name}
     class="library-record-row library-item-row"
     class:library-selected={selected}
+    class:library-linked={!!linked}
+    title={linked ? `${name} · from ${linked}. Edits are saved into ${linked}.` : undefined}
     data-library-key={itemKey}
     tabindex={active ? 0 : -1}
     draggable="true"
@@ -134,6 +139,12 @@
     color: inherit;
     background: transparent;
     user-select: none;
+  }
+  .library-item-row.library-linked {
+    color: var(--linked-library, #6fb3ff);
+  }
+  .library-item-row.library-linked.library-selected {
+    color: white;
   }
   .library-item-row:hover {
     background: #393e4b;

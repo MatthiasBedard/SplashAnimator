@@ -15,6 +15,7 @@ import { validateMotionEase, type MotionEase } from './motion-ease';
 import type { MotionRotation } from './motion-rotation';
 import type { MotionPath } from './motion-path';
 import { validateLibraryOrganization, type LibraryFolder, type LibraryLocation, type LibraryLink } from './library';
+import { validateLinkedProjects, type LinkedAsset, type LinkedProject } from './linked-projects';
 import { canonicalTextRuns, type TextRun } from '../../geometry/src/rich-text';
 import { validateDynamicTextBinding } from './dynamic-text';
 import { readFrameLabels, validateFrameLabels, type FrameLabel } from './frame-labels';
@@ -363,6 +364,10 @@ export type Project = {
   libraryFolders?: LibraryFolder[];
   libraryLinks?: LibraryLink[];
   libraryItems?: LibraryLocation[];
+  /** Other projects whose Library this project uses, stored as references, never copies. */
+  linkedProjects?: LinkedProject[];
+  /** Local Library items that mirror an item of a linked project (see linked-projects.ts). */
+  linkedAssets?: LinkedAsset[];
   /** TypeScript bodies owned by absolute main-timeline frames, independent of artwork keys. */
   frameScripts?: FrameScript[];
   frameLabels?: FrameLabel[];
@@ -521,6 +526,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
   assert(input && typeof input === 'object', 'expected an object');
   const p = input as Project;
   validateLibraryOrganization(p);
+  validateLinkedProjects(p);
   preflightLiveGraphicSource(p);
   assert(p.schemaVersion === 82, 'unsupported schema version');
   validateSavedLayerMasks(p);
