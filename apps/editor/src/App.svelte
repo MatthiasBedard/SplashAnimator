@@ -15968,8 +15968,9 @@
   );
   // A new token each time the document's content changes. Repaints of an unchanged document
   // (pan, zoom, hover) reuse each shape's compiled path instead of re-checking its geometry,
-  // and comparing it is instant where comparing the document's JSON is not.
-  const geometryEpoch = $derived.by(() => { void projectRenderSignature; return {}; });
+  // and comparing it is instant where comparing the document's JSON is not. Subselection drags
+  // reshape a preview copy outside the document in place, and replace the preview on each move.
+  const geometryEpoch = $derived.by(() => { void projectRenderSignature; void ordinaryNodePreview; return {}; });
   const liveStageSourceStamp=$derived.by(()=>{void projectRenderSignature;void historyTick;return selectionTrajectoryStamp(project);});
   const inspectorPropertyScope=$derived({source:projectRenderSignature,revision:historyTick,layer:inspectorLayer.id,frame,tool,
     scope:JSON.stringify(groupScope),selection:JSON.stringify(crossLayerMode ? multiSelection : selected)});
