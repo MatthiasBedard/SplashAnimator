@@ -9,6 +9,8 @@ export const snapToPixels: Action<HTMLElement> = (node) => {
   let frame = 0;
   const update = () => {
     frame = 0;
+    // A window the user moved or resized keeps the place they gave it.
+    if (node.dataset.placed) return;
     node.style.top = '';
     node.style.left = '';
     const style = getComputedStyle(node);

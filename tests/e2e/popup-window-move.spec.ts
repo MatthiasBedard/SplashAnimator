@@ -1,0 +1,26 @@
+import { test, expect } from '@playwright/test';
+test('popup windows move by their title bar and resize from the corner', async ({ page }) => {
+  await page.goto('/');
+  const launch = page.getByRole('button', { name: 'Open editor', exact: true });
+  const sel = page.getByRole('button', { name: 'Selection', exact: true });
+  await expect(launch.or(sel).first()).toBeVisible({ timeout: 30000 });
+  if (await launch.isVisible()) await launch.click();
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('button', { name: 'Preferences…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Preferences', exact: true });
+  const a = (await dialog.boundingBox())!;
+  const title = dialog.locator('.popup-header h2');
+  const t = (await title.boundingBox())!;
+  await page.mouse.move(t.x + 20, t.y + 10); await page.mouse.down();
+  await page.mouse.move(t.x - 80, t.y + 60, { steps: 5 }); await page.mouse.up();
+  const b = (await dialog.boundingBox())!;
+  expect(Math.round(b.x - a.x)).toBe(-100); expect(Math.round(b.y - a.y)).toBe(50);
+  const g = (await dialog.locator('.popup-resize').boundingBox())!;
+  await page.mouse.move(g.x + 8, g.y + 8); await page.mouse.down();
+  await page.mouse.move(g.x + 158, g.y + 108, { steps: 5 }); await page.mouse.up();
+  const c = (await dialog.boundingBox())!;
+  expect(Math.round(c.width - b.width)).toBe(150); expect(Math.round(c.height - b.height)).toBe(100);
+  expect(Math.round(c.x)).toBe(Math.round(b.x));
+  await dialog.getByRole('button', { name: 'Close Preferences' }).click();
+  await expect(dialog).toHaveCount(0);
+});

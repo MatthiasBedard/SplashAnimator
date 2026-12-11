@@ -5,6 +5,7 @@
   import PopupHeader from './PopupHeader.svelte';
   import { showFocusedDialog, wrapDialogTab } from './dialog-focus';
   import { snapToPixels } from './pixel-snap';
+  import { movableWindow, startWindowResize } from './movable-window';
 
   const defaultTitleId = $props.id();
   let {
@@ -51,7 +52,7 @@
 
 <dialog {...attributes} class={['popup-window', className]} bind:this={dialog}
   aria-labelledby={attributes['aria-label'] ? undefined : titleId}
-  use:initialize={visible} use:snapToPixels {onkeydown}
+  use:initialize={visible} use:snapToPixels use:movableWindow {onkeydown}
   oncancel={(event) => {
     if (closeDisabled) event.preventDefault();
     if (oncancel) oncancel(event);
@@ -62,6 +63,9 @@
   }}>
   <PopupHeader closeShortcut="Escape" {title} {titleId} {closeDisabled} {closeLabel} {actions} close={requestClose} />
   <div class="popup-body">{@render children?.()}</div>
+  <!-- Drag to resize the window; the title bar moves it. -->
+  <div class="popup-resize" aria-hidden="true" title="Drag to resize"
+    onpointerdown={(event) => dialog && startWindowResize(event, dialog)}></div>
 </dialog>
 
 <style>
@@ -76,6 +80,25 @@
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
   }
+  :where(dialog.popup-window) > :global(.popup-header.movable) {
+    cursor: move;
+    user-select: none;
+    touch-action: none;
+  }
+  .popup-resize {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    z-index: 5;
+    width: 16px;
+    height: 16px;
+    cursor: nwse-resize;
+    touch-action: none;
+    background: linear-gradient(135deg, transparent 0 55%, currentColor 55% 62%, transparent 62% 72%,
+      currentColor 72% 79%, transparent 79%);
+    opacity: .45;
+  }
+  .popup-resize:hover { opacity: .85; }
   :where(.popup-body) {
     min-width: 0;
     overflow: auto;
