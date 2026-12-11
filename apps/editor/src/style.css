@@ -1455,9 +1455,15 @@ dd {
   white-space: normal;
   padding-block: 6px;
 }
+/* Shortcut buttons look like buttons in every theme: the surface and text colors set their fill. */
 .quick-menu .quick-shortcut {
   min-height: 26px;
   padding: 2px 10px;
+  background-color: color-mix(in srgb, var(--surface-dark) 87%, var(--surface-text));
+  border: 1px solid color-mix(in srgb, var(--surface-dark) 47%, var(--surface-text));
+}
+.quick-menu .quick-shortcut:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--surface-dark) 76%, var(--surface-text));
 }
 .quick-menu .prop-row {
   margin: 0;
