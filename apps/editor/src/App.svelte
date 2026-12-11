@@ -10759,6 +10759,13 @@
   // Last chosen box colors, offered when a background or border is turned on.
   let textBoxBackground = $state('#ffffff'), textBoxBorder = $state({ color: '#000000', width: 1 });
   /** The type the Text tool gives new text; Dynamic and Input text get a free instance name. */
+  const TEXT_KERNING_CHOICES = [
+    { value: 'auto', label: 'Automatic' }, { value: 'normal', label: 'Normal' }, { value: 'none', label: 'None' },
+  ] as const;
+  const TEXT_ALIGN_CHOICES = [
+    { value: 'left', label: 'Left' }, { value: 'center', label: 'Center' }, { value: 'right', label: 'Right' },
+  ] as const;
+  const TEXT_DIRECTION_CHOICES = [{ value: 'ltr', label: 'Left to right' }, { value: 'rtl', label: 'Right to left' }] as const;
   let newTextType = $state<TextKind>('static');
   // The Text panel's Paragraph and Container groups stay as last opened or closed.
   let textParagraphOpen = $state(true), textContainerOpen = $state(true);
@@ -18498,265 +18505,151 @@
 {/if}
 {#snippet textProperties(obj: Vector | undefined)}
   <!-- One Text panel, as in Flash: with text selected it edits that text; otherwise it sets up
-       the next text the Text tool creates. -->
+       the next text the Text tool creates. Every row uses the shared property components. -->
   {@const selectedText = obj?.text}
   {@const t = selectedText ?? textDefaults}
   {@const cs = selectedText ? textCharacterStyle : textDefaults}
   {@const kind = selectedText ? textKind(selectedText) : newTextType}
   {@const locked = !!selectedText && inspectorLocked}
+  {@const mixed = !!selectedText && !!stageText}
   <DynamicTextBinding {kind} value={selectedText?.dynamicBinding} disabled={locked} newText={!selectedText}
     chooseKind={next => chooseTextKind(next, selectedText)} rename={name => setTextBinding(name, !!name && kind === 'input')} />
   <PropGroup title="Character">
     <TextFontControls font={cs?.font} disabled={locked} discover={false}
       embedded={project.assets.flatMap(a => a.font?.dataUrl ? [a.font.family] : [])}
       change={font => changeTextStyle(selectedText, { font })} />
-    {#if cs?.size === undefined}<label title="Font size in pixels." class="property-line"
-      >Size<input
-        aria-label="Text size" placeholder="Mixed"
-        type="number"
-        min="1"
-        max="1000"
-        disabled={locked}
-        onchange={(e) => changeTextStyle(selectedText, { size: Math.max(1, Math.min(1000, Number(e.currentTarget.value) || 32)) })}
-      /></label
-    >{:else}<PropNumber label="Size" ariaLabel="Text size" tooltip="Font size in pixels." unit="px" min={1} max={1000} default={32}
-      disabled={locked} value={cs.size} onchange={size => changeTextStyle(selectedText, { size })} />{/if}<label title="Make the whole text bold." class="property-line"
-      >Bold<input
-        aria-label="Text bold"
-        type="checkbox" disabled={locked}
-        checked={cs?.bold ?? false} indeterminate={!!selectedText && !!stageText && cs?.bold === undefined}
-        onchange={(e) => changeTextStyle(selectedText, { bold: e.currentTarget.checked })}
-      /></label
-    ><label title="Make the whole text italic." class="property-line"
-      >Italic<input
-        aria-label="Text italic"
-        type="checkbox" disabled={locked}
-        checked={cs?.italic ?? false} indeterminate={!!selectedText && !!stageText && cs?.italic === undefined}
-        onchange={(e) => changeTextStyle(selectedText, { italic: e.currentTarget.checked })}
-      /></label
-    >{#if selectedText}<label title="Color of the whole text." class="property-line">Text color<ColorAlphaInput label="Text color" disabled={locked} value={stageText ? (stageTextStyle.color ?? '#000000') : (typeof obj?.fill==='string' ? obj.fill : '#000000')} title={stageText && stageTextStyle.color===undefined ? 'Mixed colors' : 'Character color'} onchange={color=>setTextColor(color)} /></label
-    >{:else}<label title="New text uses the drawing fill color." class="property-line">Text color<ColorAlphaInput label="Text color" value={fill} onchange={color => { fill = color; }} /></label>{/if}
+    {#if cs?.size === undefined}
+      <!-- While characters on the canvas have different sizes the field shows Mixed until a size is typed. -->
+      <PropRow label="Size" tooltip="Font size in pixels." disabled={locked}>
+        <input class="prop-text" aria-label="Text size" placeholder="Mixed" type="number" min="1" max="1000" disabled={locked}
+          onchange={(e) => changeTextStyle(selectedText, { size: Math.max(1, Math.min(1000, Number(e.currentTarget.value) || 32)) })} />
+      </PropRow>
+    {:else}
+      <PropNumber label="Size" ariaLabel="Text size" tooltip="Font size in pixels." unit="px" min={1} max={1000} default={32}
+        disabled={locked} value={cs.size} onchange={size => changeTextStyle(selectedText, { size })} />
+    {/if}
+    <PropBool label="Bold" ariaLabel="Text bold" tooltip="Make the whole text bold." disabled={locked}
+      checked={cs?.bold ?? false} indeterminate={mixed && cs?.bold === undefined}
+      onchange={bold => changeTextStyle(selectedText, { bold })} />
+    <PropBool label="Italic" ariaLabel="Text italic" tooltip="Make the whole text italic." disabled={locked}
+      checked={cs?.italic ?? false} indeterminate={mixed && cs?.italic === undefined}
+      onchange={italic => changeTextStyle(selectedText, { italic })} />
+    {#if selectedText}
+      <PropRow label="Text color" tooltip={stageText && stageTextStyle.color === undefined ? 'Mixed colors' : 'Color of the whole text.'} disabled={locked}>
+        <ColorAlphaInput label="Text color" disabled={locked}
+          value={stageText ? (stageTextStyle.color ?? '#000000') : (typeof obj?.fill === 'string' ? obj.fill : '#000000')}
+          onchange={color => setTextColor(color)} />
+      </PropRow>
+    {:else}
+      <PropRow label="Text color" tooltip="New text uses the drawing fill color.">
+        <ColorAlphaInput label="Text color" value={fill} onchange={color => { fill = color; }} />
+      </PropRow>
+    {/if}
     <PropNumber label="Letter spacing" ariaLabel="Text letter spacing" tooltip="Extra space between letters." min={-20} max={200} step={0.5} default={0}
-      disabled={locked} value={(selectedText && stageText ? stageTextStyle.letterSpacing : t.letterSpacing) ?? 0}
+      disabled={locked} value={(mixed ? stageTextStyle.letterSpacing : t.letterSpacing) ?? 0}
       onchange={letterSpacing => changeTextStyle(selectedText, { letterSpacing })} />
-    <label title="Spacing between letter pairs: Automatic uses the font's kerning, None turns it off." class="property-line"
-      >Kerning<select
-        aria-label="Text kerning"
-        disabled={locked}
-        value={selectedText && stageText ? stageTextStyle.kerning : (t.kerning ?? 'auto')}
-        onchange={(e) => changeTextStyle(selectedText, { kerning: e.currentTarget.value as 'auto' | 'normal' | 'none' })}
-        ><option value="auto">Automatic</option><option value="normal">Normal</option
-        ><option value="none">None</option></select
-      ></label
-    >
+    <PropChoice label="Kerning" ariaLabel="Text kerning" disabled={locked}
+      tooltip="Spacing between letter pairs: Automatic uses the font's kerning, None turns it off."
+      value={(mixed ? stageTextStyle.kerning : t.kerning) ?? 'auto'} options={TEXT_KERNING_CHOICES}
+      onchange={kerning => changeTextStyle(selectedText, { kerning })} />
   </PropGroup>
   <PropGroup title="Paragraph" collapsible bind:open={textParagraphOpen}>
-    <label title="Line alignment within the text box." class="property-line"
-      >Align<select
-        aria-label="Text alignment"
-        disabled={locked}
-        value={t.align}
-        onchange={(e) => changeTextStyle(selectedText, { align: e.currentTarget.value as 'left' | 'center' | 'right' })}
-        ><option>left</option><option>center</option><option>right</option></select
-      ></label
-    >
+    <PropChoice label="Align" ariaLabel="Text alignment" tooltip="Line alignment within the text box." disabled={locked}
+      value={t.align} options={TEXT_ALIGN_CHOICES} onchange={align => changeTextStyle(selectedText, { align })} />
     <PropNumber label="Line spacing" ariaLabel="Text line spacing" tooltip="Space between lines, in percent of the font size." unit="%" min={50} max={500} default={120}
       disabled={locked} value={(t.lineHeight ?? 1.2) * 100} onchange={value => changeTextStyle(selectedText, { lineHeight: value / 100 })} />
     <PropNumber label="Word spacing" ariaLabel="Text word spacing" tooltip="Extra space between words." min={-20} max={200} step={0.5} default={0}
-      disabled={locked} value={(selectedText && stageText ? stageTextStyle.wordSpacing : t.wordSpacing) ?? 0}
+      disabled={locked} value={(mixed ? stageTextStyle.wordSpacing : t.wordSpacing) ?? 0}
       onchange={wordSpacing => changeTextStyle(selectedText, { wordSpacing })} />
-    <label title="Left to right or right to left text." class="property-line"
-      >Direction<select
-        aria-label="Text direction"
-        disabled={locked}
-        value={t.direction ?? 'ltr'}
-        onchange={(e) => changeTextStyle(selectedText, { direction: e.currentTarget.value as 'ltr' | 'rtl' })}
-        ><option value="ltr">Left to right</option><option value="rtl">Right to left</option
-        ></select
-      ></label
-    >
+    <PropChoice label="Direction" ariaLabel="Text direction" tooltip="Left to right or right to left text." disabled={locked}
+      value={t.direction ?? 'ltr'} options={TEXT_DIRECTION_CHOICES} onchange={direction => changeTextStyle(selectedText, { direction })} />
     {#if selectedText}
-      <PropNumber label="Wrap width" ariaLabel="Text wrap width" tooltip="Width at which text wraps to a new line. Zero expands the field as you type." unit="px" min={0} max={100000} default={0}
+      <PropNumber label="Wrap width" ariaLabel="Text wrap width" unit="px" min={0} max={100000} default={0}
+        tooltip="Width at which text wraps to a new line. Zero expands the field as you type. Drag the blue text handles to wrap and reflow; Selection transform handles scale the whole object."
         disabled={locked} value={selectedText.wrapWidth ?? 0} onchange={wrapWidth => setText({ wrapWidth })} />
-      <p class="hint">
-        Zero expands the field as you type. Drag its blue text handles to wrap and reflow; Selection transform handles scale the whole object.
-      </p>
     {/if}
   </PropGroup>
-  <!-- The box around the text, for every type of text. -->
+  <!-- The box around the text, for every type of text: no background and no border by default. -->
   {#if selectedText}
     <PropGroup title="Container" collapsible bind:open={textContainerOpen}>
-      <!-- The box behind the text: no background and no border by default. -->
-      <label class="property-line" title="Fill the text box with a solid color. Off by default.">
-        <input aria-label="Text background" type="checkbox" disabled={locked} checked={!!selectedText.background}
-          onchange={e => setText({ background: e.currentTarget.checked ? textBoxBackground : undefined })} />Background
+      <PropBool label="Background" ariaLabel="Text background" tooltip="Fill the text box with a solid color. Off by default."
+        disabled={locked} checked={!!selectedText.background}
+        onchange={on => setText({ background: on ? textBoxBackground : undefined })} />
+      <PropRow label="Background color" disabled={locked || !selectedText.background}>
         <ColorAlphaInput label="Text background color" disabled={locked || !selectedText.background}
           value={selectedText.background ?? textBoxBackground}
-          onchange={color => { textBoxBackground = color; setText({ background: textBoxBackground }); }} /></label>
-      <label class="property-line" title="Outline the text box. Off by default.">
-        <input aria-label="Text border" type="checkbox" disabled={locked} checked={!!selectedText.border}
-          onchange={e => setText({ border: e.currentTarget.checked ? { ...textBoxBorder } : undefined })} />Border
+          onchange={color => { textBoxBackground = color; setText({ background: textBoxBackground }); }} />
+      </PropRow>
+      <PropBool label="Border" ariaLabel="Text border" tooltip="Outline the text box. Off by default."
+        disabled={locked} checked={!!selectedText.border}
+        onchange={on => setText({ border: on ? { ...textBoxBorder } : undefined })} />
+      <PropRow label="Border color" disabled={locked || !selectedText.border}>
         <ColorAlphaInput label="Text border color" disabled={locked || !selectedText.border}
           value={selectedText.border?.color ?? textBoxBorder.color}
-          onchange={color => { textBoxBorder = { ...textBoxBorder, color }; setText({ border: { ...(inspectorObject?.text?.border ?? textBoxBorder), color } }); }} />
-        <input aria-label="Text border width" type="number" min="0.1" max="100" step="0.5" disabled={locked || !selectedText.border}
-          value={selectedText.border?.width ?? textBoxBorder.width}
-          onchange={e => { const width = e.currentTarget.valueAsNumber;
-            if (!(width > 0 && width <= 100)) { e.currentTarget.value = String(inspectorObject?.text?.border?.width ?? textBoxBorder.width); return; }
-            textBoxBorder = { ...textBoxBorder, width }; setText({ border: { ...(inspectorObject?.text?.border ?? textBoxBorder), width } }); }} /> px</label>
+          onchange={color => { textBoxBorder = { ...textBoxBorder, color }; setText({ border: { ...(selectedText.border ?? textBoxBorder), color } }); }} />
+      </PropRow>
+      <PropNumber label="Border width" ariaLabel="Text border width" unit="px" min={0.1} max={100} step={0.5} default={1}
+        disabled={locked || !selectedText.border} value={selectedText.border?.width ?? textBoxBorder.width}
+        onchange={width => { textBoxBorder = { ...textBoxBorder, width }; setText({ border: { ...(selectedText.border ?? textBoxBorder), width } }); }} />
     </PropGroup>
   {/if}
   {#if selectedText && inspectorObject?.text}
     <PropGroup title="Content">
-      <textarea
-        aria-label="Text content"
-        bind:this={textEditor}
-        onselect={(e) => captureTextSelection(e.currentTarget)}
-        onkeyup={(e) => captureTextSelection(e.currentTarget)}
-        onpointerup={(e) => captureTextSelection(e.currentTarget)}
-        value={selectedText.content}
-        onchange={(e) => {setText({ content: e.currentTarget.value.slice(0, 10000) });if(stageText)stageTextEditor?.finish();}}
-      ></textarea>
-      <details>
-        <summary>Selected text formatting</summary>
-        <p class="hint">
-          Ranges without a color override inherit the object fill, including gradients and
-          bitmaps.
-        </p>
-        <button title="Make the selected characters bold." disabled={!hasTextRange} onclick={() => formatSelection({ bold: true })}
-          >Bold selection</button
-        >
-        <button title="Remove bold from the selected characters." disabled={!hasTextRange} onclick={() => formatSelection({ bold: false })}
-          >Unbold selection</button
-        >
-        <button title="Make the selected characters italic." disabled={!hasTextRange} onclick={() => formatSelection({ italic: true })}
-          >Italic selection</button
-        >
-        <button title="Remove italic from the selected characters." disabled={!hasTextRange} onclick={() => formatSelection({ italic: false })}
-          >Upright selection</button
-        >
-        <label
-          >Range letter spacing<input
-            aria-label="Range letter spacing"
-            type="number"
-            min="-100"
-            max="100"
-            bind:value={rangeTracking}
-          /></label
-        >
-        <button
-          disabled={!hasTextRange}
-          onclick={() => formatSelection({ letterSpacing: rangeTracking })}
-          >Apply range letter spacing</button
-        >
-        <label
-          >Range word spacing<input
-            aria-label="Range word spacing"
-            type="number"
-            min="-1000"
-            max="1000"
-            bind:value={rangeWordSpacing}
-          /></label
-        >
-        <button
-          disabled={!hasTextRange}
-          onclick={() => formatSelection({ wordSpacing: rangeWordSpacing })}
-          >Apply range word spacing</button
-        >
-        <label
-          >Range kerning<select aria-label="Range kerning" bind:value={rangeKerning}
-            ><option value="auto">Auto</option><option value="normal">Normal</option><option
-              value="none">None</option
-            ></select
-          ></label
-        >
-        <button
-          disabled={!hasTextRange}
-          onclick={() => formatSelection({ kerning: rangeKerning })}
-          >Apply range kerning</button
-        >
-        <button
-          disabled={!hasTextRange}
-          onclick={() =>
-            formatSelection({
-              letterSpacing: undefined,
-              wordSpacing: undefined,
-              kerning: undefined,
-            })}>Inherit range spacing</button
-        >
-        <button disabled={!hasTextRange} onclick={() => formatSelection({ color: undefined })}
-          >Inherit range paint</button
-        >
-        <label>Range font<input aria-label="Range font" bind:value={rangeFont} /></label>
-        <button disabled={!hasTextRange} onclick={() => formatSelection({ font: rangeFont })}
-          >Apply range font</button
-        >
-        <label
-          >Range size<input
-            aria-label="Range size"
-            type="number"
-            min="1"
-            max="1000"
-            bind:value={rangeSize}
-          /></label
-        >
-        <button disabled={!hasTextRange} onclick={() => formatSelection({ size: rangeSize })}
-          >Apply range size</button
-        >
-        <label
-          >Range color<ColorAlphaInput label="Range color" value={rangeColor}
-            onchange={(color) => { rangeColor = color; }}
-          /></label
-        >
-        <button
-          disabled={!hasTextRange}
-          onclick={() => formatSelection({ color: rangeColor })}>Apply range color</button
-        >
-        <button
-          disabled={!hasTextRange}
-          onclick={() =>
-            formatSelection({
-              bold: undefined,
-              italic: undefined,
-              font: undefined,
-              size: undefined,
-              color: undefined,
-              letterSpacing: undefined,
-              wordSpacing: undefined,
-              kerning: undefined,
-            })}>Clear selected formatting</button
-        >
-        <button disabled={!selectedText.runs?.length} onclick={() => setText({ runs: [] })}
-          >Clear all range formatting</button
-        >
-      </details>
-      <div class="button-row" aria-label="Selected text actions">
-        <button
-          disabled={!hasTextRange || inspectorLocked}
-          onclick={() => applyTextRange('uppercase')}>Uppercase selection</button
-        >
-        <button
-          disabled={!hasTextRange || inspectorLocked}
-          onclick={() => applyTextRange('lowercase')}>Lowercase selection</button
-        >
-        <button
-          disabled={!hasTextRange || inspectorLocked}
-          onclick={() => applyTextRange('duplicate')}>Duplicate selected text</button
-        >
-        <button
-          disabled={!hasTextRange || inspectorLocked}
-          onclick={() => applyTextRange('delete')}>Delete selected text</button
-        >
-      </div>
-      <p class="hint">
-        Select characters on the canvas or in Content to format a range. While editing on the canvas, font controls apply to the selected characters; object paint applies to the whole field.
-      </p>
+      <PropRow label="Text" stacked tooltip="The whole text. Select characters here or on the canvas to format a range.">
+        <textarea
+          class="prop-text"
+          aria-label="Text content"
+          rows="4"
+          bind:this={textEditor}
+          onselect={(e) => captureTextSelection(e.currentTarget)}
+          onkeyup={(e) => captureTextSelection(e.currentTarget)}
+          onpointerup={(e) => captureTextSelection(e.currentTarget)}
+          value={selectedText.content}
+          onchange={(e) => {setText({ content: e.currentTarget.value.slice(0, 10000) });if(stageText)stageTextEditor?.finish();}}
+        ></textarea>
+      </PropRow>
+      <PropButtons>
+        <PropButton disabled={!hasTextRange || inspectorLocked} onclick={() => applyTextRange('uppercase')}>Uppercase selection</PropButton>
+        <PropButton disabled={!hasTextRange || inspectorLocked} onclick={() => applyTextRange('lowercase')}>Lowercase selection</PropButton>
+        <PropButton disabled={!hasTextRange || inspectorLocked} onclick={() => applyTextRange('duplicate')}>Duplicate selected text</PropButton>
+        <PropButton variant="danger" disabled={!hasTextRange || inspectorLocked} onclick={() => applyTextRange('delete')}>Delete selected text</PropButton>
+      </PropButtons>
+      <PropNote>Select characters on the canvas or in Text to format a range. While editing on the canvas, font controls apply to the selected characters; object paint applies to the whole field.</PropNote>
     </PropGroup>
-    <button title="Turn the text into editable vector shapes. It can no longer be edited as text." disabled={!!stageText || inspectorLocked || inspectorCount !== 1}
-      onclick={outlineSelectedText}>Convert text to outlines</button>
+    <PropGroup title="Selected text formatting" collapsible>
+      <PropNote>Ranges without a color override inherit the object fill, including gradients and bitmaps.</PropNote>
+      <PropButtons>
+        <PropButton tooltip="Make the selected characters bold." disabled={!hasTextRange} onclick={() => formatSelection({ bold: true })}>Bold selection</PropButton>
+        <PropButton tooltip="Remove bold from the selected characters." disabled={!hasTextRange} onclick={() => formatSelection({ bold: false })}>Unbold selection</PropButton>
+        <PropButton tooltip="Make the selected characters italic." disabled={!hasTextRange} onclick={() => formatSelection({ italic: true })}>Italic selection</PropButton>
+        <PropButton tooltip="Remove italic from the selected characters." disabled={!hasTextRange} onclick={() => formatSelection({ italic: false })}>Upright selection</PropButton>
+      </PropButtons>
+      <PropText label="Range font" ariaLabel="Range font" live bind:value={rangeFont} />
+      <PropButton wide disabled={!hasTextRange} onclick={() => formatSelection({ font: rangeFont })}>Apply range font</PropButton>
+      <PropNumber label="Range size" ariaLabel="Range size" unit="px" min={1} max={1000} default={32} bind:value={rangeSize} />
+      <PropButton wide disabled={!hasTextRange} onclick={() => formatSelection({ size: rangeSize })}>Apply range size</PropButton>
+      <PropRow label="Range color">
+        <ColorAlphaInput label="Range color" value={rangeColor} onchange={(color) => { rangeColor = color; }} />
+      </PropRow>
+      <PropButton wide disabled={!hasTextRange} onclick={() => formatSelection({ color: rangeColor })}>Apply range color</PropButton>
+      <PropNumber label="Range letter spacing" ariaLabel="Range letter spacing" min={-100} max={100} default={0} bind:value={rangeTracking} />
+      <PropButton wide disabled={!hasTextRange} onclick={() => formatSelection({ letterSpacing: rangeTracking })}>Apply range letter spacing</PropButton>
+      <PropNumber label="Range word spacing" ariaLabel="Range word spacing" min={-1000} max={1000} default={0} bind:value={rangeWordSpacing} />
+      <PropButton wide disabled={!hasTextRange} onclick={() => formatSelection({ wordSpacing: rangeWordSpacing })}>Apply range word spacing</PropButton>
+      <PropChoice label="Range kerning" ariaLabel="Range kerning" options={TEXT_KERNING_CHOICES} bind:value={rangeKerning} />
+      <PropButton wide disabled={!hasTextRange} onclick={() => formatSelection({ kerning: rangeKerning })}>Apply range kerning</PropButton>
+      <PropButtons>
+        <PropButton disabled={!hasTextRange} onclick={() => formatSelection({ letterSpacing: undefined, wordSpacing: undefined, kerning: undefined })}>Inherit range spacing</PropButton>
+        <PropButton disabled={!hasTextRange} onclick={() => formatSelection({ color: undefined })}>Inherit range paint</PropButton>
+        <PropButton disabled={!hasTextRange} onclick={() => formatSelection({ bold: undefined, italic: undefined, font: undefined, size: undefined, color: undefined, letterSpacing: undefined, wordSpacing: undefined, kerning: undefined })}>Clear selected formatting</PropButton>
+        <PropButton disabled={!selectedText.runs?.length} onclick={() => setText({ runs: [] })}>Clear all range formatting</PropButton>
+      </PropButtons>
+    </PropGroup>
+    <PropButton wide tooltip="Turn the text into editable vector shapes. It can no longer be edited as text." disabled={!!stageText || inspectorLocked || inspectorCount !== 1}
+      onclick={outlineSelectedText}>Convert text to outlines</PropButton>
   {/if}
-  <button type="button" title="Look for fonts installed since the list was made." onclick={discoverLocalFonts}
-    disabled={fontCatalog.state === 'loading'}>Discover installed fonts</button>
+  <PropButton wide tooltip="Look for fonts installed since the list was made." onclick={discoverLocalFonts}
+    disabled={fontCatalog.state === 'loading'}>Discover installed fonts</PropButton>
 {/snippet}
 
 {#snippet toolItem(id: ToolPropertyId, quick: boolean)}

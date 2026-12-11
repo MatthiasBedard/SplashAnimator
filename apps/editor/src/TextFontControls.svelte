@@ -1,6 +1,7 @@
 <script lang="ts">
   import { describeFontStack } from './font-catalog';
   import { onMount } from 'svelte';
+  import { PropButton, PropNote, PropRow, PropText } from './properties';
   import { discoverLocalFonts, discoverLocalFontsOnce, fontCatalog } from './font-catalog.svelte';
 
   let { font, label = 'Custom font family', choiceLabel = 'Text font', disabled = false, embedded = [], discover = true, change }: {
@@ -26,14 +27,10 @@
   const resolution = $derived(fontCatalog.state === 'ready' ? describeFontStack(font, [...embedded, ...fontCatalog.families]) : undefined);
 </script>
 
-<label class="property-line">
-  Font family
-  <input aria-label={label} placeholder="Mixed" value={font} {disabled}
-    onchange={(event) => change(event.currentTarget.value.trim())} />
-</label>
-<label class="property-line">
-  Choose font
-  <select aria-label={choiceLabel} value={selected} {disabled}
+<PropText label="Font family" ariaLabel={label} placeholder="Mixed" value={font ?? ''} {disabled}
+  tooltip="A font family name, or a comma-separated fallback list." onchange={value => change(value.trim())} />
+<PropRow label="Choose font" {disabled}>
+  <select class="prop-select" aria-label={choiceLabel} value={selected} {disabled}
     onchange={(event) => { if (event.currentTarget.value) change(event.currentTarget.value); }}>
     <option value="">Choose a family</option>
     <optgroup label="Generic families">
@@ -50,12 +47,12 @@
       </optgroup>
     {/if}
   </select>
-</label>
-{#if discover}<button type="button" onclick={discoverLocalFonts} disabled={fontCatalog.state === 'loading'}>
+</PropRow>
+{#if discover}<PropButton wide onclick={discoverLocalFonts} disabled={fontCatalog.state === 'loading'}>
   Discover installed fonts
-</button>{/if}
+</PropButton>{/if}
 {#if fontCatalog.state !== 'idle'}
-  <small role="status" aria-label="Font availability">
+  <PropNote tone="status"><span role="status" aria-label="Font availability">
     {#if fontCatalog.state === 'loading'}Checking installed fonts…
     {:else if fontCatalog.state === 'denied'}Font access was denied. Use a typed family list or a generic family.
     {:else if fontCatalog.state === 'unavailable'}Font discovery is unavailable on this host. Use a typed family list or a generic family.
@@ -65,5 +62,5 @@
       {:else}Rendering falls back to sans-serif.{/if}
     {:else}Discovered {fontCatalog.families.length} usable font families.
     {/if}
-  </small>
+  </span></PropNote>
 {/if}

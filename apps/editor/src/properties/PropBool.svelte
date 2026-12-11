@@ -7,6 +7,7 @@
     ariaLabel,
     checked = $bindable(false),
     disabled = false,
+    indeterminate = false,
     onchange,
   }: {
     label: string;
@@ -14,6 +15,8 @@
     ariaLabel?: string;
     checked?: boolean;
     disabled?: boolean;
+    /** Shows a mixed state, as for text whose characters differ. */
+    indeterminate?: boolean;
     onchange?: (checked: boolean) => void;
   } = $props();
 </script>
@@ -24,6 +27,7 @@
     aria-label={ariaLabel}
     {disabled}
     {checked}
+    {indeterminate}
     onchange={(e) => {
       checked = e.currentTarget.checked;
       onchange?.(checked);

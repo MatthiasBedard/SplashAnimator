@@ -33,6 +33,6 @@
 
 <style>
   .color-alpha { display: inline-flex; align-items: center; gap: .25rem; min-width: 0; }
-  .alpha { width: 3.6em; min-width: 0; }
+  .alpha { width: 4.6em; min-width: 0; }
   .unit { opacity: .75; }
 </style>

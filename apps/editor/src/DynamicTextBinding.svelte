@@ -1,6 +1,13 @@
 <script lang="ts">
   import { isDynamicTextBinding } from '../../../packages/document/src/dynamic-text';
   import type { TextKind } from './text-kind';
+  import { PropChoice, PropNote, PropRow } from './properties';
+  const kinds = [
+    { value: 'static', label: 'Static text' },
+    { value: 'dynamic', label: 'Dynamic text' },
+    { value: 'input', label: 'Input text' },
+  ] as const;
+  const nameId = $props.id();
 
   let { kind, value, disabled = false, newText = false, chooseKind, rename }: {
     kind: TextKind;
@@ -27,24 +34,18 @@
   }
 </script>
 
-<label class="property-line" title="Static text is fixed artwork. Dynamic text shows values that scripts set. Input text can also be typed into while the movie plays.">
-  Text type
-  <select aria-label="Text type" {disabled} value={kind} onchange={event => chooseKind(event.currentTarget.value as TextKind)}>
-    <option value="static">Static text</option>
-    <option value="dynamic">Dynamic text</option>
-    <option value="input">Input text</option>
-  </select>
-</label>
+<PropChoice label="Text type" ariaLabel="Text type" {disabled} value={kind} options={kinds}
+  tooltip="Static text is fixed artwork. Dynamic text shows values that scripts set. Input text can also be typed into while the movie plays."
+  onchange={next => chooseKind(next)} />
 {#if kind !== 'static'}
   {#if newText}
-    <small class="hint">New {kind} text gets an instance name such as text1. Rename it once it is selected.</small>
+    <PropNote>New {kind} text gets an instance name such as text1. Rename it once it is selected.</PropNote>
   {:else}
-    <label class="property-line">
-      Instance name
-      <input aria-label="Instance name" {disabled} value={value ?? ''} placeholder="Name"
-        title='Scripts set it with splashText.set("name", "value"). Clear the name to make it static text.'
+    <PropRow label="Instance name" forId={nameId} {disabled}
+      tooltip='Scripts set it with splashText.set("name", "value"). Clear the name to make it static text.'>
+      <input id={nameId} class="prop-text" aria-label="Instance name" {disabled} value={value ?? ''} placeholder="Name"
         onchange={(event) => update(event.currentTarget)} />
-    </label>
+    </PropRow>
   {/if}
 {/if}
-{#if error}<small role="alert">{error}</small>{/if}
+{#if error}<PropNote tone="warning"><span role="alert">{error}</span></PropNote>{/if}
