@@ -20669,7 +20669,8 @@
       onpointercancel={e=>endRegrab(e)} onlostpointercapture={e=>endRegrab(e)}></button>
   {/if}
   <!-- The Window menu can hide the status bar; it still appears while it holds a Cancel button for running work. -->
-  {#if !panelLayout.statusBarHidden || crossLayerJob || smoothArtworkJob || videoExport || gifExport || pngExport}<footer class="statusbar">
+  {#if !panelLayout.statusBarHidden || crossLayerJob || smoothArtworkJob || videoExport || gifExport || pngExport}<!-- A hidden bar that shows only for running work floats over the bottom edge, so the layout does not move. -->
+  <footer class="statusbar" class:floating={panelLayout.statusBarHidden}>
     {#if crossLayerMode}<button aria-label="Cancel cross-layer edit" disabled={!crossLayerJob} onclick={cancelCrossLayerChange}>Cancel edit</button>{/if}
     {#if smoothArtworkJob}<button onclick={cancelArtworkSimplification}>Cancel simplification</button>{/if}
     <span class="accent-dot"></span>{#if modal!=='export'}<span class="status-message">{status}</span>{/if}

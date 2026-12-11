@@ -1025,6 +1025,14 @@ kbd {
   color: #9299aa;
   font-size: 10px;
 }
+.statusbar.floating {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  box-shadow: 0 -4px 12px rgb(0 0 0 / 0.35);
+}
 .status-message {
   min-width: 0;
   overflow: hidden;
