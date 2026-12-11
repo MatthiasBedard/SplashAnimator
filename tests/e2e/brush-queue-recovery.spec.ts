@@ -241,9 +241,9 @@ for (const tool of ['Brush', 'Pencil'] as const)
     await page.getByRole('button', { name: tool, exact: true }).click();
     // Exercise the arrangement with both narrow edges present. Removing
     // covered lines can safely clip this stroke before arrangement instead.
-    if (tool === 'Brush') await page.getByRole('checkbox', { name: 'Remove covered lines' }).uncheck();
+    if (tool === 'Brush') await page.getByRole('checkbox', { name: 'Cut lines covered by new paint' }).uncheck();
     else {
-      await page.getByRole('combobox', { name: 'Pencil mode', exact: true }).selectOption('ink');
+      await page.getByRole('combobox', { name: 'Pencil mode in Properties', exact: true }).selectOption('ink');
       await page.getByRole('checkbox', { name: 'Pencil optimize', exact: true }).uncheck();
     }
     await page
@@ -378,7 +378,7 @@ test('Rounded rectangle clips only covered narrow ink and keeps curved corners',
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   await page.getByRole('button', { name: 'Rounded rectangle', exact: true }).click();
-  await page.getByRole('checkbox', { name: 'Remove covered lines' }).check();
+  await page.getByRole('checkbox', { name: 'Cut lines covered by new paint' }).check();
   await page.getByLabel('Drawing fill', { exact: true }).fill('#ff0000');
   await fillDrawingStrokeWidth(page, '0');
   const canvas = page.getByLabel('Drawing stage', { exact: true });

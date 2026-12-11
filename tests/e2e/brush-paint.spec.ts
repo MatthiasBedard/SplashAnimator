@@ -1870,7 +1870,7 @@ for (const tool of ['Brush', 'Pencil']) {
       await page.getByLabel('Brush optimize', { exact: true }).uncheck();
     } else {
       await page.getByLabel('Drawing mode', { exact: true }).selectOption('object');
-      await page.getByLabel('Pencil mode', { exact: true }).selectOption('ink');
+      await page.getByLabel('Pencil mode in Properties', { exact: true }).selectOption('ink');
       await page.getByLabel('Pencil optimize', { exact: true }).uncheck();
     }
     await canvas.evaluate((c) =>

@@ -1,5 +1,6 @@
 import { MAX_BLUR_RADIUS } from '../../../packages/document/src/blur';
 import type { WebImageQuality, WebImageSize } from './export-images';
+import { normalizeQuickMenu, type QuickMenuLayout } from './quick-menu';
 
 export type TouchMode = 'pan' | 'tool' | 'ignore';
 export const AUTOSAVE_CHOICES = [0, 15, 60, 300] as const;
@@ -58,6 +59,8 @@ export function preferenceDefaults(mobile: boolean) { return {
   /** The Eraser's Simplify (%) and Optimize, as for the Brush: smoother cut edges with fewer points. */
   eraserSmoothing: 50,
   eraserOptimize: true,
+  /** The items each tool shows in the Quick Menu, in order; a tool left out shows its defaults. */
+  quickMenu: {} as QuickMenuLayout,
   /** Show the stroke's size and nib as the canvas cursor. */
   brushSizeCursor: false,
   pencilSizeCursor: false,
@@ -151,6 +154,7 @@ export function normalizeEditorPreferences(value: unknown, defaults: EditorPrefe
     webImageSize: (['original', '4096', '2048', '1024'] as unknown[]).includes(data.webImageSize) ? data.webImageSize! : defaults.webImageSize,
     webImageQuality: (['original', 'high', 'medium', 'low'] as unknown[]).includes(data.webImageQuality) ? data.webImageQuality! : defaults.webImageQuality,
     webPlayFromDisk: enabled('webPlayFromDisk'),
+    quickMenu: normalizeQuickMenu(data.quickMenu),
     paintCoversLines: true,
     mobileTouchDefaults: true,
   };

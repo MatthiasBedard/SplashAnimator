@@ -47,7 +47,7 @@ for (const optimize of [false, true]) test('Pencil preserves distinct straight c
   const f = await openMergeStage(page,400,320,[authoredLine,second]);
   const before = await f.read();
   await page.getByRole('button',{name:'Pencil',exact:true}).click();
-  await page.getByLabel('Pencil mode',{exact:true}).selectOption('ink');
+  await page.getByLabel('Pencil mode in Properties',{exact:true}).selectOption('ink');
   await page.getByLabel('Pencil optimize',{exact:true}).setChecked(optimize);
   await fillDrawingStrokeWidth(page, '2');
   await page.getByLabel('Drawing stroke',{exact:true}).fill('#e23257');
@@ -70,7 +70,7 @@ test('Pencil keeps two neighboring cubic junctions editable after release', asyn
   const f = await openMergeStage(page, 400, 320, [first, second]);
   const before = await f.read();
   await page.getByRole('button',{name:'Pencil',exact:true}).click();
-  await page.getByLabel('Pencil mode',{exact:true}).selectOption('ink');
+  await page.getByLabel('Pencil mode in Properties',{exact:true}).selectOption('ink');
   await page.getByLabel('Pencil optimize',{exact:true}).setChecked(true);
   await fillDrawingStrokeWidth(page, '2');
   await page.getByLabel('Drawing stroke',{exact:true}).fill('#e23257');
@@ -100,7 +100,7 @@ test('Pencil saves distinct oblique Bézier junctions after one release', async 
   const f = await openMergeStage(page, 400, 320, [first, second, untouched]);
   const before = await f.read();
   await page.getByRole('button',{name:'Pencil',exact:true}).click();
-  await page.getByLabel('Pencil mode',{exact:true}).selectOption('ink');
+  await page.getByLabel('Pencil mode in Properties',{exact:true}).selectOption('ink');
   await page.getByLabel('Pencil optimize',{exact:true}).setChecked(false);
   await fillDrawingStrokeWidth(page, '2');
   await page.getByLabel('Drawing stroke',{exact:true}).fill('#e23257');
@@ -133,7 +133,7 @@ test('Pencil splits two paint colors across a microscopic gap without welding th
   const f = await openMergeStage(page, 400, 320, [left, right]);
   const before = await f.read();
   await page.getByRole('button',{name:'Pencil',exact:true}).click();
-  await page.getByLabel('Pencil mode',{exact:true}).selectOption('ink');
+  await page.getByLabel('Pencil mode in Properties',{exact:true}).selectOption('ink');
   await page.getByLabel('Pencil optimize',{exact:true}).setChecked(false);
   await fillDrawingStrokeWidth(page, '2');
   await page.getByLabel('Drawing stroke',{exact:true}).fill('#e23257');
@@ -173,7 +173,7 @@ test('one Pencil release preserves two groups of neighboring cubic junctions', a
   const f = await openMergeStage(page, 400, 320, arcs);
   const before = await f.read();
   await page.getByRole('button',{name:'Pencil',exact:true}).click();
-  await page.getByLabel('Pencil mode',{exact:true}).selectOption('ink');
+  await page.getByLabel('Pencil mode in Properties',{exact:true}).selectOption('ink');
   await page.getByLabel('Pencil optimize',{exact:true}).setChecked(false);
   await fillDrawingStrokeWidth(page, '2');
   await page.getByLabel('Drawing stroke',{exact:true}).fill('#e23257');
@@ -203,7 +203,7 @@ test('Pencil preserves separate same-x knots and one proven shared straight cros
   const f = await openMergeStage(page, 400, 320, [...curves, ...straight]);
   const before = await f.read();
   await page.getByRole('button',{name:'Pencil',exact:true}).click();
-  await page.getByLabel('Pencil mode',{exact:true}).selectOption('ink');
+  await page.getByLabel('Pencil mode in Properties',{exact:true}).selectOption('ink');
   await page.getByLabel('Pencil optimize',{exact:true}).setChecked(false);
   await fillDrawingStrokeWidth(page, '2');
   await page.getByLabel('Drawing stroke',{exact:true}).fill('#e23257');
@@ -247,7 +247,7 @@ test('Pencil keeps close rounded junctions separate through both saved filled bo
   const f = await openMergeStage(page, 300, 200, local);
   const before = await f.read();
   await page.getByRole('button', { name: 'Pencil', exact: true }).click();
-  await page.getByLabel('Pencil mode', { exact: true }).selectOption('ink');
+  await page.getByLabel('Pencil mode in Properties', { exact: true }).selectOption('ink');
   await page.getByLabel('Pencil optimize', { exact: true }).setChecked(false);
   await fillDrawingStrokeWidth(page, '2');
   await page.getByLabel('Drawing stroke', { exact: true }).fill('#e23257');
@@ -273,7 +273,7 @@ test('Pencil release preserves the reduced saved crossing interval and both old 
   const f = await openMergeStage(page, 300, 200, arcs);
   const before = await f.read();
   await page.getByRole('button', {name:'Pencil',exact:true}).click();
-  await page.getByLabel('Pencil mode', {exact:true}).selectOption('ink');
+  await page.getByLabel('Pencil mode in Properties', {exact:true}).selectOption('ink');
   await page.getByLabel('Pencil optimize', {exact:true}).setChecked(false);
   await fillDrawingStrokeWidth(page, '2');
   await page.getByLabel('Drawing stroke', {exact:true}).fill('#228855');
@@ -319,7 +319,7 @@ test('dense saved Pencil recovery returns one stroke and preserves the layer thr
   const f = await openMergeStage(page, 960, 540, saved!);
   const before = await f.read();
   await page.getByRole('button', {name:'Pencil',exact:true}).click();
-  await page.getByLabel('Pencil mode', {exact:true}).selectOption('smooth');
+  await page.getByLabel('Pencil mode in Properties', {exact:true}).selectOption('smooth');
   await page.getByLabel('Pencil optimize', {exact:true}).setChecked(false);
   await fillDrawingStrokeWidth(page, '2');
   await page.getByLabel('Drawing stroke', {exact:true}).fill('#e23257');
@@ -376,7 +376,7 @@ test('a second Pencil cut keeps both near-coincident vertices in reopened paint'
   expect(await f.read()).toEqual(shapes);
 
   await page.getByRole('button', {name:'Pencil',exact:true}).click();
-  await page.getByLabel('Pencil mode', {exact:true}).selectOption('ink');
+  await page.getByLabel('Pencil mode in Properties', {exact:true}).selectOption('ink');
   await page.getByLabel('Pencil optimize', {exact:true}).uncheck();
   await fillDrawingStrokeWidth(page, '2');
   await page.getByLabel('Drawing stroke', {exact:true}).fill('#228855');
@@ -405,7 +405,7 @@ test('matching Brush paint joins reopened faces while preserving the covered Pen
   await page.getByRole('button', { name:'Brush', exact:true }).click();
   await page.getByLabel('Brush size', { exact:true }).fill('8');
   await page.getByLabel('Drawing fill', { exact:true }).fill(shapes[3].fill);
-  const remove = page.getByRole('checkbox', {name:'Remove covered lines', exact:true});
+  const remove = page.getByRole('checkbox', {name:'Cut lines covered by new paint', exact:true});
   await remove.uncheck();
   await f.draw(gesture);
   await expect.poll(f.read).not.toEqual(before);
@@ -1114,7 +1114,7 @@ for (const mode of ['smooth','ink'] as const) test(`dense Pencil star cuts Brush
   await expect.poll(async () => (await read()).length).toBe(1);
   const original = await read();
   await page.getByRole('button', {name:'Pencil',exact:true}).click();
-  await page.getByLabel('Pencil mode',{exact:true}).selectOption(mode);
+  await page.getByLabel('Pencil mode in Properties',{exact:true}).selectOption(mode);
   if (mode === 'ink') await page.getByLabel('Pencil optimize',{exact:true}).uncheck();
   await draw((mode === 'ink' ? sampledStar : starCorners).map(p=>({x:p.x+50,y:p.y})));
   await expect.poll(async () => (await read()).filter(s=>!s.strokeWidth).length).toBeGreaterThan(100);
@@ -1596,7 +1596,7 @@ for (const continuous of [true,false]) test(`Brush paint cut by ${continuous ? '
   }));
   expect(untouched.length).toBeGreaterThan(2);
   await page.getByRole('button',{name:'Pencil',exact:true}).click();
-  await page.getByLabel('Pencil mode',{exact:true}).selectOption('ink');
+  await page.getByLabel('Pencil mode in Properties',{exact:true}).selectOption('ink');
   await page.getByLabel('Pencil optimize',{exact:true}).uncheck();
   const gestures = continuous ? [[[60,60],[195,161],[60,158],[195,61]]] :
     [[[110,20],[118,111]],[[118,111],[137,137]],[[137,137],[145,220]]];
@@ -1906,7 +1906,7 @@ test('An outlined Oval cuts existing Pencil ink while drawing', async ({ page })
   await page.getByRole('button', {name:'Oval', exact:true}).click();
   await page.getByLabel('Drawing fill', {exact:true}).fill('#0088ff');
   await page.getByLabel('Drawing stroke', {exact:true}).fill('#cc4444');
-  await page.getByRole('checkbox', {name:'Remove covered lines', exact:true}).uncheck();
+  await page.getByRole('checkbox', {name:'Cut lines covered by new paint', exact:true}).uncheck();
   await draw([{x:75,y:85},{x:262,y:210}]);
   await expect.poll(async () => (await read()).filter(s => !s.strokeWidth).length).toBe(2);
   const pieces = await read();
@@ -2021,7 +2021,7 @@ for (const scope of ['scene','symbol'] as const) for (const last of ['Brush','Ov
 
     await open();
     await tool('Pencil').click();
-    await page.getByLabel('Pencil mode',{exact:true}).selectOption('ink');
+    await page.getByLabel('Pencil mode in Properties',{exact:true}).selectOption('ink');
     await fillDrawingStrokeWidth(page, '2');
     await page.getByLabel('Drawing stroke',{exact:true}).fill('#000000');
     await draw([[219,55],[219,252]]);

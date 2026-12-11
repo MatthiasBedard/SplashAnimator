@@ -896,7 +896,7 @@ test('middle pan and scroll preserve a pending Pencil finish and its original do
   await holdGeometry(page);
   const f = await setup(page);
   await page.getByRole('button', { name: 'Pencil', exact: true }).click();
-  await page.getByLabel('Separate Pencil objects', { exact: true }).check();
+  await page.getByLabel('Pencil object drawing', { exact: true }).check();
   const b = (await f.canvas.boundingBox())!;
   await page.mouse.move(b.x + 200, b.y + 230);
   await page.mouse.down();

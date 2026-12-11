@@ -236,7 +236,7 @@ test(`Subselection bends both colors along a shared curved Brush seam from the $
   expect(curves(afterUnder).some(edge => same(newCurve, edge))).toBe(true);
   expect([count(afterUnder), count(afterOver)]).toEqual(shapes.map(count));
   if (edit === 'foreground') {
-    const apply = page.getByRole('group', { name: 'Active drawing tool options' }).getByRole('button', {name: 'Apply', exact: true });
+    const apply = page.getByRole('button', { name: 'Resolve edited paint', exact: true });
     await apply.click();
     await expect(apply).toBeDisabled();
   } else {
@@ -265,7 +265,7 @@ for (const method of ['deselect', 'Apply', 'Bucket'] as const) {
     const changedSeam = curves(bent[1]).find(edge => Math.hypot(edge[0].x - seam[0].x, edge[0].y - seam[0].y) < 1e-8)!;
     expect(curves(bent[0]).some(edge => same(changedSeam, edge))).toBe(true);
     if (method === 'Apply') {
-      await page.getByRole('group', { name: 'Active drawing tool options' }).getByRole('button', {name: 'Apply', exact: true }).click({timeout: 3000});
+      await page.getByRole('button', { name: 'Resolve edited paint', exact: true }).click({timeout: 3000});
     } else if (method === 'deselect') {
       const blank = await f.pos(340, 235);
       await page.mouse.click(blank.x, blank.y);
@@ -521,7 +521,7 @@ for(const scope of ['scene','symbol'] as const) {
     const read=()=>page.evaluate(()=>(JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project));
     const originalProject=await read();
     const red=[255,0,0,255], white=[255,255,255,255];
-    const apply=page.getByRole('group',{name:'Active drawing tool options'}).getByRole('button',{name:'Apply',exact:true});
+    const apply=page.getByRole('button', { name: 'Resolve edited paint', exact: true });
     const bend=async(cancel:boolean)=>{
       await page.mouse.move(...await at(140,37.5));
       await page.mouse.down();

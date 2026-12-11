@@ -146,7 +146,7 @@ test(`${tool} bends an attached Pencil edge and splits ${material} on deselect`,
 for (const settle of ['Apply', 'deselect'] as const)
   test(`Subselection resolves edited fill overlap on ${settle}`, async ({ page }) => {
     const f = await setup(page, 'rectangle', 'merge', false, true);
-    const apply = page.getByRole('group', { name: 'Active drawing tool options' }).getByRole('button', { name: 'Apply', exact: true });
+    const apply = page.getByRole('button', { name: 'Resolve edited paint', exact: true });
     const artwork = async () => (await f.read()).layers[0].keys[0].shapes;
     const pick = await f.pos(140, 80);
     await page.mouse.click(pick.x, pick.y);
@@ -180,7 +180,7 @@ test('Apply keeps the resolved Pencil pieces selected for further editing', asyn
   const pick = await f.pos(140, 80);
   await page.mouse.click(pick.x, pick.y);
   await f.drag(140, 80, 0, 60);
-  const apply = page.getByRole('group', { name: 'Active drawing tool options' }).getByRole('button', { name: 'Apply', exact: true });
+  const apply = page.getByRole('button', { name: 'Resolve edited paint', exact: true });
   await apply.click();
   await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.filter(shape => shape.kind === 'bezier')).toHaveLength(4);
   await expect(apply).toBeDisabled();
@@ -192,7 +192,7 @@ test('Apply keeps same-color paint selected when the edited fill joins its neigh
   const pick = await f.pos(140, 80);
   await page.mouse.click(pick.x, pick.y);
   await f.drag(140, 100, 0, 49);
-  const apply = page.getByRole('group', { name: 'Active drawing tool options' }).getByRole('button', { name: 'Apply', exact: true });
+  const apply = page.getByRole('button', { name: 'Resolve edited paint', exact: true });
   await apply.click();
   await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.map(shape => shape.id)).toEqual(['underpaint']);
   await expect(page.getByLabel('Shape X', { exact: true })).toBeVisible();

@@ -601,7 +601,7 @@ test('layered Brush and Pencil strokes finish without copying unrelated artwork 
       await page.getByLabel('Separate brush objects', { exact: true }).check();
       await page.getByLabel('Brush size', { exact: true }).fill('12');
       if (index === 2) await page.getByLabel('Brush paint mode', { exact: true }).selectOption('behind');
-    } else await page.getByLabel('Separate Pencil objects', { exact: true }).check();
+    } else await page.getByLabel('Pencil object drawing', { exact: true }).check();
     const y = 280 + index * 19;
     await f.move(270, y);
     await page.mouse.down();
@@ -654,7 +654,7 @@ test('dense drawing bursts publish independently and release each worker', async
   await sampleHeap();
   for (const [batch, tool] of (['Brush', 'Pencil', 'Brush'] as const).entries()) {
     await page.getByRole('button', { name: tool, exact: true }).click();
-    const objects = tool === 'Brush' ? 'Separate brush objects' : 'Separate Pencil objects';
+    const objects = tool === 'Brush' ? 'Separate brush objects' : 'Pencil object drawing';
     await page.getByLabel(objects, { exact: true }).check();
     const marks = await Promise.all([0, 1, 2, 3].map(index => f.screen(270, 278 + batch * 24 + index * 5)));
     for (const mark of marks) {
@@ -732,7 +732,7 @@ test('sustained mixed editing keeps dense nested playback, history and recovery 
     await timeline.press('Home');
     for (const [index, tool] of (['Brush', 'Pencil'] as const).entries()) {
       await page.getByRole('button', { name: tool, exact: true }).click();
-      await page.getByLabel(tool === 'Brush' ? 'Separate brush objects' : 'Separate Pencil objects',
+      await page.getByLabel(tool === 'Brush' ? 'Separate brush objects' : 'Pencil object drawing',
         { exact: true }).check();
       const y = 280 + cycle * 11 + index * 5;
       await f.move(275, y);

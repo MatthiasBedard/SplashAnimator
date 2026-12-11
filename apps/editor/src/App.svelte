@@ -12,6 +12,8 @@
   import PluginPreferences from './PluginPreferences.svelte';
   import ThemePreferences from './ThemePreferences.svelte';
   import AccessibilityPreferences from './AccessibilityPreferences.svelte';
+  import QuickMenuPreferences from './QuickMenuPreferences.svelte';
+  import { quickMenuFor, type QuickMenuItem, type QuickMenuLayout } from './quick-menu';
   import { loadKnownColors } from './known-colors.svelte';
   import { desktopUpdate } from './desktop-update';
   import PluginsDialog from './PluginsDialog.svelte';
@@ -109,7 +111,7 @@
       selectionLayers, selectionGesture, heldFrameMove, autosaveSeconds,
       viewCache, viewSettleDelay, viewCacheMargin, selectionOutlineCacheFrom, brushSizeCursor, pencilSizeCursor,
       importImageSide, importImageFileMiB, undoHistoryMiB, webImageSize: htmlImageSize, webImageQuality: htmlImageQuality,
-      webPlayFromDisk: htmlPlayFromDisk,
+      webPlayFromDisk: htmlPlayFromDisk, quickMenu: quickMenuLayout,
     });
   }
   setContext(EDITOR_PREFERENCES_CONTEXT, currentEditorPreferences);
@@ -2763,6 +2765,7 @@
   let pencilSmoothing=$state(initialPreferences.pencilSmoothing);
   let pencilOptimize=$state(initialPreferences.pencilOptimize), brushOptimize=$state(initialPreferences.brushOptimize);
   let eraserSmoothing = $state(initialPreferences.eraserSmoothing), eraserOptimize = $state(initialPreferences.eraserOptimize);
+  let quickMenuLayout = $state.raw<QuickMenuLayout>(initialPreferences.quickMenu);
   let eraserSize = $state(24),
     bucketGap = $state(0),
     eraserSelectedOnly = $state(false),
@@ -18251,6 +18254,9 @@
         <label title="While the Pencil is chosen, outline on the canvas the width a line will have.">Show pencil width as the cursor <input type="checkbox" bind:checked={pencilSizeCursor} /></label>
       </div>
     {/snippet}
+    {#snippet quickMenu()}
+      <QuickMenuPreferences layout={quickMenuLayout} change={next => quickMenuLayout = next} />
+    {/snippet}
     {#snippet workspace()}
       <WorkspaceManager embedded layout={panelLayout} change={next => panelLayout = next} />
     {/snippet}
@@ -18415,9 +18421,10 @@
               <button aria-pressed={framePickerOpen} onclick={toggleFramePicker}>Frame Picker<span class="menu-check" aria-hidden="true">{framePickerOpen ? '✓' : '　'}</span></button>
               <button disabled={documentActionBlocked()} onclick={()=>{menu='';workspaceManagerOpen=true;}}>Workspaces…</button>
               <hr />
+              <button aria-pressed={!panelLayout.quickMenuHidden} onclick={()=>panelLayout={...panelLayout,quickMenuHidden:!panelLayout.quickMenuHidden}}>Quick Menu<span class="menu-check" aria-hidden="true">{panelLayout.quickMenuHidden?'　':'✓'}</span></button>
               {#each PANEL_CATALOG as [id,label]}<button aria-pressed={!panelLayout.hidden.includes(id)} onclick={()=>{panelLayout=togglePanel(panelLayout,id,'hidden');if(!panelLayout.hidden.includes(id))panelLayout={...panelLayout,sidebarVisible:true,sidebarCollapsed:false};}}>{label}<span class="menu-check" aria-hidden="true">{panelLayout.hidden.includes(id)?'　':'✓'}</span></button>{/each}
               <hr />
-              <button onclick={()=>panelLayout={...panelLayout,sidebarVisible:true,sidebarCollapsed:false,hidden:[],sceneAudioVisible:true}}>Show all panels</button>
+              <button onclick={()=>panelLayout={...panelLayout,sidebarVisible:true,sidebarCollapsed:false,hidden:[],sceneAudioVisible:true,quickMenuHidden:false}}>Show all panels</button>
               <button onclick={()=>panelLayout={...panelLayout,collapsed:[]}}>Expand all panels</button>
               <button onclick={()=>panelLayout=defaultPanelLayout()}>Reset panel layout</button>
             {:else if name === 'View'}
@@ -18813,10 +18820,131 @@
             >{/each}</select
         >
       </div>
-      <div class="drawing-options" role="group" aria-label="Active drawing tool options">
-        {#if tool === 'select'}
+      {#snippet quickNumber(label: string, ariaLabel: string, title: string, value: number, min: number, max: number, set: (value: number) => void, unit = '', step = 1, disabled = false)}
+        <label {title}>{label} <input aria-label={ariaLabel} type="number" {min} {max} {step} {value} {disabled}
+          onchange={e => { const input = e.currentTarget, next = input.valueAsNumber;
+            if (input.value !== '' && Number.isFinite(next)) set(Math.min(max, Math.max(min, next)));
+            input.value = String(value); }} />{unit}</label>
+      {/snippet}
+      {#snippet quickItem(item: QuickMenuItem)}
+        {#if item === 'selectionLayers'}
           <label>Selection layers<select aria-label="Selection layers" title="Select current exposures on the active layer or visible unlocked layers. Masks and tween artwork retain their existing editors." value={crossLayerMode?'visible':'active'} disabled={busy||playing||!!preview||!!liveCurveConfig} onchange={e=>{chooseSelectionLayers(e.currentTarget.value==='visible');e.currentTarget.value=crossLayerMode?'visible':'active';}}><option value="active">Active layer</option><option value="visible">Visible unlocked layers</option></select></label>
+        {:else if item === 'gesture'}
           <label>Gesture<select aria-label="Selection gesture" title="Drag from empty space to select, or for Polygon click corners from empty space and finish on the first corner, with a double-click or with Enter. Press on artwork to select and move it." value={selectionGesture} onchange={e=>chooseSelectionGesture(e.currentTarget.value)}><option value="box">Marquee</option><option value="lasso">Lasso</option><option value="polygon">Polygon</option></select></label>
+        {:else if item === 'snap'}
+          <label title="Snap points to existing anchors, crossings and lines while drawing, editing anchors or moving a selection. This is the same setting as Snap to objects. Hold Alt to bypass."
+            ><input aria-label="Snap drawing to artwork" type="checkbox" bind:checked={snapObjects} />Snap</label>
+        {:else if item === 'snapDistance'}
+          <label title="How close the pointer must be, in screen pixels, before a point snaps. Shared by every snapping tool."
+            >Distance <input aria-label="Drawing snap distance slider" type="range" step="1"
+              min={SNAP_DISTANCE_MIN} max={SNAP_DISTANCE_MAX} bind:value={snapDistance} /></label>
+          <label><input aria-label="Drawing snap distance" title="Snap distance in screen pixels" type="number" step="1"
+            min={SNAP_DISTANCE_MIN} max={SNAP_DISTANCE_MAX} value={snapDistance}
+            onchange={e => snapDistancePreference(e.currentTarget)} /> px</label>
+        {:else if item === 'apply'}
+          <button type="button" disabled={!canApplyNodePaint()} onclick={applyNodePaintDrop}
+            title="Resolve paint overlaps and stroke intersections while keeping the artwork selected">Apply</button>
+        {:else if item === 'lassoMode'}
+          <label>Mode <select aria-label="Lasso shape" title="Polygon: click vertices, then Enter or the first vertex to finish." value={lassoMode}
+            onchange={e => { lassoMode = e.currentTarget.value as typeof lassoMode; polygonLasso = []; }}><option value="freehand">Freehand</option><option value="polygon">Polygon</option></select></label>
+        {:else if item === 'selectionMode'}
+          <label>Selection <select aria-label="Lasso combine" title="At the first point: Shift adds, Alt subtracts, Shift+Alt intersects." bind:value={selectionMode}>
+            <option value="replace">Replace</option><option value="add">Add</option><option value="subtract">Subtract</option><option value="intersect">Intersect</option></select></label>
+        {:else if item === 'lineSize'}
+          {@render quickNumber('Line size', 'Line size', 'Width of the lines and outlines this tool draws, in pixels. 0 draws no outline.', drawingStrokeWidth, 0, 200, setDrawingStrokeWidth, ' px', 0.5)}
+        {:else if item === 'smoothAnchors'}
+          <label title="Rebuild curve handles while keeping anchor positions. Turn off to preserve manual handles."
+            ><input type="checkbox" bind:checked={penSmoothing} />Smooth anchors on finish</label>
+        {:else if item === 'coveredLines'}
+          <label title="In Merge Drawing, new solid fills and Normal Brush paint remove the portions of earlier lines they cover.">
+            <input type="checkbox" bind:checked={removeCoveredStrokes} />Remove covered lines
+          </label>
+        {:else if item === 'textSize'}
+          {@render quickNumber('Size', 'Type size', 'Font size of new text, in pixels.', textDefaults.size, 1, 1000, size => textDefaults = { ...textDefaults, size }, ' px')}
+        {:else if item === 'textBold'}
+          <label title="Start new text bold."><input aria-label="Bold text" type="checkbox" checked={!!textDefaults.bold} onchange={e => textDefaults = { ...textDefaults, bold: e.currentTarget.checked }} />Bold</label>
+        {:else if item === 'textItalic'}
+          <label title="Start new text italic."><input aria-label="Italic text" type="checkbox" checked={!!textDefaults.italic} onchange={e => textDefaults = { ...textDefaults, italic: e.currentTarget.checked }} />Italic</label>
+        {:else if item === 'textAlign'}
+          <label>Align <select aria-label="Align text" value={textDefaults.align ?? 'left'}
+            onchange={e => textDefaults = { ...textDefaults, align: e.currentTarget.value as 'left' | 'center' | 'right' }}><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label>
+        {:else if item === 'cornerRadius'}
+          {@render quickNumber('Corner radius', 'Radius of corners', 'Roundness of new rectangle corners, in pixels. 0 draws square corners.', cornerRadius, 0, 1000, value => cornerRadius = value, ' px')}
+        {:else if item === 'starPoints'}
+          {@render quickNumber('Points', 'Number of points', 'Number of points on a new star, or sides on a new polygon.', starSides, 3, 32, value => starSides = Math.round(value))}
+        {:else if item === 'innerRadius'}
+          <label title="Depth of the star's inner points as a share of its size. Polygon draws flat sides with no inner points.">Inner radius <select aria-label="Inner point depth" value={String(starRatio)} onchange={e => starRatio = Number(e.currentTarget.value)}>
+            <option value="0.25">25%</option><option value="0.45">45%</option><option value="0.7">70%</option><option value="1">Polygon</option></select></label>
+        {:else if item === 'pencilMode'}
+          <label
+            >Mode <select aria-label="Pencil mode" title="Choose raw ink, simplified curves or a straight line. Finishing applies to each new stroke on release." bind:value={pencilMode}
+              ><option value="ink">Off (Ink)</option><option value="smooth">Simplify</option><option
+                value="straight">Straight line</option
+              ></select
+            ></label
+          >
+        {:else if item === 'simplify' && tool === 'path'}
+          <label>Simplify <input aria-label="Pencil simplify slider" title="Simplify the new stroke on release, before merging. Higher values simplify more; earlier artwork keeps its existing shape." type="range" min="0" max="200" step="1" disabled={pencilMode!=='smooth'} bind:value={pencilSmoothing}/></label>
+          <label><input aria-label="Pencil simplify amount" title="Simplify the new stroke on release, before merging. Higher values simplify more; earlier artwork keeps its existing shape." type="number" min="0" max="200" step="1" disabled={pencilMode!=='smooth'} bind:value={pencilSmoothing}/> %</label>
+        {:else if item === 'simplify' && tool === 'brush'}
+          <label>Simplify <input aria-label="Brush simplify slider" title="Simplify the new stroke on release, before merging. Higher values simplify more; earlier artwork keeps its existing shape." type="range" min="0" max="200" bind:value={brushSmoothing}/></label>
+          <label><input aria-label="Brush simplify amount" title="Simplify the new stroke on release, before merging. Higher values simplify more; earlier artwork keeps its existing shape." type="number" min="0" max="200" bind:value={brushSmoothing}/> %</label>
+        {:else if item === 'simplify' && tool === 'eraser'}
+          <label>Simplify <input aria-label="Eraser smoothing slider" title="How much the eraser's path is smoothed before it cuts. 0 follows every point of the drag." type="range" min="0" max="200" bind:value={eraserSmoothing}/></label>
+          <label><input aria-label="Eraser smoothing amount" title="How much the eraser's path is smoothed before it cuts. 0 follows every point of the drag." type="number" min="0" max="200" bind:value={eraserSmoothing}/> %</label>
+        {:else if item === 'optimize' && tool === 'path'}
+          <label title="Reduce unnecessary anchors and fit curves after Simplify. Optimize applies only to the new stroke."><input aria-label="Pencil optimize" type="checkbox" bind:checked={pencilOptimize}/>Optimize</label>
+        {:else if item === 'optimize' && tool === 'brush'}
+          <label title="Reduce unnecessary anchors and fit curves after Simplify. Optimize applies only to the new stroke."><input aria-label="Brush optimize" type="checkbox" bind:checked={brushOptimize}/>Optimize</label>
+        {:else if item === 'optimize' && tool === 'eraser'}
+          <label title="Fit the eraser's outline with smooth curves, so cut edges are curves with few points."><input aria-label="Optimize erased edges" type="checkbox" bind:checked={eraserOptimize}/>Optimize</label>
+        {:else if item === 'objectDrawing' && tool === 'path'}
+          <label title="Keep each new Pencil stroke as a separate object instead of merging it with earlier artwork."><input aria-label="Separate Pencil objects" type="checkbox" bind:checked={pencilObjects} />Object drawing</label>
+        {:else if item === 'objectDrawing' && tool === 'brush'}
+          <label title="Keep each new Brush stroke as a separate object with its pressure samples."><input aria-label="Brush object drawing" type="checkbox" bind:checked={brushObjects} />Separate objects</label>
+        {:else if item === 'brushSize'}
+          {@render quickNumber('Size', 'Brush width', 'Brush size. Use [ and ] to change it.', brushSize, 1, 200, value => brushSize = Math.round(value), ' px')}
+        {:else if item === 'lockSize'}
+          <label title="Keep the same brush width in canvas pixels at every zoom. Zooming in makes the brush appear larger."><input aria-label="Brush lock size to canvas" type="checkbox" checked={!brushScreenSize} onchange={e=>brushScreenSize=!e.currentTarget.checked}/>Lock size to canvas</label>
+        {:else if item === 'paintMode'}
+          <label>Paint mode <select aria-label="Brush painting mode" bind:value={brushPaintMode}>
+            <option value="normal">Normal</option><option value="behind">Behind artwork</option><option value="fills">Fills and empty space</option><option value="selection">Selected fills</option><option value="inside">Inside starting fill</option></select></label>
+        {:else if item === 'stabilizer'}
+          {@render quickNumber('Stabilizer', 'Stabilize brush', 'How far the stroke trails behind the pointer. 0 turns it off.', stabilization, 0, 100, value => stabilization = Math.round(value))}
+        {:else if item === 'closeGaps'}
+          {@render quickNumber('Close gaps up to', 'Close gaps', 'Fill areas whose outlines have gaps up to this size.', bucketGap, 0, 40, value => bucketGap = Math.round(value), ' px')}
+        {:else if item === 'lockFill'}
+          <label title="With a gradient fill, spread one gradient across the stage instead of fitting it to each fill."><input aria-label="Lock gradient across fills" type="checkbox" bind:checked={lockFill} />Lock fill</label>
+        {:else if item === 'inkScope'}
+          <label>Paint <select aria-label="Ink paint scope" title="Choose a whole object, contour, edge or touching network. Edge edits use existing anchors; grouped artwork stays protected." bind:value={inkScope}>
+            <option value="object">Whole object</option>
+            <option value="contour">One compound contour</option>
+            <option value="edge">One edge</option>
+            <option value="network">Connected contours</option>
+          </select></label>
+        {:else if item === 'eyedropperSource'}
+          <label>Source <select aria-label="Sample from" bind:value={eyedropperSource}>
+            <option value="stored">Stored fill or stroke</option><option value="object">Whole object style</option><option value="rendered">Rendered artwork</option></select></label>
+        {:else if item === 'keepSampling'}
+          <label title="Stay on the Eyedropper after sampling stored paint"><input aria-label="Stay on Eyedropper" type="checkbox" disabled={eyedropperSource !== 'stored'} bind:checked={keepEyedropper} />Keep sampling</label>
+        {:else if item === 'eraserSize'}
+          {@render quickNumber('Size', 'Eraser size', 'Size of the eraser in pixels. Use [ and ] to change it.', eraserSize, 2, 200, value => eraserSize = Math.round(value), ' px')}
+        {:else if item === 'eraserMode'}
+          <label>Mode <select aria-label="Erasing mode" bind:value={eraserMode}>
+            <option value="all">All vector paint</option><option value="fills">Fills only</option><option value="strokes">Stroke segments</option><option value="inside">Inside starting fill</option><option value="objects">Whole objects</option></select></label>
+        {:else if item === 'selectedOnly'}
+          <label title="Protects unselected artwork; select objects first."><input aria-label="Erase only selection" type="checkbox" bind:checked={eraserSelectedOnly} />Selected only</label>
+        {:else if item === 'fit'}
+          <button type="button" aria-label="Fit the stage" title="Show the whole stage." onclick={fit}>Fit stage</button>
+        {:else if item === 'zoomLevel'}
+          <label>Zoom <select aria-label="Zoom level" value={String(zoom)} onchange={e => setViewZoom(Number(e.currentTarget.value))}>
+            {#each stageZoomChoices as z (z)}<option value={String(z)}>{canvasZoomPercent(z)}%</option>{/each}</select></label>
+        {/if}
+      {/snippet}
+      {#if !panelLayout.quickMenuHidden}<div class="drawing-options" role="group" aria-label="Quick Menu">
+        <strong>{tools.find(t => t.id === tool)?.label}</strong>
+        {#each quickMenuFor(quickMenuLayout, tool) as item (item)}{@render quickItem(item)}{/each}
+        {#if tool === 'select'}
           {#if selectionPolygon && polygonLasso.length}
             <button disabled={polygonLasso.length < 3} title="Finish polygon (Enter)" onclick={finishPolygonLasso}>Finish polygon</button><button title="Cancel polygon (Escape)" onclick={()=>{polygonLasso=[];}}>Cancel polygon</button>
           {/if}
@@ -18827,75 +18955,8 @@
             <button disabled={activeLayer.locked||!activeLayer.visible} title={shortcutTitle('Select all on layer','all')} onclick={selectAllOnActiveLayer}>Select all on layer</button><button title="Clear selection (Escape)" onclick={clearActiveSelection}>Clear selection</button>
             <span>{paintRegion.length?'Paint region selected':`${selectedUnitCount} selected on layer`}</span>
           {/if}
-        {:else if tool === 'subselect'}
-          <strong>Subselection</strong>
-          <button type="button" disabled={!canApplyNodePaint()} onclick={applyNodePaintDrop}
-            title="Resolve paint overlaps and stroke intersections while keeping the artwork selected">Apply</button>
-        {:else if tool === 'brush'}
-          <strong>Brush</strong>
-          <label
-            >Simplify <input
-              aria-label="Brush simplify slider" title="Simplify the new stroke on release, before merging. Higher values simplify more; earlier artwork keeps its existing shape."
-              type="range"
-              min="0"
-              max="200"
-              bind:value={brushSmoothing}
-            /></label
-          >
-          <label
-            ><input
-              aria-label="Brush simplify amount" title="Simplify the new stroke on release, before merging. Higher values simplify more; earlier artwork keeps its existing shape."
-              type="number"
-              min="0"
-              max="200"
-              bind:value={brushSmoothing}
-            /> %</label
-          >
-          <label title="Reduce unnecessary anchors and fit curves after Simplify. Optimize applies only to the new stroke."><input aria-label="Brush optimize" type="checkbox" bind:checked={brushOptimize}/>Optimize</label>
-          <label title="Keep the same brush width in canvas pixels at every zoom. Zooming in makes the brush appear larger."><input aria-label="Brush lock size to canvas" type="checkbox" checked={!brushScreenSize} onchange={e=>brushScreenSize=!e.currentTarget.checked}/>Lock size to canvas</label>
-        {:else if tool === 'ink'}
-          <strong>Ink</strong>
-          <label>Paint <select aria-label="Ink paint scope" title="Choose a whole object, contour, edge or touching network. Edge edits use existing anchors; grouped artwork stays protected." bind:value={inkScope}>
-            <option value="object">Whole object</option>
-            <option value="contour">One compound contour</option>
-            <option value="edge">One edge</option>
-            <option value="network">Connected contours</option>
-          </select></label>
-        {:else if tool === 'pen'}
-          <strong>Pen</strong>
-          <label title="Rebuild curve handles while keeping anchor positions. Turn off to preserve manual handles."
-            ><input type="checkbox" bind:checked={penSmoothing} />Smooth anchors on finish</label
-          >
-        {:else if tool === 'path'}
-          <strong>Pencil</strong>
-          <label
-            >Mode <select aria-label="Pencil mode" title="Choose raw ink, simplified curves or a straight line. Finishing applies to each new stroke on release." bind:value={pencilMode}
-              ><option value="ink">Off (Ink)</option><option value="smooth">Simplify</option><option
-                value="straight">Straight line</option
-              ></select
-            ></label
-          >
-          <label>Simplify <input aria-label="Pencil simplify slider" title="Simplify the new stroke on release, before merging. Higher values simplify more; earlier artwork keeps its existing shape." type="range" min="0" max="200" step="1" disabled={pencilMode!=='smooth'} bind:value={pencilSmoothing}/></label>
-          <label><input aria-label="Pencil simplify amount" title="Simplify the new stroke on release, before merging. Higher values simplify more; earlier artwork keeps its existing shape." type="number" min="0" max="200" step="1" disabled={pencilMode!=='smooth'} bind:value={pencilSmoothing}/> %</label>
-          <label title="Reduce unnecessary anchors and fit curves after Simplify. Optimize applies only to the new stroke."><input aria-label="Pencil optimize" type="checkbox" bind:checked={pencilOptimize}/>Optimize</label>
-          <label title="Keep each new Pencil stroke as a separate object instead of merging it with earlier artwork."><input aria-label="Separate Pencil objects" type="checkbox" bind:checked={pencilObjects} />Object drawing</label>
         {/if}
-        {#if tool === 'line' || tool === 'path' || tool === 'pen' || tool === 'subselect' || tool === 'select'}
-          <label title="Snap points to existing anchors, crossings and lines while drawing, editing anchors or moving a selection. This is the same setting as Snap to objects. Hold Alt to bypass."
-            ><input aria-label="Snap drawing to artwork" type="checkbox" bind:checked={snapObjects} />Snap</label>
-          <label title="How close the pointer must be, in screen pixels, before a point snaps. Shared by every snapping tool."
-            >Distance <input aria-label="Drawing snap distance slider" type="range" step="1"
-              min={SNAP_DISTANCE_MIN} max={SNAP_DISTANCE_MAX} bind:value={snapDistance} /></label>
-          <label><input aria-label="Drawing snap distance" title="Snap distance in screen pixels" type="number" step="1"
-            min={SNAP_DISTANCE_MIN} max={SNAP_DISTANCE_MAX} value={snapDistance}
-            onchange={e => snapDistancePreference(e.currentTarget)} /> px</label>
-        {/if}
-        {#if ['brush', 'pen', 'rectangle', 'rounded', 'ellipse', 'star'].includes(tool)}
-          <label title="In Merge Drawing, new solid fills and Normal Brush paint remove the portions of earlier lines they cover.">
-            <input type="checkbox" bind:checked={removeCoveredStrokes} />Remove covered lines
-          </label>
-        {/if}
-      </div>
+      </div>{/if}
       <div class="canvas-frame" class:script-covered={panelOpen&&!panelFloating&&scriptDock==='canvas'&&panelSelected}>
       {@render canvasScriptSurface()}
       <div class="viewport" bind:this={viewport} id="canvas-workspace-panel"

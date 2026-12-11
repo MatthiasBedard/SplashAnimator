@@ -24,7 +24,7 @@ for (const objects of [false, true])
     await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
     await page.getByRole('button', { name: 'Pencil', exact: true }).click();
     await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
-    await page.getByLabel('Separate Pencil objects', { exact: true }).setChecked(objects);
+    await page.getByLabel('Pencil object drawing', { exact: true }).setChecked(objects);
     await page.getByLabel('Drawing stroke', { exact: true }).fill('#ff0000');
     await fillDrawingStrokeWidth(page, '3');
     const canvas = page.getByLabel('Drawing stage', { exact: true }),
@@ -62,7 +62,7 @@ for (const objects of [false, true])
       )
       .toBeGreaterThan(300);
     if (!objects) await canvas.screenshot({ path: 'test-results/pencil-quality-smooth.png' });
-    await page.getByLabel('Separate Pencil objects', { exact: true }).uncheck();
+    await page.getByLabel('Pencil object drawing', { exact: true }).uncheck();
     await page.mouse.move(box.x + 280, box.y + 100);
     await page.mouse.down();
     await page.mouse.move(box.x + 280, box.y + 260, { steps: 40 });

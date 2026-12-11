@@ -79,7 +79,7 @@ test('explicit Object drawing preserves merged artwork and keeps new crossing ob
   await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Pencil', exact: true }).click();
   await expect(page.getByLabel('Drawing mode', { exact: true })).toHaveValue('merge');
-  await page.getByLabel('Separate Pencil objects', { exact: true }).check();
+  await page.getByLabel('Pencil object drawing', { exact: true }).check();
   await expect(page.getByLabel('Drawing mode', { exact: true })).toHaveValue('object');
   const canvas = page.getByLabel('Drawing stage', { exact: true }),
     box = (await canvas.boundingBox())!;
@@ -191,7 +191,7 @@ test('turning Object drawing off merges new strokes with existing compatible Pen
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Pencil', exact: true }).click();
-  const objects = page.getByLabel('Separate Pencil objects', { exact: true });
+  const objects = page.getByLabel('Pencil object drawing', { exact: true });
   await objects.check();
   const canvas = page.getByLabel('Drawing stage', { exact: true }),
     box = (await canvas.boundingBox())!;

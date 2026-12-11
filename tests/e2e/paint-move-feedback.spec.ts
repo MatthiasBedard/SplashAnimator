@@ -600,7 +600,7 @@ for (const optimize of [true, false])
     await fill.fill('#ff0000');
     await page.getByLabel('Brush simplify amount', { exact: true }).fill('150');
     await page.getByRole('checkbox', { name: 'Brush optimize', exact: true }).setChecked(optimize);
-    await page.getByRole('checkbox', { name: 'Remove covered lines', exact: true }).setChecked(optimize);
+    await page.getByRole('checkbox', { name: 'Cut lines covered by new paint', exact: true }).setChecked(optimize);
     await draw();
     await expect.poll(async () => (await artwork()).length).toBe(1);
     const [blank] = await artwork();

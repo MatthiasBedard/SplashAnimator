@@ -1119,7 +1119,7 @@ for (const scope of ['scene','symbol'] as const) {
     expect(await saved()).toEqual(healed);
     await open();
     await tool('Pencil').click();
-    await page.getByLabel('Pencil mode',{exact:true}).selectOption('ink');
+    await page.getByLabel('Pencil mode in Properties',{exact:true}).selectOption('ink');
     await fillDrawingStrokeWidth(page, '2');
     await page.getByLabel('Drawing stroke',{exact:true}).fill('#000000');
     await page.mouse.move(...await at(150,14));

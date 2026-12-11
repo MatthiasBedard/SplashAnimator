@@ -81,7 +81,7 @@ test('Line ends snap to anchors, crossings and lines; Alt bypasses', async ({ pa
 
 test('Pencil start and end join existing lines exactly; Alt bypasses', async ({ page }) => {
   const { shapes, drag } = await open(page, 'Pencil');
-  await page.getByLabel('Separate Pencil objects', { exact: true }).check();
+  await page.getByLabel('Pencil object drawing', { exact: true }).check();
   await drag({ x: 100, y: 104 }, { x: 196, y: 230 });
   await expect.poll(async () => (await shapes()).length).toBe(3);
   const [start, end] = ends((await shapes())[2]);

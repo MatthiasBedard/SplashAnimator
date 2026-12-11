@@ -217,9 +217,9 @@ for (const drawingMode of ['merge', 'object'] as const)
       await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
       await page.getByRole('button', { name: 'Pencil', exact: true }).click();
       await page
-        .getByLabel('Separate Pencil objects', { exact: true })
+        .getByLabel('Pencil object drawing', { exact: true })
         .setChecked(drawingMode === 'object');
-      await page.getByLabel('Pencil mode', { exact: true }).selectOption(mode);
+      await page.getByLabel('Pencil mode in Properties', { exact: true }).selectOption(mode);
       await page.getByLabel('Drawing stroke', { exact: true }).fill('#ff0000');
       // Keep object selection bounds from covering the thin horizontal ink.
       if (drawingMode === 'object')
@@ -309,7 +309,7 @@ for (const drawingMode of ['merge', 'object'] as const)
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
     await page.getByRole('button', { name: 'Pencil', exact: true }).click();
     await page
-      .getByLabel('Separate Pencil objects', { exact: true })
+      .getByLabel('Pencil object drawing', { exact: true })
       .setChecked(drawingMode === 'object');
     await page.getByLabel('Drawing stroke', { exact: true }).fill('#ff0000');
     const canvas = page.getByLabel('Drawing stage', { exact: true }),
@@ -377,8 +377,8 @@ test('Brush shows a brush icon and Pencil defaults to editable smooth curves wit
   await expect(brush.locator('svg')).toHaveCount(1);
   await expect(brush.locator('svg path').first()).toBeVisible();
   await page.getByRole('button', { name: 'Pencil', exact: true }).click();
-  await page.getByLabel('Separate Pencil objects', { exact: true }).check();
-  const mode = page.getByLabel('Pencil mode', { exact: true });
+  await page.getByLabel('Pencil object drawing', { exact: true }).check();
+  const mode = page.getByLabel('Pencil mode in Properties', { exact: true });
   await expect(mode).toHaveValue('smooth');
   await page.getByLabel('Drawing stroke', { exact: true }).fill('#e60000');
   const canvas = page.getByLabel('Drawing stage', { exact: true }),
@@ -475,9 +475,9 @@ for (const drawingMode of ['merge', 'object'] as const)
       await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
       await page.getByRole('button', { name: 'Pencil', exact: true }).click();
       await page
-        .getByLabel('Separate Pencil objects', { exact: true })
+        .getByLabel('Pencil object drawing', { exact: true })
         .setChecked(drawingMode === 'object');
-      await page.getByLabel('Pencil mode', { exact: true }).selectOption(finish);
+      await page.getByLabel('Pencil mode in Properties', { exact: true }).selectOption(finish);
       await page.getByLabel('Drawing stroke', { exact: true }).fill('#ff0000');
       // Keep the selected object outline from covering its finished thin ink.
       await page

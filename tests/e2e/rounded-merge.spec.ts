@@ -251,7 +251,7 @@ for (const tool of ['Rectangle', 'Brush'] as const)
     await page.getByLabel('Drawing fill', { exact: true }).fill('#ff0000');
     if (tool === 'Brush') await page.getByLabel('Brush size', { exact: true }).fill('44');
     else await fillDrawingStrokeWidth(page, '0');
-    const option = page.getByRole('checkbox', { name: 'Remove covered lines', exact: true });
+    const option = page.getByRole('checkbox', { name: 'Cut lines covered by new paint', exact: true });
     await expect(option).toBeChecked();
     const marks = async () => {
       const artwork = (await read(page)).layers[0].keys[0].shapes;

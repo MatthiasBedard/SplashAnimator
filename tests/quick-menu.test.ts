@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import {
+  QUICK_MENU_DEFAULTS, moveQuickMenuItem, normalizeQuickMenu, quickMenuChoices, quickMenuFor, quickMenuTools,
+  resetQuickMenuTool, toggleQuickMenuItem,
+} from '../apps/editor/src/quick-menu';
+
+describe('quick menu choices', () => {
+  it('defaults list only items each tool offers', () => {
+    for (const tool of quickMenuTools) {
+      const offered = new Set(quickMenuChoices(tool).map(([id]) => id));
+      for (const item of QUICK_MENU_DEFAULTS[tool]) expect(offered.has(item), `${tool}:${item}`).toBe(true);
+    }
+  });
+  it('uses the defaults the user asked for', () => {
+    expect(quickMenuFor({}, 'select')).toEqual(['selectionLayers', 'gesture', 'snap', 'snapDistance']);
+    expect(quickMenuFor({}, 'star')).toEqual(['lineSize', 'starPoints', 'innerRadius', 'snap', 'snapDistance']);
+    expect(quickMenuFor({}, 'eraser')).toEqual(['eraserSize', 'eraserMode', 'simplify', 'optimize']);
+  });
+  it('keeps saved choices that are valid and drops the rest', () => {
+    expect(normalizeQuickMenu({ line: ['snap', 'snap', 'nope', 3, 'lineSize'], unknown: ['x'], pen: 'bad' }))
+      .toEqual({ line: ['snap', 'lineSize'] });
+    expect(normalizeQuickMenu(null)).toEqual({});
+    expect(normalizeQuickMenu({ hand: [] })).toEqual({ hand: [] });
+  });
+  it('shows, hides, reorders and resets items', () => {
+    let layout = toggleQuickMenuItem({}, 'line', 'snap');
+    expect(quickMenuFor(layout, 'line')).toEqual(['lineSize', 'snapDistance']);
+    layout = toggleQuickMenuItem(layout, 'line', 'snap');
+    expect(quickMenuFor(layout, 'line')).toEqual(['lineSize', 'snapDistance', 'snap']);
+    layout = moveQuickMenuItem(layout, 'line', 'snap', -1);
+    expect(quickMenuFor(layout, 'line')).toEqual(['lineSize', 'snap', 'snapDistance']);
+    expect(moveQuickMenuItem(layout, 'line', 'lineSize', -1)).toBe(layout);
+    expect(quickMenuFor(resetQuickMenuTool(layout, 'line'), 'line')).toEqual(QUICK_MENU_DEFAULTS.line);
+  });
+});

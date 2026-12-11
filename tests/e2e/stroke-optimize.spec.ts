@@ -65,7 +65,7 @@ async function setup(
     await page.getByRole('button', { name: tool, exact: true }).click();
     await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
     if (tool === 'Pencil') {
-      await page.getByLabel('Separate Pencil objects', { exact: true }).check();
+      await page.getByLabel('Pencil object drawing', { exact: true }).check();
       await page.getByLabel('Pencil simplify amount', { exact: true }).fill('0');
       await page.getByLabel('Drawing stroke', { exact: true }).fill('#ff0000');
     } else {
