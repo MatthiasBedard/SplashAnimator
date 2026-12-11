@@ -49,8 +49,8 @@ async function polygon(page: Page, f: Opened, corners: [number, number][], finis
   else await page.keyboard.press('Enter');
 }
 async function choose(page: Page, layers: 'active' | 'visible') {
-  await page.getByLabel('Selection layers', { exact: true }).selectOption(layers);
-  await page.getByLabel('Selection gesture', { exact: true }).selectOption('polygon');
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption(layers);
+  await page.getByLabel('Selection drag gesture', { exact: true }).selectOption('polygon');
 }
 const leftStrip: [number, number][] = [[20, 20], [80, 20], [80, 260], [20, 260]];
 
@@ -83,10 +83,10 @@ test('polygon corners over artwork and the cage only shape the outline', async (
   p.layers.forEach(l => { l.drawingMode = 'object'; l.keys[0].shapes.forEach(s => s.drawingMode = 'object'); });
   const f = await open(page, p);
   await choose(page, 'active');
-  await page.getByLabel('Selection gesture', { exact: true }).selectOption('box');
+  await page.getByLabel('Selection drag gesture', { exact: true }).selectOption('box');
   await page.mouse.click(...f.at(80, 80));
   await expect(onLayer(page, 1)).toBeVisible();
-  await page.getByLabel('Selection gesture', { exact: true }).selectOption('polygon');
+  await page.getByLabel('Selection drag gesture', { exact: true }).selectOption('polygon');
   // The first corner starts from empty space; later corners land on the square and its cage.
   await polygon(page, f, [[20, 20], [120, 40], [120, 120], [40, 120], [20, 130]], 'first');
   await expect(onLayer(page, 1)).toBeVisible();
@@ -128,5 +128,5 @@ test('the Polygon gesture is remembered', async ({ page }) => {
   const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
   if (await recover.isVisible().catch(() => false)) await recover.click();
   await page.getByRole('button', { name: 'Selection', exact: true }).click();
-  await expect(page.getByLabel('Selection gesture', { exact: true })).toHaveValue('polygon');
+  await expect(page.getByLabel('Selection drag gesture', { exact: true })).toHaveValue('polygon');
 });

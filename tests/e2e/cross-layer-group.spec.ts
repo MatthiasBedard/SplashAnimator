@@ -150,7 +150,7 @@ async function setup(
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await page.getByLabel('Timeline frames', { exact: true }).click({ position: { x: 81, y: 40 } });
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
-  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption('visible');
   const stage = page.getByLabel('Drawing stage', { exact: true }),
     read = () =>
       page.evaluate(
@@ -161,7 +161,7 @@ async function setup(
       return { x: b.x + b.width / 2 - 200 + x, y: b.y + b.height / 2 - 140 + y };
     };
   async function pick() {
-    await page.getByLabel('Selection gesture', { exact: true }).selectOption('box');
+    await page.getByLabel('Selection drag gesture', { exact: true }).selectOption('box');
     const a = await pos(20, 50),
       b = await pos(280, 140);
     await page.mouse.move(a.x, a.y);

@@ -41,7 +41,7 @@ async function setup(page: Page, mode: 'active' | 'visible', drawingMode: 'objec
   await page.getByLabel('Timeline frames', { exact: true }).click({ position: { x: 4 * 18 + 9, y: 68 } });
   await expect(page.getByLabel('Go to frame', { exact: true })).toHaveValue('5');
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
-  await page.getByLabel('Selection layers', { exact: true }).selectOption(mode);
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption(mode);
   await expect(page.getByRole('status', { name: 'Live stage status' }))
     .toHaveText(/Click a tween symbol to select it/, { timeout: 30_000 });
   const canvas = page.getByLabel('Drawing stage', { exact: true });

@@ -28,7 +28,7 @@ for (const mode of ['active', 'visible'] as const) test(`external frame JSON ins
       localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
   }, p);
   await recoverProject(page);
-  await page.getByLabel('Selection layers', { exact: true }).selectOption(mode);
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption(mode);
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   const b = (await timeline.boundingBox())!;
   const x = (frame: number) => b.x + 18 * frame + 9;
@@ -228,7 +228,7 @@ test('stage labels follow their recorded key and retain their names across copie
 
 for (const mode of ['active', 'visible'] as const) test(`timeline context menu groups audio and omits annotation commands in ${mode} mode`, async ({ page }) => {
   const f = await setup(page);
-  await page.getByLabel('Selection layers', { exact: true }).selectOption(mode);
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption(mode);
   await f.timeline.press('Shift+F10');
   const root = page.getByRole('menu', { name: 'Editing actions', exact: true });
   const audio = root.getByRole('menuitem', { name: 'Audio', exact: true });
@@ -703,7 +703,7 @@ for (const command of ['Shift+F5', 'context menu'] as const) {
       await page.mouse.click(point.x, point.y, { button: 'right' });
       const activeMenu = await menuState();
       expect(activeMenu).toContainEqual({ label: 'Delete frames', disabled: false });
-      const selectionLayers = page.getByLabel('Selection layers', { exact: true });
+      const selectionLayers = page.getByLabel('Layers to select from', { exact: true });
       await page.keyboard.press('Escape');
       await selectionLayers.selectOption('visible');
       const outside = await f.point(0, 3);
@@ -765,7 +765,7 @@ for (const destination of [
 for (const mode of ['active', 'visible'] as const) {
   test(`context paste inside a selected range uses the clicked column in ${mode} mode`, async ({ page }) => {
     const f = await setup(page);
-    await page.getByLabel('Selection layers', { exact: true }).selectOption(mode);
+    await page.getByLabel('Layers to select from', { exact: true }).selectOption(mode);
     await f.drag(2, 0, 2, 0);
     await f.timeline.press('Control+c');
     await f.drag(7, 1, 11, 1);
@@ -787,7 +787,7 @@ test('multi-layer context Cut preserves the selected rectangle and can paste all
   page,
 }) => {
   const f = await setup(page);
-  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption('visible');
   await f.drag(2, 0, 5, 1);
   const point = await f.point(3, 1);
   await page.mouse.click(point.x, point.y, { button: 'right' });
@@ -805,7 +805,7 @@ test('multi-layer context Cut preserves the selected rectangle and can paste all
 for (const command of ['Shift+F6', 'context menu'] as const) {
   test(`${command} removes keyframes across selected layers without moving later keys`, async ({ page }) => {
     const f = await setup(page);
-    if (command === 'context menu') await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+    if (command === 'context menu') await page.getByLabel('Layers to select from', { exact: true }).selectOption('visible');
     await f.drag(0, 0, 5, 1);
     if (command === 'Shift+F6') await f.timeline.press(command);
     else {

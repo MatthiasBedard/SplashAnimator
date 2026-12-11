@@ -1,52 +1,13 @@
 import type { Tool } from '../../../packages/interaction/src';
+import { TOOL_PROPERTIES, TOOL_PROPERTY_DEFS, type ToolPropertyId } from './tool-properties';
 
 /**
  * The Quick Menu is the bar above the stage. It shows a chosen few of the active tool's
- * properties, the same settings its property panel edits. Preferences choose which ones each
- * tool shows, and in what order.
+ * properties (see tool-properties.ts), with the same names and controls as its property panel.
+ * Preferences choose which ones each tool shows, and in what order.
  */
-export const QUICK_MENU_ITEMS = {
-  select: [
-    ['selectionLayers', 'Selection layers'], ['gesture', 'Gesture'], ['snap', 'Snap'], ['snapDistance', 'Snap distance'],
-  ],
-  subselect: [['apply', 'Apply edits'], ['snap', 'Snap'], ['snapDistance', 'Snap distance']],
-  lasso: [['lassoMode', 'Mode'], ['selectionMode', 'Selection']],
-  pen: [
-    ['lineSize', 'Line size'], ['snap', 'Snap'], ['snapDistance', 'Snap distance'],
-    ['smoothAnchors', 'Smooth anchors on finish'], ['coveredLines', 'Remove covered lines'],
-  ],
-  text: [['textSize', 'Size'], ['textBold', 'Bold'], ['textItalic', 'Italic'], ['textAlign', 'Align']],
-  line: [['lineSize', 'Line size'], ['snap', 'Snap'], ['snapDistance', 'Snap distance']],
-  rectangle: [['lineSize', 'Line size'], ['snap', 'Snap'], ['snapDistance', 'Snap distance'], ['coveredLines', 'Remove covered lines']],
-  rounded: [
-    ['lineSize', 'Line size'], ['cornerRadius', 'Corner radius'], ['snap', 'Snap'], ['snapDistance', 'Snap distance'],
-    ['coveredLines', 'Remove covered lines'],
-  ],
-  ellipse: [['lineSize', 'Line size'], ['snap', 'Snap'], ['snapDistance', 'Snap distance'], ['coveredLines', 'Remove covered lines']],
-  star: [
-    ['lineSize', 'Line size'], ['starPoints', 'Points'], ['innerRadius', 'Inner radius'], ['snap', 'Snap'],
-    ['snapDistance', 'Snap distance'], ['coveredLines', 'Remove covered lines'],
-  ],
-  path: [
-    ['lineSize', 'Line size'], ['pencilMode', 'Mode'], ['simplify', 'Simplify'], ['optimize', 'Optimize'], ['snap', 'Snap'],
-    ['snapDistance', 'Snap distance'], ['objectDrawing', 'Object drawing'],
-  ],
-  brush: [
-    ['brushSize', 'Size'], ['lockSize', 'Lock size to canvas'], ['simplify', 'Simplify'], ['optimize', 'Optimize'],
-    ['paintMode', 'Paint mode'], ['objectDrawing', 'Separate brush objects'], ['coveredLines', 'Remove covered lines'],
-    ['stabilizer', 'Stabilizer distance'],
-  ],
-  bucket: [['closeGaps', 'Close gaps up to'], ['lockFill', 'Lock fill']],
-  ink: [['inkScope', 'Paint'], ['lineSize', 'Line size']],
-  eyedropper: [['eyedropperSource', 'Source'], ['keepSampling', 'Keep sampling']],
-  eraser: [['eraserSize', 'Size'], ['eraserMode', 'Mode'], ['simplify', 'Simplify'], ['optimize', 'Optimize'], ['selectedOnly', 'Selected only']],
-  hand: [['fit', 'Fit stage']],
-  zoom: [['zoomLevel', 'Zoom'], ['fit', 'Fit stage']],
-  gradient: [],
-} as const satisfies Record<Tool, readonly (readonly [string, string])[]>;
-
-export type QuickMenuTool = keyof typeof QUICK_MENU_ITEMS;
-export type QuickMenuItem = (typeof QUICK_MENU_ITEMS)[QuickMenuTool][number][0];
+export type QuickMenuTool = Tool;
+export type QuickMenuItem = ToolPropertyId;
 /** Each tool's items in the order they show; a tool left out uses its default. */
 export type QuickMenuLayout = Partial<Record<QuickMenuTool, QuickMenuItem[]>>;
 
@@ -54,35 +15,34 @@ export const QUICK_MENU_DEFAULTS: Record<QuickMenuTool, readonly QuickMenuItem[]
   select: ['selectionLayers', 'gesture', 'snap', 'snapDistance'],
   subselect: ['snap', 'snapDistance'],
   lasso: [],
-  pen: ['lineSize', 'snap', 'snapDistance', 'smoothAnchors', 'coveredLines'],
+  pen: ['strokeWidth', 'snap', 'snapDistance', 'smoothAnchors', 'coveredLines'],
   text: [],
-  line: ['lineSize', 'snap', 'snapDistance'],
-  rectangle: ['lineSize', 'snap', 'snapDistance'],
-  rounded: ['lineSize', 'cornerRadius', 'snap', 'snapDistance'],
-  ellipse: ['lineSize', 'snap', 'snapDistance'],
-  star: ['lineSize', 'starPoints', 'innerRadius', 'snap', 'snapDistance'],
-  path: ['lineSize', 'simplify', 'optimize', 'snap', 'snapDistance'],
-  brush: ['brushSize', 'lockSize', 'simplify', 'optimize'],
-  bucket: ['closeGaps'],
+  line: ['strokeWidth', 'snap', 'snapDistance'],
+  rectangle: ['strokeWidth', 'snap', 'snapDistance'],
+  rounded: ['strokeWidth', 'cornerRadius', 'snap', 'snapDistance'],
+  ellipse: ['strokeWidth', 'snap', 'snapDistance'],
+  star: ['strokeWidth', 'starPoints', 'innerRadius', 'snap', 'snapDistance'],
+  path: ['strokeWidth', 'pencilSimplify', 'pencilOptimize', 'snap', 'snapDistance'],
+  brush: ['brushSize', 'brushLockSize', 'brushSimplify', 'brushOptimize'],
+  bucket: ['bucketGap'],
   ink: ['inkScope'],
   eyedropper: [],
-  eraser: ['eraserSize', 'eraserMode', 'simplify', 'optimize'],
+  eraser: ['eraserSize', 'eraserMode', 'eraserSimplify', 'eraserOptimize'],
   hand: [],
   zoom: [],
   gradient: [],
 };
 
-export const quickMenuTools = Object.keys(QUICK_MENU_ITEMS) as QuickMenuTool[];
-
-/** The items a tool can show, by id. */
+/** The items a tool can show, by id, with the names its property panel uses. */
 export function quickMenuChoices(tool: QuickMenuTool): readonly (readonly [QuickMenuItem, string])[] {
-  return QUICK_MENU_ITEMS[tool] as readonly (readonly [QuickMenuItem, string])[];
+  return (TOOL_PROPERTIES[tool] as readonly ToolPropertyId[]).map(id => [id, TOOL_PROPERTY_DEFS[id].label] as const);
 }
 
 /** The items the tool shows, in order. */
 export function quickMenuFor(layout: QuickMenuLayout, tool: Tool): readonly QuickMenuItem[] {
   return layout[tool] ?? QUICK_MENU_DEFAULTS[tool];
 }
+export const quickMenuTools = Object.keys(TOOL_PROPERTIES) as QuickMenuTool[];
 
 /** Saved choices, keeping only known tools and each tool's own items, without repeats. */
 export function normalizeQuickMenu(value: unknown): QuickMenuLayout {

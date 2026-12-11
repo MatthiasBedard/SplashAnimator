@@ -983,7 +983,7 @@ test('places a Library sound on a blank keyframe', async ({ page }) => {
   }, { project, files: files.map(file => [...file]), folder });
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption('visible');
   await expect.poll(() => audioMarkerPixel(page, 6, 1)).not.toEqual(speakerPixel);
   await placeLibraryAudioAtCell(page, project);
   await expect.poll(() => audioMarkerPixel(page, 6, 1)).toEqual(speakerPixel);
@@ -1719,7 +1719,7 @@ test('saves and downloads an audio-only Opus soundtrack for the full timeline an
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   const original = await recovery(page);
-  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption('visible');
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   await timeline.click({ position: { x: 2 * 18 + 9, y: 40 } });
   await timeline.click({ position: { x: 5 * 18 + 9, y: 40 }, modifiers: ['Shift'] });
@@ -3627,7 +3627,7 @@ test('loops selected timeline audio, restores the selection on Stop and plays th
  await expect(recover.or(splash).first()).toBeVisible();
  if (await splash.isVisible()) await splash.click();
  await recover.click();
- await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+ await page.getByLabel('Layers to select from', { exact: true }).selectOption('visible');
  const timeline = page.getByLabel('Timeline frames', { exact: true });
  const waveform = page.getByRole('slider', { name: 'Audio waveform timeline position' });
  await timeline.click({ position: { x: 2 * 18 + 8, y: 40 } });

@@ -232,7 +232,7 @@ for (const mode of ['active', 'visible'] as const)
     await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
     await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
     await page.getByRole('button', { name: 'Selection', exact: true }).click();
-    await page.getByLabel('Selection layers', { exact: true }).selectOption(mode);
+    await page.getByLabel('Layers to select from', { exact: true }).selectOption(mode);
     const canvas = page.getByLabel('Drawing stage', { exact: true }), b = (await canvas.boundingBox())!;
     const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
     const top = b.y + b.height / 2 - 60;

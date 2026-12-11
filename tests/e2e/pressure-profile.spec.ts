@@ -625,7 +625,7 @@ test('new Brush pressure ramps stay visible while drawing and through held worke
   await page.getByLabel('Separate brush objects', { exact: true }).check();
   await page.getByLabel('Drawing fill', { exact: true }).fill('#000000');
   await page.getByLabel('Pressure controls size', { exact: true }).uncheck();
-  await page.getByLabel('Brush simplify amount', { exact: true }).fill('0');
+  await page.getByLabel('Brush finish simplify', { exact: true }).fill('0');
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   const spatial = page.getByLabel('Pen pressure varies opacity while drawing', { exact: true });
   await spatial.check();
@@ -896,8 +896,8 @@ test('pressure profiles alter exported brush width, preserve geometry and undo s
   await page.getByRole('button', { name: 'Brush', exact: true }).click();
   await page.getByLabel('Separate brush objects', { exact: true }).check();
   await page.getByLabel('Brush size', { exact: true }).fill('50');
-  await page.getByLabel('Brush optimize', { exact: true }).uncheck();
-  await page.getByLabel('Brush simplify amount', { exact: true }).fill('0');
+  await page.getByLabel('Brush optimize in Properties', { exact: true }).uncheck();
+  await page.getByLabel('Brush finish simplify', { exact: true }).fill('0');
   await page.getByLabel('Drawing fill', { exact: true }).fill('#000000');
   await page.mouse.move(b.x + 300, b.y + 220);
   await page.mouse.down();
@@ -1162,7 +1162,7 @@ test('brush stabilization catches the release point and smoothing preserves meta
   await page.getByLabel('Separate brush objects', { exact: true }).check();
   await page.getByLabel('Brush optimize in Properties', { exact: true }).uncheck();
   await page.getByLabel('Brush stabilizer distance').fill('30');
-  await page.getByLabel('Brush finish simplify').fill('0');
+  await page.getByLabel('Brush finish simplify', { exact: true }).fill('0');
   const canvas = page.getByLabel('Drawing stage'),
     b = (await canvas.boundingBox())!;
   const z = Number(await page.getByRole('combobox', { name: 'Zoom', exact: true }).inputValue()),
@@ -1203,7 +1203,7 @@ test('brush stabilization catches the release point and smoothing preserves meta
   await canvas.focus();
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual(original);
-  await page.getByLabel('Brush finish simplify').fill('100');
+  await page.getByLabel('Brush finish simplify', { exact: true }).fill('100');
   await page.mouse.move(b.x + 300, b.y + 350);
   await page.mouse.down();
   await page.mouse.move(b.x + 400, b.y + 400);
@@ -1413,7 +1413,7 @@ for (const [tool, stabilization] of [
     if (tool === 'Brush') {
       await page.getByLabel('Separate brush objects', { exact: true }).check();
       await page.getByLabel('Brush stabilizer distance').fill(String(stabilization));
-      await page.getByLabel('Brush finish simplify').fill('100');
+      await page.getByLabel('Brush finish simplify', { exact: true }).fill('100');
     }
     const canvas = page.getByLabel('Drawing stage'),
       box = (await canvas.boundingBox())!;

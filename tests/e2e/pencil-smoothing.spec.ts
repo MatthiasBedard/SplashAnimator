@@ -433,7 +433,7 @@ test('Brush shows a brush icon and Pencil defaults to editable smooth curves wit
     .poll(async () => (await read()).layers[0].keys[0].shapes)
     .toEqual(result.layers[0].keys[0].shapes);
   await mode.selectOption('ink');
-  await page.getByLabel('Pencil optimize', { exact: true }).uncheck();
+  await page.getByLabel('Pencil optimize in Properties', { exact: true }).uncheck();
   await draw(170);
   await expect.poll(async () => (await read()).layers[0].keys[0].shapes.length).toBe(3);
   expect((await read()).layers[0].keys[0].shapes[2].kind).toBe('path');

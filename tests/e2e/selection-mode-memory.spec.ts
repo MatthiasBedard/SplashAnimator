@@ -29,7 +29,7 @@ async function open(page: Page, project: Project) {
   const read = () => page.evaluate(() =>
     (JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project).layers.map(l => l.keys[0].shapes));
   await page.getByRole('button', { name: 'Selection', exact: true }).click();
-  const layers = page.getByLabel('Selection layers', { exact: true });
+  const layers = page.getByLabel('Layers to select from', { exact: true });
   return { canvas, at, read, layers };
 }
 const onLayer = (page: Page, count: number) => page.getByText(`${count} selected on layer`, { exact: true });
@@ -95,7 +95,7 @@ for (const cross of [false, true])
 // The Selection layers mode and Gesture stay as chosen across tools and reloads.
 test('the Selection layers mode and Gesture are remembered', async ({ page }) => {
   const f = await open(page, twoLayers());
-  const gesture = page.getByLabel('Selection gesture', { exact: true });
+  const gesture = page.getByLabel('Selection drag gesture', { exact: true });
   await f.layers.selectOption('visible');
   await gesture.selectOption('lasso');
   await page.getByRole('button', { name: 'Rectangle', exact: true }).click();

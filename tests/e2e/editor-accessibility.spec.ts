@@ -123,7 +123,7 @@ test('compact editor keeps keyboard controls in view and important labels legibl
   await expect(zoom).toHaveValue('20');
   await expect(zoom).toBeInViewport({ ratio: 1 });
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('slider', { name: 'Brush simplify slider' })).toBeFocused();
+  await expect(page.getByLabel('Brush size (Quick Menu)', { exact: true })).toBeFocused();
   await expect(play).toBeInViewport({ ratio: 1 });
   const timeline = page.getByRole('region', { name: 'Timeline', exact: true });
   await play.focus();

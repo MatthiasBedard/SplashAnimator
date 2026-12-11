@@ -911,17 +911,17 @@ test('drawing smoothing controls stay above the canvas and Pen finish smoothing 
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   const options = page.getByRole('group', { name: 'Quick Menu' });
   await page.getByRole('button', { name: 'Brush', exact: true }).click();
-  await expect(options.getByLabel('Brush simplify amount', { exact: true })).toBeInViewport();
-  await expect(options.getByLabel('Brush simplify amount', { exact: true })).toHaveValue('50');
-  await options.getByLabel('Brush simplify amount', { exact: true }).fill('80');
+  await expect(options.getByLabel('Brush finish simplify (Quick Menu)', { exact: true })).toBeInViewport();
+  await expect(options.getByLabel('Brush finish simplify (Quick Menu)', { exact: true })).toHaveValue('50');
+  await options.getByLabel('Brush finish simplify (Quick Menu)', { exact: true }).fill('80');
   await expect(page.getByLabel('Brush finish simplify', { exact: true })).toHaveValue('80');
   await page.getByLabel('Brush finish simplify', { exact: true }).fill('20');
-  await expect(options.getByLabel('Brush simplify slider', { exact: true })).toHaveValue('20');
+  await expect(options.getByLabel('Brush finish simplify (Quick Menu)', { exact: true })).toHaveValue('20');
   await page.getByRole('button', { name: 'Pencil', exact: true }).click();
-  await options.getByLabel('Pencil simplify amount', { exact: true }).fill('60');
+  await options.getByLabel('Pencil finish simplify (Quick Menu)', { exact: true }).fill('60');
   await expect(page.getByLabel('Pencil finish simplify', { exact: true })).toHaveValue('60');
   await page.getByRole('button', { name: 'Pen', exact: true }).click();
-  await expect(options.getByLabel('Smooth anchors on finish', { exact: true })).not.toBeChecked();
+  await expect(options.getByLabel('Pen smooths anchors on finish (Quick Menu)', { exact: true })).not.toBeChecked();
   const read = () =>
     page.evaluate(
       () =>
@@ -946,7 +946,7 @@ test('drawing smoothing controls stay above the canvas and Pen finish smoothing 
   await page.getByLabel('Drawing stage').focus();
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual([]);
-  await options.getByLabel('Smooth anchors on finish', { exact: true }).check();
+  await options.getByLabel('Pen smooths anchors on finish (Quick Menu)', { exact: true }).check();
   await draw();
   const smooth = (await read())[0];
   expect(smooth.nodes![1].in).toBeDefined();

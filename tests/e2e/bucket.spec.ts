@@ -125,8 +125,8 @@ test('Brush crossing is saved with a shared cubic before Bucket recolors it', as
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   await page.getByRole('button', { name: 'Brush', exact: true }).click();
   await page.getByLabel('Brush size', { exact: true }).fill('30');
-  await page.getByLabel('Brush simplify amount', { exact: true }).fill('100');
-  await page.getByRole('checkbox', { name: 'Brush optimize', exact: true }).check();
+  await page.getByLabel('Brush finish simplify', { exact: true }).fill('100');
+  await page.getByRole('checkbox', { name: 'Brush optimize in Properties', exact: true }).check();
   const canvas = page.getByLabel('Drawing stage', { exact: true });
   const box = (await canvas.boundingBox())!;
   const at = ([x, y]: [number, number]) => [box.x + (box.width - p.width) / 2 + x,
@@ -897,7 +897,7 @@ for (const mode of ['object', 'merge'])
         }),
       ).toBeVisible();
       expect(await read()).toEqual(before);
-      await page.getByLabel('Bucket gap tolerance').fill('20');
+      await page.getByLabel('Bucket gap tolerance', { exact: true }).fill('20');
       await page.mouse.click(b.x + 400, b.y + 260);
       await expect
         .poll(async () => (await read()).some((s) => s.fillEnabled && s.fill === '#ff0000'))

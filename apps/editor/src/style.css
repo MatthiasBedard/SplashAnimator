@@ -1445,6 +1445,29 @@ dd {
 .drawing-options > * {
   flex-shrink: 0;
 }
+/* The Quick Menu shows tool items with the property panel's components, laid out in one row. */
+.quick-menu .prop-row {
+  margin: 0;
+  gap: 6px;
+  justify-content: flex-start;
+}
+.quick-menu .prop-label {
+  flex: none;
+  display: inline;
+  white-space: nowrap;
+  overflow: visible;
+}
+.quick-menu .prop-control :is(.prop-select, .prop-text) {
+  width: auto;
+  max-width: 200px;
+}
+.quick-menu .prop-note {
+  margin: 0;
+}
+.quick-menu .prop-group,
+.quick-menu .prop-buttons {
+  display: contents;
+}
 
 /* Central export configuration, leaving the canvas and quick menu compact. */
 .export-dialog {

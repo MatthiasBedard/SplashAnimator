@@ -38,7 +38,7 @@ async function open(page: Page, project: Project) {
   const read = () => page.evaluate(() =>
     (JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project).layers.map(l => l.keys[0].shapes));
   await page.getByRole('button', { name: 'Selection', exact: true }).click();
-  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption('visible');
   return { canvas, at, read };
 }
 // World bounds of each fill on a layer, rounded and sorted.
@@ -84,7 +84,7 @@ test('a marquee selects part of Merge Drawing paint on each visible layer and mo
 
 test('a lasso selects part of Merge Drawing paint across layers and Delete removes only that part', async ({ page }) => {
   const p = twoLayers(), f = await open(page, p);
-  await page.getByLabel('Selection gesture', { exact: true }).selectOption('lasso');
+  await page.getByLabel('Selection drag gesture', { exact: true }).selectOption('lasso');
   await page.mouse.move(...f.at(20, 20));
   await page.mouse.down();
   for (const [x, y] of [[50, 20], [80, 20], [80, 140], [80, 260], [50, 260], [20, 260], [20, 140]] as const)
@@ -140,7 +140,7 @@ for (const edit of ['move', 'scale'] as const)
     let initial: Buffer | undefined;
     for (const cross of [false, true]) {
       const f = await open(page, p);
-      if (!cross) await page.getByLabel('Selection layers', { exact: true }).selectOption('active');
+      if (!cross) await page.getByLabel('Layers to select from', { exact: true }).selectOption('active');
       const [x, y] = f.at(0, 0);
       initial ??= await page.screenshot({ clip: { x, y, width: 400, height: 280 } });
       await marquee(page, f, [20, 20], [80, 140]);
@@ -173,8 +173,8 @@ test(`a partial ${lasso ? 'lasso' : 'marquee'} selection looks the same in both 
   let unselected: Buffer | undefined;
   for (const cross of [false, true]) {
     const f = await open(page, p);
-    if (!cross) await page.getByLabel('Selection layers', { exact: true }).selectOption('active');
-    if (lasso) await page.getByLabel('Selection gesture', { exact: true }).selectOption('lasso');
+    if (!cross) await page.getByLabel('Layers to select from', { exact: true }).selectOption('active');
+    if (lasso) await page.getByLabel('Selection drag gesture', { exact: true }).selectOption('lasso');
     const [x, y] = f.at(0, 0), clip = { x, y, width: 400, height: 280 };
     unselected ??= await page.screenshot({ clip });
     await page.mouse.move(...f.at(20, 20));

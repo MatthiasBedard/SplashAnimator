@@ -29,6 +29,7 @@
     step={def.step}
     default={def.default}
     unit={def.unit}
+    live={def.live}
     value={value as number}
     onchange={changed}
   />

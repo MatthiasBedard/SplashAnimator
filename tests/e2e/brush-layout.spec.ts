@@ -99,7 +99,7 @@ for (const shift of [false, true])
       {
         await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
         await page.getByRole('button', { name: 'Brush', exact: true }).click();
-        await page.getByLabel('Brush simplify amount', { exact: true }).fill('0');
+        await page.getByLabel('Brush finish simplify', { exact: true }).fill('0');
         await page.getByLabel('Separate brush objects', { exact: true }).check();
       }
       const canvas = page.getByLabel(
@@ -339,7 +339,7 @@ for (const mode of ['cancel', 'release', 'resize'] as const)
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
     await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
     await page.getByRole('button', { name: 'Brush', exact: true }).click();
-    await page.getByLabel('Brush simplify amount', { exact: true }).fill('0');
+    await page.getByLabel('Brush finish simplify', { exact: true }).fill('0');
     await page.getByLabel('Separate brush objects', { exact: true }).check();
     await page.getByLabel('Drawing fill', { exact: true }).fill('#ff0000');
     const canvas = page.getByLabel('Drawing stage');

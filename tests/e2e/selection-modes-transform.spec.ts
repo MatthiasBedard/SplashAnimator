@@ -28,7 +28,7 @@ async function setup(page: Page, mode: 'active' | 'visible', drawingMode: 'objec
   if (await splash.isVisible()) await splash.click();
   await recover.click();
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
-  await page.getByLabel('Selection layers', { exact: true }).selectOption(mode);
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption(mode);
   const canvas = page.getByLabel('Drawing stage', { exact: true });
   const pos = async (x: number, y: number) => {
     const b = (await canvas.boundingBox())!;

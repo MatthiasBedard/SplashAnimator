@@ -147,8 +147,8 @@ async function setup(page: Page, merge: boolean | 'both' = false, overlap = fals
     .getByLabel('Timeline frames', { exact: true })
     .click({ position: { x: tween ? 9 : 4 * 18 + 9, y: 40 } });
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
-  await expect(page.getByLabel('Selection layers', { exact: true })).toHaveCount(1);
-  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  await expect(page.getByLabel('Layers to select from', { exact: true })).toHaveCount(1);
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption('visible');
   const canvas = page.getByLabel('Drawing stage', { exact: true }),
     read = () =>
       page.evaluate(
@@ -189,7 +189,7 @@ async function setup(page: Page, merge: boolean | 'both' = false, overlap = fals
     await page.mouse.up();
   };
   const pick = async (form: 'box' | 'lasso' = 'box', count = 2) => {
-    await page.getByLabel('Selection gesture', { exact: true }).selectOption(form);
+    await page.getByLabel('Selection drag gesture', { exact: true }).selectOption(form);
     if (form === 'box') await drag({ x: 20, y: 50 }, { x: 280, y: 140 });
     else {
       const a = await pos(20, 50);
@@ -266,7 +266,7 @@ test(`cross-layer drag moves a live ${mode} endpoint and keeps its independent t
   await f.canvas.press('Control+Shift+z');
   await expect.poll(f.read).toEqual(moved);
 
-  await page.getByLabel('Selection layers', { exact: true }).selectOption('active');
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption('active');
   await page.getByRole('button', { name: 'Control', exact: true }).click();
   await page.getByRole('button', { name: 'Test movie' }).filter({ hasText: 'Ctrl Enter' }).click();
   const dialog = page.getByRole('dialog', { name: 'Test live movie', exact: true });
@@ -366,7 +366,7 @@ test('cross-layer drag picks only the visible part of a clipped rectangle', asyn
   await expect(page.getByText('1 cross-layer members selected', { exact: true })).toBeVisible();
   const empty = await f.pos(145, 140);
   await page.mouse.click(empty.x, empty.y);
-  await page.getByLabel('Selection gesture', { exact: true }).selectOption('box');
+  await page.getByLabel('Selection drag gesture', { exact: true }).selectOption('box');
   await f.drag({ x: 125, y: 65 }, { x: 145, y: 115 });
   await expect(page.getByText('0 cross-layer members selected', { exact: true })).toBeVisible();
   await f.drag({ x: 108, y: 65 }, { x: 125, y: 115 });
@@ -408,7 +408,7 @@ test('cross-layer drag respects the visible footprint and hole of a clipped poly
   await expect(page.getByText('1 cross-layer members selected', { exact: true })).toBeVisible();
   const empty = await f.pos(145, 140);
   await page.mouse.click(empty.x, empty.y);
-  await page.getByLabel('Selection gesture', { exact: true }).selectOption('box');
+  await page.getByLabel('Selection drag gesture', { exact: true }).selectOption('box');
   await f.drag({ x: 108, y: 72 }, { x: 125, y: 110 });
   await expect(page.getByText('1 cross-layer members selected', { exact: true })).toBeVisible();
   await f.pick('box', 3);
@@ -448,7 +448,7 @@ test('cross-layer drag retains a partially clipped ellipse as editable curved ar
   await expect(page.getByText('1 cross-layer members selected', { exact: true })).toBeVisible();
   const empty = await f.pos(147, 140);
   await page.mouse.click(empty.x, empty.y);
-  await page.getByLabel('Selection gesture', { exact: true }).selectOption('box');
+  await page.getByLabel('Selection drag gesture', { exact: true }).selectOption('box');
   await f.drag({ x: 108, y: 68 }, { x: 126, y: 112 });
   await expect(page.getByText('1 cross-layer members selected', { exact: true })).toBeVisible();
   await f.pick('box', 3);
@@ -800,7 +800,7 @@ for (const mode of ['source', 'restored-policy'] as const)
       await expect.poll(f.read).toEqual(f.p);
     } else {
       expect(await f.read()).toEqual(f.p);
-      await expect(page.getByLabel('Selection gesture', { exact: true })).toHaveValue(
+      await expect(page.getByLabel('Selection drag gesture', { exact: true })).toHaveValue(
         'box',
       );
       await f.canvas.focus();
@@ -815,7 +815,7 @@ test('ordinary fill edits retain valid optional metadata through a later cross-l
   page,
 }) => {
   const f = await setup(page);
-  await page.getByLabel('Selection layers', { exact: true }).selectOption('active');
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption('active');
   const point = await f.pos(60, 90);
   await page.mouse.click(point.x, point.y);
   await page.getByLabel('Selected fill', { exact: true }).evaluate((el) => {
@@ -825,7 +825,7 @@ test('ordinary fill edits retain valid optional metadata through a later cross-l
   });
   const before = await f.read();
   expect(before.layers[0].keys[0].shapes[0].fill).toBe('#ee0000');
-  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption('visible');
   await f.pick();
   await f.canvas.focus();
   await page.keyboard.press('ArrowRight');
@@ -838,18 +838,18 @@ test('Edit-menu keeps the active-layer clipboard separate from original-layer pa
   page,
 }) => {
   const f = await setup(page);
-  await page.getByLabel('Selection layers', { exact: true }).selectOption('active');
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption('active');
   const point = await f.pos(60, 90);
   await page.mouse.click(point.x, point.y);
   await f.canvas.focus();
   await page.keyboard.press('Control+c');
-  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption('visible');
   await f.pick();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Paste Ctrl V', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   expect(await f.read()).toEqual(f.p);
-  await page.getByLabel('Selection layers', { exact: true }).selectOption('active');
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption('active');
   await f.canvas.focus();
   await page.keyboard.press('Control+v');
   const out = await f.read();
@@ -1104,7 +1104,7 @@ for (const way of ['Escape', 'button', 'failure', 'policy', 'view'] as const)
       await page.getByRole('button', { name: 'Cancel cross-layer edit', exact: true }).click();
     if (way === 'failure') await releaseGeometry(page, true);
     if (way === 'policy')
-      await page.getByLabel('Selection gesture', { exact: true }).evaluate((el) => {
+      await page.getByLabel('Selection drag gesture', { exact: true }).evaluate((el) => {
         const s = el as HTMLSelectElement;
         for (const value of ['lasso', 'box']) {
           s.value = value;
@@ -1497,7 +1497,7 @@ test('switching to Active layer keeps the active layer part of a Visible layers 
   const f = await setup(page);
   await page.getByRole('button', { name: '▱ Red', exact: true }).click();
   await f.pick();
-  await page.getByLabel('Selection layers', { exact: true }).selectOption('active');
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption('active');
   await expect(page.getByText('1 selected on layer', { exact: true })).toBeVisible();
   await f.canvas.focus();
   await page.keyboard.press('ArrowRight');
@@ -1508,11 +1508,11 @@ test('switching to Active layer keeps the active layer part of a Visible layers 
 });
 test('switching to Visible layers keeps an Active layer Merge Drawing paint selection', async ({ page }) => {
   const f = await setup(page, 'both');
-  await page.getByLabel('Selection layers', { exact: true }).selectOption('active');
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption('active');
   await page.getByRole('button', { name: '▱ Red', exact: true }).click();
   await f.drag({ x: 20, y: 50 }, { x: 60, y: 140 });
   await expect(page.getByText('Paint region ready: copy, cut or move.', { exact: true })).toBeVisible();
-  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption('visible');
   await expect(page.getByText('1 cross-layer members selected', { exact: true })).toBeVisible();
   await f.canvas.focus();
   await page.keyboard.press('ArrowRight');
@@ -1523,7 +1523,7 @@ test('switching to Visible layers keeps an Active layer Merge Drawing paint sele
 });
 test('an Active layer floating move keeps its handles under the pointer', async ({ page }) => {
   const f = await setup(page);
-  await page.getByLabel('Selection layers', { exact: true }).selectOption('active');
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption('active');
   await page.getByRole('button', { name: '▱ Red', exact: true }).click();
   const red = await f.pos(60, 90);
   await page.mouse.click(red.x, red.y);

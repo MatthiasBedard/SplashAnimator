@@ -20,7 +20,7 @@ async function drawAt(page: Page, tool: 'Brush' | 'Pencil', zoom: string, lockBr
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption(zoom);
   await page.getByRole('button', { name: tool, exact: true }).click();
-  if (tool === 'Brush') await page.getByRole('checkbox', { name: 'Brush lock size to canvas', exact: true }).setChecked(lockBrushToCanvas);
+  if (tool === 'Brush') await page.getByRole('checkbox', { name: 'Brush lock size to canvas in Properties', exact: true }).setChecked(lockBrushToCanvas);
   const box = (await page.getByLabel('Drawing stage').boundingBox())!;
   const left = box.x + box.width / 2 - 300, middle = box.y + box.height / 2;
   await page.mouse.move(left + gesture[0][0], middle + gesture[0][1]);

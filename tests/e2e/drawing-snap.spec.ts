@@ -25,7 +25,7 @@ async function open(page: Page, tool: 'Line' | 'Pencil' | 'Pen' | 'Selection' | 
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   await page.getByRole('button', { name: tool, exact: true }).click();
-  const snap = page.getByLabel('Snap drawing to artwork', { exact: true });
+  const snap = page.getByLabel('Snap to artwork while drawing', { exact: true });
   await expect(snap).not.toBeChecked();
   await snap.check();
   const stage = page.getByLabel('Drawing stage', { exact: true }), box = (await stage.boundingBox())!;
@@ -110,7 +110,7 @@ test('Pen anchors snap to straight-line crossings and onto lines', async ({ page
 
 test('Snap distance threshold is adjustable from the tool options and persists', async ({ page }) => {
   const { shapes, drag } = await open(page, 'Line');
-  const distance = page.getByLabel('Drawing snap distance', { exact: true });
+  const distance = page.getByLabel('Snapping distance', { exact: true });
   await expect(distance).toHaveValue('6');
   await distance.fill('2');
   await distance.press('Tab');
@@ -128,11 +128,11 @@ test('Snap distance threshold is adjustable from the tool options and persists',
   await distance.fill('500');
   await distance.press('Tab');
   await expect(distance).toHaveValue('32');
-  await expect(page.getByLabel('Drawing snap distance slider', { exact: true })).toHaveValue('32');
+  await expect(page.getByLabel('Snapping distance', { exact: true })).toHaveValue('32');
   await page.reload();
   await page.getByRole('button', { name: 'Line', exact: true }).click();
-  await expect(page.getByLabel('Drawing snap distance', { exact: true })).toHaveValue('32');
-  await expect(page.getByLabel('Snap drawing to artwork', { exact: true })).toBeChecked();
+  await expect(page.getByLabel('Snapping distance', { exact: true })).toHaveValue('32');
+  await expect(page.getByLabel('Snap to artwork while drawing', { exact: true })).toBeChecked();
 });
 
 test('Selection moves snap the grabbed point onto lines and any point onto anchors; Alt bypasses', async ({ page }) => {
@@ -185,12 +185,12 @@ test('Selection moves snap the grabbed point onto lines and any point onto ancho
 
 test('Subselection and Selection show the shared snapping controls', async ({ page }) => {
   await open(page, 'Subselection');
-  await expect(page.getByLabel('Drawing snap distance', { exact: true })).toHaveValue('6');
-  await page.getByLabel('Drawing snap distance', { exact: true }).fill('12');
-  await page.getByLabel('Drawing snap distance', { exact: true }).press('Tab');
+  await expect(page.getByLabel('Snapping distance', { exact: true })).toHaveValue('6');
+  await page.getByLabel('Snapping distance', { exact: true }).fill('12');
+  await page.getByLabel('Snapping distance', { exact: true }).press('Tab');
   await page.getByRole('button', { name: 'Selection', exact: true }).click();
-  await expect(page.getByLabel('Snap drawing to artwork', { exact: true })).toBeChecked();
-  await expect(page.getByLabel('Drawing snap distance', { exact: true })).toHaveValue('12');
+  await expect(page.getByLabel('Snap to artwork while drawing', { exact: true })).toBeChecked();
+  await expect(page.getByLabel('Snapping distance', { exact: true })).toHaveValue('12');
 });
 
 test('Visible-layer selections snap onto artwork on other layers', async ({ page }) => {
@@ -203,7 +203,7 @@ test('Visible-layer selections snap onto artwork on other layers', async ({ page
     points: [{ x: 0, y: 0 }, { x: 40, y: 0 }] }];
   project.layers.push(upper);
   const { at, read } = await open(page, 'Selection', project);
-  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption('visible');
   const piece = async () => (await read()).layers.find(l => l.id === 'upper')!.keys[0].shapes[0];
   const a = at(21, 200), b = at(101, 103);
   await page.mouse.move(a.x, a.y);

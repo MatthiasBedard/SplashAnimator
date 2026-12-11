@@ -54,8 +54,8 @@ test('worker conversion and affine stroke erasure preserve paint, hollow interio
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual([source]);
   await page.getByRole('button', { name: 'Eraser', exact: true }).click();
-  await page.getByLabel('Eraser mode').selectOption('strokes');
-  await page.getByLabel('Eraser diameter').fill('12');
+  await page.getByLabel('Eraser mode', { exact: true }).selectOption('strokes');
+  await page.getByLabel('Eraser diameter', { exact: true }).fill('12');
   const p = toPixel(edge);
   await page.mouse.click(b.x + p.x, b.y + p.y);
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
@@ -124,7 +124,7 @@ for (const mode of ['object', 'merge'] as const)
         );
       const before = await read();
       await page.getByRole('button', { name: 'Ink bottle', exact: true }).click();
-      await page.getByLabel('Ink paint scope').selectOption(scope);
+      await page.getByLabel('Ink bottle scope', { exact: true }).selectOption(scope);
       await page.getByLabel('Drawing stroke', { exact: true }).fill('#0000ff');
       await fillDrawingStrokeWidth(page, '6');
       const canvas = page.getByLabel('Drawing stage'),
@@ -251,7 +251,7 @@ for (const mode of ['object', 'merge'] as const)
       );
     const before = await read();
     await page.getByRole('button', { name: 'Ink bottle', exact: true }).click();
-    await page.getByLabel('Ink paint scope').selectOption('network');
+    await page.getByLabel('Ink bottle scope', { exact: true }).selectOption('network');
     await page.getByLabel('Drawing stroke', { exact: true }).fill('#0000ff');
     await fillDrawingStrokeWidth(page, '6');
     const canvas = page.getByLabel('Drawing stage');

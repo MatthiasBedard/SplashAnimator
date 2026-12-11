@@ -13,23 +13,33 @@ describe('quick menu choices', () => {
   });
   it('uses the defaults the user asked for', () => {
     expect(quickMenuFor({}, 'select')).toEqual(['selectionLayers', 'gesture', 'snap', 'snapDistance']);
-    expect(quickMenuFor({}, 'star')).toEqual(['lineSize', 'starPoints', 'innerRadius', 'snap', 'snapDistance']);
-    expect(quickMenuFor({}, 'eraser')).toEqual(['eraserSize', 'eraserMode', 'simplify', 'optimize']);
+    expect(quickMenuFor({}, 'star')).toEqual(['strokeWidth', 'starPoints', 'innerRadius', 'snap', 'snapDistance']);
+    expect(quickMenuFor({}, 'eraser')).toEqual(['eraserSize', 'eraserMode', 'eraserSimplify', 'eraserOptimize']);
   });
   it('keeps saved choices that are valid and drops the rest', () => {
-    expect(normalizeQuickMenu({ line: ['snap', 'snap', 'nope', 3, 'lineSize'], unknown: ['x'], pen: 'bad' }))
-      .toEqual({ line: ['snap', 'lineSize'] });
+    expect(normalizeQuickMenu({ line: ['snap', 'snap', 'nope', 3, 'strokeWidth'], unknown: ['x'], pen: 'bad' }))
+      .toEqual({ line: ['snap', 'strokeWidth'] });
     expect(normalizeQuickMenu(null)).toEqual({});
     expect(normalizeQuickMenu({ hand: [] })).toEqual({ hand: [] });
   });
   it('shows, hides, reorders and resets items', () => {
     let layout = toggleQuickMenuItem({}, 'line', 'snap');
-    expect(quickMenuFor(layout, 'line')).toEqual(['lineSize', 'snapDistance']);
+    expect(quickMenuFor(layout, 'line')).toEqual(['strokeWidth', 'snapDistance']);
     layout = toggleQuickMenuItem(layout, 'line', 'snap');
-    expect(quickMenuFor(layout, 'line')).toEqual(['lineSize', 'snapDistance', 'snap']);
+    expect(quickMenuFor(layout, 'line')).toEqual(['strokeWidth', 'snapDistance', 'snap']);
     layout = moveQuickMenuItem(layout, 'line', 'snap', -1);
-    expect(quickMenuFor(layout, 'line')).toEqual(['lineSize', 'snap', 'snapDistance']);
-    expect(moveQuickMenuItem(layout, 'line', 'lineSize', -1)).toBe(layout);
+    expect(quickMenuFor(layout, 'line')).toEqual(['strokeWidth', 'snap', 'snapDistance']);
+    expect(moveQuickMenuItem(layout, 'line', 'strokeWidth', -1)).toBe(layout);
     expect(quickMenuFor(resetQuickMenuTool(layout, 'line'), 'line')).toEqual(QUICK_MENU_DEFAULTS.line);
+  });
+});
+
+describe('tool properties', () => {
+  it('give every tool a panel title from its name and Quick Menu names from its panel', async () => {
+    const { toolName, TOOL_PROPERTY_DEFS } = await import('../apps/editor/src/tool-properties');
+    expect(toolName('subselect')).toBe('Subselection');
+    expect(quickMenuChoices('line')).toEqual([
+      ['strokeWidth', TOOL_PROPERTY_DEFS.strokeWidth.label], ['snap', 'Snap to artwork'], ['snapDistance', 'Snap distance'],
+    ]);
   });
 });

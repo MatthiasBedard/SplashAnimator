@@ -34,8 +34,8 @@ test('a one-pixel optimized Brush stroke over existing paint saves and undoes cl
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   await page.getByRole('button', { name: 'Brush', exact: true }).click();
   await page.getByLabel('Brush size', { exact: true }).fill('24');
-  await page.getByLabel('Brush simplify amount', { exact: true }).fill('50');
-  await page.getByLabel('Brush optimize', { exact: true }).check();
+  await page.getByLabel('Brush finish simplify', { exact: true }).fill('50');
+  await page.getByLabel('Brush optimize in Properties', { exact: true }).check();
   const fill = page.getByLabel('Drawing fill', { exact: true });
   await fill.fill('#0088ff');
   const canvas = page.getByLabel('Drawing stage', { exact: true });
@@ -626,8 +626,8 @@ test('live Brush raster work stays bounded as samples accumulate and finishing w
   await page.goto('/');
   await page.getByRole('button', { name: 'Brush', exact: true }).click();
   await page.getByLabel('Separate brush objects', { exact: true }).check();
-  await page.getByLabel('Brush simplify amount', { exact: true }).fill('100');
-  await page.getByLabel('Brush optimize', { exact: true }).uncheck();
+  await page.getByLabel('Brush finish simplify', { exact: true }).fill('100');
+  await page.getByLabel('Brush optimize in Properties', { exact: true }).uncheck();
   await page.getByLabel('Brush size', { exact: true }).fill('12');
   const canvas = page.getByLabel('Drawing stage');
   const box = (await canvas.boundingBox())!;
@@ -871,7 +871,7 @@ test('smoothing an overlapping new Brush stroke preserves the older unsmoothed l
   await page.getByRole('button', { name: 'Brush', exact: true }).click();
   await page.getByLabel('Drawing fill', { exact: true }).fill('#cc2200');
   await page.getByLabel('Brush size', { exact: true }).fill('24');
-  await page.getByLabel('Brush simplify amount', { exact: true }).fill('0');
+  await page.getByLabel('Brush finish simplify', { exact: true }).fill('0');
   const canvas = page.getByLabel('Drawing stage');
   const box = (await canvas.boundingBox())!;
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
@@ -885,7 +885,7 @@ test('smoothing an overlapping new Brush stroke preserves the older unsmoothed l
   const pixels = () => canvas.evaluate((c) => Array.from((c as HTMLCanvasElement).getContext('2d')!.getImageData(220, 210, 150, 80).data));
   const oldPixels = await pixels(), old = await read();
   expect(oldPixels.filter((v, i) => i % 4 === 1 && v < 100).length).toBeGreaterThan(1000);
-  await page.getByLabel('Brush simplify amount', { exact: true }).fill('200');
+  await page.getByLabel('Brush finish simplify', { exact: true }).fill('200');
   await page.mouse.move(box.x + 420, box.y + 250);
   await page.mouse.down();
   for (let i = 1; i <= 40; i++) await page.mouse.move(box.x + 420 + i * 4, box.y + 250 + Math.sin(i / 3) * 22);
@@ -1055,7 +1055,7 @@ test('default brush joins overlapping filled outlines without auto-selecting str
   await page.mouse.click(b.x + 310, b.y + 200);
 
   await page.getByRole('button', { name: 'Subselection', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'ANCHORS', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'SUBSELECTION', exact: true })).toBeVisible();
   console.log('Eight overlapping brush gestures including Playwright input/commit ms:', times);
   await canvas.focus();
   await page.keyboard.press('Control+z');
@@ -1126,8 +1126,8 @@ test('default Brush simplifies a long stroke released at low zoom', async ({ pag
   await page.getByRole('button',{name:'Recover changes',exact:true}).click();
   await page.getByRole('button',{name:'Brush',exact:true}).click();
   await page.getByRole('combobox',{name:'Zoom',exact:true}).selectOption('0.25');
-  await expect(page.getByLabel('Brush optimize',{exact:true})).toBeChecked();
-  await expect(page.getByLabel('Brush simplify amount',{exact:true})).toHaveValue('50');
+  await expect(page.getByLabel('Brush optimize in Properties',{exact:true})).toBeChecked();
+  await expect(page.getByLabel('Brush finish simplify',{exact:true})).toHaveValue('50');
   const canvas = page.getByLabel('Drawing stage');
   const box = (await canvas.boundingBox())!;
   const x = Math.round(box.x + box.width / 2 - 510), y = Math.round(box.y + box.height / 2);
@@ -1426,17 +1426,13 @@ test('brush canvas size lock beside Optimize keeps document width across zoom an
   await page.getByLabel('Drawing fill', { exact: true }).fill('#000000');
   await page.getByLabel('Brush size', { exact: true }).fill('24');
   const canvas = page.getByLabel('Drawing stage');
-  const canvasLock = page.getByLabel('Brush lock size to canvas', { exact: true }),
-    propertiesLock = page.getByLabel('Brush lock size to canvas in Properties', { exact: true }),
-    screenSize = page.getByLabel('Keep brush size on screen', { exact: true });
-  await expect(screenSize).not.toBeChecked();
+  const canvasLock = page.getByLabel('Brush lock size to canvas in Properties (Quick Menu)', { exact: true }),
+    propertiesLock = page.getByLabel('Brush lock size to canvas in Properties', { exact: true });
   await expect(canvasLock).toBeChecked();
   await expect(propertiesLock).toBeChecked();
   await propertiesLock.uncheck();
-  await expect(screenSize).toBeChecked();
   await expect(canvasLock).not.toBeChecked();
-  await screenSize.uncheck();
-  await expect(canvasLock).toBeChecked();
+  await canvasLock.check();
   await expect(propertiesLock).toBeChecked();
   for (const [zoom, screen, expectedDocument, expectedPixels] of [
     [2, false, 24, 48],
@@ -1449,7 +1445,6 @@ test('brush canvas size lock beside Optimize keeps document width across zoom an
     await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption(String(zoom));
     await canvasLock.setChecked(!screen);
     await expect(propertiesLock).toBeChecked({ checked: !screen });
-    await expect(screenSize).toBeChecked({ checked: screen });
     const b = (await canvas.boundingBox())!;
     await page.mouse.move(b.x + 500, b.y + 250);
     await page.mouse.down();
@@ -1477,7 +1472,7 @@ test('brush canvas size lock beside Optimize keeps document width across zoom an
     await canvas.focus();
     await page.keyboard.press('Control+z');
   }
-  await page.getByLabel('Keep brush size on screen').check();
+  await page.getByLabel('Brush lock size to canvas in Properties', { exact: true }).uncheck();
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('0.25');
   await page.getByLabel('Brush size', { exact: true }).fill('200');
   await expect(
@@ -1601,7 +1596,7 @@ for (const tool of ['Brush', 'Pencil', 'Eraser', 'Lasso'])
     await expect.poll(async () => (await read()).length).toBeGreaterThan(0);
     const before = await read();
     await page.getByRole('button', { name: tool, exact: true }).click();
-    if (tool === 'Eraser') await page.getByLabel('Eraser mode').selectOption('all');
+    if (tool === 'Eraser') await page.getByLabel('Eraser mode', { exact: true }).selectOption('all');
     await canvas.evaluate((c) =>
       c.addEventListener(
         'pointerdown',
@@ -1759,7 +1754,7 @@ test('Brush Simplify up to 200 percent removes outline vertices and saves curves
   await page.goto('/');
   await page.getByRole('button', { name: 'Brush', exact: true }).click();
   // Isolate smoothing percentages: Optimize can also fit zero-smoothing paint.
-  await page.getByLabel('Brush optimize', { exact: true }).uncheck();
+  await page.getByLabel('Brush optimize in Properties', { exact: true }).uncheck();
   await page.getByLabel('Brush size', { exact: true }).fill('24');
   const canvas = page.getByLabel('Drawing stage');
   const read = () =>
@@ -1781,14 +1776,14 @@ test('Brush Simplify up to 200 percent removes outline vertices and saves curves
       .not.toBe(before);
     return read();
   };
-  await page.getByLabel('Brush simplify amount', { exact: true }).fill('0');
+  await page.getByLabel('Brush finish simplify', { exact: true }).fill('0');
   const raw = await draw();
   expect(raw.flatMap((s) => s.contours?.flat() ?? []).some((n) => n.in || n.out)).toBe(false);
   await canvas.focus();
   await page.keyboard.press('Control+z');
   const counts: number[] = [];
   for (const amount of [10, 50, 100, 150, 200]) {
-    await page.getByLabel('Brush simplify amount', { exact: true }).fill(String(amount));
+    await page.getByLabel('Brush finish simplify', { exact: true }).fill(String(amount));
     const smooth = await draw();
     const nodes = smooth.flatMap((s) => s.contours?.flat() ?? []);
     counts.push(nodes.length);
@@ -1866,12 +1861,12 @@ for (const tool of ['Brush', 'Pencil']) {
     if (tool === 'Brush') {
       await page.getByLabel('Separate brush objects', { exact: true }).check();
       await page.getByLabel('Brush size', { exact: true }).fill('2');
-      await page.getByLabel('Brush simplify amount', { exact: true }).fill('0');
-      await page.getByLabel('Brush optimize', { exact: true }).uncheck();
+      await page.getByLabel('Brush finish simplify', { exact: true }).fill('0');
+      await page.getByLabel('Brush optimize in Properties', { exact: true }).uncheck();
     } else {
       await page.getByLabel('Drawing mode', { exact: true }).selectOption('object');
       await page.getByLabel('Pencil mode in Properties', { exact: true }).selectOption('ink');
-      await page.getByLabel('Pencil optimize', { exact: true }).uncheck();
+      await page.getByLabel('Pencil optimize in Properties', { exact: true }).uncheck();
     }
     await canvas.evaluate((c) =>
       c.addEventListener(
@@ -2504,7 +2499,7 @@ test(`Brush raster backlog stays frame-bounded and finishes every sample in ${"m
     {
       await page.getByRole('button', { name: 'Brush', exact: true }).click();
       await page.getByLabel('Separate brush objects', { exact: true }).check();
-      await page.getByLabel('Brush simplify amount', { exact: true }).fill('0');
+      await page.getByLabel('Brush finish simplify', { exact: true }).fill('0');
       await page.getByLabel('Drawing fill', { exact: true }).fill('#ff0000');
     }
     const canvas = page.getByLabel(('Drawing stage'));

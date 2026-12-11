@@ -12,7 +12,7 @@ const stereoPath = 'assets/audio/stereo.wav';
 const frequency = 443;
 
 async function selectTimelineFrames(page: Page, first: number, last: number) {
-  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption('visible');
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   await timeline.click({ position: { x: (first - 1) * 18 + 9, y: 40 } });
   await timeline.click({ position: { x: (last - 1) * 18 + 9, y: 40 }, modifiers: ['Shift'] });

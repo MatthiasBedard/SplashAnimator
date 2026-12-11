@@ -50,7 +50,7 @@ async function open(page: Page, split: boolean, rotateSkewFirst = false) {
     await drag({ x: 20, y: 20 }, { x: 380, y: 260 });
     await page.getByLabel('Selection transform mode', { exact: true }).selectOption('rotate-skew');
   }
-  if (split) await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  if (split) await page.getByLabel('Layers to select from', { exact: true }).selectOption('visible');
   await drag({ x: 20, y: 20 }, { x: 380, y: 260 });
   if (split) await expect(page.getByText('2 cross-layer members selected', { exact: true })).toBeVisible();
   return { canvas, at, drag, read };
@@ -129,7 +129,7 @@ test('the visible-layers context menu switches the cage to rotate and skew', asy
 
 test('visible-layers selection offers marquee and lasso, and pressing on artwork selects and moves it', async ({ page }) => {
   const cross = await open(page, true);
-  const gesture = page.getByLabel('Selection gesture', { exact: true });
+  const gesture = page.getByLabel('Selection drag gesture', { exact: true });
   await expect(gesture.locator('option')).toHaveText(['Marquee', 'Lasso', 'Polygon']);
   await expect(gesture).toHaveValue('box');
   await page.getByRole('button', { name: 'Clear cross-layer selection', exact: true }).click();
@@ -153,7 +153,7 @@ test('visible-layers selection offers marquee and lasso, and pressing on artwork
 
 test('active-layer selection offers the same gesture and selection options', async ({ page }) => {
   const active = await open(page, false);
-  const gesture = page.getByLabel('Selection gesture', { exact: true });
+  const gesture = page.getByLabel('Selection drag gesture', { exact: true });
   await expect(gesture.locator('option')).toHaveText(['Marquee', 'Lasso', 'Polygon']);
   await expect(page.getByText('2 selected on layer', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Clear selection', exact: true }).click();

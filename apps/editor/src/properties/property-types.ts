@@ -22,6 +22,8 @@ export type NumberProperty = Common & {
   step?: number;
   default?: number;
   unit?: string;
+  /** Apply each keystroke as it is typed, instead of on Enter or leaving the field. */
+  live?: boolean;
 };
 export type TextProperty = Common & {
   type: 'text' | 'longText';

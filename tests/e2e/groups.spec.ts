@@ -36,7 +36,7 @@ test('nested group isolation scopes drawing, select-all and erasure to direct me
   await expect(page.getByText(/4 objects at frame 1/)).toBeVisible();
   // Undo exits isolation; whole-object erasure must not reach into a protected group.
   await page.getByRole('button', { name: 'Eraser', exact: true }).click();
-  await page.getByLabel('Eraser mode').selectOption('objects');
+  await page.getByLabel('Eraser mode', { exact: true }).selectOption('objects');
   await page.mouse.click(b.x + 275, b.y + 210);
   await expect(page.getByText(/4 objects at frame 1/)).toBeVisible();
 });

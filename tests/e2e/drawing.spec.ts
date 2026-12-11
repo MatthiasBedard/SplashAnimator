@@ -181,7 +181,7 @@ test('rounded shapes, text, bucket, eyedropper, eraser and cancellation perform 
   await text.press('Tab');
   await expect.poll(async () => (await read()).layers[0].keys[0].shapes.at(-1)?.text?.content).toBe('Editable type');
   await page.getByRole('button', { name: 'Eraser', exact: true }).click();
-  await page.getByLabel('Eraser mode').selectOption('objects');
+  await page.getByLabel('Eraser mode', { exact: true }).selectOption('objects');
   await page.mouse.click(b.x + 400, b.y + 220);
   await expect(page.getByText(/1 object at frame 1/)).toBeVisible();
   await page.keyboard.press('Control+z');
@@ -251,7 +251,7 @@ test('filled-vector eraser produces a genuine transparent cut and undo restores 
   await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
   await drag(page, { x: b.x + 300, y: b.y + 150 }, { x: b.x + 550, y: b.y + 350 });
   await page.getByRole('button', { name: 'Eraser', exact: true }).click();
-  await page.getByLabel('Eraser diameter').fill('60');
+  await page.getByLabel('Eraser diameter', { exact: true }).fill('60');
   await page.mouse.click(b.x + 420, b.y + 240);
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
   await page.mouse.move(b.x + 50, b.y + 50);

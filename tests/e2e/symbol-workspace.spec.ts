@@ -1028,7 +1028,7 @@ test('shared scene editor keeps the stage, tools and timeline while editing a mo
   await timeline.press('F6');
 
   await tools.getByRole('button', { name: 'Eraser', exact: true }).click();
-  await page.getByLabel('Eraser mode').selectOption('objects');
+  await page.getByLabel('Eraser mode', { exact: true }).selectOption('objects');
   await page.mouse.click(art.x, art.y);
   await expect.poll(() => f.pixel(f.stage, art)).toEqual([255, 255, 255, 255]);
   await expect(page.getByText('Erase merge drawing', { exact: true })).toBeVisible();
@@ -1348,7 +1348,7 @@ test('shared nested editing opens from a dirty parent and saves both drafts toge
   const eraseChild = async () => {
     await openChild();
     await choose('Eraser');
-    await page.getByLabel('Eraser mode').selectOption('objects');
+    await page.getByLabel('Eraser mode', { exact: true }).selectOption('objects');
     await page.mouse.click(child.x, child.y);
     await expect.poll(() => f.pixel(f.stage, child)).toEqual([255, 255, 255, 255]);
   };
@@ -1405,7 +1405,7 @@ test('shared nested Apply returns to the parent with local Undo and deferred sce
     await draw('#0000ff', ink);
     await openChild();
     await choose('Eraser');
-    await page.getByLabel('Eraser mode').selectOption('objects');
+    await page.getByLabel('Eraser mode', { exact: true }).selectOption('objects');
     await page.mouse.click(child.x, child.y);
     await expect.poll(() => f.pixel(f.stage, child)).toEqual([255, 255, 255, 255]);
     await expect(apply).toBeVisible();
@@ -3022,7 +3022,7 @@ for (const mode of ['active', 'visible'] as const) {
         await timeline.click({ button: 'right', position: { x: 8, y: 40 } });
         await page.getByRole('menuitem', { name: 'Convert to motion tween', exact: true }).click();
       }
-      await page.getByLabel('Selection layers', { exact: true }).selectOption(mode);
+      await page.getByLabel('Layers to select from', { exact: true }).selectOption(mode);
       await timeline.click({ position: { x: 44, y: 40 } });
       await page.mouse.move(point.x, point.y);
       await page.mouse.down();
@@ -3099,7 +3099,7 @@ test('Frame Picker shows a graphic symbol\'s frames, filters them and sets the f
 
 test('pinned Frame Picker changes the instance at the playhead in Visible layers selection', async ({ page }) => {
   const f = await setup(page, false, false, false, false, false, true);
-  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption('visible');
   const point = await f.screen(110, 90);
   await page.mouse.click(point.x, point.y);
   await page.getByRole('region', { name: 'Symbol instance', exact: true }).getByRole('button', { name: 'Frame Picker…' }).click();

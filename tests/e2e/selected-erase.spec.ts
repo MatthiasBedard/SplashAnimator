@@ -143,7 +143,7 @@ for (const drawing of ['object', 'merge'])
         protectedShape = before.reduce((right, shape) => shape.x > right.x ? shape : right);
       await page.getByRole('button', { name: 'Eraser', exact: true }).click();
       await page.getByLabel('Erase selected only').check();
-      await page.getByLabel('Eraser mode').selectOption(mode);
+      await page.getByLabel('Eraser mode', { exact: true }).selectOption(mode);
       await page.mouse.move(b.x + 280, b.y + 240);
       await page.mouse.down();
       await page.mouse.move(b.x + 570, b.y + 240, { steps: 20 });

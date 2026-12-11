@@ -684,7 +684,7 @@ test('context panels retain grouping and visibility when switching tools', async
     'aria-selected',
     'true',
   );
-  await expect(page.getByLabel('Brush simplify amount', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Brush finish simplify', { exact: true })).toBeVisible();
   expect(await read()).toEqual(original);
 });
 

@@ -598,8 +598,8 @@ for (const optimize of [true, false])
     const brush = page.getByRole('button', { name: 'Brush', exact: true });
     await brush.click();
     await fill.fill('#ff0000');
-    await page.getByLabel('Brush simplify amount', { exact: true }).fill('150');
-    await page.getByRole('checkbox', { name: 'Brush optimize', exact: true }).setChecked(optimize);
+    await page.getByLabel('Brush finish simplify', { exact: true }).fill('150');
+    await page.getByRole('checkbox', { name: 'Brush optimize in Properties', exact: true }).setChecked(optimize);
     await page.getByRole('checkbox', { name: 'Cut lines covered by new paint', exact: true }).setChecked(optimize);
     await draw();
     await expect.poll(async () => (await artwork()).length).toBe(1);

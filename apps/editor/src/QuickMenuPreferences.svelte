@@ -1,13 +1,16 @@
 <script lang="ts">
-  import { tools } from '../../../packages/interaction/src';
   import {
     moveQuickMenuItem, quickMenuChoices, quickMenuFor, quickMenuTools, resetQuickMenuTool, toggleQuickMenuItem,
     type QuickMenuItem, type QuickMenuLayout, type QuickMenuTool,
   } from './quick-menu';
+  import { TOOL_PROPERTY_DEFS, toolName } from './tool-properties';
 
   let { layout, change }: { layout: QuickMenuLayout; change: (next: QuickMenuLayout) => void } = $props();
   let tool = $state<QuickMenuTool>('select');
-  const toolLabel = (id: QuickMenuTool) => tools.find(t => t.id === id)?.label ?? id;
+  const toolLabel = toolName;
+  // Says what kind of item each one is, beside its name.
+  const kinds = { action: 'button', readout: 'read only' } as Record<string, string>;
+  const kind = (item: QuickMenuItem) => kinds[TOOL_PROPERTY_DEFS[item].type];
   const shown = $derived(quickMenuFor(layout, tool));
   const choices = $derived(quickMenuChoices(tool));
   const label = (item: QuickMenuItem) => choices.find(([id]) => id === item)?.[1] ?? item;
@@ -15,8 +18,8 @@
 </script>
 
 <div class="preference-fields quick-menu-preferences">
-  <p class="hint">The Quick Menu above the stage shows some of the active tool's settings. They are the same
-    settings as in the tool's property panel. Show or hide it from the Window menu.</p>
+  <p class="hint">The Quick Menu above the stage shows some of the active tool's items: its settings, buttons and
+    read-only values, the same ones as in the tool's property panel. Show or hide it from the Window menu.</p>
   <label>Tool <select aria-label="Quick Menu tool" bind:value={tool}>
     {#each quickMenuTools as id (id)}<option value={id}>{toolLabel(id)}</option>{/each}
   </select></label>
@@ -29,7 +32,7 @@
       {#each shown as item, index (item)}
         <li>
           <label><input type="checkbox" checked aria-label={`Show ${label(item)}`}
-            onchange={() => change(toggleQuickMenuItem(layout, tool, item))} />{label(item)}</label>
+            onchange={() => change(toggleQuickMenuItem(layout, tool, item))} />{label(item)}{#if kind(item)}<span class="kind">{kind(item)}</span>{/if}</label>
           <span class="order">
             <button type="button" aria-label={`Move ${label(item)} earlier`} title="Move earlier" disabled={index === 0}
               onclick={() => change(moveQuickMenuItem(layout, tool, item, -1))}>↑</button>
@@ -44,7 +47,7 @@
       <ul aria-label={`Hidden Quick Menu items for ${toolLabel(tool)}`}>
         {#each hidden as [item, name] (item)}
           <li><label><input type="checkbox" aria-label={`Show ${name}`}
-            onchange={() => change(toggleQuickMenuItem(layout, tool, item))} />{name}</label></li>
+            onchange={() => change(toggleQuickMenuItem(layout, tool, item))} />{name}{#if kind(item)}<span class="kind">{kind(item)}</span>{/if}</label></li>
         {/each}
       </ul>
     {/if}
@@ -60,6 +63,7 @@
   ol, ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
   li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; }
   li label { display: flex; align-items: center; gap: 8px; }
+  .kind { font-size: .8em; opacity: .65; }
   .order { display: flex; gap: 4px; }
   .order button { width: 28px; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }

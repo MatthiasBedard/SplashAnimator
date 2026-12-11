@@ -379,7 +379,7 @@ test('Selection rectangle cuts and drags part of default merged brush paint with
     b = (await stage.boundingBox())!;
   const read = () => recoveredShapes(page);
   await page.getByRole('button', { name: 'Brush', exact: true }).click();
-  await expect(page.getByLabel('Brush finish simplify')).toHaveValue('50');
+  await expect(page.getByLabel('Brush finish simplify', { exact: true })).toHaveValue('50');
   await expect(page.getByLabel('Separate brush objects', { exact: true })).not.toBeChecked();
   await page.getByLabel('Brush size', { exact: true }).fill('80');
   await page.mouse.move(b.x + 300, b.y + 240);

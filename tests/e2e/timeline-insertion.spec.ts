@@ -173,7 +173,7 @@ test('F5 moves annotations together across selected rows and protects a stationa
   project.frameComments = owners.map(owner => ({ ...owner, text: 'Sound cue' }));
 
   const { timeline, read, select } = await openTimeline(page, project);
-  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption('visible');
   await select(1, 0, 1, 1);
   await timeline.press('F5');
   const shifted = <T extends { frame: number; layerId?: string }>(entry: T) =>

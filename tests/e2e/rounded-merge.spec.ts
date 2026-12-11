@@ -55,7 +55,7 @@ for (const mode of ['merge', 'object'] as const)
     await page.getByRole('button', { name: 'Brush', exact: true }).click();
     await expect(page.getByLabel('Separate brush objects', { exact: true })).toBeChecked({ checked: mode === 'object' });
     await page.getByLabel('Brush size', { exact: true }).fill('24');
-    await page.getByLabel('Brush simplify amount', { exact: true }).fill('50');
+    await page.getByLabel('Brush finish simplify', { exact: true }).fill('50');
     await fill.fill('#0000ff');
     await draw(page, [140, 74], [140, 210]);
     const canvas = page.getByLabel('Drawing stage', { exact: true });

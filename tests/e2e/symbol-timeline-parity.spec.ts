@@ -477,7 +477,7 @@ test('Export and Visible layers selection work inside a symbol, as on the scene'
   await page.locator('#dock-body-library').getByRole('option', { name: 'Library item Parity clip', exact: true }).dblclick();
   await expect(workspace).toBeVisible();
   // Visible unlocked layers selects across the symbol's layers straight away.
-  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption('visible');
   await expect(page.getByText('0 cross-layer members selected', { exact: true })).toBeVisible();
   await page.getByLabel('Drawing stage', { exact: true }).focus();
   await page.keyboard.press('Control+a');

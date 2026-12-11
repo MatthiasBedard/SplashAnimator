@@ -30,7 +30,7 @@ async function setup(page: Page, objects = true) {
   await page.getByRole('button', { name: 'Pencil', exact: true }).click();
   // This suite isolates the smoothing percentage's legacy output. Optimization
   // has its own production workflows and can also fit zero-percent raw ink.
-  await page.getByLabel('Pencil optimize', { exact: true }).uncheck();
+  await page.getByLabel('Pencil optimize in Properties', { exact: true }).uncheck();
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   await page.getByLabel('Pencil object drawing', { exact: true }).setChecked(objects);
   await page.getByLabel('Drawing stroke', { exact: true }).fill('#ff0000');
@@ -104,10 +104,10 @@ test('Pencil percentage controls mirror each other, retain mode choices and do n
 }) => {
   const f = await setup(page),
     options = page.getByRole('group', { name: 'Quick Menu' }),
-    amount = page.getByLabel('Pencil simplify amount', { exact: true });
+    amount = page.getByLabel('Pencil finish simplify', { exact: true });
   await expect(amount).toHaveValue('50');
   await expect(amount).toHaveAttribute('max', '200');
-  await expect(options.getByLabel('Pencil simplify slider', { exact: true })).toHaveAttribute(
+  await expect(options.getByLabel('Pencil finish simplify (Quick Menu)', { exact: true })).toHaveAttribute(
     'max',
     '200',
   );
@@ -115,14 +115,12 @@ test('Pencil percentage controls mirror each other, retain mode choices and do n
     'max',
     '200',
   );
-  await expect(
-    options.getByLabel('Pencil simplify slider', { exact: true }).locator('..'),
-  ).toHaveText('Simplify');
-  await expect(options.getByLabel('Pencil simplify slider', { exact: true })).toBeInViewport();
+  await expect(options.getByText('Simplify', { exact: true })).toBeVisible();
+  await expect(options.getByLabel('Pencil finish simplify (Quick Menu)', { exact: true })).toBeInViewport();
   await amount.fill('80');
   await expect(page.getByLabel('Pencil finish simplify', { exact: true })).toHaveValue('80');
   await page.getByLabel('Pencil finish simplify', { exact: true }).fill('25');
-  await expect(page.getByLabel('Pencil simplify slider', { exact: true })).toHaveValue('25');
+  await expect(page.getByLabel('Pencil finish simplify', { exact: true })).toHaveValue('25');
   for (const mode of ['ink', 'straight']) {
     await page.getByLabel('Pencil mode in Properties', { exact: true }).selectOption(mode);
     await expect(amount).toBeDisabled();
@@ -139,7 +137,7 @@ for (const amount of [0, 25, 50, 100, 150, 200])
     page,
   }) => {
     const f = await setup(page);
-    await page.getByLabel('Pencil simplify amount', { exact: true }).fill(String(amount));
+    await page.getByLabel('Pencil finish simplify', { exact: true }).fill(String(amount));
     await f.draw();
     await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.length).toBe(1);
     const out = await f.read(),
@@ -171,7 +169,7 @@ test('current stroke freezes mode and percentage at contact, with next settings 
   page,
 }) => {
   const f = await setup(page);
-  await page.getByLabel('Pencil simplify amount', { exact: true }).fill('25');
+  await page.getByLabel('Pencil finish simplify', { exact: true }).fill('25');
   await f.draw(180, async () =>
     page.evaluate(() => {
       const amount = document.querySelector(
@@ -187,7 +185,7 @@ test('current stroke freezes mode and percentage at contact, with next settings 
   await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.length).toBe(1);
   expect((await f.packets())[0]).toMatchObject({ mode: 'smooth', smoothing: 25 });
   expect((await f.read()).layers[0].keys[0].shapes[0].kind).toBe('bezier');
-  await expect(page.getByLabel('Pencil simplify amount', { exact: true })).toHaveValue('100');
+  await expect(page.getByLabel('Pencil finish simplify', { exact: true })).toHaveValue('100');
   const before = await f.read();
   await page.getByLabel('Pencil mode in Properties', { exact: true }).selectOption('smooth');
   await f.draw(300);
@@ -201,17 +199,17 @@ test('strong smoothing finishes only incoming merged ink before joining it to ea
 }) => {
   await holdGeometry(page);
   const f = await setup(page, false);
-  await page.getByLabel('Pencil simplify amount', { exact: true }).fill('25');
+  await page.getByLabel('Pencil finish simplify', { exact: true }).fill('25');
   await f.draw(150);
   await expect.poll(() => pendingGeometry(page)).toBe(1);
   await releaseGeometry(page);
   await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.length).toBe(1);
   const before = await f.read();
-  await page.getByLabel('Pencil simplify amount', { exact: true }).fill('100');
+  await page.getByLabel('Pencil finish simplify', { exact: true }).fill('100');
   await f.draw(300);
   await expect.poll(() => pendingGeometry(page)).toBe(1);
   expect(await f.read()).toEqual(before);
-  await page.getByLabel('Pencil simplify amount', { exact: true }).fill('5');
+  await page.getByLabel('Pencil finish simplify', { exact: true }).fill('5');
   await releaseGeometry(page);
   await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.length).toBe(2);
   const prior = before.layers[0].keys[0].shapes[0];
@@ -224,7 +222,7 @@ test('invalid percentage rejects before pointer capture or worker dispatch and a
 }) => {
   const f = await setup(page);
   for (const value of ['201', '-1', '']) {
-    await page.getByLabel('Pencil simplify amount', { exact: true }).fill(value);
+    await page.getByLabel('Pencil finish simplify', { exact: true }).fill(value);
     const b = (await f.canvas.boundingBox())!;
     await page.mouse.click(b.x + 140, b.y + 180);
     await expect(page.getByRole('alert')).toContainText('0 to 200');
@@ -233,7 +231,7 @@ test('invalid percentage rejects before pointer capture or worker dispatch and a
     await expect.poll(() => f.canvas.evaluate((c) => c.hasPointerCapture(1))).toBe(false);
     await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
   }
-  await page.getByLabel('Pencil simplify amount', { exact: true }).fill('70');
+  await page.getByLabel('Pencil finish simplify', { exact: true }).fill('70');
   await f.draw();
   await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.length).toBe(1);
 });
@@ -244,18 +242,18 @@ test('Brush Simplify controls cap at 200 percent, mirror Properties and reject i
   const f = await setup(page);
   await page.getByRole('button', { name: 'Brush', exact: true }).click();
   const options = page.getByRole('group', { name: 'Quick Menu' }),
-    amount = page.getByLabel('Brush simplify amount', { exact: true }),
+    amount = page.getByLabel('Brush finish simplify', { exact: true }),
     properties = page.getByLabel('Brush finish simplify', { exact: true });
   await expect(options.getByText('Simplify', { exact: true })).toBeVisible();
   for (const field of [
     amount,
     properties,
-    options.getByLabel('Brush simplify slider', { exact: true }),
+    options.getByLabel('Brush finish simplify (Quick Menu)', { exact: true }),
   ])
     await expect(field).toHaveAttribute('max', '200');
   await properties.fill('200');
   await expect(amount).toHaveValue('200');
-  await expect(options.getByLabel('Brush simplify slider', { exact: true })).toHaveValue('200');
+  await expect(options.getByLabel('Brush finish simplify (Quick Menu)', { exact: true })).toHaveValue('200');
   await amount.fill('201');
   const b = (await f.canvas.boundingBox())!;
   await page.mouse.click(b.x + 140, b.y + 180);

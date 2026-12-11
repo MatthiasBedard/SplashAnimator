@@ -19,7 +19,7 @@ async function open(page: Page, project: Project, cross = false) {
   const read = () => page.evaluate(() =>
     (JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project).layers.map(l => l.keys[0].shapes));
   await page.getByRole('button', { name: 'Selection', exact: true }).click();
-  if (cross) await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  if (cross) await page.getByLabel('Layers to select from', { exact: true }).selectOption('visible');
   return { canvas, at, read };
 }
 
@@ -105,7 +105,7 @@ test('double-click selects connected artwork across visible unlocked layers', as
   const drawn = await f.read(), paint = drawn.findIndex(shapes => shapes.some(s => s.id !== 'other'));
   const other = 1 - paint, kept = drawn[paint].filter(s => s.id === 'other').length;
   await page.getByRole('button', { name: 'Selection', exact: true }).click();
-  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption('visible');
   await page.mouse.click(...f.at(175, 140));
   await expect(page.getByText('1 cross-layer members selected', { exact: true })).toBeVisible();
   await page.mouse.dblclick(...f.at(130, 110));

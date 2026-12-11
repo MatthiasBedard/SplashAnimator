@@ -23,7 +23,7 @@ async function open(page: Page, mode: 'active' | 'visible') {
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
-  const layers = page.getByLabel('Selection layers', { exact: true });
+  const layers = page.getByLabel('Layers to select from', { exact: true });
   await layers.selectOption(mode);
   const stage = page.getByLabel('Drawing stage', { exact: true });
   const box = (await stage.boundingBox())!;

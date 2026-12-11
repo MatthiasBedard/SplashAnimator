@@ -26,7 +26,7 @@ test('Visible unlocked layers uses the shared object and symbol Properties panel
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
-  const selectionLayers = page.getByLabel('Selection layers', { exact: true });
+  const selectionLayers = page.getByLabel('Layers to select from', { exact: true });
   await selectionLayers.selectOption('visible');
   const stage = page.getByLabel('Drawing stage', { exact: true });
   const at = async (x: number, y: number) => {
@@ -137,7 +137,7 @@ for (const kind of ['Graphic', 'Movie clip', 'Button'] as const)
     const open = async () => {
       await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
       await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
-      await page.getByLabel('Selection layers', { exact: true }).selectOption(kind === 'Movie clip' ? 'visible' : 'active');
+      await page.getByLabel('Layers to select from', { exact: true }).selectOption(kind === 'Movie clip' ? 'visible' : 'active');
     };
     await page.goto('/');
     await open();
@@ -218,7 +218,7 @@ for (const mode of ['active', 'visible'] as const)
     await page.goto('/');
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
     await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
-    await page.getByLabel('Selection layers', { exact: true }).selectOption(mode);
+    await page.getByLabel('Layers to select from', { exact: true }).selectOption(mode);
     const stage = page.getByLabel('Drawing stage', { exact: true });
     const timeline = page.getByLabel('Timeline frames', { exact: true });
     const box = (await stage.boundingBox())!;
@@ -300,7 +300,7 @@ for (const mode of ['active', 'visible'] as const)
     await page.goto('/');
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
     await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
-    await page.getByLabel('Selection layers', { exact: true }).selectOption(mode);
+    await page.getByLabel('Layers to select from', { exact: true }).selectOption(mode);
     const stage = page.getByLabel('Drawing stage', { exact: true });
     const timeline = page.getByLabel('Timeline frames', { exact: true });
     const box = (await stage.boundingBox())!;
@@ -359,7 +359,7 @@ for (const mode of ['active', 'visible'] as const)
     await page.goto('/');
     await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
     await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
-    await page.getByLabel('Selection layers', { exact: true }).selectOption(mode);
+    await page.getByLabel('Layers to select from', { exact: true }).selectOption(mode);
     const stage = page.getByLabel('Drawing stage', { exact: true });
     const box = (await stage.boundingBox())!;
     const position = (x: number, y: number) => ({ x: box.width / 2 - 200 + x, y: box.height / 2 - 150 + y });

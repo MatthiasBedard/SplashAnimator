@@ -37,7 +37,7 @@ for (const mode of ['object', 'merge'])
       before = await read(page);
     const protectedPaint = before.filter((s) => s.fill !== '#ff0000');
     await page.getByRole('button', { name: 'Eraser', exact: true }).click();
-    await page.getByLabel('Eraser mode').selectOption('inside');
+    await page.getByLabel('Eraser mode', { exact: true }).selectOption('inside');
     await page.mouse.move(b.x + 330, b.y + 240);
     await page.mouse.down();
     await page.mouse.move(b.x + 540, b.y + 240, { steps: 12 });

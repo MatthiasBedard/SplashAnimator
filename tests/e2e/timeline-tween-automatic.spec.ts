@@ -489,7 +489,7 @@ for (const kind of ['motion', 'shape'] as const)
   });
 test('visible unlocked selection keeps timeline tween and audio commands available', async ({ page }) => {
   const f = await setup(page);
-  const selectionLayers = page.getByLabel('Selection layers', { exact: true });
+  const selectionLayers = page.getByLabel('Layers to select from', { exact: true });
   await selectionLayers.selectOption('visible');
   await f.convert('motion');
   const converted = await f.read();
@@ -659,7 +659,7 @@ for (const mode of ['active', 'visible'] as const) {
     const f = await setup(page, 'symbol');
     await f.convert('motion');
     const before = await f.read();
-    await page.getByLabel('Selection layers', { exact: true }).selectOption(mode);
+    await page.getByLabel('Layers to select from', { exact: true }).selectOption(mode);
     // Frame 10 holds the last authored pose. Frame 5 is interpolated.
     for (const frame of [9, 4]) {
       await f.seek(frame);
@@ -733,7 +733,7 @@ for (const layers of ['active', 'visible'] as const) {
     const f = await setup(page, 'symbol');
     await f.convert('motion');
     const original = await f.read();
-    await page.getByLabel('Selection layers', { exact: true }).selectOption(layers);
+    await page.getByLabel('Layers to select from', { exact: true }).selectOption(layers);
     await f.seek(4);
     if (layers === 'visible') {
       const other = await f.point(4, 0);
@@ -784,7 +784,7 @@ for (const layers of ['active', 'visible'] as const) {
 for (const layers of ['active', 'visible'] as const) {
   test(`a held symbol in ${layers} layers keeps its exposure until a property changes`, async ({ page }) => {
     const f = await setup(page, 'symbol');
-    await page.getByLabel('Selection layers', { exact: true }).selectOption(layers);
+    await page.getByLabel('Layers to select from', { exact: true }).selectOption(layers);
     await f.seek(4);
     const original = await f.read();
     const box = (await f.canvas.boundingBox())!;
@@ -805,7 +805,7 @@ for (const layers of ['active', 'visible'] as const) {
 for (const layers of ['active', 'visible'] as const) {
   test(`moving a held symbol in ${layers} layers keys the move at the playhead`, async ({ page }) => {
     const f = await setup(page, 'symbol');
-    await page.getByLabel('Selection layers', { exact: true }).selectOption(layers);
+    await page.getByLabel('Layers to select from', { exact: true }).selectOption(layers);
     await f.seek(4);
     const original = await f.read();
     const box = (await f.canvas.boundingBox())!;
@@ -836,7 +836,7 @@ test(`a fully transparent tween symbol can be selected at its sampled position i
     await opacity.press('Tab');
   }
   const before = await f.read();
-  await page.getByLabel('Selection layers', { exact: true }).selectOption(mode);
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption(mode);
   await f.seek(4);
   await expect(page.getByLabel('Live stage status')).toContainText('Click a tween symbol');
   await expect.poll(() => f.pixel(75, 65)).toEqual([255, 255, 255, 255]);
@@ -856,7 +856,7 @@ for (const layers of ['active', 'visible'] as const) {
   test(`dragging a sampled symbol scale handle in ${layers} layers keys only a changed transform`, async ({ page }) => {
     const f = await setup(page, 'symbol');
     await f.convert('motion');
-    await page.getByLabel('Selection layers', { exact: true }).selectOption(layers);
+    await page.getByLabel('Layers to select from', { exact: true }).selectOption(layers);
     await f.seek(4);
     await expect.poll(() => f.pixel(75, 65)).toEqual([255, 0, 0, 255]);
     const original = await f.read();
@@ -881,7 +881,7 @@ for (const layers of ['active', 'visible'] as const) {
 test('double-clicking a live tween symbol opens the shared editor from its current pose', async ({ page }) => {
   const f = await setup(page, 'symbol');
   await f.convert('motion');
-  await page.getByLabel('Selection layers', { exact: true }).selectOption('visible');
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption('visible');
   await f.seek(4);
   await expect(page.getByLabel('Live stage status')).toContainText('read-only');
   await expect.poll(() => f.pixel(75, 65)).toEqual([255, 0, 0, 255]);
@@ -1100,7 +1100,7 @@ test('a source edit after detached symbol/span creation rejects the entire autom
 for (const layers of ['active', 'visible'] as const)
   test(`a selection converted to a motion tween in ${layers} layers can be transformed at once`, async ({ page }) => {
     const f = await setup(page, 'object');
-    await page.getByLabel('Selection layers', { exact: true }).selectOption(layers);
+    await page.getByLabel('Layers to select from', { exact: true }).selectOption(layers);
     const box = (await f.canvas.boundingBox())!;
     const at = (x: number, y: number) => ({ x: box.x + box.width / 2 + x - 150, y: box.y + box.height / 2 + y - 100 });
     const art = at(40, 50);

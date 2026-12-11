@@ -94,7 +94,7 @@ async function setup(page: Page, faults = true) {
   await page.getByRole('button', { name: 'Brush', exact: true }).click();
   await page.getByLabel('Drawing fill', { exact: true }).fill('#00ff00');
   await page.getByLabel('Brush size', { exact: true }).fill('24');
-  await page.getByLabel('Brush simplify amount', { exact: true }).fill('25');
+  await page.getByLabel('Brush finish simplify', { exact: true }).fill('25');
   const canvas = page.getByLabel('Drawing stage', { exact: true });
   const read = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
@@ -241,10 +241,10 @@ for (const tool of ['Brush', 'Pencil'] as const)
     await page.getByRole('button', { name: tool, exact: true }).click();
     // Exercise the arrangement with both narrow edges present. Removing
     // covered lines can safely clip this stroke before arrangement instead.
-    if (tool === 'Brush') await page.getByRole('checkbox', { name: 'Cut lines covered by new paint' }).uncheck();
+    if (tool === 'Brush') await page.getByRole('checkbox', { name: 'Cut lines covered by new paint', exact: true }).uncheck();
     else {
       await page.getByRole('combobox', { name: 'Pencil mode in Properties', exact: true }).selectOption('ink');
-      await page.getByRole('checkbox', { name: 'Pencil optimize', exact: true }).uncheck();
+      await page.getByRole('checkbox', { name: 'Pencil optimize in Properties', exact: true }).uncheck();
     }
     await page
       .getByLabel(tool === 'Brush' ? 'Drawing fill' : 'Drawing stroke', { exact: true })
@@ -378,7 +378,7 @@ test('Rounded rectangle clips only covered narrow ink and keeps curved corners',
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   await page.getByRole('button', { name: 'Rounded rectangle', exact: true }).click();
-  await page.getByRole('checkbox', { name: 'Cut lines covered by new paint' }).check();
+  await page.getByRole('checkbox', { name: 'Cut lines covered by new paint', exact: true }).check();
   await page.getByLabel('Drawing fill', { exact: true }).fill('#ff0000');
   await fillDrawingStrokeWidth(page, '0');
   const canvas = page.getByLabel('Drawing stage', { exact: true });

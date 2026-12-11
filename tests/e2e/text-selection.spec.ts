@@ -20,7 +20,7 @@ async function open(page: Page, mode: 'merge' | 'object', layers: 'active' | 'vi
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   await page.getByRole('button', { name: 'Selection', exact: true }).click();
-  await page.getByLabel('Selection layers', { exact: true }).selectOption(layers);
+  await page.getByLabel('Layers to select from', { exact: true }).selectOption(layers);
   const stage = page.getByLabel('Drawing stage', { exact: true });
   const box = (await stage.boundingBox())!;
   const at = (x: number, y: number) => ({ x: box.x + box.width / 2 - 200 + x, y: box.y + box.height / 2 - 150 + y });
@@ -76,7 +76,7 @@ for (const layers of ['active', 'visible'] as const)
     await expect.poll(async () => (await f.text()).text!.content).toBe('>Hello there');
     await expect(editor).toHaveCount(0);
     if (layers === 'visible')
-      await expect(page.getByLabel('Selection layers', { exact: true })).toHaveValue('visible');
+      await expect(page.getByLabel('Layers to select from', { exact: true })).toHaveValue('visible');
     await expect(page.getByRole('alert')).toHaveCount(0);
   });
 
@@ -153,7 +153,7 @@ for (const kind of ['symbol', 'movie clip'] as const)
     expect(converted.symbols?.at(-1)?.shapes).toMatchObject([{ id: 'red' }]);
     expect(converted.layers[0].keys[0].shapes).toMatchObject([{ kind: 'symbol',
       symbolPlayback: { mode: kind === 'movie clip' ? 'movie' : 'loop' } }]);
-    await expect(page.getByLabel('Selection layers', { exact: true })).toHaveValue('visible');
+    await expect(page.getByLabel('Layers to select from', { exact: true })).toHaveValue('visible');
     // With nothing selected the commands stay unavailable.
     const empty = f.at(350, 280);
     await page.mouse.click(empty.x, empty.y);

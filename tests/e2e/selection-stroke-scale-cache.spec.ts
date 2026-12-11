@@ -36,7 +36,7 @@ for (const mode of ['active', 'visible'] as const)
     await recover.click();
     await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
     await page.getByRole('button', { name: 'Selection', exact: true }).click();
-    await page.getByLabel('Selection layers', { exact: true }).selectOption(mode);
+    await page.getByLabel('Layers to select from', { exact: true }).selectOption(mode);
     const canvas = page.getByLabel('Drawing stage', { exact: true });
     await canvas.focus();
     await page.keyboard.press('Control+a');

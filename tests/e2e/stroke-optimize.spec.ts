@@ -66,10 +66,10 @@ async function setup(
     await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
     if (tool === 'Pencil') {
       await page.getByLabel('Pencil object drawing', { exact: true }).check();
-      await page.getByLabel('Pencil simplify amount', { exact: true }).fill('0');
+      await page.getByLabel('Pencil finish simplify', { exact: true }).fill('0');
       await page.getByLabel('Drawing stroke', { exact: true }).fill('#ff0000');
     } else {
-      await page.getByLabel('Brush simplify amount', { exact: true }).fill('0');
+      await page.getByLabel('Brush finish simplify', { exact: true }).fill('0');
       await page.getByLabel('Drawing fill', { exact: true }).fill('#ff0000');
     }
   }
@@ -107,10 +107,10 @@ test('Optimize defaults on beside both smoothing controls, mirrors Properties an
   await f.option.uncheck();
   await expect(page.getByLabel('Pencil optimize in Properties', { exact: true })).not.toBeChecked();
   await page.getByRole('button', { name: 'Brush', exact: true }).click();
-  await expect(page.getByLabel('Brush optimize', { exact: true })).toBeChecked();
-  await expect(page.getByLabel('Brush optimize', { exact: true })).toBeInViewport();
+  await expect(page.getByLabel('Brush optimize in Properties', { exact: true })).toBeChecked();
+  await expect(page.getByLabel('Brush optimize in Properties', { exact: true })).toBeInViewport();
   await page.getByLabel('Brush optimize in Properties', { exact: true }).uncheck();
-  await expect(page.getByLabel('Brush optimize', { exact: true })).not.toBeChecked();
+  await expect(page.getByLabel('Brush optimize in Properties', { exact: true })).not.toBeChecked();
   await page.getByRole('button', { name: 'Pencil', exact: true }).click();
   await expect(f.option).not.toBeChecked();
   expect(await read(page)).toEqual(f.p);
@@ -274,7 +274,7 @@ for (const overlap of [false, true]) test(`main ${overlap ? 'overlapping coloure
     const f = await setup(page, 'Brush');
     await expect(f.option).toBeChecked();
     {
-      await page.getByLabel('Brush simplify amount', { exact: true }).fill('50');
+      await page.getByLabel('Brush finish simplify', { exact: true }).fill('50');
       await page.getByLabel('Brush size', { exact: true }).fill('14');
     }
     const pixel = (x: number, y: number) =>
