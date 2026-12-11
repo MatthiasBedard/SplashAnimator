@@ -132,7 +132,7 @@
       <input type="color" aria-label={editing ? 'Palette swatch color' : 'Paint color'} value={paintRgb(current)}
         disabled={!editing && !canApply} data-paint={alphaAllowed ? current : undefined}
         onchange={event => apply(pickedPaint(event.currentTarget, paintAlpha(current)))} />
-      <label>Hex
+      <label><span class="prop-label">Hex</span>
         <span class="hex-field">
           <input type="text" aria-label={editing ? 'Palette swatch hex' : 'Paint hex'} value={current.toUpperCase()}
             disabled={!editing && !canApply} spellcheck="false" maxlength={alphaAllowed ? 9 : 7}
@@ -196,7 +196,9 @@
   .target select, input[type='search'] { width: 100%; min-width: 0; }
   .color-entry { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr) auto; gap: .55rem; align-items: end; }
   .color-entry .alpha :global(input) { width: 4.2em; height: 1.8rem; }
-  .color-entry .alpha :global(.prop-row) { padding: 0; gap: .2rem; }
+  .color-entry .alpha :global(.prop-scrub) { height: 1.8rem; box-sizing: border-box; }
+  /* Alpha's row drops the usual row margin and gap so its label and field line up with Hex beside it. */
+  .color-entry .alpha :global(.prop-row) { padding: 0; margin: 0; min-height: 0; gap: .2rem; }
   /* With color names on, the hex field takes the full row and Alpha % moves below it. */
   .color-entry.named { grid-template-columns: 2.6rem minmax(0, 1fr); }
   .color-entry.named .alpha { grid-column: 2; }
@@ -206,6 +208,7 @@
   .color-entry input[type='text'] { font-family: ui-monospace, monospace; box-sizing: border-box; }
   /* Color-blind mode names the color inside the hex field, after the code. */
   .hex-field { position: relative; display: block; min-width: 0; }
+  .hex-field input { display: block; }
   .color-name { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); max-width: calc(100% - 11ch - 10px);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; font-size: 11px; font-weight: 600; opacity: .8; }
 
