@@ -355,8 +355,8 @@ kbd {
   padding: 7px;
 }
 .tools button {
-  width: 35px;
-  height: 35px;
+  width: var(--tool-button, 35px);
+  height: var(--tool-button, 35px);
   padding: 0;
   display: grid;
   place-items: center;
@@ -1259,13 +1259,20 @@ dd {
 .tools {
   width: var(--tools-width, 84px);
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(35px, 1fr));
-  grid-auto-rows: 35px;
+  grid-template-columns: repeat(auto-fit, minmax(var(--tool-button, 35px), 1fr));
+  grid-auto-rows: var(--tool-button, 35px);
   align-content: start;
   justify-items: center;
   gap: 4px;
   padding: 4px;
   overflow-y: auto;
+}
+/* Preferences → Toolbar can fix the number of columns. */
+.tools.fixed-columns {
+  grid-template-columns: repeat(var(--tool-columns), var(--tool-button, 35px));
+  justify-content: center;
+  /* Never narrower than the chosen columns need. */
+  width: max(var(--tools-width, 84px), calc(var(--tool-columns) * var(--tool-button, 35px) + (var(--tool-columns) - 1) * 4px + 8px));
 }
 .tools .grip,
 .tools .tool-divider,
@@ -1277,7 +1284,11 @@ dd {
   align-self: center;
 }
 .tools button {
-  font-size: 23px;
+  font-size: var(--tool-icon, 23px);
+}
+.tools button[data-drawing-tool] svg {
+  width: var(--tool-icon, 24px);
+  height: var(--tool-icon, 24px);
 }
 .tools .tool-divider {
   margin: 5px;

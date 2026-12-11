@@ -59,6 +59,7 @@
   import BottomDock from './BottomDock.svelte';
   import { createCanvasPan } from './canvas-pan';
   import { createCanvasTouch } from './canvas-touch';
+  import { installLongPress } from './long-press';
   import { createStagePointer } from './stage-pointer';
   import { createTimelineScrub } from './timeline-scrub';
   import { createTimelineEditGesture, timelineBlockMappings } from './timeline-edit-gesture';
@@ -103,7 +104,7 @@
   let collapsedEffects = $state<SymbolEffectId[]>([]);
   function currentEditorPreferences() {
     return normalizeEditorPreferences({
-      pinchZoom, singleTouch, avoidSystemBars, wheelZoom: wheelZoomByDefault, minCanvasZoom, maxCanvasZoom, maxBlur,
+      pinchZoom, singleTouch, avoidSystemBars, longPressTimeline, longPressCanvas, wheelZoom: wheelZoomByDefault, minCanvasZoom, maxCanvasZoom, maxBlur,
       rulersVisible, guidesVisible, snapObjects, snapGrid, snapGuides, snapDistance,
       pressureSize, minimumSize, brushResponse, tiltNib, twistNib, brushScreenSize, brushSize,
       pressureOpacity, contactOpacityMinimum, contactOpacityResponse,
@@ -111,7 +112,7 @@
       selectionLayers, selectionGesture, heldFrameMove, autosaveSeconds,
       viewCache, viewSettleDelay, viewCacheMargin, selectionOutlineCacheFrom, brushSizeCursor, pencilSizeCursor,
       importImageSide, importImageFileMiB, undoHistoryMiB, webImageSize: htmlImageSize, webImageQuality: htmlImageQuality,
-      webPlayFromDisk: htmlPlayFromDisk, quickMenu: quickMenuLayout, quickMenuShortcuts, quickMenuWrap,
+      webPlayFromDisk: htmlPlayFromDisk, quickMenu: quickMenuLayout, quickMenuShortcuts, quickMenuWrap, toolbar: toolbarLayout,
     });
   }
   setContext(EDITOR_PREFERENCES_CONTEXT, currentEditorPreferences);
@@ -2383,6 +2384,8 @@
   let textEditor = $state<HTMLTextAreaElement>();
   import CanvasTextEditor from './CanvasTextEditor.svelte';
   import DynamicTextBinding from './DynamicTextBinding.svelte';
+  import ToolbarPreferences from './ToolbarPreferences.svelte';
+  import { TOOLBAR_ICON_SIZES, toolbarTools } from './toolbar-layout';
   import FontAvailability from './FontAvailability.svelte';
   import { textKind, unusedTextBinding, type TextKind } from './text-kind';
   import { discoverLocalFonts, fontCatalog } from './font-catalog.svelte';
@@ -2771,6 +2774,18 @@
   let quickMenuLayout = $state.raw<QuickMenuLayout>(initialPreferences.quickMenu);
   let quickMenuShortcuts = $state.raw<QuickMenuShortcuts>(initialPreferences.quickMenuShortcuts);
   let quickMenuWrap = $state(initialPreferences.quickMenuWrap);
+  let longPressTimeline = $state(initialPreferences.longPressTimeline);
+  let longPressCanvas = $state(initialPreferences.longPressCanvas);
+  // Press and hold opens the context menu in the timeline and, when turned on, on the canvas.
+  $effect(() => installLongPress(window, {
+    accept: target => {
+      if (longPressCanvas && target === canvas) return target;
+      const timeline = longPressTimeline ? target.closest('section.timeline') : null;
+      return timeline ? target : null;
+    },
+  }));
+  let toolbarLayout = $state.raw(initialPreferences.toolbar);
+  const toolbarButtons = $derived(toolbarTools(toolbarLayout));
   /** A Quick Menu shortcut button runs its command as if its shortcut had been typed on the stage. */
   function runQuickShortcut(action: ShortcutAction) {
     (canvas ?? document.body).dispatchEvent(shortcutPress(action));
@@ -18457,6 +18472,8 @@
         </label>
         <p class="hint">Pinch around the midpoint of two fingers. A pen can draw while one-finger touch is set to pan.
           With Use selected tool, a second finger ends the stroke and pans and zooms instead.</p>
+        <label title="Hold a finger still on a layer or frame to open its menu, as a right-click does.">Press and hold in the timeline opens the context menu <input type="checkbox" bind:checked={longPressTimeline} /></label>
+        <label title="Hold a finger still on the canvas to open its menu. Off by default, since holding still can be part of drawing.">Press and hold on the canvas opens the context menu <input type="checkbox" bind:checked={longPressCanvas} /></label>
         <label>Keep app clear of system bars <input type="checkbox" bind:checked={avoidSystemBars} /></label>
         <p class="hint">On phones and tablets, keeps the menus and timeline out from under the status bar and the navigation buttons. Turn off to use the whole screen.</p>
       </div>
@@ -18508,6 +18525,9 @@
       <QuickMenuPreferences layout={quickMenuLayout} change={next => quickMenuLayout = next}
         shortcuts={quickMenuShortcuts} changeShortcuts={next => quickMenuShortcuts = next}
         wrap={quickMenuWrap} changeWrap={next => quickMenuWrap = next} />
+    {/snippet}
+    {#snippet toolbar()}
+      <ToolbarPreferences layout={toolbarLayout} change={next => toolbarLayout = next} />
     {/snippet}
     {#snippet workspace()}
       <WorkspaceManager embedded layout={panelLayout} change={next => panelLayout = next} />
@@ -19123,8 +19143,10 @@
       >
     </div>{/if}
   <main class="editor" class:inspector-left={inspectorLeft} class:inspector-collapsed={panelLayout.sidebarVisible && inspectorCollapsed} aria-label={scopedSymbol ? 'Symbol editing workspace' : undefined} bind:this={workspaceEditor} style:--tools-width={`${workspace.tools}px`} style:--inspector-width={`${workspace.inspector}px`} style:--timeline-height={`${workspace.timeline}px`} style:--timeline-content-height={`${workspace.timelineContent}px`} inert={foregroundBusy}>
-    <aside id="drawing-tools-panel" class="tools" aria-label="Drawing tools">
-      <span class="grip">•••</span>{#each tools as t}<button
+    <aside id="drawing-tools-panel" class="tools" aria-label="Drawing tools"
+      style:--tool-button={`${TOOLBAR_ICON_SIZES[toolbarLayout.iconSize].button}px`} style:--tool-icon={`${TOOLBAR_ICON_SIZES[toolbarLayout.iconSize].icon}px`}
+      style:--tool-columns={toolbarLayout.columns || undefined} class:fixed-columns={!!toolbarLayout.columns}>
+      <span class="grip">•••</span>{#each toolbarButtons as t (t.id)}<button
           data-drawing-tool={t.id}
           class:chosen={tool === t.id}
           title={shortcutTitle(t.label,toolShortcut(t.id))}
@@ -19133,7 +19155,7 @@
           aria-disabled={(pendingDrawingJobs && !queuedDrawingTool(t.id)) || undefined}
           onclick={() => chooseTool(t.id)}><ToolIcon tool={t.id}/></button
         >{/each}
-      <div class="tool-divider"></div>
+      {#if toolbarLayout.showColors}<div class="tool-divider"></div>
       <label class="swatch" title="Fill"
         ><input
           type="color"
@@ -19154,7 +19176,7 @@
       </button
       ><button class="smooth-artwork" aria-label="Simplify selected artwork" title="Simplify selected artwork: remove vertices and fit curves" disabled={!smoothArtworkEnabled} aria-disabled={pendingDrawingJobs || undefined} onclick={smoothSelectedArtwork}>
         <svg aria-hidden="true" width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17c3-13 7 10 11-3s5-7 7-7"/><path d="m16 3 1-2m3 3 2-1"/></svg>
-      </button><span class="tool-mode">{(tool==='path' ? !pencilObjects : activeLayer.drawingMode==='merge') ? 'MERGE' : 'OBJ'}</span>
+      </button>{/if}{#if toolbarLayout.showMode}<span class="tool-mode">{(tool==='path' ? !pencilObjects : activeLayer.drawingMode==='merge') ? 'MERGE' : 'OBJ'}</span>{/if}
     </aside>
     <WorkspaceDivider label="Resize drawing tools" controls="drawing-tools-panel" value={workspace.tools} min={64} max={workspace.toolsMax} defaultValue={DEFAULT_WORKSPACE_SIZES.tools} context={workspaceContext} canStart={() => canResizeWorkspace('tools')} preview={value => previewWorkspace('tools', value)} commit={value => commitWorkspace('tools', value)} />
     {#snippet timelineDivider()}<WorkspaceDivider label="Resize timeline" controls="timeline-dock-body" orientation="horizontal" reverse value={workspace.timeline} min={workspace.timelineMin} max={workspace.timelineMax} defaultValue={DEFAULT_WORKSPACE_SIZES.timeline} context={workspaceContext} canStart={() => canResizeWorkspace('timeline')} preview={value => previewWorkspace('timeline', value)} commit={value => commitWorkspace('timeline', value)} />{/snippet}
