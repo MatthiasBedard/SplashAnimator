@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { describeFontStack } from './font-catalog';
   import { onMount } from 'svelte';
-  import { PropButton, PropNote, PropRow, PropText } from './properties';
+  import { PropButton, PropRow, PropText } from './properties';
+  import FontAvailability from './FontAvailability.svelte';
   import { discoverLocalFonts, discoverLocalFontsOnce, fontCatalog } from './font-catalog.svelte';
 
   let { font, label = 'Custom font family', choiceLabel = 'Text font', disabled = false, embedded = [], discover = true, change }: {
@@ -24,7 +24,6 @@
   const suggestions = $derived(fontCatalog.state === 'ready' ? fontCatalog.families : ['Arial', 'Georgia']);
   const choices = $derived([...presets.map(([name]) => name), ...embedded, ...suggestions]);
   const selected = $derived(choices.find(name => name.toLowerCase() === font?.trim().toLowerCase()) ?? '');
-  const resolution = $derived(fontCatalog.state === 'ready' ? describeFontStack(font, [...embedded, ...fontCatalog.families]) : undefined);
 </script>
 
 <PropText label="Font family" ariaLabel={label} placeholder="Mixed" value={font ?? ''} {disabled}
@@ -51,16 +50,4 @@
 {#if discover}<PropButton wide onclick={discoverLocalFonts} disabled={fontCatalog.state === 'loading'}>
   Discover installed fonts
 </PropButton>{/if}
-{#if fontCatalog.state !== 'idle'}
-  <PropNote tone="status"><span role="status" aria-label="Font availability">
-    {#if fontCatalog.state === 'loading'}Checking installed fonts…
-    {:else if fontCatalog.state === 'denied'}Font access was denied. Use a typed family list or a generic family.
-    {:else if fontCatalog.state === 'unavailable'}Font discovery is unavailable on this host. Use a typed family list or a generic family.
-    {:else if resolution?.missing.length}
-      Unlisted fonts: {resolution.missing.join(', ')}.
-      {#if resolution.matched}First matching family: {resolution.matched}.
-      {:else}Rendering falls back to sans-serif.{/if}
-    {:else}Discovered {fontCatalog.families.length} usable font families.
-    {/if}
-  </span></PropNote>
-{/if}
+{#if discover}<FontAvailability {font} {embedded} />{/if}

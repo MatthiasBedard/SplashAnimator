@@ -2383,6 +2383,7 @@
   let textEditor = $state<HTMLTextAreaElement>();
   import CanvasTextEditor from './CanvasTextEditor.svelte';
   import DynamicTextBinding from './DynamicTextBinding.svelte';
+  import FontAvailability from './FontAvailability.svelte';
   import { textKind, unusedTextBinding, type TextKind } from './text-kind';
   import { discoverLocalFonts, fontCatalog } from './font-catalog.svelte';
   import TextFontControls from './TextFontControls.svelte';
@@ -18648,6 +18649,7 @@
     <PropButton wide tooltip="Turn the text into editable vector shapes. It can no longer be edited as text." disabled={!!stageText || inspectorLocked || inspectorCount !== 1}
       onclick={outlineSelectedText}>Convert text to outlines</PropButton>
   {/if}
+  <FontAvailability font={cs?.font} embedded={project.assets.flatMap(a => a.font?.dataUrl ? [a.font.family] : [])} />
   <PropButton wide tooltip="Look for fonts installed since the list was made." onclick={discoverLocalFonts}
     disabled={fontCatalog.state === 'loading'}>Discover installed fonts</PropButton>
 {/snippet}
