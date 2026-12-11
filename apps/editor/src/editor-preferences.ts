@@ -1,6 +1,6 @@
 import { MAX_BLUR_RADIUS } from '../../../packages/document/src/blur';
 import type { WebImageQuality, WebImageSize } from './export-images';
-import { normalizeQuickMenu, type QuickMenuLayout } from './quick-menu';
+import { normalizeQuickMenu, normalizeQuickMenuShortcuts, QUICK_MENU_SHORTCUT_DEFAULTS, type QuickMenuLayout } from './quick-menu';
 
 export type TouchMode = 'pan' | 'tool' | 'ignore';
 export const AUTOSAVE_CHOICES = [0, 15, 60, 300] as const;
@@ -61,6 +61,10 @@ export function preferenceDefaults(mobile: boolean) { return {
   eraserOptimize: true,
   /** The items each tool shows in the Quick Menu, in order; a tool left out shows its defaults. */
   quickMenu: {} as QuickMenuLayout,
+  /** Keyboard shortcut commands shown as Quick Menu buttons for every tool. */
+  quickMenuShortcuts: QUICK_MENU_SHORTCUT_DEFAULTS,
+  /** The Quick Menu grows taller to show every item, instead of scrolling sideways. */
+  quickMenuWrap: false,
   /** Show the stroke's size and nib as the canvas cursor. */
   brushSizeCursor: false,
   pencilSizeCursor: false,
@@ -155,6 +159,8 @@ export function normalizeEditorPreferences(value: unknown, defaults: EditorPrefe
     webImageQuality: (['original', 'high', 'medium', 'low'] as unknown[]).includes(data.webImageQuality) ? data.webImageQuality! : defaults.webImageQuality,
     webPlayFromDisk: enabled('webPlayFromDisk'),
     quickMenu: normalizeQuickMenu(data.quickMenu),
+    quickMenuShortcuts: normalizeQuickMenuShortcuts(data.quickMenuShortcuts),
+    quickMenuWrap: enabled('quickMenuWrap'),
     paintCoversLines: true,
     mobileTouchDefaults: true,
   };

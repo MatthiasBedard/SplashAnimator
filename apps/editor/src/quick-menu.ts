@@ -1,4 +1,5 @@
 import type { Tool } from '../../../packages/interaction/src';
+import { EDITOR_SHORTCUTS, type ShortcutAction } from './editor-shortcuts';
 import { TOOL_PROPERTIES, TOOL_PROPERTY_DEFS, type ToolPropertyId } from './tool-properties';
 
 /**
@@ -77,4 +78,46 @@ export function resetQuickMenuTool(layout: QuickMenuLayout, tool: QuickMenuTool)
   const next = { ...layout };
   delete next[tool];
   return next;
+}
+
+/**
+ * Keyboard shortcut commands can also sit in the Quick Menu as buttons, for every tool. Keyboard
+ * Shortcuts preferences add them; the Quick Menu page orders them and puts them before or after
+ * the tool's own items.
+ */
+export type QuickMenuShortcuts = {
+  /** The commands, in the order their buttons show. */
+  actions: ShortcutAction[];
+  /** Whether the buttons come before the tool's items (or after them). */
+  first: boolean;
+};
+export const QUICK_MENU_SHORTCUT_DEFAULTS: QuickMenuShortcuts = { actions: [], first: false };
+
+export function normalizeQuickMenuShortcuts(value: unknown): QuickMenuShortcuts {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return { ...QUICK_MENU_SHORTCUT_DEFAULTS, actions: [] };
+  const data = value as Record<string, unknown>, known = new Set<string>(EDITOR_SHORTCUTS.map(({ id }) => id));
+  const actions = Array.isArray(data.actions)
+    ? [...new Set(data.actions.filter((id): id is ShortcutAction => typeof id === 'string' && known.has(id)))]
+    : [];
+  return { actions, first: data.first === true };
+}
+
+/** Add a command's button at the end of the shortcut buttons, or take it away. */
+export function toggleQuickMenuShortcut(value: QuickMenuShortcuts, action: ShortcutAction): QuickMenuShortcuts {
+  const actions = value.actions.includes(action) ? value.actions.filter(id => id !== action) : [...value.actions, action];
+  return { ...value, actions };
+}
+
+/** Move a shortcut button one place earlier (-1) or later (1). */
+export function moveQuickMenuShortcut(value: QuickMenuShortcuts, action: ShortcutAction, by: -1 | 1): QuickMenuShortcuts {
+  const actions = [...value.actions];
+  const from = actions.indexOf(action), to = from + by;
+  if (from < 0 || to < 0 || to >= actions.length) return value;
+  [actions[from], actions[to]] = [actions[to], actions[from]];
+  return { ...value, actions };
+}
+
+/** The name a shortcut button shows: its command's name in Keyboard Shortcuts. */
+export function quickMenuShortcutLabel(action: ShortcutAction) {
+  return EDITOR_SHORTCUTS.find(({ id }) => id === action)?.label ?? action;
 }

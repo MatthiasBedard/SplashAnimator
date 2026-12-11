@@ -1,11 +1,18 @@
 <script lang="ts">
   import {
-    moveQuickMenuItem, quickMenuChoices, quickMenuFor, quickMenuTools, resetQuickMenuTool, toggleQuickMenuItem,
+    moveQuickMenuItem, moveQuickMenuShortcut, quickMenuShortcutLabel, toggleQuickMenuShortcut, type QuickMenuShortcuts, quickMenuChoices, quickMenuFor, quickMenuTools, resetQuickMenuTool, toggleQuickMenuItem,
     type QuickMenuItem, type QuickMenuLayout, type QuickMenuTool,
   } from './quick-menu';
   import { TOOL_PROPERTY_DEFS, toolName } from './tool-properties';
 
-  let { layout, change }: { layout: QuickMenuLayout; change: (next: QuickMenuLayout) => void } = $props();
+  let { layout, change, shortcuts, changeShortcuts, wrap, changeWrap }: {
+    layout: QuickMenuLayout;
+    change: (next: QuickMenuLayout) => void;
+    shortcuts: QuickMenuShortcuts;
+    changeShortcuts: (next: QuickMenuShortcuts) => void;
+    wrap: boolean;
+    changeWrap: (next: boolean) => void;
+  } = $props();
   let tool = $state<QuickMenuTool>('select');
   const toolLabel = toolName;
   // Says what kind of item each one is, beside its name.
@@ -20,6 +27,8 @@
 <div class="preference-fields quick-menu-preferences">
   <p class="hint">The Quick Menu above the stage shows some of the active tool's items: its settings, buttons and
     read-only values, the same ones as in the tool's property panel. Show or hide it from the Window menu.</p>
+  <label>Grow taller to fit every item instead of scrolling sideways
+    <input type="checkbox" checked={wrap} onchange={event => changeWrap(event.currentTarget.checked)} /></label>
   <label>Tool <select aria-label="Quick Menu tool" bind:value={tool}>
     {#each quickMenuTools as id (id)}<option value={id}>{toolLabel(id)}</option>{/each}
   </select></label>
@@ -51,6 +60,31 @@
         {/each}
       </ul>
     {/if}
+  {/if}
+  <h4>Shortcut buttons, for every tool</h4>
+  {#if !shortcuts.actions.length}
+    <p class="hint">None yet. Add commands from Keyboard Shortcuts with Add to Quick Menu.</p>
+  {:else}
+    <label>Show them <select aria-label="Shortcut buttons position" value={shortcuts.first ? 'before' : 'after'}
+      onchange={event => changeShortcuts({ ...shortcuts, first: event.currentTarget.value === 'before' })}>
+      <option value="before">Before the tool's items</option><option value="after">After the tool's items</option>
+    </select></label>
+    <ol aria-label="Quick Menu shortcut buttons">
+      {#each shortcuts.actions as action, index (action)}
+        {@const name = quickMenuShortcutLabel(action)}
+        <li>
+          <span>{name}</span>
+          <span class="order">
+            <button type="button" aria-label={`Move ${name} button earlier`} title="Move earlier" disabled={index === 0}
+              onclick={() => changeShortcuts(moveQuickMenuShortcut(shortcuts, action, -1))}>↑</button>
+            <button type="button" aria-label={`Move ${name} button later`} title="Move later" disabled={index === shortcuts.actions.length - 1}
+              onclick={() => changeShortcuts(moveQuickMenuShortcut(shortcuts, action, 1))}>↓</button>
+            <button type="button" aria-label={`Remove ${name} button`} title="Remove from the Quick Menu"
+              onclick={() => changeShortcuts(toggleQuickMenuShortcut(shortcuts, action))}>×</button>
+          </span>
+        </li>
+      {/each}
+    </ol>
   {/if}
   <div class="actions">
     <button type="button" disabled={!(tool in layout)} onclick={() => change(resetQuickMenuTool(layout, tool))}>Restore defaults for {toolLabel(tool)}</button>

@@ -2,10 +2,13 @@
   import { onMount } from 'svelte';
   import { bindingFromKey, changeShortcut, EDITOR_SHORTCUTS, exportShortcuts,
     importShortcuts, shortcutDisplay, type ShortcutAction, type ShortcutOverrides } from './editor-shortcuts';
-  let { bindings, mac, change }: {
+  let { bindings, mac, change, quickMenu = [], toggleQuickMenu }: {
     bindings: ShortcutOverrides;
     mac: boolean;
     change: (value: ShortcutOverrides) => void;
+    /** Commands shown as Quick Menu buttons. */
+    quickMenu?: readonly ShortcutAction[];
+    toggleQuickMenu?: (action: ShortcutAction) => void;
   } = $props();
   let importFile: HTMLInputElement;
   let recording = $state<ShortcutAction | null>(null);
@@ -87,9 +90,9 @@
 
 <div class="command-list" role="region" aria-label="Shortcut commands">
   <table>
-    <colgroup><col /><col class="binding-column" /><col span="2" class="action-column" /></colgroup>
+    <colgroup><col /><col class="binding-column" /><col span="2" class="action-column" />{#if toggleQuickMenu}<col class="quick-column" />{/if}</colgroup>
     <thead>
-      <tr><th scope="col">Command</th><th scope="col">Current shortcut</th><th colspan="2">Actions</th></tr>
+      <tr><th scope="col">Command</th><th scope="col">Current shortcut</th><th colspan={toggleQuickMenu ? 3 : 2}>Actions</th></tr>
     </thead>
     <tbody>
       {#each EDITOR_SHORTCUTS as item (item.id)}
@@ -115,6 +118,10 @@
               if (assign(item.id, null)) event.currentTarget.closest('tr')
                 ?.querySelector<HTMLButtonElement>('[data-set-shortcut]')?.focus({ preventScroll: true });
             }}>Clear</button></td>
+          {#if toggleQuickMenu}{@const added = quickMenu.includes(item.id)}<td><button type="button" class="quick-menu-toggle"
+            aria-pressed={added} aria-label={`${added ? 'Remove' : 'Add'} ${item.label} ${added ? 'from' : 'to'} Quick Menu`}
+            title={added ? 'Remove its button from the Quick Menu' : 'Add a button for it to the Quick Menu'}
+            onclick={() => toggleQuickMenu(item.id)}>{added ? 'In Quick Menu' : 'Add to Quick Menu'}</button></td>{/if}
         </tr>
       {/each}
     </tbody>
@@ -139,8 +146,11 @@
     border-radius: 6px;
   }
   table { width: 100%; table-layout: fixed; border-spacing: 0; }
-  .binding-column { width: 29%; }
-  .action-column { width: 3.75rem; }
+  .binding-column { width: 21%; }
+  .action-column { width: 4rem; }
+  .quick-column { width: 6.75rem; }
+  .quick-menu-toggle { font-size: .85em; line-height: 1.15; }
+  .quick-menu-toggle[aria-pressed='true'] { border-color: var(--accent, #5b8def); }
   th, td { padding: 5px 7px; text-align: left; overflow-wrap: anywhere; }
   thead th {
     position: sticky;
@@ -152,6 +162,7 @@
   tbody th { font-weight: normal; }
   tbody tr + tr > * { border-top: 1px solid var(--accent-divider, #60636d); }
   td button { width: 100%; min-height: 30px; padding: 3px; }
+  td button:not(.quick-menu-toggle) { white-space: nowrap; padding-inline: 2px; }
   .shortcut-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   button[aria-disabled="true"] { opacity: .45; cursor: default; }
 </style>

@@ -13,7 +13,7 @@
   import ThemePreferences from './ThemePreferences.svelte';
   import AccessibilityPreferences from './AccessibilityPreferences.svelte';
   import QuickMenuPreferences from './QuickMenuPreferences.svelte';
-  import { quickMenuFor, type QuickMenuLayout } from './quick-menu';
+  import { quickMenuFor, quickMenuShortcutLabel, toggleQuickMenuShortcut, type QuickMenuLayout, type QuickMenuShortcuts } from './quick-menu';
   import { loadKnownColors } from './known-colors.svelte';
   import { desktopUpdate } from './desktop-update';
   import PluginsDialog from './PluginsDialog.svelte';
@@ -70,7 +70,7 @@
     SNAP_DISTANCE_MAX, SNAP_DISTANCE_MIN, VIEW_SETTLE_DELAY_MIN, VIEW_SETTLE_DELAY_MAX, VIEW_CACHE_MARGIN_MIN, VIEW_CACHE_MARGIN_MAX,
     SELECTION_OUTLINE_CACHE_MIN, SELECTION_OUTLINE_CACHE_MAX, IMPORT_IMAGE_FILE_MIN, IMPORT_IMAGE_FILE_MAX,
     UNDO_HISTORY_MIB_MIN, UNDO_HISTORY_MIB_MAX, editorPreferenceDefaults, loadEditorPreferences, normalizeEditorPreferences, type TouchMode } from './editor-preferences';
-  import { exportShortcuts, loadShortcuts, shortcutDisplay, shortcutAria, shortcutForKey, shortcutTooltip, isTimelineNavigationKey, shortcutText, SHORTCUTS_KEY, toolShortcut, type ShortcutAction, type ShortcutOverrides } from './editor-shortcuts';
+  import { exportShortcuts, loadShortcuts, shortcutDisplay, shortcutAria, shortcutForKey, shortcutTooltip, isTimelineNavigationKey, shortcutText, shortcutPress, SHORTCUTS_KEY, toolShortcut, type ShortcutAction, type ShortcutOverrides } from './editor-shortcuts';
   import { BOTTOM_DOCK_HEADER_HEIGHT, workspaceSizing, DEFAULT_WORKSPACE_SIZES, type WorkspaceSizeKey } from './workspace-sizes';
   import {PANEL_CATALOG,PANEL_LAYOUT_KEY,loadPanelLayout,defaultPanelLayout,togglePanel,activatePanel} from './panel-layout';
   let panelLayout=$state.raw(loadPanelLayout());
@@ -111,7 +111,7 @@
       selectionLayers, selectionGesture, heldFrameMove, autosaveSeconds,
       viewCache, viewSettleDelay, viewCacheMargin, selectionOutlineCacheFrom, brushSizeCursor, pencilSizeCursor,
       importImageSide, importImageFileMiB, undoHistoryMiB, webImageSize: htmlImageSize, webImageQuality: htmlImageQuality,
-      webPlayFromDisk: htmlPlayFromDisk, quickMenu: quickMenuLayout,
+      webPlayFromDisk: htmlPlayFromDisk, quickMenu: quickMenuLayout, quickMenuShortcuts, quickMenuWrap,
     });
   }
   setContext(EDITOR_PREFERENCES_CONTEXT, currentEditorPreferences);
@@ -2766,6 +2766,12 @@
   let pencilOptimize=$state(initialPreferences.pencilOptimize), brushOptimize=$state(initialPreferences.brushOptimize);
   let eraserSmoothing = $state(initialPreferences.eraserSmoothing), eraserOptimize = $state(initialPreferences.eraserOptimize);
   let quickMenuLayout = $state.raw<QuickMenuLayout>(initialPreferences.quickMenu);
+  let quickMenuShortcuts = $state.raw<QuickMenuShortcuts>(initialPreferences.quickMenuShortcuts);
+  let quickMenuWrap = $state(initialPreferences.quickMenuWrap);
+  /** A Quick Menu shortcut button runs its command as if its shortcut had been typed on the stage. */
+  function runQuickShortcut(action: ShortcutAction) {
+    (canvas ?? document.body).dispatchEvent(shortcutPress(action));
+  }
   let eraserSize = $state(24),
     bucketGap = $state(0),
     eraserSelectedOnly = $state(false),
@@ -18452,7 +18458,9 @@
       </div>
     {/snippet}
     {#snippet quickMenu()}
-      <QuickMenuPreferences layout={quickMenuLayout} change={next => quickMenuLayout = next} />
+      <QuickMenuPreferences layout={quickMenuLayout} change={next => quickMenuLayout = next}
+        shortcuts={quickMenuShortcuts} changeShortcuts={next => quickMenuShortcuts = next}
+        wrap={quickMenuWrap} changeWrap={next => quickMenuWrap = next} />
     {/snippet}
     {#snippet workspace()}
       <WorkspaceManager embedded layout={panelLayout} change={next => panelLayout = next} />
@@ -18461,7 +18469,8 @@
       <CodeEditorPreferences />
     {/snippet}
     {#snippet shortcuts()}
-      <ShortcutEditor bindings={shortcutOverrides} mac={macShortcuts} change={updateShortcuts} />
+      <ShortcutEditor bindings={shortcutOverrides} mac={macShortcuts} change={updateShortcuts}
+        quickMenu={quickMenuShortcuts.actions} toggleQuickMenu={action => quickMenuShortcuts = toggleQuickMenuShortcut(quickMenuShortcuts, action)} />
     {/snippet}
   </PreferencesWindow>
 {/if}
@@ -19055,9 +19064,15 @@
             >{/each}</select
         >
       </div>
-      {#if !panelLayout.quickMenuHidden}<div class="drawing-options quick-menu" role="group" aria-label="Quick Menu">
+      {#if !panelLayout.quickMenuHidden}<div class="drawing-options quick-menu" class:wrap={quickMenuWrap} role="group" aria-label="Quick Menu">
         <strong>{toolName(tool)}</strong>
+        {#snippet shortcutButtons()}
+          {#each quickMenuShortcuts.actions as action (action)}<button type="button" class="quick-shortcut"
+            title={shortcutTitle(quickMenuShortcutLabel(action), action)} onclick={() => runQuickShortcut(action)}>{quickMenuShortcutLabel(action)}</button>{/each}
+        {/snippet}
+        {#if quickMenuShortcuts.first}{@render shortcutButtons()}{/if}
         {#each quickMenuFor(quickMenuLayout, tool).filter(toolItemShown) as id (id)}{@render toolItem(id, true)}{/each}
+        {#if !quickMenuShortcuts.first}{@render shortcutButtons()}{/if}
       </div>{/if}
       <div class="canvas-frame" class:script-covered={panelOpen&&!panelFloating&&scriptDock==='canvas'&&panelSelected}>
       {@render canvasScriptSurface()}

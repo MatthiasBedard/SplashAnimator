@@ -43,3 +43,22 @@ describe('tool properties', () => {
     ]);
   });
 });
+
+describe('Quick Menu shortcut buttons', () => {
+  it('keeps known commands once each, in order, and orders and removes them', async () => {
+    const { normalizeQuickMenuShortcuts, toggleQuickMenuShortcut, moveQuickMenuShortcut } = await import('../apps/editor/src/quick-menu');
+    const saved = normalizeQuickMenuShortcuts({ actions: ['save', 'nope', 'tool:pen', 'save'], first: true });
+    expect(saved).toEqual({ actions: ['save', 'tool:pen'], first: true });
+    expect(normalizeQuickMenuShortcuts('x')).toEqual({ actions: [], first: false });
+    expect(moveQuickMenuShortcut(saved, 'tool:pen', -1).actions).toEqual(['tool:pen', 'save']);
+    expect(moveQuickMenuShortcut(saved, 'save', -1)).toBe(saved);
+    expect(toggleQuickMenuShortcut(saved, 'save').actions).toEqual(['tool:pen']);
+    expect(toggleQuickMenuShortcut(saved, 'undo').actions).toEqual(['save', 'tool:pen', 'undo']);
+  });
+  it('lets a button press run its command through the shortcut lookup', async () => {
+    // Node has no KeyboardEvent; a plain event stands in for it.
+    globalThis.KeyboardEvent ??= class extends Event {} as unknown as typeof KeyboardEvent;
+    const { shortcutForKey, shortcutPress } = await import('../apps/editor/src/editor-shortcuts');
+    expect(shortcutForKey(shortcutPress('addLayer'), {})).toBe('addLayer');
+  });
+});

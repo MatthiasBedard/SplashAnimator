@@ -109,7 +109,19 @@ export function bindingFromKey(event: KeyInput, shift = event.shiftKey): string 
   if (syntax.test(value)) return value;
 }
 
+/** Key presses made by Quick Menu shortcut buttons, with the command each one stands for. */
+const pressedCommands = new WeakMap<object, ShortcutAction>();
+/** A key press that runs one command as if its shortcut was typed, even an unassigned one. It
+ * carries no key or modifiers of its own, so only the command decides what it does. */
+export function shortcutPress(action: ShortcutAction) {
+  const event = new KeyboardEvent('keydown', { key: 'Unidentified', bubbles: true, cancelable: true });
+  pressedCommands.set(event, action);
+  return event;
+}
+
 export function shortcutForKey(event: KeyInput, overrides: ShortcutOverrides, shift = event.shiftKey) {
+  const pressed = pressedCommands.get(event);
+  if (pressed) return pressed;
   const binding = bindingFromKey(event, shift);
   if (binding === alternateRedoBinding && overrides.redo === undefined) return 'redo';
   return binding && EDITOR_SHORTCUTS.find(({ id }) => bindingFor(overrides, id) === binding)?.id || undefined;
