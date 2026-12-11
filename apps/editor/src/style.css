@@ -913,31 +913,11 @@ kbd {
 .inspector-body[hidden] {
   display: none;
 }
-.keyframe-properties dl {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 6px 10px;
-  margin: 0 0 10px;
-}
-.keyframe-properties dt {
-  color: var(--accent-muted);
-}
-.keyframe-properties dd {
-  margin: 0;
+/* A read-only value in a property row, such as the keyframe's frame number. */
+.prop-value {
+  font-size: 11px;
+  text-align: right;
   overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-.keyframe-properties :is(input, textarea) {
-  display: block;
-  width: 100%;
-  min-width: 0;
-}
-.keyframe-properties textarea { resize: vertical; }
-.keyframe-annotation-error { margin: 0 0 8px; overflow-wrap: anywhere; }
-.keyframe-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
 }
 .inspector-title {
   display: flex;

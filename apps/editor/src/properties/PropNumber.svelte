@@ -21,6 +21,7 @@
     emptyValue,
     scrub: forceScrub = false,
     stacked = false,
+    inline = false,
     live,
     oninput,
     onchange,
@@ -42,6 +43,8 @@
     scrub?: boolean;
     /** Put the field under its label instead of beside it. */
     stacked?: boolean;
+    /** Only the field, scrub handle and unit, for use inside another control such as a color field. */
+    inline?: boolean;
     /**
      * Update the bound value on every keystroke, like a plain bind:value
      * field. Defaults to on when there is no onchange handler (local panel
@@ -154,7 +157,7 @@
   }
 </script>
 
-<PropRow {label} {tooltip} forId={id} {disabled} {stacked}>
+{#snippet field()}
   <div class="prop-number" class:has-unit={!!unit}>
     {#if scrub}
       <span
@@ -200,4 +203,6 @@
     />
     {#if unit}<span class="prop-unit">{unit}</span>{/if}
   </div>
-</PropRow>
+{/snippet}
+
+{#if inline}{@render field()}{:else}<PropRow {label} {tooltip} forId={id} {disabled} {stacked}>{@render field()}</PropRow>{/if}

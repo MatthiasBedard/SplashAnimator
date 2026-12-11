@@ -1,5 +1,8 @@
 <script lang="ts">
   import { hasAudioPlaybackWindow, type AudioClip } from '../../../packages/document/src';
+  import { PropButton, PropButtons, PropGroup, PropNote, PropRow } from './properties';
+  // The selects and volume field reset themselves when an edit is refused, so they stay plain
+  // fields inside the shared property rows.
 
   let { sounds, clip, multiple, disabled, previewDisabled, canStopEarlier, assign, stop, setVolume, setSync, preview, edit }: {
     sounds: { id: string; name: string }[];
@@ -54,8 +57,9 @@
 </script>
 
 <section aria-label="Keyframe sound">
-  <label>Sound
-    <select bind:this={picker} aria-label="Library sound" value={multiple ? null : clip?.assetId ?? ''} {disabled}
+ <PropGroup title="Sound">
+  <PropRow label="Sound" tooltip="Library sound that starts at this keyframe." {disabled}>
+    <select class="prop-select" bind:this={picker} aria-label="Library sound" value={multiple ? null : clip?.assetId ?? ''} {disabled}
       onchange={event => {
         if (!assign(event.currentTarget.value)) event.currentTarget.selectedIndex = multiple ? 1 : sounds.findIndex(sound => sound.id === clip?.assetId) + 1;
       }}>
@@ -63,11 +67,11 @@
       {#if multiple}<option value={null} disabled>Multiple sounds — choose one</option>{/if}
       {#each sounds as sound (sound.id)}<option value={sound.id}>{sound.name}</option>{/each}
     </select>
-  </label>
+  </PropRow>
   {#if clip}
     {@const current = clip}
-    <label>Sync
-      <select aria-label={`Sound sync for ${name}`} value={current.startMode ?? 'overlap'}
+    <PropRow label="Sync" tooltip="What happens when the sound starts while it is already playing." disabled={disabled || hasAudioPlaybackWindow(current)}>
+      <select class="prop-select" aria-label={`Sound sync for ${name}`} value={current.startMode ?? 'overlap'}
         disabled={disabled || hasAudioPlaybackWindow(current)} onchange={event => changeSync(event.currentTarget, current)}>
         <option value="overlap">Allow overlap</option>
         <option value="if-idle">Start only if idle</option>
@@ -75,24 +79,22 @@
         <option value="stream">Stream to next keyframe</option>
         {#if canStopEarlier}<option value="stop">Stop earlier instances</option>{/if}
       </select>
-    </label>
-    <label>Volume %
-      <input type="number" min="0" max="1600" step="any" value={Math.abs(current.gain) * 100} {disabled}
+    </PropRow>
+    <PropRow label="Volume" tooltip="Loudness of this clip, from 0% to 1600%." {disabled}>
+      <input class="prop-text volume" type="number" min="0" max="1600" step="any" value={Math.abs(current.gain) * 100} {disabled}
         aria-label={`Volume (%) for ${name}`} onchange={event => applyVolume(event.currentTarget, current)}
-        onkeydown={event => volumeKeys(event, current)} />
-    </label>
-    {#if volumeError === current.id}<small role="alert">Enter a volume from 0% to 1600%.</small>{/if}
-    <div class="actions">
-      <button type="button" aria-label={`Preview audio clip: ${name}`} disabled={previewDisabled}
-        onclick={event => preview(current.id, name, event.currentTarget)}>Preview</button>
-      <button type="button" aria-label={`Edit audio clip: ${name}`} {disabled} onclick={() => edit(current.id)}>Edit clip…</button>
-    </div>
+        onkeydown={event => volumeKeys(event, current)} /><span class="prop-unit">%</span>
+    </PropRow>
+    {#if volumeError === current.id}<PropNote tone="warning"><span role="alert">Enter a volume from 0% to 1600%.</span></PropNote>{/if}
+    <PropButtons>
+      <PropButton aria-label={`Preview audio clip: ${name}`} disabled={previewDisabled}
+        onclick={event => preview(current.id, name, event.currentTarget as HTMLButtonElement)}>Preview</PropButton>
+      <PropButton aria-label={`Edit audio clip: ${name}`} {disabled} onclick={() => edit(current.id)}>Edit clip…</PropButton>
+    </PropButtons>
   {/if}
+ </PropGroup>
 </section>
 
 <style>
-  section { display: grid; gap: 6px; margin-top: 10px; }
-  label { display: grid; grid-template-columns: 4.5em minmax(0, 1fr); align-items: center; gap: 6px; }
-  select, input { width: 100%; min-width: 0; box-sizing: border-box; }
-  .actions { display: flex; flex-wrap: wrap; gap: 6px; padding-inline-start: calc(4.5em + 6px); }
+  .volume { width: 70px; }
 </style>

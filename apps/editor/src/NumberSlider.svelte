@@ -77,11 +77,14 @@
       cancel();
     } else if (!draft || cancelled) begin();
   }
+  // A caption ending in a unit, such as "Opacity %", shows the unit after the field as property rows do.
+  const captionUnit = $derived(/\s(%|px|°)$/.exec(caption)?.[1]);
+  const captionText = $derived(captionUnit ? caption.slice(0, -captionUnit.length).trimEnd() : caption);
 </script>
 
 <div class="number-slider">
   <label
-    >{caption}<input
+    ><span class="prop-label">{captionText}</span><span class="prop-number" class:has-unit={!!captionUnit}><input
       type="number"
       aria-label={label}
       {min}
@@ -93,7 +96,7 @@
       oninput={input}
       onchange={commit}
       onkeydown={key}
-    /></label
+    />{#if captionUnit}<span class="prop-unit">{captionUnit}</span>{/if}</span></label
   >
   <input
     type="range"
@@ -118,7 +121,6 @@
     flex-direction: column;
     gap: 5px;
     min-width: 0;
-    margin: 8px 0;
   }
   label {
     display: flex;
@@ -126,9 +128,7 @@
     justify-content: space-between;
     gap: 8px;
   }
-  input[type='number'] {
-    width: 75px;
-  }
+  .number-slider { margin: 6px 0; }
   input[type='range'] {
     width: 100%;
     min-width: 0;
