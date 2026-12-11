@@ -1,5 +1,6 @@
 import { MAX_BLUR_RADIUS } from '../../../packages/document/src/blur';
 import type { WebImageQuality, WebImageSize } from './export-images';
+import { normalizeToolbarLayout, TOOLBAR_DEFAULTS } from './toolbar-layout';
 import { normalizeQuickMenu, normalizeQuickMenuShortcuts, QUICK_MENU_SHORTCUT_DEFAULTS, type QuickMenuLayout } from './quick-menu';
 
 export type TouchMode = 'pan' | 'tool' | 'ignore';
@@ -65,6 +66,8 @@ export function preferenceDefaults(mobile: boolean) { return {
   quickMenuShortcuts: QUICK_MENU_SHORTCUT_DEFAULTS,
   /** The Quick Menu grows taller to show every item, instead of scrolling sideways. */
   quickMenuWrap: false,
+  /** The left toolbar's tools, order, icon size and extra controls. */
+  toolbar: TOOLBAR_DEFAULTS,
   /** Show the stroke's size and nib as the canvas cursor. */
   brushSizeCursor: false,
   pencilSizeCursor: false,
@@ -161,6 +164,7 @@ export function normalizeEditorPreferences(value: unknown, defaults: EditorPrefe
     quickMenu: normalizeQuickMenu(data.quickMenu),
     quickMenuShortcuts: normalizeQuickMenuShortcuts(data.quickMenuShortcuts),
     quickMenuWrap: enabled('quickMenuWrap'),
+    toolbar: normalizeToolbarLayout(data.toolbar),
     paintCoversLines: true,
     mobileTouchDefaults: true,
   };

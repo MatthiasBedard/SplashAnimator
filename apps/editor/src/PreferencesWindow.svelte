@@ -4,16 +4,17 @@
   import { MediaQuery } from 'svelte/reactivity';
   import { wrapDialogTab } from './dialog-focus';
 
-  const categories = ['General', 'Touch', 'Pen & Brush', 'Pencil', 'Quick Menu', 'Workspace', 'Performance', 'Themes', 'Accessibility', 'Code Editor', 'Keyboard Shortcuts', 'Video Encoder', 'Plugins'] as const;
+  const categories = ['General', 'Touch', 'Pen & Brush', 'Pencil', 'Quick Menu', 'Toolbar', 'Workspace', 'Performance', 'Themes', 'Accessibility', 'Code Editor', 'Keyboard Shortcuts', 'Video Encoder', 'Plugins'] as const;
   let page = $state<(typeof categories)[number]>('General');
   const compact = new MediaQuery('(max-width: 480px)');
-  let { general, performance, touch, pen, pencil, quickMenu, workspace, codeEditor, shortcuts, themes, accessibility, encoder, plugins, desktop, close }: {
+  let { general, performance, touch, pen, pencil, quickMenu, toolbar, workspace, codeEditor, shortcuts, themes, accessibility, encoder, plugins, desktop, close }: {
     general: Snippet;
     performance: Snippet;
     touch: Snippet;
     pen: Snippet;
     pencil: Snippet;
     quickMenu: Snippet;
+    toolbar: Snippet;
     workspace: Snippet;
     codeEditor: Snippet;
     shortcuts: Snippet;
@@ -25,7 +26,7 @@
     close: () => void;
   } = $props();
   const pages = $derived(categories.filter(category => desktop || (category !== 'Plugins' && category !== 'Video Encoder')));
-  const content = $derived(({ General: general, Performance: performance, Touch: touch, 'Pen & Brush': pen, Pencil: pencil, 'Quick Menu': quickMenu,
+  const content = $derived(({ General: general, Performance: performance, Touch: touch, 'Pen & Brush': pen, Pencil: pencil, 'Quick Menu': quickMenu, Toolbar: toolbar,
     Workspace: workspace, 'Code Editor': codeEditor, 'Keyboard Shortcuts': shortcuts, Themes: themes, Accessibility: accessibility, 'Video Encoder': encoder, Plugins: plugins })[page]);
 
   function categoryKeys(event: KeyboardEvent & { currentTarget: HTMLButtonElement }, index: number) {
