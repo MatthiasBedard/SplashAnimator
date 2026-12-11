@@ -2384,6 +2384,7 @@
   import CanvasTextEditor from './CanvasTextEditor.svelte';
   import DynamicTextBinding from './DynamicTextBinding.svelte';
   import { textKind, unusedTextBinding, type TextKind } from './text-kind';
+  import { discoverLocalFonts, fontCatalog } from './font-catalog.svelte';
   import TextFontControls from './TextFontControls.svelte';
   import {measureTextField,textObjectProperties} from './text-authoring';
   type StageTextSession={source:Project;revision:number;signature:string;at:number;layer:string;scope:string;owner?:string;shape:Vector;point?:Point;folder:typeof projectFolder;manifest:typeof manifest};
@@ -10759,6 +10760,8 @@
   let textBoxBackground = $state('#ffffff'), textBoxBorder = $state({ color: '#000000', width: 1 });
   /** The type the Text tool gives new text; Dynamic and Input text get a free instance name. */
   let newTextType = $state<TextKind>('static');
+  // The Text panel's Paragraph and Container groups stay as last opened or closed.
+  let textParagraphOpen = $state(true), textContainerOpen = $state(true);
   function newTextBinding(): { dynamicBinding?: string; input?: true } {
     if (newTextType === 'static') return {};
     return { dynamicBinding: unusedTextBinding(project), ...(newTextType === 'input' ? { input: true as const } : {}) };
@@ -18501,11 +18504,10 @@
   {@const cs = selectedText ? textCharacterStyle : textDefaults}
   {@const kind = selectedText ? textKind(selectedText) : newTextType}
   {@const locked = !!selectedText && inspectorLocked}
-  <PropNote tone="status">{selectedText ? 'Changes apply to the selected text.' : 'Settings for the next text you create. Select text to change it.'}</PropNote>
   <DynamicTextBinding {kind} value={selectedText?.dynamicBinding} disabled={locked} newText={!selectedText}
     chooseKind={next => chooseTextKind(next, selectedText)} rename={name => setTextBinding(name, !!name && kind === 'input')} />
   <PropGroup title="Character">
-    <TextFontControls font={cs?.font} disabled={locked}
+    <TextFontControls font={cs?.font} disabled={locked} discover={false}
       embedded={project.assets.flatMap(a => a.font?.dataUrl ? [a.font.family] : [])}
       change={font => changeTextStyle(selectedText, { font })} />
     {#if cs?.size === undefined}<label title="Font size in pixels." class="property-line"
@@ -18548,7 +18550,7 @@
       ></label
     >
   </PropGroup>
-  <PropGroup title="Paragraph">
+  <PropGroup title="Paragraph" collapsible bind:open={textParagraphOpen}>
     <label title="Line alignment within the text box." class="property-line"
       >Align<select
         aria-label="Text alignment"
@@ -18583,7 +18585,7 @@
   </PropGroup>
   <!-- The box around the text, for every type of text. -->
   {#if selectedText}
-    <PropGroup title="Container">
+    <PropGroup title="Container" collapsible bind:open={textContainerOpen}>
       <!-- The box behind the text: no background and no border by default. -->
       <label class="property-line" title="Fill the text box with a solid color. Off by default.">
         <input aria-label="Text background" type="checkbox" disabled={locked} checked={!!selectedText.background}
@@ -18753,6 +18755,8 @@
     <button title="Turn the text into editable vector shapes. It can no longer be edited as text." disabled={!!stageText || inspectorLocked || inspectorCount !== 1}
       onclick={outlineSelectedText}>Convert text to outlines</button>
   {/if}
+  <button type="button" title="Look for fonts installed since the list was made." onclick={discoverLocalFonts}
+    disabled={fontCatalog.state === 'loading'}>Discover installed fonts</button>
 {/snippet}
 
 {#snippet toolItem(id: ToolPropertyId, quick: boolean)}
@@ -18774,7 +18778,7 @@
   {:else if def.type === 'custom'}
     {#if id === 'textFont'}
       <TextFontControls font={(primary?.text ? textCharacterStyle : textDefaults)?.font} embedded={project.assets.flatMap(a => a.font?.dataUrl ? [a.font.family] : [])}
-        label={quick ? 'Custom font family (Quick Menu)' : undefined} choiceLabel={quick ? 'Text font (Quick Menu)' : undefined}
+        label={quick ? 'Custom font family (Quick Menu)' : undefined} discover={!quick} choiceLabel={quick ? 'Text font (Quick Menu)' : undefined}
         change={font => changeTextStyle(primary?.text, { font })} />
     {:else if id === 'contactOpacity'}
       <BrushContactOpacity available={brushObjects && (brushPaintMode === 'normal' || brushPaintMode === 'behind')}

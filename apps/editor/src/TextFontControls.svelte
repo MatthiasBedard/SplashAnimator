@@ -3,12 +3,14 @@
   import { onMount } from 'svelte';
   import { discoverLocalFonts, discoverLocalFontsOnce, fontCatalog } from './font-catalog.svelte';
 
-  let { font, label = 'Custom font family', choiceLabel = 'Text font', disabled = false, embedded = [], change }: {
+  let { font, label = 'Custom font family', choiceLabel = 'Text font', disabled = false, embedded = [], discover = true, change }: {
     font?: string;
     label?: string;
     choiceLabel?: string;
     disabled?: boolean;
     embedded?: readonly string[];
+    /** Show the Discover installed fonts button here; the Text panel puts it at its bottom instead. */
+    discover?: boolean;
     change: (value: string) => void;
   } = $props();
 
@@ -49,9 +51,9 @@
     {/if}
   </select>
 </label>
-<button type="button" onclick={discoverLocalFonts} disabled={fontCatalog.state === 'loading'}>
+{#if discover}<button type="button" onclick={discoverLocalFonts} disabled={fontCatalog.state === 'loading'}>
   Discover installed fonts
-</button>
+</button>{/if}
 {#if fontCatalog.state !== 'idle'}
   <small role="status" aria-label="Font availability">
     {#if fontCatalog.state === 'loading'}Checking installed fonts…

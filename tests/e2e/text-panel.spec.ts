@@ -15,7 +15,6 @@ test('one Text panel sets up new text with the Text tool and edits selected text
   if (await launch.isVisible()) await launch.click();
   await page.getByRole('button', { name: 'Text', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'TEXT', exact: true })).toBeVisible();
-  await expect(page.getByText('Settings for the next text you create.')).toBeVisible();
   // Type comes first, then the character settings.
   const type = page.getByLabel('Text type', { exact: true });
   const size = page.getByLabel('Text size', { exact: true });
@@ -36,7 +35,6 @@ test('one Text panel sets up new text with the Text tool and edits selected text
 
   // Selected, the same panel edits that text.
   await page.mouse.click(b.x + 312, b.y + 268);
-  await expect(page.getByText('Changes apply to the selected text.')).toBeVisible();
   await expect(type).toHaveValue('input');
   await expect(page.getByLabel('Instance name', { exact: true })).toHaveValue('text1');
   await size.fill('64');
