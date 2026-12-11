@@ -2,6 +2,7 @@
   import type { ShortcutAction } from './editor-shortcuts';
   import type { Snippet } from 'svelte';
   import WorkspaceDivider from './WorkspaceDivider.svelte';
+  import { PropNumber } from './properties';
   import TimelineScrollbar from './TimelineScrollbar.svelte';
   import LayerOptionIcon from './LayerOptionIcon.svelte';
   import { timelineFrameMax, zoomTimeline } from './timeline-zoom';
@@ -242,10 +243,10 @@
         aria-pressed={onion}
         title={shortcutTitle('Toggle onion skin','onion')}
         onclick={toggleOnion}>▧</button
-      ><input class="onion-frames" type="number" min="0" max="12" aria-label="Onion skin frames before"
-        title="Onion skin frames before the playhead" bind:value={onionBefore} /><input class="onion-frames"
-        type="number" min="0" max="12" aria-label="Onion skin frames after"
-        title="Onion skin frames after the playhead" bind:value={onionAfter} />{/if}<span>{(frame / fps).toFixed(2)} s</span>
+      ><span class="onion-frames"><PropNumber label="Before" ariaLabel="Onion skin frames before" int min={0} max={12} default={1}
+        tooltip="Onion skin frames before the playhead" bind:value={onionBefore} /><PropNumber label="After"
+        ariaLabel="Onion skin frames after" int min={0} max={12} default={0}
+        tooltip="Onion skin frames after the playhead" bind:value={onionAfter} /></span>{/if}<span>{(frame / fps).toFixed(2)} s</span>
     <!-- Keyframe, Blank and − Key are hidden for now; F6, F7, Shift+F6 and the timeline menu still do this.
     <button aria-label={keyLabel} title={shortcutTitle('Insert keyframe','keyframe')} onclick={() => keyframe()}>Keyframe</button><button
       aria-label={blankLabel} title={shortcutTitle('Insert blank keyframe','blank')}
@@ -369,8 +370,23 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* The onion frame counts use the property panel's number field, in one compact row. */
   .onion-frames {
-    width: 3.2em;
-    margin-left: 4px;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    margin-left: 6px;
+  }
+  .onion-frames :global(.prop-row) {
+    margin: 0;
+    gap: 4px;
+  }
+  .onion-frames :global(.prop-label) {
+    flex: none;
+    display: inline;
+    white-space: nowrap;
+  }
+  .onion-frames :global(.prop-number input) {
+    width: 40px;
   }
 </style>
