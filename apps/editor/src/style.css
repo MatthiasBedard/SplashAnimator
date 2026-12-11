@@ -1689,6 +1689,10 @@ textarea.prop-text {
   align-items: center;
   gap: 2px;
 }
+/* Fields with a scrub handle change by dragging or scrolling it, so they hide the spin arrows. */
+.prop-number.has-scrub input { appearance: textfield; -moz-appearance: textfield; }
+.prop-number.has-scrub input::-webkit-inner-spin-button,
+.prop-number.has-scrub input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .prop-number input {
   width: 64px;
   font-size: 11px;

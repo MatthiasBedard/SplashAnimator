@@ -158,7 +158,7 @@
 </script>
 
 {#snippet field()}
-  <div class="prop-number" class:has-unit={!!unit}>
+  <div class="prop-number" class:has-unit={!!unit} class:has-scrub={scrub}>
     {#if scrub}
       <span
         class="prop-scrub"
