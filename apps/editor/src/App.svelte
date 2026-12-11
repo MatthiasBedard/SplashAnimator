@@ -19065,12 +19065,12 @@
         >
       </div>
       {#if !panelLayout.quickMenuHidden}<div class="drawing-options quick-menu" class:wrap={quickMenuWrap} role="group" aria-label="Quick Menu">
-        <strong>{toolName(tool)}</strong>
         {#snippet shortcutButtons()}
           {#each quickMenuShortcuts.actions as action (action)}<button type="button" class="quick-shortcut"
             title={shortcutTitle(quickMenuShortcutLabel(action), action)} onclick={() => runQuickShortcut(action)}>{quickMenuShortcutLabel(action)}</button>{/each}
         {/snippet}
         {#if quickMenuShortcuts.first}{@render shortcutButtons()}{/if}
+        <strong>{toolName(tool)}</strong>
         {#each quickMenuFor(quickMenuLayout, tool).filter(toolItemShown) as id (id)}{@render toolItem(id, true)}{/each}
         {#if !quickMenuShortcuts.first}{@render shortcutButtons()}{/if}
       </div>{/if}

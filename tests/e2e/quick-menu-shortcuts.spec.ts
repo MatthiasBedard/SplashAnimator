@@ -25,8 +25,8 @@ test('Keyboard Shortcuts add command buttons to the Quick Menu, ordered before o
   const bar = page.getByRole('group', { name: 'Quick Menu' });
   const buttons = bar.locator('.quick-shortcut');
   await expect(buttons).toHaveText(['Pen tool', 'Toggle onion skin']);
-  // Before the tool's items: the first shortcut button comes ahead of the first setting.
-  const first = (await buttons.first().boundingBox())!, setting = (await bar.locator('.prop-row').first().boundingBox())!;
+  // Before the tool's items: the shortcut buttons come ahead of the tool name and its settings.
+  const first = (await buttons.last().boundingBox())!, setting = (await bar.locator('strong').boundingBox())!;
   expect(first.x).toBeLessThan(setting.x);
   const onion = page.getByRole('button', { name: 'Onion skin', exact: true });
   await expect(onion).toHaveAttribute('aria-pressed', 'false');
