@@ -51,7 +51,7 @@ for (const mode of ['object', 'merge'] as const)
       // The marquee covers only the top-left corner of the text box.
       await f.drag([50, 50], [150, 115]);
       await expect(textPanel(page)).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'STATIC TEXT', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'TEXT', exact: true })).toBeVisible();
       // A marquee that misses it clears the selection.
       await f.drag([300, 250], [350, 280]);
       await expect(textPanel(page)).toHaveCount(0);
@@ -86,7 +86,8 @@ test('the dynamic text binding stays editable while the text is open on the canv
   const inside = f.at(160, 112);
   await page.mouse.click(inside.x, inside.y);
   await expect(page.getByLabel('Edit text on canvas', { exact: true })).toBeVisible();
-  const binding = page.getByLabel('Dynamic text binding', { exact: true });
+  await page.getByLabel('Text type', { exact: true }).selectOption('dynamic');
+  const binding = page.getByLabel('Instance name', { exact: true });
   await expect(binding).toBeEditable();
   await binding.fill('score_label');
   await binding.press('Tab');

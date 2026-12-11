@@ -1,6 +1,7 @@
 <script lang="ts">
   import { describeFontStack } from './font-catalog';
-  import { discoverLocalFonts, fontCatalog } from './font-catalog.svelte';
+  import { onMount } from 'svelte';
+  import { discoverLocalFonts, discoverLocalFontsOnce, fontCatalog } from './font-catalog.svelte';
 
   let { font, label = 'Custom font family', choiceLabel = 'Text font', disabled = false, embedded = [], change }: {
     font?: string;
@@ -10,6 +11,9 @@
     embedded?: readonly string[];
     change: (value: string) => void;
   } = $props();
+
+  // The first time a font list opens, installed fonts are looked up in the background.
+  onMount(() => { void discoverLocalFontsOnce(); });
 
   const presets = [
     ['sans-serif', 'Sans serif'], ['serif', 'Serif'], ['monospace', 'Monospace'],

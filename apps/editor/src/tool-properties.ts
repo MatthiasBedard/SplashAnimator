@@ -72,13 +72,13 @@ export const TOOL_PROPERTY_DEFS = {
     tooltip: 'Rebuild curve handles while keeping anchor positions. Turn off to preserve manual handles.',
   },
   textSize: {
-    type: 'number', label: 'Size', ariaLabel: 'New text size', unit: 'px', min: 1, max: 1000, default: 32, live: true,
-    tooltip: 'Font size of new text, in pixels.',
+    type: 'number', label: 'Size', ariaLabel: 'Text size', unit: 'px', min: 1, max: 1000, default: 32, live: true,
+    tooltip: 'Font size in pixels, of the selected text or else of new text.',
   },
-  textBold: { type: 'bool', label: 'Bold', ariaLabel: 'New text bold', tooltip: 'Start new text bold.' },
-  textItalic: { type: 'bool', label: 'Italic', ariaLabel: 'New text italic', tooltip: 'Start new text italic.' },
+  textBold: { type: 'bool', label: 'Bold', ariaLabel: 'Text bold', tooltip: 'Bold for the selected text, or else for new text.' },
+  textItalic: { type: 'bool', label: 'Italic', ariaLabel: 'Text italic', tooltip: 'Italic for the selected text, or else for new text.' },
   textAlign: {
-    type: 'choice', label: 'Align', ariaLabel: 'New text alignment', tooltip: 'How lines of new text line up.',
+    type: 'choice', label: 'Align', ariaLabel: 'Text alignment', tooltip: 'How lines of the selected text, or else of new text, line up.',
     options: [{ value: 'left', label: 'Left' }, { value: 'center', label: 'Center' }, { value: 'right', label: 'Right' }],
   },
   cornerRadius: {
@@ -255,7 +255,7 @@ export const TOOL_PROPERTY_DEFS = {
   deletePaintRegion: { type: 'action', label: 'Delete paint region', group: region, danger: true, tooltip: 'Remove the paint inside the region.' },
   finishPath: { type: 'action', label: 'Finish path', tooltip: 'Finish path (Enter)' },
   closePath: { type: 'action', label: 'Close path', tooltip: 'Close the path by joining the last anchor to the first.' },
-  textFont: { type: 'custom', label: 'Font', tooltip: 'Font of new text.' },
+  textFont: { type: 'custom', label: 'Font', tooltip: 'Font of the selected text, or else of new text.' },
   brushWidth: { type: 'readout', label: 'Current width', tooltip: 'The brush width in document and screen pixels at the current zoom.' },
   contactOpacity: { type: 'custom', label: 'Contact opacity', tooltip: 'Pen pressure changes the opacity of separate brush objects.' },
 } as const satisfies Record<string, ToolPropertyDef>;
@@ -307,7 +307,7 @@ export function toolName(tool: Tool): string {
 
 /** Each tool's property panel id; the ids are kept so saved panel layouts still apply. */
 export const TOOL_PANEL_IDS = {
-  select: 'select', subselect: 'anchors', lasso: 'lasso', pen: 'pen', text: 'text-tool', line: 'line',
+  select: 'select', subselect: 'anchors', lasso: 'lasso', pen: 'pen', text: 'text', line: 'line',
   rectangle: 'rectangle', rounded: 'rounded', ellipse: 'oval', star: 'star', path: 'pencil', brush: 'brush',
   bucket: 'bucket', ink: 'ink', eyedropper: 'eyedropper', eraser: 'eraser', hand: 'hand', zoom: 'zoom', gradient: 'gradient',
 } as const satisfies Record<Tool, string>;
@@ -316,7 +316,6 @@ export const TOOL_PANEL_IDS = {
 export const TOOL_HELP: Partial<Record<Tool, string>> = {
   subselect: 'Drag a selection box to select vertices across editable artwork in this layer. Shift adds, Alt subtracts, Shift+Alt intersects. Shift-click anchors to add or remove them. Drag a selected anchor to move the set. Arrow keys nudge; Shift nudges ten pixels. Delete removes selected anchors when enough remain. Alt-click a selected curve to insert an anchor.',
   pen: 'Click an anchor; drag to pull its tangent handles. Alt-drag creates a corner. Click the first anchor to close. Enter finishes an open path; Escape cancels. To extend an existing open object path, select its endpoint with Subselection and choose Continue from endpoint.',
-  text: 'Settings for new text. Select existing text to change it.',
   hand: 'Drag to move the view. Hold Space with any tool to pan for a moment.',
   zoom: 'Click to zoom in, Alt-click to zoom out, or drag up and down.',
   gradient: 'Select a shape with a gradient or bitmap fill, then drag its handles to move, scale, rotate or skew the paint.',

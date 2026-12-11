@@ -34,3 +34,23 @@ export async function discoverLocalFonts() {
       ? 'denied' : 'unavailable';
   }
 }
+
+let discoveredOnce = false;
+/** Looks for installed fonts the first time a font list opens, in the background. In a browser
+ * it only asks when font access was already allowed, so no permission prompt appears unasked; a
+ * failure leaves the list as it was. Discover installed fonts can still be pressed at any time. */
+export async function discoverLocalFontsOnce() {
+  if (discoveredOnce || fontCatalog.state !== 'idle') return;
+  discoveredOnce = true;
+  const useWindowsCatalog = desktop && navigator.userAgent.includes('Windows');
+  if (!useWindowsCatalog) {
+    if (typeof (window as Window & { queryLocalFonts?: unknown }).queryLocalFonts !== 'function') return;
+    try {
+      const status = await navigator.permissions.query({ name: 'local-fonts' as PermissionName });
+      if (status.state !== 'granted') return;
+    } catch { return; }
+  }
+  await discoverLocalFonts();
+  const state: string = fontCatalog.state;
+  if (state === 'denied' || state === 'unavailable') fontCatalog.state = 'idle';
+}

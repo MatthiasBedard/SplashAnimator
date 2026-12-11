@@ -1,12 +1,16 @@
 <script lang="ts">
   import { isDynamicTextBinding } from '../../../packages/document/src/dynamic-text';
+  import type { TextKind } from './text-kind';
 
-  let { value, input = false, label = 'Dynamic text binding', disabled = false, change }: {
+  let { kind, value, disabled = false, newText = false, chooseKind, rename }: {
+    kind: TextKind;
+    /** The instance name of Dynamic or Input text. */
     value?: string;
-    input?: boolean;
-    label?: string;
     disabled?: boolean;
-    change: (binding: string | undefined, editable: boolean) => void;
+    /** The panel sets up the next new text, which has no name yet. */
+    newText?: boolean;
+    chooseKind: (kind: TextKind) => void;
+    rename: (name: string | undefined) => void;
   } = $props();
   let error = $state('');
 
@@ -18,22 +22,29 @@
       return;
     }
     error = '';
-    if ((name || undefined) !== value) change(name || undefined, !!name && input);
+    if ((name || undefined) !== value) rename(name || undefined);
     control.value = value ?? '';
   }
 </script>
 
-<label class="property-line">
-  {label}
-  <input aria-label={label} {disabled} value={value ?? ''} placeholder="Static text"
-    title='Use splashText.set("name", "value") in script preview. Clear the name to use static text.'
-    onchange={(event) => update(event.currentTarget)} />
+<label class="property-line" title="Static text is fixed artwork. Dynamic text shows values that scripts set. Input text can also be typed into while the movie plays.">
+  Text type
+  <select aria-label="Text type" {disabled} value={kind} onchange={event => chooseKind(event.currentTarget.value as TextKind)}>
+    <option value="static">Static text</option>
+    <option value="dynamic">Dynamic text</option>
+    <option value="input">Input text</option>
+  </select>
 </label>
-{#if value}
-  <label class="property-line">
-    Editable in script preview
-    <input type="checkbox" {disabled} checked={input}
-      onchange={(event) => change(value, event.currentTarget.checked)} />
-  </label>
+{#if kind !== 'static'}
+  {#if newText}
+    <small class="hint">New {kind} text gets an instance name such as text1. Rename it once it is selected.</small>
+  {:else}
+    <label class="property-line">
+      Instance name
+      <input aria-label="Instance name" {disabled} value={value ?? ''} placeholder="Name"
+        title='Scripts set it with splashText.set("name", "value"). Clear the name to make it static text.'
+        onchange={(event) => update(event.currentTarget)} />
+    </label>
+  {/if}
 {/if}
 {#if error}<small role="alert">{error}</small>{/if}

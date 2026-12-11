@@ -893,19 +893,24 @@ test('dynamic text binding survives recovery and typed preview updates only deta
     { frame: 0, source: 'splashText.set("message", "Hello world\\nBBBB"); timeline.gotoAndStop(1);' },
     { frame: 1, source: 'state.$splashText = 17;' },
   ]);
-  const binding = page.getByRole('textbox', { name: 'Dynamic text binding', exact: true });
+  // Choosing Dynamic text gives the text a free instance name, which can then be renamed.
+  const binding = page.getByRole('textbox', { name: 'Instance name', exact: true });
   await f.click(120, 110);
+  await page.getByLabel('Text type', { exact: true }).selectOption('dynamic');
+  const named = structuredClone(f.p);
+  named.layers[0].keys[0].shapes[0].text!.dynamicBinding = 'text1';
+  await expect.poll(f.read).toEqual(named);
   await binding.fill('bad name');
   await binding.press('Tab');
-  await expect(binding).toHaveValue('');
-  expect(await f.read()).toEqual(f.p);
+  await expect(binding).toHaveValue('text1');
+  expect(await f.read()).toEqual(named);
   await binding.fill('message');
   await binding.press('Tab');
   const authored = structuredClone(f.p);
   authored.layers[0].keys[0].shapes[0].text!.dynamicBinding = 'message';
   await expect.poll(f.read).toEqual(authored);
   await f.stage.press('Control+z');
-  await expect.poll(f.read).toEqual(f.p);
+  await expect.poll(f.read).toEqual(named);
   await f.stage.press('Control+Shift+z');
   await expect.poll(f.read).toEqual(authored);
   await page.reload();
@@ -967,27 +972,28 @@ test('authored input text delivers native selection and value through an isolate
     '} timeline.stop();',
   ].join('\n') }]);
   await f.click(120, 110);
-  const binding = page.getByRole('textbox', { name: 'Dynamic text binding', exact: true });
+  // Input text: choosing the type names the field text1; it is then renamed.
+  const option = page.getByLabel('Text type', { exact: true });
+  await option.selectOption('input');
+  const binding = page.getByRole('textbox', { name: 'Instance name', exact: true });
   await binding.fill('message');
   await binding.press('Tab');
-  const option = page.getByRole('checkbox', { name: 'Editable in script preview', exact: true });
-  await option.check();
   const authored = structuredClone(f.p);
   Object.assign(authored.layers[0].keys[0].shapes[0].text!, { dynamicBinding: 'message', input: true });
   await expect.poll(f.read).toEqual(authored);
   await f.stage.press('Control+z');
-  const dynamic = structuredClone(authored);
-  delete dynamic.layers[0].keys[0].shapes[0].text!.input;
-  await expect.poll(f.read).toEqual(dynamic);
+  const unnamed = structuredClone(authored);
+  unnamed.layers[0].keys[0].shapes[0].text!.dynamicBinding = 'text1';
+  await expect.poll(f.read).toEqual(unnamed);
   await f.click(120, 110);
-  await expect(option).not.toBeChecked();
+  await expect(binding).toHaveValue('text1');
   await f.stage.press('Control+Shift+z');
   await expect.poll(f.read).toEqual(authored);
   await page.reload();
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   await f.click(120,110);
-  await expect(option).toBeChecked();
+  await expect(option).toHaveValue('input');
   await page.getByRole('button', { name: 'Control', exact: true }).click();
   await page.getByRole('button', { name: 'Preview saved scripts…', exact: true }).click();
   const preview = page.getByRole('dialog', { name: 'Preview saved scripts', exact: true });
