@@ -1,3 +1,4 @@
+import { fillDrawingStrokeWidth } from './drawing-stroke-width';
 import { exportHtmlFromShortcut } from './export-settings';
 import { openWebExport, readWebDownload } from './web-export-files';
 import { createRequire } from 'node:module';
@@ -931,7 +932,7 @@ for (const drawing of ['object', 'merge'])
             .keys[0].shapes,
       );
     await page.getByLabel('Drawing mode').selectOption(drawing);
-    await page.getByLabel('Drawing stroke width').fill('0');
+    await fillDrawingStrokeWidth(page, '0');
     await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
     for (const [x, color] of [
       [300, '#ff0000'],

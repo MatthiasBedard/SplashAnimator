@@ -630,16 +630,16 @@ test('panel grouping and separation return keyboard focus to the moved panel', a
 test('multiple groups retain members when a tab moves between groups', async ({ page }) => {
   await setup(page);
   await group(page, 'Layer', 'document');
-  await group(page, 'Library', 'defaults');
+  await group(page, 'Library', 'color');
   await group(page, 'Layer', 'library');
   await expect(page.getByRole('tab', { name: 'Library', exact: true })).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Drawing defaults', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Color', exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Layer', exact: true })).toBeVisible();
   await expect(body(page, 'document')).toBeVisible();
   await page.getByRole('tab', { name: 'Library', exact: true }).press('End');
   await expect(page.getByRole('tab', { name: 'Layer', exact: true })).toBeFocused();
   await page.getByRole('tab', { name: 'Layer', exact: true }).press('Home');
-  await expect(page.getByRole('tab', { name: 'Drawing defaults', exact: true })).toBeFocused();
+  await expect(page.getByRole('tab', { name: 'Color', exact: true })).toBeFocused();
 });
 
 test('preferences survive reload independently of recovery and reset restores all panels', async ({
@@ -650,14 +650,14 @@ test('preferences survive reload independently of recovery and reset restores al
   await group(page, 'Layer', 'document');
   await page.getByRole('button', { name: 'Collapse Layer panel', exact: true }).click();
   let menu = await windowMenu(page);
-  await menu.getByRole('button', { name: 'Drawing defaults', exact: true }).click();
+  await menu.getByRole('button', { name: 'Color', exact: true }).click();
   const saved = await page.evaluate(() => localStorage.getItem('splash-panel-layout-v1'));
   await page.reload();
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('splash-panel-layout-v1'))).toBe(saved);
   await expect(body(page, 'layer')).toBeHidden();
-  await expect(body(page, 'defaults')).toBeHidden();
+  await expect(body(page, 'color')).toBeHidden();
   await expect(page.getByRole('tab', { name: 'Layer', exact: true })).toHaveAttribute(
     'aria-selected',
     'true',
@@ -665,7 +665,7 @@ test('preferences survive reload independently of recovery and reset restores al
   menu = await windowMenu(page);
   await menu.getByRole('button', { name: 'Reset panel layout', exact: true }).click();
   await expect(body(page, 'layer')).toBeVisible();
-  await expect(body(page, 'defaults')).toBeVisible();
+  await expect(body(page, 'color')).toBeVisible();
   await expect(page.getByRole('complementary', { name: 'Properties' }).getByRole('tab')).toHaveCount(0);
   expect(await read()).toEqual(original);
 });

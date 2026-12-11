@@ -7,6 +7,15 @@ export const PANEL_CATALOG = [
   ['transform', 'Transform'],
   ['group', 'Group selection'],
   ['hierarchy', 'Group hierarchy'],
+  ['select', 'Selection'],
+  ['line', 'Line'],
+  ['rectangle', 'Rectangle'],
+  ['oval', 'Oval'],
+  ['ink', 'Ink bottle'],
+  ['text-tool', 'Text tool'],
+  ['hand', 'Hand'],
+  ['zoom', 'Zoom'],
+  ['gradient', 'Gradient transform'],
   ['eyedropper', 'Eyedropper'],
   ['brush', 'Brush'],
   ['anchors', 'Anchors'],
@@ -27,7 +36,6 @@ export const PANEL_CATALOG = [
   ['path', 'Editable path'],
   ['document', 'Document settings'],
   ['layer', 'Layer'],
-  ['defaults', 'Drawing defaults'],
   ['library', 'Library'],
 ] as const;
 export type PanelId = (typeof PANEL_CATALOG)[number][0];

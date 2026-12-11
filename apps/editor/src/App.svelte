@@ -19621,7 +19621,82 @@
           ><small>{inspectorObject ? 'Editable vector · object drawing' : 'Splash Animator project'}</small>
         </div>
       </div>
-      {#if tool === 'eyedropper'}<DockPanel id="eyedropper" heading="Eyedropper" blocked={liveInputBlocked()||!!liveCurveConfig}>
+      {#snippet toolStrokeWidth()}
+        <PropNumber label="Stroke width" ariaLabel="Drawing stroke width" unit="px" min={0} max={200}
+          tooltip="Width of the lines and outlines this tool draws, in pixels. 0 draws no outline."
+          value={drawingStrokeWidth} onchange={setDrawingStrokeWidth} />
+      {/snippet}
+      {#snippet toolCoveredLines()}
+        <PropBool label="Remove covered lines" ariaLabel="Cut lines covered by new paint" bind:checked={removeCoveredStrokes}
+          tooltip="In Merge Drawing, new solid fills and Normal Brush paint remove the portions of earlier lines they cover." />
+      {/snippet}
+      {#snippet toolSnapping()}
+        <PropGroup title="Snapping">
+          <PropBool label="Snap to artwork" ariaLabel="Snap to artwork while drawing" bind:checked={snapObjects}
+            tooltip="Snap points to existing anchors, crossings and lines while drawing, editing anchors or moving a selection. This is the same setting as Snap to objects. Hold Alt to bypass." />
+          <PropNumber label="Distance" ariaLabel="Snapping distance" unit="px" int min={SNAP_DISTANCE_MIN} max={SNAP_DISTANCE_MAX}
+            tooltip="How close the pointer must be, in screen pixels, before a point snaps. Shared by every snapping tool."
+            bind:value={snapDistance} />
+        </PropGroup>
+      {/snippet}
+      {#if tool === 'select'}<DockPanel id="select" heading="SELECTION" blocked={liveInputBlocked()||!!liveCurveConfig}>
+          <PropChoice label="Selection layers" ariaLabel="Layers to select from"
+            tooltip="Select current exposures on the active layer or visible unlocked layers. Masks and tween artwork retain their existing editors."
+            options={[{ value: 'active', label: 'Active layer' }, { value: 'visible', label: 'Visible unlocked layers' }]}
+            disabled={busy||playing||!!preview} value={crossLayerMode ? 'visible' : 'active'}
+            onchange={value => chooseSelectionLayers(value === 'visible')} />
+          <PropChoice label="Gesture" ariaLabel="Selection drag gesture"
+            tooltip="Drag from empty space to select, or for Polygon click corners from empty space and finish on the first corner, with a double-click or with Enter. Press on artwork to select and move it."
+            options={[{ value: 'box', label: 'Marquee' }, { value: 'lasso', label: 'Lasso' }, { value: 'polygon', label: 'Polygon' }]}
+            value={selectionGesture} onchange={value => chooseSelectionGesture(value)} />
+          {@render toolSnapping()}
+        </DockPanel>{/if}
+      {#if tool === 'line'}<DockPanel id="line" heading="LINE" blocked={liveInputBlocked()||!!liveCurveConfig}>
+          {@render toolStrokeWidth()}
+          {@render toolSnapping()}
+        </DockPanel>{/if}
+      {#if tool === 'rectangle'}<DockPanel id="rectangle" heading="RECTANGLE" blocked={liveInputBlocked()||!!liveCurveConfig}>
+          {@render toolStrokeWidth()}
+          {@render toolCoveredLines()}
+        </DockPanel>{/if}
+      {#if tool === 'ellipse'}<DockPanel id="oval" heading="OVAL" blocked={liveInputBlocked()||!!liveCurveConfig}>
+          {@render toolStrokeWidth()}
+          {@render toolCoveredLines()}
+        </DockPanel>{/if}
+      {#if tool === 'ink'}<DockPanel id="ink" heading="INK BOTTLE" blocked={liveInputBlocked()||!!liveCurveConfig}>
+          <PropChoice label="Paint" ariaLabel="Ink bottle scope"
+            tooltip="Choose a whole object, contour, edge or touching network. Edge edits use existing anchors; grouped artwork stays protected."
+            options={[{ value: 'object', label: 'Whole object' }, { value: 'contour', label: 'One compound contour' }, { value: 'edge', label: 'One edge' }, { value: 'network', label: 'Connected contours' }]}
+            bind:value={inkScope} />
+          {@render toolStrokeWidth()}
+        </DockPanel>{/if}
+      {#if tool === 'text'}<DockPanel id="text-tool" heading="TEXT TOOL" blocked={liveInputBlocked()||!!liveCurveConfig}>
+          <PropNote>Settings for new text. Select existing text to change it.</PropNote>
+          <TextFontControls font={textDefaults.font} embedded={project.assets.flatMap(a => a.font?.dataUrl ? [a.font.family] : [])}
+            change={font => textDefaults = { ...textDefaults, font }} />
+          <PropNumber label="Size" ariaLabel="New text size" unit="px" min={1} max={1000} default={32}
+            tooltip="Font size of new text, in pixels." value={textDefaults.size} onchange={size => textDefaults = { ...textDefaults, size }} />
+          <PropBool label="Bold" ariaLabel="New text bold" tooltip="Start new text bold." checked={!!textDefaults.bold} onchange={bold => textDefaults = { ...textDefaults, bold }} />
+          <PropBool label="Italic" ariaLabel="New text italic" tooltip="Start new text italic." checked={!!textDefaults.italic} onchange={italic => textDefaults = { ...textDefaults, italic }} />
+          <PropChoice label="Align" ariaLabel="New text alignment" tooltip="How lines of new text line up."
+            options={[{ value: 'left' as const, label: 'Left' }, { value: 'center' as const, label: 'Center' }, { value: 'right' as const, label: 'Right' }]}
+            value={textDefaults.align ?? 'left'} onchange={align => textDefaults = { ...textDefaults, align }} />
+        </DockPanel>{/if}
+      {#if tool === 'hand'}<DockPanel id="hand" heading="HAND" blocked={liveInputBlocked()||!!liveCurveConfig}>
+          <PropHelp>Drag to move the view. Hold Space with any tool to pan for a moment.</PropHelp>
+          <PropButton wide tooltip="Show the whole stage." onclick={fit}>Fit stage in view</PropButton>
+        </DockPanel>{/if}
+      {#if tool === 'zoom'}<DockPanel id="zoom" heading="ZOOM" blocked={liveInputBlocked()||!!liveCurveConfig}>
+          <PropHelp>Click to zoom in, Alt-click to zoom out, or drag up and down.</PropHelp>
+          <PropChoice label="Zoom" ariaLabel="View zoom in Properties" tooltip="How large the stage is shown."
+            options={stageZoomChoices.map(z => ({ value: z, label: canvasZoomPercent(z) + '%' }))}
+            value={zoom} onchange={value => setViewZoom(value)} />
+          <PropButton wide tooltip="Show the whole stage." onclick={fit}>Fit stage in view</PropButton>
+        </DockPanel>{/if}
+      {#if tool === 'gradient'}<DockPanel id="gradient" heading="GRADIENT TRANSFORM" blocked={liveInputBlocked()||!!liveCurveConfig}>
+          <PropHelp>Select a shape with a gradient or bitmap fill, then drag its handles to move, scale, rotate or skew the paint.</PropHelp>
+        </DockPanel>{/if}
+      {#if tool === 'eyedropper'}<DockPanel id="eyedropper" heading="EYEDROPPER" blocked={liveInputBlocked()||!!liveCurveConfig}>
           <PropChoice label="Source" ariaLabel="Eyedropper source"
             tooltip="Stored paint copies the fill or stroke you click. Rendered artwork samples the visible composite into Drawing fill, including gradients, opacity and the stage background. Alt-click temporarily samples rendered artwork."
             options={[{ value: 'stored', label: 'Stored fill or stroke' }, { value: 'object', label: 'Whole object style' }, { value: 'rendered', label: 'Rendered artwork' }]}
@@ -19639,6 +19714,7 @@
             tooltip="Constrained modes preserve outlines and create editable filled contours when released. Selected fills needs a selection. Inside stays in the starting fill, or avoids existing fills when started in empty space."
             options={[{ value: 'normal', label: 'Normal' }, { value: 'behind', label: 'Behind artwork' }, { value: 'fills', label: 'Fills and empty space' }, { value: 'selection', label: 'Selected fills' }, { value: 'inside', label: 'Inside starting fill' }]}
             bind:value={brushPaintMode} />
+          {@render toolCoveredLines()}
           <PropBool label="Separate brush objects" tooltip="By default strokes merge into fill shapes and join overlapping fills; use Subselection (A) to edit outline points. Separate objects keep pressure samples and object transforms." bind:checked={brushObjects} />
           <BrushContactOpacity available={brushObjects && (brushPaintMode === 'normal' || brushPaintMode === 'behind')}
             alongAvailable={brushObjects && (brushPaintMode === 'normal' || brushPaintMode === 'behind') && !tiltNib && !twistNib}
@@ -19712,6 +19788,9 @@
             <PropButton tooltip="Give the selected anchors smooth, aligned handles." disabled={activeLayer.locked || !editableAnchorCurves || !nodeIndices.length} onclick={() => convertSelectedAnchors('smooth')}>Smooth selected anchors</PropButton>
             <PropButton tooltip="Make the selected anchors sharp corners with independent handles." disabled={activeLayer.locked || !editableAnchorCurves || !nodeIndices.length} onclick={() => convertSelectedAnchors('corner')}>Corner selected anchors</PropButton>
           </PropButtons>
+          <PropButton wide aria-label="Resolve edited paint" disabled={!canApplyNodePaint()} onclick={applyNodePaintDrop}
+            tooltip="Resolve paint overlaps and stroke intersections while keeping the artwork selected">Apply edits</PropButton>
+          {@render toolSnapping()}
         </DockPanel>{/if}
       {#if tool === 'lasso'}<DockPanel id="lasso" heading="LASSO" blocked={liveInputBlocked()||!!liveCurveConfig}>
           <PropChoice label="Mode" ariaLabel="Lasso mode"
@@ -19753,6 +19832,11 @@
             <PropButton disabled={!penDraft} tooltip="Finish path (Enter)" onclick={() => finishPen()}>Finish path</PropButton>
             <PropButton tooltip="Close the path by joining the last anchor to the first." disabled={!penDraft || (penDraft.nodes?.length ?? 0) < 3} onclick={() => finishPen(true)}>Close path</PropButton>
           </PropButtons>
+          {@render toolStrokeWidth()}
+          <PropBool label="Smooth anchors on finish" ariaLabel="Pen smooths anchors on finish" bind:checked={penSmoothing}
+            tooltip="Rebuild curve handles while keeping anchor positions. Turn off to preserve manual handles." />
+          {@render toolCoveredLines()}
+          {@render toolSnapping()}
         </DockPanel>{/if}
       {#if tool === 'bucket'}<DockPanel id="bucket" heading="PAINT BUCKET" blocked={liveInputBlocked()||!!liveCurveConfig}>
           <PropNumber label="Close gaps up to" ariaLabel="Bucket gap tolerance" int min={0} max={40} default={0}
@@ -19774,12 +19858,16 @@
         </DockPanel>{/if}
       {#if tool === 'rounded'}<DockPanel id="rounded" heading="ROUNDED RECTANGLE" blocked={liveInputBlocked()||!!liveCurveConfig}>
           <PropNumber tooltip="Roundness of new rectangle corners, in pixels. 0 draws square corners." label="Corner radius" ariaLabel="Corner radius" unit="px" min={0} max={1000} default={20} bind:value={cornerRadius} />
+          {@render toolStrokeWidth()}
+          {@render toolCoveredLines()}
         </DockPanel>{/if}
       {#if tool === 'star'}<DockPanel id="star" heading="POLYSTAR" blocked={liveInputBlocked()||!!liveCurveConfig}>
           <PropNumber tooltip="Number of points on a new star, or sides on a new polygon." label="Points" ariaLabel="Star points" int min={3} max={32} default={5} bind:value={starSides} />
           <PropChoice tooltip="Depth of the star's inner points as a share of its size. Polygon draws flat sides with no inner points." label="Inner radius" ariaLabel="Star inner radius"
             options={[{ value: 0.25, label: '25%' }, { value: 0.45, label: '45%' }, { value: 0.7, label: '70%' }, { value: 1, label: 'Polygon' }]}
             bind:value={starRatio} />
+          {@render toolStrokeWidth()}
+          {@render toolCoveredLines()}
         </DockPanel>{/if}
       {#if tool === 'path'}<DockPanel id="pencil" heading="PENCIL" blocked={liveInputBlocked()||!!liveCurveConfig}>
           <PropChoice tooltip="Ink keeps the line as drawn. Simplify smooths it into curves. Straight line draws straight segments." label="Mode" ariaLabel="Pencil mode in Properties"
@@ -19787,6 +19875,10 @@
             bind:value={pencilMode} />
           <PropNumber tooltip="How much a Simplify line is smoothed and reduced to fewer points. 0 keeps every point." label="Simplify" ariaLabel="Pencil finish simplify" unit="%" int min={0} max={200} disabled={pencilMode !== 'smooth'} bind:value={pencilSmoothing} />
           <PropBool tooltip="Fit the finished line with smooth curves, so it has far fewer points to edit." label="Optimize" ariaLabel="Pencil optimize in Properties" bind:checked={pencilOptimize} />
+          {@render toolStrokeWidth()}
+          <PropBool label="Object drawing" ariaLabel="Pencil object drawing" bind:checked={pencilObjects}
+            tooltip="Keep each new Pencil stroke as a separate object instead of merging it with earlier artwork." />
+          {@render toolSnapping()}
         </DockPanel>{/if}
       {#if inspectorUnitCount > 0}
         <DockPanel id="align" heading="ALIGN AND DISTRIBUTE" blocked={liveInputBlocked() || !!liveCurveConfig}>
@@ -20843,11 +20935,6 @@
         <ColorPanel targets={colorTargets()} {projectColors}
           scope={JSON.stringify([project.id, scopedSymbol?.session.id, layerId, frame,
             crossLayerMode ? multiSelection : selected, historyTick])} />
-      </DockPanel>
-      <DockPanel id="defaults" heading="DRAWING DEFAULTS" blocked={liveInputBlocked()||!!liveCurveConfig}>
-        <PropNumber label="Pencil / stroke width" ariaLabel="Drawing stroke width" unit="px" min={0} max={200}
-          tooltip="Object mode keeps independent vectors. Merge mode uses editable fill regions and stroke spans."
-          value={drawingStrokeWidth} onchange={setDrawingStrokeWidth} />
       </DockPanel>
       <DockPanel id="library" heading="LIBRARY" blocked={!!liveCurveConfig}>
 

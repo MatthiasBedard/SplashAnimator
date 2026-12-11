@@ -1,3 +1,4 @@
+import { fillDrawingStrokeWidth } from './drawing-stroke-width';
 import { expect, test, type Page } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { newProject, validateProject, type Point, type Project, type SymbolDefinition, type Vector } from '../../packages/document/src';
@@ -48,7 +49,7 @@ for (const optimize of [false, true]) test('Pencil preserves distinct straight c
   await page.getByRole('button',{name:'Pencil',exact:true}).click();
   await page.getByLabel('Pencil mode',{exact:true}).selectOption('ink');
   await page.getByLabel('Pencil optimize',{exact:true}).setChecked(optimize);
-  await page.getByLabel('Drawing stroke width',{exact:true}).fill('2');
+  await fillDrawingStrokeWidth(page, '2');
   await page.getByLabel('Drawing stroke',{exact:true}).fill('#e23257');
   await f.draw([{x:50,y:5},{x:50,y:22},{x:50,y:74},{x:50,y:95}]);
   const drawn = async ()=>(await f.read()).filter(s=>s.stroke==='#e23257');
@@ -71,7 +72,7 @@ test('Pencil keeps two neighboring cubic junctions editable after release', asyn
   await page.getByRole('button',{name:'Pencil',exact:true}).click();
   await page.getByLabel('Pencil mode',{exact:true}).selectOption('ink');
   await page.getByLabel('Pencil optimize',{exact:true}).setChecked(true);
-  await page.getByLabel('Drawing stroke width',{exact:true}).fill('2');
+  await fillDrawingStrokeWidth(page, '2');
   await page.getByLabel('Drawing stroke',{exact:true}).fill('#e23257');
   await f.draw([5, 22, 80, 125].map(x => ({ x, y: pencil.y })));
   const incoming = async () => (await f.read()).filter(shape => shape.stroke === '#e23257');
@@ -101,7 +102,7 @@ test('Pencil saves distinct oblique Bézier junctions after one release', async 
   await page.getByRole('button',{name:'Pencil',exact:true}).click();
   await page.getByLabel('Pencil mode',{exact:true}).selectOption('ink');
   await page.getByLabel('Pencil optimize',{exact:true}).setChecked(false);
-  await page.getByLabel('Drawing stroke width',{exact:true}).fill('2');
+  await fillDrawingStrokeWidth(page, '2');
   await page.getByLabel('Drawing stroke',{exact:true}).fill('#e23257');
   await f.draw(pencil.points.map(point => worldPoint(pencil, point)));
   const incoming = async () => (await f.read()).filter(shape => shape.stroke === '#e23257');
@@ -134,7 +135,7 @@ test('Pencil splits two paint colors across a microscopic gap without welding th
   await page.getByRole('button',{name:'Pencil',exact:true}).click();
   await page.getByLabel('Pencil mode',{exact:true}).selectOption('ink');
   await page.getByLabel('Pencil optimize',{exact:true}).setChecked(false);
-  await page.getByLabel('Drawing stroke width',{exact:true}).fill('2');
+  await fillDrawingStrokeWidth(page, '2');
   await page.getByLabel('Drawing stroke',{exact:true}).fill('#e23257');
   await f.draw(pencil.points.map(point => worldPoint(pencil, point)));
   const strokes = async () => (await f.read()).filter(shape => shape.stroke === '#e23257');
@@ -174,7 +175,7 @@ test('one Pencil release preserves two groups of neighboring cubic junctions', a
   await page.getByRole('button',{name:'Pencil',exact:true}).click();
   await page.getByLabel('Pencil mode',{exact:true}).selectOption('ink');
   await page.getByLabel('Pencil optimize',{exact:true}).setChecked(false);
-  await page.getByLabel('Drawing stroke width',{exact:true}).fill('2');
+  await fillDrawingStrokeWidth(page, '2');
   await page.getByLabel('Drawing stroke',{exact:true}).fill('#e23257');
   await f.draw(pencil.points.map(point => worldPoint(pencil, point)));
   const strokes = async () => (await f.read()).filter(shape => shape.stroke === '#e23257');
@@ -204,7 +205,7 @@ test('Pencil preserves separate same-x knots and one proven shared straight cros
   await page.getByRole('button',{name:'Pencil',exact:true}).click();
   await page.getByLabel('Pencil mode',{exact:true}).selectOption('ink');
   await page.getByLabel('Pencil optimize',{exact:true}).setChecked(false);
-  await page.getByLabel('Drawing stroke width',{exact:true}).fill('2');
+  await fillDrawingStrokeWidth(page, '2');
   await page.getByLabel('Drawing stroke',{exact:true}).fill('#e23257');
   await f.draw(pencil.points.map(point => worldPoint(pencil, point)));
   const strokes = async () => (await f.read()).filter(shape => shape.stroke === '#e23257');
@@ -248,7 +249,7 @@ test('Pencil keeps close rounded junctions separate through both saved filled bo
   await page.getByRole('button', { name: 'Pencil', exact: true }).click();
   await page.getByLabel('Pencil mode', { exact: true }).selectOption('ink');
   await page.getByLabel('Pencil optimize', { exact: true }).setChecked(false);
-  await page.getByLabel('Drawing stroke width', { exact: true }).fill('2');
+  await fillDrawingStrokeWidth(page, '2');
   await page.getByLabel('Drawing stroke', { exact: true }).fill('#e23257');
   await f.draw([{ x: -24, y: -18 }, { x: 51, y: 37 }]);
   const ink = async () => (await f.read()).filter(s => s.strokeWidth > 0);
@@ -274,7 +275,7 @@ test('Pencil release preserves the reduced saved crossing interval and both old 
   await page.getByRole('button', {name:'Pencil',exact:true}).click();
   await page.getByLabel('Pencil mode', {exact:true}).selectOption('ink');
   await page.getByLabel('Pencil optimize', {exact:true}).setChecked(false);
-  await page.getByLabel('Drawing stroke width', {exact:true}).fill('2');
+  await fillDrawingStrokeWidth(page, '2');
   await page.getByLabel('Drawing stroke', {exact:true}).fill('#228855');
   await f.draw(pencil.points);
   const incoming = async () => (await f.read()).filter(shape => shape.stroke === '#228855');
@@ -320,7 +321,7 @@ test('dense saved Pencil recovery returns one stroke and preserves the layer thr
   await page.getByRole('button', {name:'Pencil',exact:true}).click();
   await page.getByLabel('Pencil mode', {exact:true}).selectOption('smooth');
   await page.getByLabel('Pencil optimize', {exact:true}).setChecked(false);
-  await page.getByLabel('Drawing stroke width', {exact:true}).fill('2');
+  await fillDrawingStrokeWidth(page, '2');
   await page.getByLabel('Drawing stroke', {exact:true}).fill('#e23257');
   await f.draw([{x:130,y:200}, {x:200,y:170}, {x:275,y:225}, {x:365,y:172}]);
   await expect.poll(async () => (await f.read()).length).toBe(before.length + 1);
@@ -377,7 +378,7 @@ test('a second Pencil cut keeps both near-coincident vertices in reopened paint'
   await page.getByRole('button', {name:'Pencil',exact:true}).click();
   await page.getByLabel('Pencil mode', {exact:true}).selectOption('ink');
   await page.getByLabel('Pencil optimize', {exact:true}).uncheck();
-  await page.getByLabel('Drawing stroke width', {exact:true}).fill('2');
+  await fillDrawingStrokeWidth(page, '2');
   await page.getByLabel('Drawing stroke', {exact:true}).fill('#228855');
   await f.draw([{ x: 218, y: 155 }, { x: 218, y: 215 }]);
   await expect.poll(async () => (await f.read()).filter(s => s.stroke === '#228855')).toHaveLength(8);
@@ -493,7 +494,7 @@ test('Oval cuts both saved destinations across almost coincident straight sides'
   const owners=async ()=>(await f.read()).filter(shape=>hit(shape,overlap,0));
   await expect.poll(owners).toHaveLength(2);
   await page.getByRole('button',{name:'Oval',exact:true}).click();
-  await page.getByLabel('Drawing stroke width',{exact:true}).fill('0');
+  await fillDrawingStrokeWidth(page, '0');
   await page.getByLabel('Drawing fill',{exact:true}).fill(oval.fill);
   await f.draw([{x:oval.x,y:oval.y},{x:oval.x+oval.width,y:oval.y+oval.height}]);
   await expect.poll(owners).toHaveLength(1);
@@ -522,7 +523,7 @@ test('deleting the joined Oval also clears the matching older overlap', async ({
   const count = (artwork: Vector[], p: Point) => artwork.filter(shape => hit(shape, p, 0)).length;
   expect(count(before, oldOverlap)).toBe(2);
   await page.getByRole('button', {name:'Oval',exact:true}).click();
-  await page.getByLabel('Drawing stroke width', {exact:true}).fill('0');
+  await fillDrawingStrokeWidth(page, '0');
   await page.getByLabel('Drawing fill', {exact:true}).fill(oval.fill);
   await f.draw([{x:oval.x,y:oval.y},{x:oval.x+oval.width,y:oval.y+oval.height}]);
   await expect.poll(async () => count(await f.read(), newOverlap)).toBe(1);
@@ -560,7 +561,7 @@ test('an Oval joins older curved paint reached through the first fill', async ({
   const owners = async () => (await stage.read()).filter(shape => hit(shape, oldOverlap, 0));
   expect(await owners()).toHaveLength(2);
   await page.getByRole('button', {name:'Oval',exact:true}).click();
-  await page.getByLabel('Drawing stroke width', {exact:true}).fill('0');
+  await fillDrawingStrokeWidth(page, '0');
   await page.getByLabel('Drawing fill', {exact:true}).fill(first.fill);
   await stage.draw([{ x: 32, y: 70 }, { x: 78, y: 116 }]);
   await expect.poll(owners).toHaveLength(1);
@@ -800,7 +801,7 @@ test('Bucket and fresh Brush unite material across cut square outlines', async (
   const blue = '#123456';
   await page.getByRole('button',{name:'Rectangle',exact:true}).click();
   await color.fill(blue);
-  await page.getByLabel('Drawing stroke width',{exact:true}).fill('2');
+  await fillDrawingStrokeWidth(page, '2');
   await draw([{x:40,y:60},{x:150,y:180}]);
   await expect.poll(async () => (await paint()).length).toBe(1);
   await draw([{x:170,y:60},{x:280,y:180}]);
@@ -990,7 +991,7 @@ for (const tool of ['Oval', 'Brush'] as const)
     await page.getByRole('button', { name: tool, exact: true }).click();
     await page.getByLabel('Drawing fill', { exact: true }).fill('#0088ff');
     if (tool === 'Oval') {
-      await page.getByLabel('Drawing stroke width', { exact: true }).fill('0');
+      await fillDrawingStrokeWidth(page, '0');
       await draw([
         { x: 80, y: 80 },
         { x: 280, y: 180 },
@@ -1049,7 +1050,7 @@ for (const tool of ['Oval', 'Brush'] as const)
     await expect.poll(read).toEqual(before);
     if (tool === 'Oval') {
       await page.getByRole('button', { name: 'Pencil', exact: true }).click();
-      await page.getByLabel('Drawing stroke width', { exact: true }).fill('3');
+      await fillDrawingStrokeWidth(page, '3');
       await page.getByRole('button', { name: 'Oval', exact: true }).click();
       await expect(page.getByLabel('Drawing stroke width', { exact: true })).toHaveValue('0');
     }
@@ -1062,7 +1063,7 @@ test('a Pencil segment between crossings can be deleted or moved independently',
   await page.getByRole('button', { name: 'Pencil', exact: true }).click();
   const color = page.getByLabel('Drawing stroke', { exact: true });
   await color.fill('#0088ff');
-  await page.getByLabel('Drawing stroke width', { exact: true }).fill('3');
+  await fillDrawingStrokeWidth(page, '3');
   await draw(
     Array.from({ length: 97 }, (_, i) => ({
       x: 56 + 3 * i,
@@ -1999,7 +2000,7 @@ for (const scope of ['scene','symbol'] as const) for (const last of ['Brush','Ov
       await tool(name).click();
       await page.getByLabel('Drawing fill',{exact:true}).fill(name==='Brush'?red:blue);
       if(name==='Oval'){
-        await page.getByLabel('Drawing stroke width',{exact:true}).fill('0');
+        await fillDrawingStrokeWidth(page, '0');
         await draw([[196,75],[242,226]]);
         await expect.poll(()=>pixel(219,95)).toEqual([0,136,255,255]);
       } else {
@@ -2021,7 +2022,7 @@ for (const scope of ['scene','symbol'] as const) for (const last of ['Brush','Ov
     await open();
     await tool('Pencil').click();
     await page.getByLabel('Pencil mode',{exact:true}).selectOption('ink');
-    await page.getByLabel('Drawing stroke width',{exact:true}).fill('2');
+    await fillDrawingStrokeWidth(page, '2');
     await page.getByLabel('Drawing stroke',{exact:true}).fill('#000000');
     await draw([[219,55],[219,252]]);
     await expect.poll(()=>pixel(219,112)).toEqual([0,0,0,255]);

@@ -1,3 +1,4 @@
+import { fillDrawingStrokeWidth } from './drawing-stroke-width';
 import { exportHtmlFromShortcut } from './export-settings';
 import { openWebExport, readWebDownload } from './web-export-files';
 import { test, expect, type Page } from '@playwright/test';
@@ -215,7 +216,7 @@ test('merge mode joins fills, cuts nested regions, and keeps the cut after delet
   await page.goto('/');
   const b = (await page.getByLabel('Drawing stage').boundingBox())!;
   await page.getByLabel('Drawing mode').selectOption('merge');
-  await page.getByLabel('Drawing stroke width').fill('0');
+  await fillDrawingStrokeWidth(page, '0');
   await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
   await drag(page, { x: b.x + 300, y: b.y + 140 }, { x: b.x + 500, y: b.y + 340 });
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');

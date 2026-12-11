@@ -1,3 +1,4 @@
+import { fillDrawingStrokeWidth } from './drawing-stroke-width';
 import { test, expect, type Page } from '@playwright/test';
 import { newProject, type Project, type Vector } from '../../packages/document/src';
 import { hit, worldPoint } from '../../packages/geometry/src';
@@ -85,7 +86,7 @@ test('merge lasso copies without edits, cuts paint, pastes and restores with und
     b = (await stage.boundingBox())!;
   const read = () => recoveredShapes(page);
   await page.getByLabel('Drawing mode').selectOption('merge');
-  await page.getByLabel('Drawing stroke width').fill('0');
+  await fillDrawingStrokeWidth(page, '0');
   await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
   await page.mouse.move(b.x + 300, b.y + 180);
   await page.mouse.down();
@@ -174,7 +175,7 @@ test('partial paint moves numerically and by keyboard with stable gradient pixel
     b = (await stage.boundingBox())!;
   const read = () => recoveredShapes(page);
   await page.getByLabel('Drawing mode').selectOption('merge');
-  await page.getByLabel('Drawing stroke width').fill('0');
+  await fillDrawingStrokeWidth(page, '0');
   await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
   await page.mouse.move(b.x + 300, b.y + 180);
   await page.mouse.down();
@@ -275,7 +276,7 @@ test('paint region holes survive set operations, drag cancellation and committed
     b = (await stage.boundingBox())!;
   const read = () => recoveredShapes(page);
   await page.getByLabel('Drawing mode').selectOption('merge');
-  await page.getByLabel('Drawing stroke width').fill('0');
+  await fillDrawingStrokeWidth(page, '0');
   await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
   await page.mouse.move(b.x + 300, b.y + 180);
   await page.mouse.down();
@@ -434,7 +435,7 @@ for (const mode of ['freehand', 'polygon']) {
     await page.goto('/');
     await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
     await page.getByLabel('Drawing mode').selectOption('merge');
-    await page.getByLabel('Drawing stroke width').fill('0');
+    await fillDrawingStrokeWidth(page, '0');
     const stage = page.getByLabel('Drawing stage'),
       b = (await stage.boundingBox())!;
     const cx = b.width / 2,
@@ -522,7 +523,7 @@ test('self-crossing partial lasso excludes its even-odd center when cutting pain
     b = (await stage.boundingBox())!;
   const read = async () => (await recovery(page))!;
   await page.getByLabel('Drawing mode').selectOption('merge');
-  await page.getByLabel('Drawing stroke width').fill('0');
+  await fillDrawingStrokeWidth(page, '0');
   await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
   await page.mouse.move(b.x + 150, b.y + 100);
   await page.mouse.down();

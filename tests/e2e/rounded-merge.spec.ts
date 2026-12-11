@@ -1,3 +1,4 @@
+import { fillDrawingStrokeWidth } from './drawing-stroke-width';
 import { expect, test, type Page } from '@playwright/test';
 import { newProject, type Project, type Vector } from '../../packages/document/src';
 import { pathCommands } from '../../packages/geometry/src/drawing';
@@ -47,7 +48,7 @@ for (const mode of ['merge', 'object'] as const)
     await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
     const fill = page.getByLabel('Drawing fill', { exact: true });
     await fill.fill('#ff0000');
-    await page.getByLabel('Drawing stroke width', { exact: true }).fill('0');
+    await fillDrawingStrokeWidth(page, '0');
     await draw(page, [80, 100], [200, 180]);
     await expect.poll(async () => (await read(page)).layers[0].keys[0].shapes.length).toBe(1);
     const original = (await read(page)).layers[0].keys[0].shapes[0];
@@ -95,23 +96,22 @@ test('Line splits Pencil and fills-only Eraser preserves the split ink', async (
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   const selectTool = (name: string) => page.getByRole('button', { name, exact: true }).click();
-  const width = page.getByLabel('Drawing stroke width', { exact: true });
   const artwork = async () => (await read(page)).layers[0].keys[0].shapes;
   const owner = (shapes: Vector[], x: number, y: number, part: 'fill' | 'stroke') =>
     shapes.find(shape => hitPart(shape, { x, y }, 0) === part)?.id;
   await selectTool('Rectangle');
   await page.getByLabel('Drawing fill', { exact: true }).fill('#ff0000');
-  await width.fill('0');
+  await fillDrawingStrokeWidth(page, '0');
   await draw(page, [80, 100], [200, 180]);
   await expect.poll(artwork).toHaveLength(1);
   await selectTool('Pencil');
   await page.getByLabel('Drawing stroke', { exact: true }).fill('#000000');
-  await width.fill('2');
+  await fillDrawingStrokeWidth(page, '2');
   await draw(page, [60, 145], [220, 145]);
   await expect.poll(async () => owner(await artwork(), 100, 145, 'stroke')).toBeDefined();
   const pencil = await artwork();
   await selectTool('Line');
-  await width.fill('2');
+  await fillDrawingStrokeWidth(page, '2');
   await draw(page, [140, 74], [140, 210]);
 
   const pencilSides = (shapes: Vector[]) => [100, 165].map(x => owner(shapes, x, 145, 'stroke'));
@@ -178,7 +178,6 @@ test('Bucket joins a directly drawn inset fill and Subselection keeps the edited
   const stage = page.getByLabel('Drawing stage', { exact: true });
   const artwork = async () => (await read(page)).layers[0].keys[0].shapes;
   const fill = page.getByLabel('Drawing fill', { exact: true });
-  const width = page.getByLabel('Drawing stroke width', { exact: true });
   const click = async (x: number, y: number) => {
     const box = (await stage.boundingBox())!;
     await page.mouse.click(box.x + (box.width - 400) / 2 + x, box.y + (box.height - 300) / 2 + y);
@@ -188,7 +187,7 @@ test('Bucket joins a directly drawn inset fill and Subselection keeps the edited
     return [105, 140].map(x => shapes.find(shape => hitPart(shape, { x, y: 140 }, 0) === 'fill')?.fill);
   };
   await selectTool('Rectangle');
-  await width.fill('0');
+  await fillDrawingStrokeWidth(page, '0');
   await fill.fill('#ff0000');
   await draw(page, [80, 100], [200, 180]);
   await expect.poll(artwork).toHaveLength(1);
@@ -209,7 +208,7 @@ test('Bucket joins a directly drawn inset fill and Subselection keeps the edited
   await expect.poll(artwork).toEqual(joined);
 
   await selectTool('Pencil');
-  await width.fill('2');
+  await fillDrawingStrokeWidth(page, '2');
   await draw(page, [60, 145], [220, 145]);
   const inkAt = async (x: number) => (await artwork()).find(shape => hitPart(shape, { x, y: 145 }, 0) === 'stroke');
   await expect.poll(() => inkAt(65)).toBeDefined();
@@ -251,7 +250,7 @@ for (const tool of ['Rectangle', 'Brush'] as const)
     await page.getByRole('button', { name: tool, exact: true }).click();
     await page.getByLabel('Drawing fill', { exact: true }).fill('#ff0000');
     if (tool === 'Brush') await page.getByLabel('Brush size', { exact: true }).fill('44');
-    else await page.getByLabel('Drawing stroke width', { exact: true }).fill('0');
+    else await fillDrawingStrokeWidth(page, '0');
     const option = page.getByRole('checkbox', { name: 'Remove covered lines', exact: true });
     await expect(option).toBeChecked();
     const marks = async () => {
@@ -277,7 +276,7 @@ for (const radius of [24, 1000])
     }) => {
       await setup(page);
       await page.getByLabel('Corner radius', { exact: true }).fill(String(radius));
-      await page.getByLabel('Drawing stroke width', { exact: true }).fill(String(stroke));
+      await fillDrawingStrokeWidth(page, String(stroke));
       const before = await read(page);
       await draw(page, [100, 100], [300, 240]);
       await expect
@@ -326,14 +325,14 @@ for (const radius of [24, 1000])
 for (const stroke of [0, 2])
   test(`overlapping new paint retains the original rounded corners ${stroke}`, async ({ page }) => {
     await setup(page);
-    await page.getByLabel('Drawing stroke width', { exact: true }).fill(String(stroke));
+    await fillDrawingStrokeWidth(page, String(stroke));
     await draw(page, [100, 100], [300, 240]);
     await expect
       .poll(async () => (await read(page)).layers[1].keys[0].shapes.length)
       .toBe(stroke ? 2 : 1);
     const before = await read(page);
     await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
-    await page.getByLabel('Drawing stroke width', { exact: true }).fill('0');
+    await fillDrawingStrokeWidth(page, '0');
     await draw(page, [260, 140], [350, 190]);
     await expect
       .poll(async () => JSON.stringify(await read(page)))

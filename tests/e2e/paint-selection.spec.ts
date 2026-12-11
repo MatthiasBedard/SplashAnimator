@@ -1,3 +1,4 @@
+import { fillDrawingStrokeWidth } from './drawing-stroke-width';
 import { test, expect, type Page } from '@playwright/test';
 import type { Project } from '../../packages/document/src';
 const read = (page: Page) =>
@@ -10,7 +11,7 @@ async function setup(page: Page, mode: string) {
   await page.goto('/');
   const b = (await page.getByLabel('Drawing stage').boundingBox())!;
   await page.getByLabel('Drawing mode').selectOption(mode);
-  await page.getByLabel('Drawing stroke width').fill('0');
+  await fillDrawingStrokeWidth(page, '0');
   await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
   for (const [x, color] of [
     [300, '#ff0000'],

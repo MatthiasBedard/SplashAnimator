@@ -1,3 +1,4 @@
+import { fillDrawingStrokeWidth } from './drawing-stroke-width';
 import { test, expect, type Page } from '@playwright/test';
 import type { Project, Vector } from '../../packages/document/src';
 
@@ -103,7 +104,7 @@ test('gradient strokes and new-shape gradients render and use the current style'
   await panel.getByLabel('Paint hex').press('Enter');
   await panel.getByLabel('Color target').selectOption('drawing-stroke');
   await panel.getByLabel('Color type').selectOption('radial');
-  await page.getByLabel('Drawing stroke width', { exact: true }).fill('12');
+  await fillDrawingStrokeWidth(page, '12');
   await draw(300, 200, 500, 320);
   await expect.poll(async () => (await read()).length).toBe(1);
   const shape: Vector = (await read())[0];

@@ -1,3 +1,4 @@
+import { fillDrawingStrokeWidth } from './drawing-stroke-width';
 import { test, expect } from '@playwright/test';
 import { newProject, type Project } from '../../packages/document/src';
 import { connectedPaint } from '../../packages/geometry/src/connected';
@@ -18,7 +19,7 @@ test('default Pencil produces compact curves and intersects existing strokes as 
   await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Pencil', exact: true }).click();
   await page.getByLabel('Drawing stroke', { exact: true }).fill('#ff0000');
-  await page.getByLabel('Drawing stroke width', { exact: true }).fill('4');
+  await fillDrawingStrokeWidth(page, '4');
   const canvas = page.getByLabel('Drawing stage', { exact: true });
   const box = (await canvas.boundingBox())!;
   const read = () =>

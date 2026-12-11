@@ -1,3 +1,4 @@
+import { fillDrawingStrokeWidth } from './drawing-stroke-width';
 import { expect, test, type Page } from '@playwright/test';
 
 // With the preference on, Brush and Pencil outline the stroke they will draw around the pointer:
@@ -39,7 +40,7 @@ test('Brush and Pencil show their stroke size as the cursor when the preference 
   expect((await size(page))[0]).toBe(60);
 
   await page.getByRole('button', { name: 'Pencil', exact: true }).click();
-  await page.getByLabel('Drawing stroke width', { exact: true }).fill('5');
+  await fillDrawingStrokeWidth(page, '5');
   await page.getByLabel('Drawing stroke width', { exact: true }).press('Tab');
   await page.mouse.move(box.x + box.width / 2 + 5, box.y + box.height / 2);
   expect(await size(page)).toEqual([10, 10]);

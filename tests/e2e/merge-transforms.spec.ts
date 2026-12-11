@@ -1,3 +1,4 @@
+import { fillDrawingStrokeWidth } from './drawing-stroke-width';
 import { test, expect } from '@playwright/test';
 import { newProject, type Project } from '../../packages/document/src';
 import { worldPoint } from '../../packages/geometry/src';
@@ -12,7 +13,7 @@ test('merge transforms preserve gradient pixels across rebuilding and undo', asy
           .keys[0].shapes,
     );
   await page.getByLabel('Drawing mode').selectOption('merge');
-  await page.getByLabel('Drawing stroke width').fill('0');
+  await fillDrawingStrokeWidth(page, '0');
   await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
   await page.mouse.move(b.x + 300, b.y + 180);
   await page.mouse.down();

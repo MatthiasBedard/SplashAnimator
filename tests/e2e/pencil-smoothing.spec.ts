@@ -1,3 +1,4 @@
+import { fillDrawingStrokeWidth } from './drawing-stroke-width';
 import { test, expect } from '@playwright/test';
 import { newProject, type Project } from '../../packages/document/src';
 import { holdGeometry, pendingGeometry, releaseGeometry } from './held-worker';
@@ -135,7 +136,7 @@ test('rapid queued Pencil, Rectangle, Eraser and Pen process in release order on
   };
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
   const frames = async () => (await read()).layers[0].keys[0].shapes.length;
-  await page.getByLabel('Drawing stroke width', { exact: true }).fill('6');
+  await fillDrawingStrokeWidth(page, '6');
   await page.getByRole('button', { name: 'Pencil', exact: true }).click();
   await stroke(150, 120, 100, 0);
   await expect.poll(() => pendingGeometry(page)).toBe(1);
@@ -222,7 +223,7 @@ for (const drawingMode of ['merge', 'object'] as const)
       await page.getByLabel('Drawing stroke', { exact: true }).fill('#ff0000');
       // Keep object selection bounds from covering the thin horizontal ink.
       if (drawingMode === 'object')
-        await page.getByLabel('Drawing stroke width', { exact: true }).fill('6');
+        await fillDrawingStrokeWidth(page, '6');
       const canvas = page.getByLabel('Drawing stage', { exact: true }),
         box = (await canvas.boundingBox())!,
         read = () =>
@@ -630,7 +631,7 @@ for (const dpi of [1, 3])
       await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
       await page.getByRole('button', { name: 'Pencil', exact: true }).click();
       await page.getByLabel('Drawing stroke', { exact: true }).fill('#ff0000');
-      await page.getByLabel('Drawing stroke width', { exact: true }).fill('1');
+      await fillDrawingStrokeWidth(page, '1');
       const canvas = page.getByLabel('Drawing stage', { exact: true });
       const read = () =>
         page.evaluate(

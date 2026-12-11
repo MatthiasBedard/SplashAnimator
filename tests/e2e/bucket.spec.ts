@@ -1,3 +1,4 @@
+import { expectDrawingStrokeWidth, fillDrawingStrokeWidth } from './drawing-stroke-width';
 import { test, expect } from '@playwright/test';
 import { newProject, validateProject, type Vector, type Project, type SymbolDefinition } from '../../packages/document/src';
 import { hit, worldPoint } from '../../packages/geometry/src';
@@ -437,7 +438,7 @@ for (const outer of [false, true])
       const fill = page.getByLabel('Drawing fill', { exact: true });
       const red = '#ff0000', blue = '#0088ff';
       await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
-      await page.getByLabel('Drawing stroke width', { exact: true }).fill(String(outline));
+      await fillDrawingStrokeWidth(page, String(outline));
       for (const [color, start, end] of [[blue, point(80, 55), point(280, 255)],
         [red, point(140, 115), point(220, 195)]] as const) {
         await fill.fill(color);
@@ -689,23 +690,22 @@ test('scene Eyedropper samples independent paint and hands it to Bucket or Ink B
   await keepSampling.check();
   const fill = page.getByLabel('Drawing fill', { exact: true });
   const stroke = page.getByLabel('Drawing stroke', { exact: true });
-  const width = page.getByLabel('Drawing stroke width', { exact: true });
   await fill.fill('#00ff00');
   await stroke.fill('#0000ff');
-  await width.fill('8');
+  await fillDrawingStrokeWidth(page, '8');
   const b = (await page.getByLabel('Drawing stage', { exact: true }).boundingBox())!;
   await expect(page.getByLabel('Drawing stage', { exact: true })).toHaveCSS('cursor', /data:image\/svg\+xml/);
   const pick = (x: number) => page.mouse.click(b.x + b.width / 2 + x - 200, b.y + b.height / 2 - 35);
   await pick(104);
   await expect(fill).toHaveValue('#ff0000');
   await expect(stroke).toHaveValue('#0000ff');
-  await expect(width).toHaveValue('8');
+  await expectDrawingStrokeWidth(page, '8');
   await expect(page.getByText('Sampled stored fill', { exact: true })).toBeVisible();
   await fill.fill('#00ff00');
   await pick(100);
   await expect(fill).toHaveValue('#00ff00');
   await expect(stroke).toHaveValue('#000000');
-  await expect(width).toHaveValue('4');
+  await expectDrawingStrokeWidth(page, '4');
   await expect(page.getByText('Sampled stored stroke', { exact: true })).toBeVisible();
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
   const readArtwork = async () => (await read()).layers[0].keys[0].shapes;
@@ -1120,7 +1120,7 @@ for (const scope of ['scene','symbol'] as const) {
     await open();
     await tool('Pencil').click();
     await page.getByLabel('Pencil mode',{exact:true}).selectOption('ink');
-    await page.getByLabel('Drawing stroke width',{exact:true}).fill('2');
+    await fillDrawingStrokeWidth(page, '2');
     await page.getByLabel('Drawing stroke',{exact:true}).fill('#000000');
     await page.mouse.move(...await at(150,14));
     await page.mouse.down();

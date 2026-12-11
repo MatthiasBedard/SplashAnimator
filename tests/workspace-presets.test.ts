@@ -6,11 +6,11 @@ test('workspace presets retain complete detached preferences', () => {
   expect(builtinWorkspace('Standard')).toEqual(defaultPanelLayout());
   const layout = builtinWorkspace('Animation');
   layout.sidebarDock = 'left';
-  layout.collapsed.push('defaults');
+  layout.collapsed.push('document');
   const saved = addWorkspace([], '  Drawing  ', layout);
   expect(readSavedWorkspaces(JSON.stringify(saved))).toEqual(saved);
   layout.collapsed.length = 0;
-  expect(saved[0].layout.collapsed).toEqual(['defaults']);
+  expect(saved[0].layout.collapsed).toEqual(['document']);
   expect(() => addWorkspace(saved, 'DRAWING', layout)).toThrow('already saved');
   expect(() => addWorkspace(saved, 'animation', layout)).toThrow('built-in');
 });

@@ -1,3 +1,4 @@
+import { fillDrawingStrokeWidth } from './drawing-stroke-width';
 import { test, expect } from '@playwright/test';
 import { newProject, type Project } from '../../packages/document/src';
 import { connectedPaint } from '../../packages/geometry/src/connected';
@@ -25,7 +26,7 @@ for (const objects of [false, true])
     await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
     await page.getByLabel('Separate Pencil objects', { exact: true }).setChecked(objects);
     await page.getByLabel('Drawing stroke', { exact: true }).fill('#ff0000');
-    await page.getByLabel('Drawing stroke width', { exact: true }).fill('3');
+    await fillDrawingStrokeWidth(page, '3');
     const canvas = page.getByLabel('Drawing stage', { exact: true }),
       box = (await canvas.boundingBox())!;
     const read = () =>

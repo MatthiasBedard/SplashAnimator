@@ -41,16 +41,16 @@ describe('workspace panel preferences', () => {
   });
   it('moves only the chosen tab between groups and dissolves singletons', () => {
     let p = tabPanelWith(defaultPanelLayout(), 'paint', 'layer');
-    p = tabPanelWith(p, 'library', 'defaults');
+    p = tabPanelWith(p, 'library', 'document');
     p = tabPanelWith(p, 'paint', 'library');
     expect(p.groups).toEqual([
-      { id: 'g2', panels: ['defaults', 'library', 'paint'], active: 'paint' },
+      { id: 'g2', panels: ['document', 'library', 'paint'], active: 'paint' },
     ]);
     expect(
-      visiblePanelGroups(p, ['layer', 'library', 'defaults', 'paint']).map((g) => g.panels),
-    ).toEqual([['defaults', 'library', 'paint'], ['layer']]);
+      visiblePanelGroups(p, ['layer', 'library', 'document', 'paint']).map((g) => g.panels),
+    ).toEqual([['document', 'library', 'paint'], ['layer']]);
     p = separatePanel(p, 'library');
-    expect(p.groups[0].panels).toEqual(['defaults', 'paint']);
+    expect(p.groups[0].panels).toEqual(['document', 'paint']);
     p = separatePanel(p, 'paint');
     expect(p.groups).toEqual([]);
   });

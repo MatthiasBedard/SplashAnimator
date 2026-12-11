@@ -74,8 +74,8 @@ test('named workspaces restore the dock, panel preferences and sizes across rese
   await separator.press('End');
   await expect(separator).toHaveAttribute('aria-valuenow', '640');
   await windowMenu.click();
-  await page.locator('.window-menu').getByRole('button', { name: /Drawing defaults/ }).click();
-  await expect(inspector.locator('#dock-body-defaults')).toBeHidden();
+  await page.locator('.window-menu').getByRole('button', { name: 'Color', exact: true }).click();
+  await expect(inspector.locator('#dock-body-color')).toBeHidden();
   await windowMenu.click();
   await open();
   await dialog.getByLabel('Workspace name').fill('Character cleanup');
@@ -83,7 +83,7 @@ test('named workspaces restore the dock, panel preferences and sizes across rese
   await expect(dialog.getByRole('status')).toContainText('Saved Character cleanup');
   const layout = JSON.parse((await read('splash-panel-layout-v1'))!);
   expect(layout.sidebarDock).toBe('left');
-  expect(layout.hidden).toContain('defaults');
+  expect(layout.hidden).toContain('color');
   expect(layout.groups).toHaveLength(1);
   await chooser.press('Escape');
 
@@ -91,7 +91,7 @@ test('named workspaces restore the dock, panel preferences and sizes across rese
   await page.getByRole('button', { name: 'Reset panel layout' }).click();
   await expect(separator).toHaveAttribute('aria-valuenow', '262');
   await expect.poll(dockedLeft).toBe(false);
-  await expect(inspector.locator('#dock-body-defaults')).toBeVisible();
+  await expect(inspector.locator('#dock-body-color')).toBeVisible();
 
   await page.reload();
   await loadEditor();
@@ -105,7 +105,7 @@ test('named workspaces restore the dock, panel preferences and sizes across rese
   await expect.poll(dockedLeft).toBe(true);
   // 680 CSS pixels minus the 72-pixel tools and the 320-pixel stage minimum.
   await expect(separator).toHaveAttribute('aria-valuenow', '288');
-  await expect(inspector.locator('#dock-body-defaults')).toBeHidden();
+  await expect(inspector.locator('#dock-body-color')).toBeHidden();
   await page.setViewportSize({ width: 1440, height: 1000 });
   await expect(separator).toHaveAttribute('aria-valuenow', '640');
   await expect(timeline).toHaveAttribute('aria-valuenow', '340');

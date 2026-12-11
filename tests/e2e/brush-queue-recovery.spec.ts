@@ -1,3 +1,4 @@
+import { fillDrawingStrokeWidth } from './drawing-stroke-width';
 import { test, expect, type Page } from '@playwright/test';
 import { build } from 'vite';
 import { createRequire } from 'node:module';
@@ -319,7 +320,7 @@ for (const tool of ['Rectangle', 'Pen'] as const)
     await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
     await page.getByRole('button', { name: tool, exact: true }).click();
     await page.getByLabel('Drawing fill', { exact: true }).fill('#ff0000');
-    await page.getByLabel('Drawing stroke width', { exact: true }).fill('0');
+    await fillDrawingStrokeWidth(page, '0');
     const canvas = page.getByLabel('Drawing stage', { exact: true });
     const read = () => page.evaluate(() =>
       (JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project).layers[0].keys[0].shapes);
@@ -379,7 +380,7 @@ test('Rounded rectangle clips only covered narrow ink and keeps curved corners',
   await page.getByRole('button', { name: 'Rounded rectangle', exact: true }).click();
   await page.getByRole('checkbox', { name: 'Remove covered lines' }).check();
   await page.getByLabel('Drawing fill', { exact: true }).fill('#ff0000');
-  await page.getByLabel('Drawing stroke width', { exact: true }).fill('0');
+  await fillDrawingStrokeWidth(page, '0');
   const canvas = page.getByLabel('Drawing stage', { exact: true });
   const b = (await canvas.boundingBox())!;
   const x = b.x + b.width / 2 - 250, y = b.y + b.height / 2 - 200;

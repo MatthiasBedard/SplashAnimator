@@ -1,3 +1,4 @@
+import { fillDrawingStrokeWidth } from './drawing-stroke-width';
 import { test, expect } from '@playwright/test';
 import { newProject, type Project } from '../../packages/document/src';
 for (const mode of ['object', 'merge'] as const)
@@ -154,7 +155,7 @@ for (const mode of ['object', 'merge'] as const)
       if (mode === 'merge') {
         const box = (await stage.boundingBox())!;
         await page.getByRole('button', { name: 'Line', exact: true }).click();
-        await page.getByLabel('Drawing stroke width').fill('10');
+        await fillDrawingStrokeWidth(page, '10');
         await page.mouse.move(box.x + 650, box.y + 400);
         await page.mouse.down();
         await page.mouse.move(box.x + 690, box.y + 430);

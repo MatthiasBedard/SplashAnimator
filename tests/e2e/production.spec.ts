@@ -1,3 +1,4 @@
+import { fillDrawingStrokeWidth } from './drawing-stroke-width';
 import { showAudioClipSection } from '../audio-clip-section';
 import { exportHtmlFromShortcut } from './export-settings';
 import { openWebExport, readWebDownload } from './web-export-files';
@@ -278,7 +279,7 @@ test('production merge worker resolves overlapping fills from bundled assets', a
   await page.goto('/');
   const b = (await page.getByLabel('Drawing stage').boundingBox())!;
   await page.getByLabel('Drawing mode').selectOption('merge');
-  await page.getByLabel('Drawing stroke width').fill('0');
+  await fillDrawingStrokeWidth(page, '0');
   await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
   await draw(page, { x: b.x + 300, y: b.y + 170 }, { x: b.x + 500, y: b.y + 330 });
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');

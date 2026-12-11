@@ -1,3 +1,4 @@
+import { fillDrawingStrokeWidth } from './drawing-stroke-width';
 import { exportHtmlFromShortcut } from './export-settings';
 import { openWebExport, readWebDownload } from './web-export-files';
 import { openLibraryRecord } from './library-helpers';
@@ -135,7 +136,7 @@ test('bitmap fill clips to vector contours and toggles native repeat', async ({ 
   });
   const bitmap = page.getByRole('option', { name: 'Library item green.png', exact: true });
   await expect(bitmap).toBeVisible();
-  await page.getByLabel('Drawing stroke width').fill('0');
+  await fillDrawingStrokeWidth(page, '0');
   await page.getByRole('button', { name: 'Oval', exact: true }).click();
   await page.mouse.move(b.x + 300, b.y + 200);
   await page.mouse.down();

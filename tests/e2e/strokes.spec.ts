@@ -1,3 +1,4 @@
+import { fillDrawingStrokeWidth } from './drawing-stroke-width';
 import { holdGeometry, pendingGeometry, releaseGeometry } from './held-worker';
 import { test, expect } from '@playwright/test';
 import { newProject, type Project } from '../../packages/document/src';
@@ -125,7 +126,7 @@ for (const mode of ['object', 'merge'] as const)
       await page.getByRole('button', { name: 'Ink bottle', exact: true }).click();
       await page.getByLabel('Ink paint scope').selectOption(scope);
       await page.getByLabel('Drawing stroke', { exact: true }).fill('#0000ff');
-      await page.getByLabel('Drawing stroke width', { exact: true }).fill('6');
+      await fillDrawingStrokeWidth(page, '6');
       const canvas = page.getByLabel('Drawing stage'),
         b = (await canvas.boundingBox())!;
       const zoom = Number(
@@ -252,7 +253,7 @@ for (const mode of ['object', 'merge'] as const)
     await page.getByRole('button', { name: 'Ink bottle', exact: true }).click();
     await page.getByLabel('Ink paint scope').selectOption('network');
     await page.getByLabel('Drawing stroke', { exact: true }).fill('#0000ff');
-    await page.getByLabel('Drawing stroke width', { exact: true }).fill('6');
+    await fillDrawingStrokeWidth(page, '6');
     const canvas = page.getByLabel('Drawing stage');
     const zoom = Number(
       await page.getByRole('combobox', { name: 'Zoom', exact: true }).inputValue(),
