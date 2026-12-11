@@ -31,5 +31,5 @@
 
 <style>
   .color-alpha { display: inline-flex; align-items: center; gap: .25rem; min-width: 0; }
-  .color-alpha :global(.prop-number input) { width: 44px; }
+  .color-alpha :global(.prop-number input) { width: 54px; }
 </style>
