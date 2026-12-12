@@ -389,6 +389,109 @@ test('scrubbing layer and symbol Z updates both previews before release and reus
   }
 });
 
+test('3D preview follows consecutive tween samples, playback and live edits', async ({ page }) => {
+  test.setTimeout(150000);
+  const p = scene(),
+    layer = p.layers[0];
+  p.fps = 8;
+  p.duration = 17;
+  layer.drawingMode = 'object';
+  layer.keys.push({ frame: 16, shapes: [{ ...layer.keys[0].shapes[0], x: 340 }] });
+  layer.liveMotionSpans = [{ id: 'move', start: 0, end: 16, ease: 'linear' }];
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  await page.addInitScript((project) => {
+    if (!location.hash)
+      localStorage.setItem(
+        'splash-recovery-v1',
+        JSON.stringify({ project, folder: null, manifest: null }),
+      );
+    let scenes = 0;
+    const send = BroadcastChannel.prototype.postMessage;
+    BroadcastChannel.prototype.postMessage = function (data) {
+      if (this.name.startsWith('preview-') && data.project)
+        document.documentElement.dataset.previewScenes = String(++scenes);
+      send.call(this, data);
+    };
+  }, p);
+  await page.goto('/');
+  const splash = page.getByRole('button', { name: 'Open editor', exact: true });
+  const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+  await expect(splash.or(recover)).toBeVisible({ timeout: 100000 });
+  if (await splash.isVisible()) await splash.click();
+  await recover.click();
+  page.setDefaultTimeout(8000);
+  await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
+  const open = async (name: string) => {
+    await page.getByText('Window', { exact: true }).first().click();
+    await page.getByRole('button', { name, exact: true }).click();
+    return page.getByRole('dialog', { name, exact: true });
+  };
+  const shot = await open('Camera Preview'),
+    camera = shot.locator('canvas');
+  const other = await open('3D Preview');
+  const [popup] = await Promise.all([
+    page.waitForEvent('popup'),
+    other.getByRole('button', { name: 'Open in its own window' }).click(),
+  ]);
+  popup.on('pageerror', (err) => errors.push(err.message));
+  const observer = popup.getByLabel('Preview viewport');
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  const seek = (frame: number) => timeline.click({ position: { x: frame * 18 + 9, y: 39 } });
+  const redCenter = (canvas: Locator) =>
+    canvas.evaluate((c: HTMLCanvasElement) => {
+      const data = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+      let sum = 0,
+        count = 0;
+      for (let i = 0; i < data.length; i += 4)
+        if (data[i] > 200 && data[i + 1] < 70 && data[i + 2] < 70) {
+          sum += (i / 4) % c.width;
+          count++;
+        }
+      return count ? Math.round(sum / count) : -1;
+    });
+  await expect.poll(() => redCenter(observer)).toBeGreaterThan(0);
+  const initial = await redCenter(observer);
+  for (const at of [3, 7, 12]) {
+    await seek(at);
+    await expect.poll(() => redCenter(camera)).toBe(200 + 10 * at);
+    await expect.poll(() => redCenter(observer)).toBeGreaterThan(initial + at * 1.5);
+    expect(errors).toEqual([]);
+  }
+  await seek(0);
+  await expect.poll(() => redCenter(observer)).toBe(initial);
+  const control = async (name: string) => {
+    await page.getByRole('button', { name: 'Control', exact: true }).click();
+    await page
+      .getByRole('button', { name: new RegExp('^' + name + '( |$)') })
+      .first()
+      .click();
+  };
+  await control('Play');
+  await expect.poll(() => redCenter(observer)).toBeGreaterThan(initial + 8);
+  await control('Stop');
+  await expect(page.locator('html')).toHaveAttribute('data-preview-scenes', '1');
+  await seek(0);
+  await expect.poll(() => redCenter(observer)).toBe(initial);
+  const stage = (await page.getByLabel('Drawing stage', { exact: true }).boundingBox())!;
+  await page.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(stage.x + stage.width / 2 + 70, stage.y + stage.height / 2, { steps: 5 });
+  await expect.poll(() => redCenter(observer)).toBeGreaterThan(initial + 10);
+  await expect.poll(() => redCenter(camera)).toBe(270);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect.poll(() => redCenter(observer)).toBe(initial);
+  const snapshot = () => observer.evaluate((c: HTMLCanvasElement) => c.toDataURL());
+  const before = await snapshot();
+  await shot.getByRole('button', { name: 'Control camera' }).click();
+  await page.keyboard.down('d');
+  await expect.poll(snapshot).not.toEqual(before);
+  await page.keyboard.up('d');
+  await page.keyboard.press('Escape');
+  expect(errors).toEqual([]);
+});
+
 test('published tilted planes fall back when WebGL2 is unavailable', async ({ page }) => {
   const p = scene();
   p.layers[0].keys[0].spatial = { depth: { ...defaultDepth, tilt: true, ry: 30 } };

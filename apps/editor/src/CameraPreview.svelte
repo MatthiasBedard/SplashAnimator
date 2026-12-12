@@ -30,7 +30,13 @@
     failed,
     tracks,
     draft,
+    sampled,
+    placements,
+    navigate,
   }: {
+    sampled?: PreviewFrame['sampled'];
+    placements?: PreviewFrame['placements'];
+    navigate?: (pose?: Camera) => void;
     project: Project;
     frame: number;
     prefs: CameraPrefs;
@@ -69,11 +75,18 @@
   });
   function update(next: ControlUpdate) {
     if (next.version !== version || view.disabled) return;
-    if (!observer && next.finish) {
-      local = undefined;
-      if (JSON.stringify(shot.camera) !== JSON.stringify(next.pose)) apply(next.pose);
-    } else local = next;
+    if (observer) local = next;
+    else {
+      navigate?.(next.finish ? undefined : next.pose);
+      if (next.finish && JSON.stringify(shot.camera) !== JSON.stringify(next.pose)) apply(next.pose);
+    }
   }
+  $effect(() => {
+    void version;
+    void view.disabled;
+    void remote;
+    return () => navigate?.();
+  });
   function detach(place: WindowPlace) {
     ready = false;
     remote = detachPreview(
@@ -93,21 +106,24 @@
       failed,
     );
   }
-  const exposure = $derived({ frame, clocks, tracks, revision });
+  const exposure = $derived({ frame, clocks, tracks, revision, sampled, placements });
   const meta = $derived<PreviewMeta>({ view, observer, shot: draft?.camera ?? shot.camera, draft });
-  // A detached window owns its GPU and input loop. Keep scene transfers
-  // separate from the small messages produced during a property scrub.
+  // Deliver a coherent pose in one message. Navigation and scrubbing need
+  // only metadata. Reuse the detached window's scene and textures until edited.
+  let sent: { project: Project; exposure: PreviewFrame } | undefined;
   $effect(() => {
-    if (!remote || !ready) return;
-    const source = project;
-    void revision;
-    remote.send({ type: 'scene', project: untrack(() => $state.snapshot(source)) });
-  });
-  $effect(() => {
-    if (remote && ready) remote.send({ type: 'frame', exposure: $state.snapshot(exposure) });
-  });
-  $effect(() => {
-    if (remote && ready) remote.send({ type: 'view', meta: $state.snapshot(meta) });
+    if (!remote || !ready) {
+      sent = undefined;
+      return;
+    }
+    const sceneChanged = sent?.project !== project || sent.exposure.revision !== revision;
+    remote.send({
+      type: 'preview',
+      project: sceneChanged ? untrack(() => $state.snapshot(project)) : undefined,
+      exposure: sceneChanged || sent?.exposure !== exposure ? $state.snapshot(exposure) : undefined,
+      meta: $state.snapshot(meta),
+    });
+    sent = { project, exposure };
   });
   onDestroy(() => untrack(() => remote?.shutdown()));
 </script>

@@ -2820,7 +2820,8 @@
   import { hasCamera, sceneCamera, sampleSpatial, defaultCamera, defaultDepth, type Depth, type Camera } from '../../../packages/document/src/camera';
   import { cameraGPUAvailable, createCameraTextures, paintCameraFrame } from '../../../packages/stage/src';
   import CameraPreview from './CameraPreview.svelte';
-  import type { PreviewDraft } from './camera-preview';
+  import { sampledPreviewKeys, type PreviewDraft, type PreviewFrame, type PreviewPlacement } from './camera-preview';
+  import type { LiveStageFrame } from '../../../packages/animation/src/live-motion-stage';
   let showCamera=$state(false),showObserver=$state(false);
   import CameraProperties from './CameraProperties.svelte';
   import CameraIcon from './CameraIcon.svelte';
@@ -14468,6 +14469,37 @@
   const cameraLayers=$derived(project.layers.filter(l=>l.cameraLayer));
   const canAddCamera=$derived(!scopedSymbol && (cameraPrefs.multiple||!cameraLayers.length));
   let cameraDraft=$state.raw<PreviewDraft>();
+  let navigatingCamera=$state.raw<Camera>();
+  // Preview windows consume the same admitted tween pose as the stage. Never
+  // ask a painter for a new frame while its previous frame is still retiring.
+  let previewExposure=$state.raw<PreviewFrame & {project:Project}>();
+  $effect(()=>{
+    if(!showCamera&&!showObserver){previewExposure=undefined;return;}
+    const live=liveVisibleInterior;
+    if(live&&!liveStageReady)return;
+    previewExposure={
+      frame,revision:historyTick,clocks:authoringMovieFrames,
+      project:live?project:authoringButtonPose?.project??project,
+      sampled:live?sampledPreviewKeys(liveStageSample!):undefined,
+      tracks:live?undefined:authoringButtonPose?.masked?.tracks,
+      placements:previewPlacements(),
+    };
+  });
+  function previewPlacements():PreviewPlacement[]|undefined{
+    if(ordinaryPreview && ordinaryPreviewCurrent(ordinaryPreview)){
+      const {gesture:g,operation,snap,junctionEdits}=ordinaryPreview;
+      return [{layerId,ids:snap.selected,operation,edits:junctionEdits,
+        strokeOperation:keepsFreeTransformStroke(g.transform?.free?.hit)?originalStrokeBasis:undefined}];
+    }
+    if(ordinaryNodePreview && ordinaryNodeCurrent(ordinaryNodePreview))
+      return [{layerId,edits:ordinaryNodePreview.edits}];
+    if(liveTweenMove||crossLayerMode&&gesture){
+      const placements=liveStagePlacements();
+      if(placements.length)return placements.map(({layerId,ids,operation,offset})=>({
+        layerId,ids,operation:operation??[1,0,0,1,offset.x,offset.y],
+      }));
+    }
+  }
   function previewDepth(layer:string,depth?:Depth,instance?:Vector){
     cameraDraft=depth?{depth:{layer,depth,instance}}:undefined;
   }
@@ -16844,7 +16876,10 @@
   const liveStageSourceStamp=$derived.by(()=>{void projectRenderSignature;void historyTick;return selectionTrajectoryStamp(project);});
   const inspectorPropertyScope=$derived({source:projectRenderSignature,revision:historyTick,layer:inspectorLayer.id,frame,tool,
     scope:JSON.stringify(groupScope),selection:JSON.stringify(crossLayerMode ? multiSelection : selected)});
-  let liveStagePainter=$state.raw<ReturnType<typeof createLiveStagePainter>>(),liveStageReady=$state(false),liveStageMessage=$state(''),liveStageRevision=$state(0),liveStageSerial=0,liveStagePaintSerial=0,liveStageResourceRevision=$state(0);
+  let liveStageSample=$state.raw<LiveStageFrame & {source:Project;revision:number;clocks?:Record<string,number>}>();
+  const liveStageReady=$derived(!!liveStageSample && liveStageSample.source===project && liveStageSample.revision===historyTick &&
+    liveStageSample.frame===frame && liveStageSample.clocks===authoringMovieFrames);
+  let liveStagePainter=$state.raw<ReturnType<typeof createLiveStagePainter>>(),liveStageMessage=$state(''),liveStageRevision=$state(0),liveStageSerial=0,liveStagePaintSerial=0,liveStageResourceRevision=$state(0);
   // The painter only draws in-between frames. Building it snapshots and stamps
   // the whole project, so build it only when an in-between frame needs it, and
   // keep it across frame changes while its source is unchanged. Edits on key
@@ -16865,11 +16900,11 @@
     validate();const snapshot=structuredClone($state.snapshot(source));validate();if(selectionTrajectoryStamp(snapshot)!==actual)throw Error('Live stage snapshot changed.');freezeSnapshot(snapshot);const painter=createLiveStagePainter(snapshot,validate,()=>{liveStageResourceRevision++;});liveStageSource={project:source,signature,revision};liveStagePainter=painter;}catch(cause){liveStagePainter=undefined;liveStageMessage=String(cause);}
   });
   $effect(()=>{
-    void liveStageResourceRevision;const painter=liveStagePainter,at=frame,needed=liveVisibleInterior;liveStageReady=false;liveStageRevision=++liveStagePaintSerial;const owned=++liveStageSerial;
+    void liveStageResourceRevision;const painter=liveStagePainter,at=frame,needed=liveVisibleInterior;liveStageSample=undefined;liveStageRevision=++liveStagePaintSerial;const owned=++liveStageSerial;
     if(!painter||!needed){if(painter)painter.cancel();return;}
     liveStageMessage='Preparing live stage…';
     const clocks = authoringMovieFrames;
-    void painter.prepare(at,()=>{if(frame!==at||authoringMovieFrames!==clocks||liveStageSerial!==owned||liveStagePainter!==painter)throw Error('Live stage frame changed.');},clocks).then(()=>{if(liveStageSerial===owned){liveStageReady=true;liveStageMessage='Click a tween symbol to select it. Its sampled pose stays read-only until you edit or move it.';liveStageRevision=++liveStagePaintSerial;}},cause=>{if(liveStageSerial===owned){liveStageMessage=String(cause);liveStageRevision=++liveStagePaintSerial;}});
+    void painter.prepare(at,()=>{if(frame!==at||authoringMovieFrames!==clocks||liveStageSerial!==owned||liveStagePainter!==painter)throw Error('Live stage frame changed.');},clocks).then(sample=>{if(liveStageSerial===owned){liveStageSample={...sample,source:project,revision:historyTick,clocks};liveStageMessage='Click a tween symbol to select it. Its sampled pose stays read-only until you edit or move it.';liveStageRevision=++liveStagePaintSerial;}},cause=>{if(liveStageSerial===owned){liveStageMessage=String(cause);liveStageRevision=++liveStagePaintSerial;}});
     return()=>{liveStageSerial++;painter.cancel();};
   });
   $effect(()=>{if(liveInputBlocked()){selected=[];paintRegion=[];nodeSelection=null;nodeIndices=[];groupScope=[];}});
@@ -17651,7 +17686,7 @@
     if (!alphaOnly) paintStageDecorations(ctx);
     if(liveVisibleInterior){if(liveStageReady&&liveStagePainter){try{
       if(playing && !scopedSymbol && hasCamera(project,frame)) paintCameraFrame(ctx,liveStagePainter.cameraSource(frame),frame,authoringMovieFrames);
-      else liveStagePainter.paint(ctx,frame,1/zoom,liveStagePlacements());}catch(cause){liveStageReady=false;liveStageMessage=String(cause);}}return;}
+      else liveStagePainter.paint(ctx,frame,1/zoom,liveStagePlacements());}catch(cause){liveStageSample=undefined;liveStageMessage=String(cause);}}return;}
     if(playing && !scopedSymbol && hasCamera(project,frame)){
       ctx.save();
       try{
@@ -20139,9 +20174,10 @@
       </ScriptFloatingSurface>
     {/if}
     {#each [false,true] as observer}
-      {#if observer?showObserver:showCamera}
-        <CameraPreview draft={cameraDraft} {observer} {desktop} {frame} project={liveVisibleInterior&&liveStageReady&&liveStagePainter?liveStagePainter.cameraSource(frame):authoringButtonPose?.project??project}
-          tracks={authoringButtonPose?.masked?.tracks} revision={historyTick} clocks={authoringMovieFrames} prefs={cameraPrefs}
+      {#if previewExposure && (observer?showObserver:showCamera)}
+        <CameraPreview {...previewExposure} {observer} {desktop} prefs={cameraPrefs}
+          draft={observer&&navigatingCamera?{camera:navigatingCamera}:cameraDraft}
+          navigate={observer?undefined:pose=>navigatingCamera=pose}
           apply={pose=>setSceneCamera(pose,currentShot.layer)} busy={cameraBusy||!!modal}
           close={()=>{if(observer)showObserver=false;else showCamera=false;}} failed={message=>error=message}/>
       {/if}

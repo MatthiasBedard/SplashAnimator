@@ -5,6 +5,7 @@
   import CameraViewport from './CameraViewport.svelte';
   import {
     drawFrustum,
+    previewArtwork,
     type PreviewMeta,
     type PreviewFrame,
     type ControlUpdate,
@@ -63,7 +64,10 @@
     if (next.finish) {
       local = meta.observer ? next : undefined;
       finish(next);
-    } else local = next;
+    } else {
+      local = next;
+      if (!meta.observer) finish(next);
+    }
   }
 
   const textures = createCameraTextures();
@@ -109,7 +113,7 @@
         ctx.fillStyle = source.background;
         ctx.fillRect(0, 0, source.width, source.height);
         prepared ??= prepareCameraFrame(
-          movieLayerView(source),
+          movieLayerView(previewArtwork(source, at)),
           at.frame,
           at.clocks,
           at.tracks,

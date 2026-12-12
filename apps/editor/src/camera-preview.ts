@@ -1,3 +1,7 @@
+import type { LiveStageFrame } from '../../../packages/animation/src/live-motion-stage';
+import { keyAt, type Keyframe, type Project, type Vector } from '../../../packages/document/src';
+import type { Matrix } from '../../../packages/geometry/src/affine';
+import { transformSelectionVectors } from '../../../packages/geometry/src/stroke-transform';
 import { defaultCamera, type Camera } from '../../../packages/document/src/camera';
 import type { cameraRenderer } from '../../../packages/stage/src/camera-render';
 import type { DepthDraft } from '../../../packages/stage/src/camera-render';
@@ -5,7 +9,64 @@ import type { prepareCameraFrame } from '../../../packages/stage/src';
 import type { CameraPrefs } from './camera-controls';
 
 export type PreviewDraft = { camera?: Camera; depth?: DepthDraft };
+export type PreviewPlacement = {
+  layerId: string;
+  ids?: ReadonlySet<string>;
+  operation?: Matrix;
+  strokeOperation?: Matrix;
+  edits?: ReadonlyMap<string, Vector>;
+};
+
+// Transfer only the keys that differ from the authored project. Sending
+// the entire scene (including assets) on every tween frame can swamp a popup.
+export function sampledPreviewKeys(sample: LiveStageFrame) {
+  const sampled = new Map<string, Keyframe>();
+  const changed = new Set(sample.sampledLayerIds);
+  for (const layer of sample.project.layers)
+    if (changed.has(layer.id)) sampled.set(layer.id, keyAt(layer, sample.frame));
+  return sampled;
+}
+
+// Match the stage's temporary selection without changing authored keys, movie
+// ages, or the identity of unrelated artwork in the GPU texture cache.
+export function previewArtwork(
+  project: Project,
+  { frame, placements, sampled }: PreviewFrame,
+): Project {
+  if (!placements?.length && !sampled?.size) return project;
+  return {
+    ...project,
+    layers: project.layers.map((layer) => {
+      const pose = sampled?.get(layer.id);
+      if (pose) {
+        const keys = layer.keys.filter((item) => item.frame !== frame);
+        const next = keys.findIndex((item) => item.frame > frame);
+        keys.splice(next < 0 ? keys.length : next, 0, pose);
+        layer = { ...layer, keys };
+      }
+      const placement = placements?.find((item) => item.layerId === layer.id);
+      if (!placement) return layer;
+      const key = keyAt(layer, frame);
+      const shapes = key.shapes.map((shape) => {
+        const edited = placement.edits?.get(shape.id) ?? shape;
+        const op = placement.operation;
+        if (!op || !placement.ids?.has(shape.id)) return edited;
+        if (op[0] === 1 && op[1] === 0 && op[2] === 0 && op[3] === 1)
+          return { ...edited, x: edited.x + op[4], y: edited.y + op[5] };
+        const result = { ...edited };
+        transformSelectionVectors([result], op, placement.strokeOperation);
+        return result;
+      });
+      return {
+        ...layer,
+        keys: layer.keys.map((item) => (item === key ? { ...item, shapes } : item)),
+      };
+    }),
+  };
+}
 export type PreviewFrame = {
+  sampled?: ReadonlyMap<string, Keyframe>;
+  placements?: PreviewPlacement[];
   revision: number;
   frame: number;
   clocks?: Record<string, number>;

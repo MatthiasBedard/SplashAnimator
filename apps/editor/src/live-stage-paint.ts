@@ -174,6 +174,7 @@ export function createLiveStagePainter(
         lease.check();
         scene = undefined;
         lease = undefined;
+        return frame;
       } catch (cause) {
         if (alive && job === controller) {
           session.dispose();

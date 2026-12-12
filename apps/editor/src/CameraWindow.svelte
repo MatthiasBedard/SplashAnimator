@@ -11,9 +11,11 @@
   onMount(() => {
     channel.onmessage = ({ data }) => {
       if (data.type === 'shutdown') window.close();
-      if (data.type === 'scene') project = data.project;
-      if (data.type === 'frame') exposure = data.exposure;
-      if (data.type === 'view') meta = data.meta;
+      if (data.type === 'preview') {
+        if (data.project) project = data.project;
+        if (data.exposure) exposure = data.exposure;
+        meta = data.meta;
+      }
     };
     channel.postMessage({ type: 'ready' });
     return () => channel.close();
