@@ -79,6 +79,30 @@ test('Bone tool joins instances, poses them with IK, takes drawing and bone sett
   await page.keyboard.press('Control+Shift+z');
   await expect.poll(async () => (await read()).layers[1].armature?.poses.length).toBe(2);
 
+  // Timeline commands treat the pose span like a tween: Insert frame stretches it, and its easing
+  // comes from the same presets and curve lane as tweens.
+  const frames = page.getByLabel('Timeline frames', { exact: true });
+  const menuItem = (name: string) => page.getByRole('menuitem', { name, exact: true });
+  await frames.click({ position: { x: 4 * 18 + 9, y: 40 }, button: 'right' });
+  await menuItem('Insert frame').click();
+  await expect.poll(async () => (await read()).layers[1].armature?.poses.map(pose => pose.frame)).toEqual([0, 10]);
+  expect((await read()).layers[1].keys.length).toBe(11);
+  await frames.click({ position: { x: 2 * 18 + 9, y: 40 }, button: 'right' });
+  await menuItem('Pose easing').hover();
+  await menuItem('Ease in').click();
+  await expect.poll(async () => (await read()).layers[1].armature?.poses[0].curve).toBe('in');
+  await frames.click({ position: { x: 2 * 18 + 9, y: 40 }, button: 'right' });
+  await menuItem('Edit pose easing curve').click();
+  await expect(page.getByText('Pose easing', { exact: true }).first()).toBeVisible();
+  await frames.click({ position: { x: 2 * 18 + 9, y: 40 }, button: 'right' });
+  await menuItem('Hide pose easing curve').click();
+  await stage.focus();
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await read()).layers[1].armature?.poses.map(pose => [pose.frame, pose.curve]))
+    .toEqual([[0, undefined], [9, undefined]]);
+  expect((await read()).layers[1].keys.length).toBe(10);
+
   // Joint limits from the panel.
   await page.getByRole('combobox', { name: 'Selected bone' }).selectOption({ label: 'Bone_2' });
   await page.getByLabel('Bone name', { exact: true }).fill('Forearm');

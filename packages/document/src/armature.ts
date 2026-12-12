@@ -1,3 +1,4 @@
+import { validateMotionEase, type MotionEase } from './motion-ease';
 import type { Vector } from './index';
 
 /**
@@ -70,6 +71,9 @@ export type ArmaturePose = {
   shifts?: number[];
   /** Ease of the span that starts at this pose, -100 (ease in) to 100 (ease out). */
   ease?: number;
+  /** Easing curve of the span that starts at this pose, edited in the timeline's easing lane.
+   * Replaces `ease` when present. */
+  curve?: MotionEase;
 };
 
 const ID = /^[a-zA-Z0-9_-]{1,100}$/;
@@ -147,7 +151,7 @@ export function validateArmature(armature: unknown, duration: number): asserts a
   check(Array.isArray(a.poses) && a.poses.length > 0, 'poses');
   let previous = -1;
   for (const pose of a.poses) {
-    check(plain(pose, ['frame', 'x', 'y', 'angles'], ['ease', 'shifts']), 'pose fields');
+    check(plain(pose, ['frame', 'x', 'y', 'angles'], ['ease', 'shifts', 'curve']), 'pose fields');
     // Frames past the timeline's end are tolerated (they are trimmed when the change is recorded),
     // so shortening the timeline never leaves a project that cannot open.
     check(Number.isSafeInteger(pose.frame) && pose.frame > previous && pose.frame < Math.max(duration, 100000), 'pose frames');
@@ -158,6 +162,10 @@ export function validateArmature(armature: unknown, duration: number): asserts a
     check(pose.shifts === undefined || (Array.isArray(pose.shifts) && pose.shifts.length === a.bones.length * 2 &&
       pose.shifts.every(shift => finite(shift))), 'pose shifts');
     check(pose.ease === undefined || (finite(pose.ease, 100)), 'pose ease');
+    if (pose.curve !== undefined) {
+      check(pose.ease === undefined, 'pose ease or curve');
+      try { validateMotionEase(pose.curve); } catch { check(false, 'pose easing curve'); }
+    }
   }
   if (a.end !== undefined)
     check(Number.isSafeInteger(a.end) && a.end > a.poses.at(-1)!.frame && a.end <= Math.max(duration, 100000), 'span end');

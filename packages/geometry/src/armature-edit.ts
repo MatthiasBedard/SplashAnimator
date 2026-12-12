@@ -1,7 +1,8 @@
 import type { Armature, ArmatureBone, ArmaturePose, Keyframe, Layer, Point, Vector } from '@splash/document';
+import { validateMotionEase, type MotionEase } from '../../document/src/motion-ease';
 import { keyAt } from '@splash/document';
 import {
-  armatureFramePoses, armatureMotions, armatureSpan, artworkJoint, bakeArmatureLayer, boneIndex, moveRigid, poseAt,
+  armatureMotions, armatureSpan, artworkJoint, bakeArmatureLayer, boneIndex, moveRigid, poseAt,
   poseAtFrame, restPose, solveForward, unbendShape, withPoseKey, wrapAngle,
 } from './armature';
 import { mapPoint, multiply, type Matrix } from './affine';
@@ -381,11 +382,40 @@ export function setPoseEase(layers: Layer[], layerId: string, frame: number, eas
   const poses = armature.poses.map((pose, i) => {
     if (i !== index) return pose;
     const out = { ...pose };
+    delete out.curve;
     if (ease) out.ease = ease;
     else delete out.ease;
     return out;
   });
   return replaceArmature(layers, layerId, { ...armature, poses }, duration);
+}
+
+/** Set the easing curve of the pose span that starts at `frame` (the timeline's easing lane). Linear clears it. */
+export function setPoseCurve(layers: Layer[], layerId: string, frame: number, curve: MotionEase, duration: number) {
+  const layer = layers.find(item => item.id === layerId);
+  const armature = layer?.armature;
+  if (!layer || !armature) throw Error('Choose an armature layer.');
+  if (!armature.poses.some((pose, i) => pose.frame === frame && i < armature.poses.length - 1))
+    throw Error('Choose a pose span with a pose key after it.');
+  validateMotionEase(curve);
+  const poses = armature.poses.map(pose => {
+    if (pose.frame !== frame) return pose;
+    const out: ArmaturePose = { ...pose };
+    delete out.ease;
+    if (curve === 'linear') delete out.curve;
+    else out.curve = structuredClone(curve);
+    return out;
+  });
+  return replaceArmature(layers, layerId, { ...armature, poses }, duration);
+}
+
+/** A pose span's easing as a timeline curve: its curve, or its -100..100 ease as the matching cubic. */
+export function poseSpanEase(pose: ArmaturePose): MotionEase {
+  if (pose.curve !== undefined) return pose.curve;
+  if (!pose.ease) return 'linear';
+  // t + e t (1 - t) is a quadratic Bézier with control (0.5, (1 + e) / 2); raised to a cubic.
+  const c = (1 + Math.max(-1, Math.min(1, pose.ease / 100))) / 2;
+  return { kind: 'cubic', x1: 1 / 3, y1: 2 * c / 3, x2: 2 / 3, y2: c + (1 - c) / 3 };
 }
 
 /** Keep an armature in step after the timeline length changes. */
@@ -405,100 +435,164 @@ export function fitArmatureToDuration(layer: Layer, duration: number): Layer {
   return bakeArmatureLayer({ ...layer, armature: next }, duration);
 }
 
-/** The key frames `bakeArmatureLayer` writes for an armature, without posing artwork. */
-function bakedFrames(armature: Armature, duration: number) {
-  const { start, end } = armatureSpan(armature, duration);
-  if (start >= end) return [0];
-  const frames: number[] = start > 0 ? [0] : [];
-  for (const pose of armatureFramePoses(armature, duration)) frames.push(pose.frame);
-  if (end < duration) frames.push(end);
-  return frames;
-}
+const signature = (key: Keyframe) => (key.endOfLayer ? 'E' : '') + JSON.stringify(key.shapes);
 
 /**
- * Work out how a timeline command moved an armature layer's keys: frames inserted (all keys from
- * one point on moved later by the same amount) or removed (a run of keys gone and the rest moved
- * earlier by its length). Returns undefined for anything else.
+ * Pair the keys before a timeline command with the keys after it, in order: unchanged leading
+ * keys, a trailing run moved by one offset (inserted or removed frames), and a best match for
+ * what lies between (keys added, removed or moved). Returns new index by old index, or
+ * undefined when the change is too large to work out.
  */
-function frameShift(before: readonly Keyframe[], after: readonly Keyframe[]) {
-  const sign = (keys: readonly Keyframe[]) => keys.map(key => JSON.stringify(key.shapes));
-  const a = sign(before), b = sign(after);
-  let i = 0;
-  while (i < before.length && i < after.length && before[i].frame === after[i].frame && a[i] === b[i]) i++;
-  if (i === before.length && i === after.length) return undefined;
-  if (before.length === after.length && i < before.length) {
-    const delta = after[i].frame - before[i].frame;
-    if (delta > 0 && before.slice(i).every((key, j) => after[i + j].frame === key.frame + delta && b[i + j] === a[i + j]))
-      return { at: before[i].frame, inserted: delta };
+function matchKeys(before: readonly Keyframe[], after: readonly Keyframe[], weight: (index: number) => number = () => 1) {
+  const a = before.map(signature), b = after.map(signature);
+  const match = new Map<number, number>();
+  let head = 0;
+  while (head < a.length && head < b.length && before[head].frame === after[head].frame && a[head] === b[head]) {
+    match.set(head, head);
+    head++;
   }
-  const gone = before.length - after.length;
-  if (gone > 0 && i < before.length) {
-    const from = before[i].frame;
-    const count = (before[i + gone]?.frame ?? before[before.length - 1].frame + 1) - from;
-    if (count > 0 && after.slice(i).every((key, j) => key.frame === before[i + gone + j].frame - count && b[i + j] === a[i + gone + j]))
-      return { at: from, removed: count };
+  let tail = 0;
+  const delta = a.length > head && b.length > head ? after[b.length - 1].frame - before[a.length - 1].frame : 0;
+  while (tail < a.length - head && tail < b.length - head) {
+    const i = a.length - 1 - tail, j = b.length - 1 - tail;
+    if (a[i] !== b[j] || after[j].frame - before[i].frame !== delta) break;
+    match.set(i, j);
+    tail++;
   }
-  return undefined;
-}
-
-/** Move pose keys (and the span end) the way a timeline command moved the layer's keys. */
-function shiftPoses(armature: Armature, shift: { at: number; inserted?: number; removed?: number }): Armature | undefined {
-  const { at } = shift;
-  let poses: ArmaturePose[];
-  let end = armature.end;
-  if (shift.inserted) {
-    poses = armature.poses.map(pose => pose.frame >= at ? { ...pose, frame: pose.frame + shift.inserted! } : pose);
-    if (end !== undefined && end >= at) end += shift.inserted;
-  } else {
-    const count = shift.removed!;
-    poses = armature.poses.filter(pose => pose.frame < at || pose.frame >= at + count)
-      .map(pose => pose.frame >= at + count ? { ...pose, frame: pose.frame - count } : pose);
-    if (end !== undefined && end >= at) end = Math.max(at, end - count);
+  const n = a.length - head - tail, m = b.length - head - tail;
+  if (n && m) {
+    if (n * m > 250000) return undefined;
+    // Longest common run of identical keys; ties go to the pairing that moves frames least.
+    const score = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) {
+      let best = Math.max(score[i + 1][j], score[i][j + 1]);
+      if (a[head + i] === b[head + j]) {
+        const cost = Math.abs(after[head + j].frame - before[head + i].frame) / 1e6;
+        best = Math.max(best, score[i + 1][j + 1] + weight(head + i) - Math.min(cost, 0.5));
+      }
+      score[i][j] = best;
+    }
+    let i = 0, j = 0;
+    while (i < n && j < m) {
+      const cost = Math.abs(after[head + j].frame - before[head + i].frame) / 1e6;
+      if (a[head + i] === b[head + j] && score[i][j] === score[i + 1][j + 1] + weight(head + i) - Math.min(cost, 0.5)) {
+        match.set(head + i, head + j);
+        i++; j++;
+      } else if (score[i + 1][j] >= score[i][j + 1]) i++;
+      else j++;
+    }
   }
-  if (!poses.length) return undefined;
-  const first = armature.poses[0].frame;
-  if (shift.removed && first >= at && first < at + shift.removed && poses[0].frame > at)
-    poses[0] = { ...poses[0], frame: at }; // The first pose was cut: the span still starts at the cut.
-  const next: Armature = { ...armature, poses };
-  if (end === undefined || end <= poses.at(-1)!.frame) delete next.end;
-  else next.end = end;
-  return next;
+  return match;
 }
 
 /**
- * Keep armature layers consistent after any recorded change. When a timeline command inserted or
- * removed frames on a pose layer, its pose keys move with them; otherwise a layer whose keys no
- * longer match its rig is re-baked, and pose keys past the timeline's end are dropped. Returns
- * the same array when nothing needed fixing. `previous` is the layers before the change.
+ * Follow a timeline command on a pose layer, the way frame commands treat tweens: pose keys and
+ * the span's end move with inserted, removed or dragged frames; a blank keyframe (or a key with
+ * other artwork) inside the span ends it there; a keyframe added inside the span becomes a pose
+ * key holding what that frame showed. Keys outside the span stay ordinary keys.
+ */
+function followTimelineEdit(before: Layer, after: Layer, duration: number): Layer {
+  const armature = after.armature!;
+  // Pose keys outweigh the in-between keys baked from them, so a dragged pose key is followed.
+  const poseFrames = new Set(armature.poses.map(pose => pose.frame));
+  const match = matchKeys(before.keys, after.keys, i => poseFrames.has(before.keys[i].frame) ? 1000 : 1);
+  if (!match) return fitArmatureToDuration(after, duration);
+  const oldIndex = new Map(before.keys.map((key, i) => [key.frame, i]));
+  const mapped = (frame: number) => {
+    const index = oldIndex.get(frame);
+    const to = index === undefined ? undefined : match.get(index);
+    return to === undefined ? undefined : after.keys[to].frame;
+  };
+  // Any old frame: through its key, else offset from the nearest matched key before it.
+  const mapAny = (frame: number) => {
+    const direct = mapped(frame);
+    if (direct !== undefined) return direct;
+    let best: number | undefined;
+    for (const [i, j] of match) if (before.keys[i].frame <= frame && (best === undefined || before.keys[i].frame > before.keys[best].frame)) {
+      best = i;
+      void j;
+    }
+    return best === undefined ? frame : after.keys[match.get(best)!].frame + frame - before.keys[best].frame;
+  };
+  let poses = armature.poses.flatMap(pose => {
+    const frame = mapped(pose.frame);
+    return frame === undefined || frame >= duration ? [] : [{ ...pose, frame }];
+  });
+  // When the span's first frame was cut, the span starts on the first of its frames that is left.
+  if (mapped(armature.poses[0].frame) === undefined) {
+    const next = armature.poses[1]?.frame ?? armature.end ?? Infinity;
+    const first = before.keys.find(key => key.frame > armature.poses[0].frame && key.frame < next && mapped(key.frame) !== undefined);
+    if (first) poses.unshift({ ...poseAt(armature, first.frame), frame: mapped(first.frame)! });
+  }
+  if (!poses.length) {
+    const plain = { ...after };
+    delete plain.armature;
+    return plain;
+  }
+  let end = armature.end === undefined ? undefined : mapAny(armature.end);
+  const start = poses[0].frame;
+  // Keys the command added inside the span. In-between keys left over from the old span are
+  // regenerated, not new keys.
+  const used = new Set(match.values());
+  const oldSpanStart = armature.poses[0].frame, oldSpanEnd = armature.end ?? Infinity;
+  const stale = new Set(before.keys.filter(key => key.frame >= oldSpanStart && key.frame < oldSpanEnd && key.shapes.length).map(signature));
+  const added: number[] = [];
+  after.keys.forEach((key, j) => {
+    if (used.has(j) || key.frame <= start || (end !== undefined && key.frame >= end)) return;
+    const previous = after.keys[j - 1];
+    if (key.shapes.length && previous && signature(previous) === signature(key) && !key.endOfLayer) added.push(key.frame);
+    else if (!stale.has(signature(key)) && (end === undefined || key.frame < end)) end = key.frame;
+  });
+  if (end !== undefined) poses = poses.filter(pose => pose.frame < end!);
+  let next: Armature = { ...armature, poses };
+  if (end === undefined || end >= duration) delete next.end;
+  else next.end = end;
+  for (const frame of added) if (end === undefined || frame < end) next = withPoseKey(next, { ...poseAt(next, frame), frame });
+  // Keys that belonged to the old span are regenerated; everything else is kept.
+  const fromSpan = new Set<number>();
+  for (const [i, j] of match) if (before.keys[i].frame >= oldSpanStart && before.keys[i].frame < oldSpanEnd) fromSpan.add(j);
+  after.keys.forEach((key, j) => { if (!used.has(j) && key.shapes.length && stale.has(signature(key))) fromSpan.add(j); });
+  const span = armatureSpan(next, duration);
+  const outside = after.keys.filter((key, j) => !fromSpan.has(j) && (key.frame < span.start || key.frame >= span.end));
+  return bakeArmatureLayer({ ...after, armature: next }, duration, outside);
+}
+
+/** True when a pose layer's keys are exactly what its rig and its outside keys bake to. */
+function consistent(layer: Layer, duration: number) {
+  return JSON.stringify(bakeArmatureLayer(layer, duration).keys) === JSON.stringify(layer.keys);
+}
+
+/**
+ * Bring a pose layer back in line with its rig after a change made outside the rig API.
+ * `before` is the layer as it was last in line (or undefined when unknown). Artwork edited on a
+ * posed frame goes into the rig (`absorbArmatureEdits`); timeline commands move pose keys and the
+ * span (`followTimelineEdit`); anything else is re-baked. Returns `after` when nothing changed.
+ */
+export function repairArmatureLayer(before: Layer | undefined, after: Layer, duration: number): Layer {
+  const armature = after.armature;
+  if (!armature) return after;
+  const beyond = armature.poses.at(-1)!.frame >= duration || (armature.end !== undefined && armature.end >= duration);
+  if (!beyond && consistent(after, duration)) return after;
+  if (before?.armature && JSON.stringify(before.armature) === JSON.stringify(armature)) {
+    const absorbed = absorbArmatureEdits(before, after, duration);
+    if (absorbed !== after) return absorbed;
+    const followed = followTimelineEdit(before, after, duration);
+    return JSON.stringify(followed) === JSON.stringify(after) ? after : followed;
+  }
+  return fitArmatureToDuration(after, duration);
+}
+
+/**
+ * Keep armature layers consistent after any change; see `repairArmatureLayer`. `previous` is
+ * the layers as they were last consistent. Returns the same array when nothing needed fixing.
  */
 export function reconcileArmatures(layers: Layer[], duration: number, previous?: readonly Layer[]): Layer[] {
   let changed = false;
   const next = layers.map(layer => {
-    const armature = layer.armature;
-    if (!armature) return layer;
-    const beyond = armature.poses.at(-1)!.frame >= duration || (armature.end !== undefined && armature.end >= duration);
-    const frames = bakedFrames(armature, duration);
-    // Depth-only keys can split a hold without changing the rig's pose timing.
-    let generated = 0;
-    if (!beyond && layer.keys.every(key => {
-      if (key.frame === frames[generated]) { generated++; return true; }
-      return !!key.spatial && key.frame < (armature.end ?? duration);
-    }) && generated === frames.length) return layer;
-    changed = true;
-    const old = previous?.find(item => item.id === layer.id);
-    if (old?.armature && JSON.stringify(old.armature) === JSON.stringify(armature)) {
-      const shift = frameShift(old.keys, layer.keys);
-      if (shift) {
-        const moved = shiftPoses(armature, shift);
-        if (!moved) {
-          const plain = { ...layer };
-          delete plain.armature;
-          return plain;
-        }
-        return fitArmatureToDuration({ ...layer, armature: moved }, duration);
-      }
-    }
-    return fitArmatureToDuration(layer, duration);
+    if (!layer.armature) return layer;
+    const fixed = repairArmatureLayer(previous?.find(item => item.id === layer.id), layer, duration);
+    if (fixed !== layer) changed = true;
+    return fixed;
   });
   return changed ? next : layers;
 }
@@ -520,6 +614,9 @@ const sameExcept = (a: Vector, b: Vector, skip: Set<string>) => {
 export function absorbArmatureEdits(before: Layer, after: Layer, duration: number): Layer {
   const armature = after.armature;
   if (!armature || !before.armature || JSON.stringify(before.armature) !== JSON.stringify(armature)) return after;
+  // Tools edit artwork in place; when keys moved or went away, a timeline command ran instead.
+  const frames = new Set(after.keys.map(key => key.frame));
+  if (!before.keys.every(key => frames.has(key.frame)) || after.keys.length > before.keys.length + 1) return after;
   // Compare each key with the key that showed on its frame before, so a key a tool added on a
   // held frame counts as an edit of that frame.
   const holding = (frame: number) => {
@@ -531,11 +628,13 @@ export function absorbArmatureEdits(before: Layer, after: Layer, duration: numbe
     const prior = holding(key.frame);
     return !key.endOfLayer && (!prior || JSON.stringify(prior.shapes) !== JSON.stringify(key.shapes));
   });
-  // Several changed frames means a timeline command, which reconcileArmatures handles.
+  // Several changed frames means a timeline command, which followTimelineEdit handles.
   if (edited.length !== 1) return after;
   const key = edited[0];
   const prior = holding(key.frame);
   if (!prior || prior.endOfLayer) return after;
+  // An emptied frame is a blank keyframe, which ends the span rather than deleting the artwork.
+  if (!key.shapes.length) return after;
   const { start, end } = armatureSpan(armature, duration);
   if (key.frame < start || key.frame >= end) return after;
   const pose = poseAtFrame(armature, key.frame, duration);

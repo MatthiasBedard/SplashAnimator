@@ -5,6 +5,15 @@ import { hasAudioChannelEnvelopes } from '../../../packages/document/src';
 import type { LiveMotionSpan } from '../../../packages/document/src/live-motion';
 import { cloneMotionEase, type MotionEase } from '../../../packages/document/src/motion-ease';
 import { effectTween, effectTweens, type EffectChannel } from '../../../packages/animation/src/effect-tweens';
+import { poseSpanEase } from '../../../packages/geometry/src/armature-edit';
+
+/** Pose spans of an armature layer, shaped like tween spans for the easing lane. Ids are `pose:<frame>`. */
+export const POSE_SPAN_PREFIX = 'pose:';
+export function poseLaneSpans(layer: Row): LaneSpan[] {
+  const poses = layer.armature?.poses ?? [];
+  return poses.slice(0, -1).map((pose, i) =>
+    ({ id: POSE_SPAN_PREFIX + pose.frame, start: pose.frame, end: poses[i + 1].frame, ease: poseSpanEase(pose) }));
+}
 
 /** Editing lanes shown under an expanded timeline layer. */
 export type TimelineLaneKind = 'tween' | 'volume' | 'volume-left' | 'volume-right' | 'effect';
@@ -16,7 +25,7 @@ export const TIMELINE_LANE_HEIGHT = 72;
 export const TIMELINE_LANE_MIN = 36;
 export const TIMELINE_LANE_MAX = 480;
 
-type Row = Pick<Layer, 'id'> & Partial<Pick<Layer, 'keys' | 'liveMotionSpans' | 'cameraLayer'>> & { folderRowId?: string | null };
+type Row = Pick<Layer, 'id'> & Partial<Pick<Layer, 'keys' | 'liveMotionSpans' | 'cameraLayer' | 'armature'>> & { folderRowId?: string | null };
 
 /** Clips placed on a layer, in time order. */
 export function layerAudioClips(project: Pick<Project, 'audioClips'>, layerId: string): AudioClip[] {
@@ -54,6 +63,7 @@ export function timelineLanes(project: Pick<Project, 'audioClips'>, layer: Row, 
   if (layer.cameraLayer && layer.keys?.some((key,index)=>key.spatial?.interpolate && key.spatial.camera && layer.keys?.[index+1]?.spatial?.camera))
     lanes.push({key:'tween',kind:'tween',label:'Tween easing',camera:true,channel});
   else if (layer.liveMotionSpans?.length) lanes.push({ key: 'tween', kind: 'tween', label: 'Tween easing' });
+  else if ((layer.armature?.poses.length ?? 0) > 1) lanes.push({ key: 'tween', kind: 'tween', label: 'Pose easing' });
   const clips = layerAudioClips(project, layer.id);
   if (clips.length) {
     if (clips.some(hasAudioChannelEnvelopes)) {
@@ -75,6 +85,7 @@ export const volumeLaneField = { volume: 'volumeEnvelope', 'volume-left': 'leftV
 type LaneSpan=Pick<LiveMotionSpan,'id'|'start'|'end'|'ease'|'opacityEase'|'effectEases'> & {inherited?: boolean};
 export function laneSpans(layer: Row, lane: TimelineLane): LaneSpan[] {
   if(lane.camera)return cameraSegments(layer.keys??[],lane.channel);
+  if (layer.armature && !layer.liveMotionSpans?.length && lane.kind === 'tween') return poseLaneSpans(layer);
   return (layer.liveMotionSpans ?? []).filter(span => lane.kind === 'tween' || (lane.effect !== undefined && !!effectSpanValues(layer, span, lane.effect)));
 }
 /** Timing a curve lane shows for a span. Effects without their own curve follow the

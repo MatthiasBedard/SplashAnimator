@@ -202,34 +202,40 @@ export function armatureSpan(armature: Pick<Armature, 'poses' | 'end'>, duration
 }
 
 /**
- * Regenerate an armature layer's keys from its rig: a blank key before the span, one key per
- * frame between pose keys, one held key after the last pose, and a blank end key if the span
- * ends before the timeline does. Returns a new layer; the input is not changed.
+ * Regenerate an armature layer's keys from its rig. The span (first pose key to `end`) gets one
+ * key per frame between pose keys and one held key after the last pose. Keys outside the span
+ * are kept as ordinary keys (blank or drawn, like frames around a tween); `outside` replaces them.
+ * A blank key is added at frame 0 before a later span and at `end` when nothing else ends it.
+ * Returns a new layer; the input is not changed.
  */
-export function bakeArmatureLayer(layer: Layer, duration: number): Layer {
+export function bakeArmatureLayer(layer: Layer, duration: number, outside?: readonly Keyframe[]): Layer {
   const armature = layer.armature;
   if (!armature) return layer;
   const { start, end } = armatureSpan(armature, duration);
-  const pose = createArmaturePoser(armature);
-  const keys: Keyframe[] = [];
   if (start >= end) return { ...layer, keys: [{ frame: 0, shapes: [] }] };
-  if (start > 0) keys.push({ frame: 0, shapes: [] });
-  for (const framed of armatureFramePoses(armature, duration)) keys.push({ frame: framed.frame, shapes: pose(framed) });
-  // Replacing the rig's artwork must retain authored depth keys, including on a held pose.
+  const kept = (outside ?? layer.keys).filter(key => key.frame < duration && (key.frame < start || key.frame >= end));
+  const keys: Keyframe[] = kept.filter(key => key.frame < start);
+  if (start > 0 && !keys.length) keys.push({ frame: 0, shapes: [] });
+  const pose = createArmaturePoser(armature);
+  const span: Keyframe[] = armatureFramePoses(armature, duration).map(framed => ({ frame: framed.frame, shapes: pose(framed) }));
+  // Authored depth keys inside the span stay, including on a held pose.
   const held: Keyframe[] = [];
   let index = 0;
   for (const key of layer.keys) {
-    if (!key.spatial || key.frame >= end) continue;
-    while (index + 1 < keys.length && keys[index + 1].frame <= key.frame) index++;
-    const generated = keys[index];
+    if (!key.spatial || key.frame < start || key.frame >= end) continue;
+    while (index + 1 < span.length && span[index + 1].frame <= key.frame) index++;
+    const generated = span[index];
     if (generated.frame === key.frame) generated.spatial = clone(key.spatial);
     else held.push({ frame: key.frame, shapes: clone(generated.shapes), spatial: clone(key.spatial) });
   }
   if (held.length) {
-    keys.push(...held);
-    keys.sort((a, b) => a.frame - b.frame);
+    span.push(...held);
+    span.sort((a, b) => a.frame - b.frame);
   }
-  if (end < duration) keys.push({ frame: end, shapes: [], endOfLayer: true });
+  keys.push(...span);
+  const after = kept.filter(key => key.frame >= end);
+  if (end < duration && after[0]?.frame !== end) keys.push({ frame: end, shapes: [] });
+  keys.push(...after);
   return { ...layer, keys };
 }
 
@@ -241,9 +247,11 @@ export function posedArtwork(armature: Armature, pose: Pick<ArmaturePose, 'x' | 
 /** Write a pose as a pose keyframe (replacing one at the same frame), keeping the span's ease. */
 export function withPoseKey(armature: Armature, pose: ArmaturePose): Armature {
   const existing = armature.poses.find(item => item.frame === pose.frame);
-  const ease = pose.ease ?? existing?.ease;
+  const curve = pose.curve ?? (pose.ease === undefined ? existing?.curve : undefined);
+  const ease = curve === undefined ? pose.ease ?? existing?.ease : undefined;
   const key: ArmaturePose = { frame: pose.frame, x: pose.x, y: pose.y, angles: [...pose.angles],
-    ...(pose.shifts?.some(shift => shift !== 0) ? { shifts: [...pose.shifts] } : {}), ...(ease ? { ease } : {}) };
+    ...(pose.shifts?.some(shift => shift !== 0) ? { shifts: [...pose.shifts] } : {}), ...(ease ? { ease } : {}),
+    ...(curve !== undefined ? { curve: structuredClone(curve) } : {}) };
   const poses = [...armature.poses.filter(item => item.frame !== pose.frame), key].sort((a, b) => a.frame - b.frame);
   return { ...armature, poses };
 }
