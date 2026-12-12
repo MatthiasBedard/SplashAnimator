@@ -2440,7 +2440,7 @@
   import {pickBendEdge,bendEdge} from '../../../packages/geometry/src/edge-bend';
   import { hitCurve } from '../../../packages/geometry/src/curve-hit';
   import { StageBackdrop } from '../../../packages/stage/src/backdrop';
-  import { setGeometryEpoch } from '../../../packages/stage/src/render-data';
+  import { setGeometryEpoch, setGeometryText } from '../../../packages/stage/src/render-data';
   import { SelectionRasterCache, selectionRasterBounds, selectionRasterRuns, type SelectionRasterPart } from '../../../packages/stage/src/selection-raster';
   const stageBackdrop = new StageBackdrop();
   const selectionRaster = new SelectionRasterCache();
@@ -2999,6 +2999,7 @@
   import { encodeBrushScene } from './brush-scene-json';
   import type { BrushDamage } from '../../../packages/geometry/src/brush-commit';
   import { overlaps } from '../../../packages/geometry/src/bounds-index';
+  import { matrix as shapeMatrix } from '../../../packages/geometry/src/affine';
   import { mayIntersectPaint, mergeControlBounds } from '../../../packages/geometry/src/merge';
   import { isEditableInk } from '../../../packages/geometry/src/stroke-cut';
   import { canMergeDroppedStroke } from '../../../packages/geometry/src/stroke-drop';
@@ -6246,6 +6247,7 @@
     const retainRoots = normalMerge && !scopedSymbol && !scope.length &&
       project.layers.every(layer => layer.keys.length === 1) && !project.symbols?.length;
     const backdrop = normalMerge ? brushBackdropView(input) : undefined;
+    const region = normalMerge && retainRoots && !backdrop ? regionBackdropView() : undefined;
     const brush = drawingScope.length ? { ...job.stroke, groups: drawingScope } : job.stroke;
     let at = input.length;
     if (mode === 'behind') {
@@ -6293,6 +6295,8 @@
       return true;
     }
     let published = result;
+    // The roots this stroke replaced, for a repaint of only where they and the new roots lie.
+    let replaced: { removed: Vector[]; kept: Set<Vector> } | undefined;
     if (unchangedRoots?.length) {
       const originalShapes = key.shapes;
       if (!retainRoots || originalShapes.length !== input.length)
@@ -6307,11 +6311,19 @@
           throw Error('Brush artwork changed before restoring unchanged roots.');
         if (!otherRoots?.has(shape)) published[output] = shape;
       }
+      if (region) {
+        const kept = new Set<Vector>(), keptInputs = new Set<number>();
+        for (const { input: source, output } of unchangedRoots)
+          if (published[output] === originalShapes[source]) { kept.add(published[output]); keptInputs.add(source); }
+        const removed: Vector[] = [];
+        for (let i = 0; i < input.length; i++) if (!keptInputs.has(i)) removed.push(originalShapes[i]);
+        replaced = { removed, kept };
+      }
     }
     if (merge) destination.drawingMode = 'merge';
     if (independent) key.shapes.splice(at, 0, ...result);
     else key.shapes = published;
-    if (retainRoots) cacheBrushSceneRoots(project);
+    if (retainRoots) cacheBrushSceneRoots(project, independent ? undefined : { key, published });
     if (splitLayer) enterDrawingLayer(owner, destination);
     if (merge) selected = [];
     else if (mode !== 'selection') {
@@ -6325,6 +6337,12 @@
     else quickBrushSource.delete(project);
     if (backdrop && damage && backdropSource && drawingOwnerCurrent(owner) && historyTick === revision + 1)
       updateBrushBackdrop(backdrop, stamp, backdropSource, damage);
+    else if (region && replaced && !independent && key.shapes.length === published.length &&
+      drawingOwnerCurrent(owner) && historyTick === revision + 1) {
+      const added: Vector[] = [];
+      for (let i = 0; i < published.length; i++) if (!replaced.kept.has(published[i])) added.push(key.shapes[i]);
+      updateRegionBackdrop(region, stamp, projectRenderSignature, [...replaced.removed, ...added]);
+    }
     if (retainedOverlap) status = 'Brush stroke kept separately. The overlap could not be merged safely.';
     return true;
   }
@@ -16382,12 +16400,24 @@
   const stageMasks = $derived(authoringLayerMasks(project.layers, project.layerMasks));
   class BrushRootJson {
     readonly shape: Vector;
-    readonly text = $derived.by(() => JSON.stringify(this.shape));
+    /** The text as of its last computation; read without reactive tracking. */
+    last: string | undefined;
+    readonly text = $derived.by(() => this.last = JSON.stringify(this.shape));
     constructor(shape: Vector) { this.shape = shape; }
   }
   const brushRootJson = new WeakMap<Vector, BrushRootJson>();
-  function cacheBrushSceneRoots(scene: Project) {
+  function cacheBrushSceneRoots(scene: Project, change?: { key: Project['layers'][number]['keys'][number]; published: readonly Vector[] }) {
     if (scene.symbols?.length || !scene.layers.every(layer => layer.keys.length === 1)) return;
+    if (change && brushSignatureSources.has(scene) && change.key.shapes.length === change.published.length) {
+      // Only the roots this stroke made are new: the kept ones are the same objects, already
+      // cached. Reading every root through the reactive project cost more than the stroke.
+      for (let i = 0; i < change.published.length; i++) {
+        if (brushRootJson.has(change.published[i])) continue;
+        const shape = change.key.shapes[i];
+        if (!brushRootJson.has(shape)) brushRootJson.set(shape, new BrushRootJson(shape));
+      }
+      return;
+    }
     // Create these outside the scene's reactive evaluation. Each root owns
     // its encoded value independently of whichever consumer reads it first.
     for (const layer of scene.layers)
@@ -16398,10 +16428,13 @@
   function encodeBrushRoot(shape: Vector) {
     return brushRootJson.get(shape)?.text ?? JSON.stringify(shape);
   }
-  const projectRenderSignature = $derived(
-    (brushSignatureSources.has(project) ? encodeBrushScene(project, encodeBrushRoot) : undefined) ??
-    JSON.stringify(project),
-  );
+  // Whether the latest signature read every root's own text, so each root's `last` is current.
+  let signatureFromRoots = false;
+  const projectRenderSignature = $derived.by(() => {
+    const roots = brushSignatureSources.has(project) ? encodeBrushScene(project, encodeBrushRoot) : undefined;
+    signatureFromRoots = roots !== undefined;
+    return roots ?? JSON.stringify(project);
+  });
   // A new token each time the document's content changes. Repaints of an unchanged document
   // (pan, zoom, hover) reuse each shape's compiled path instead of re-checking its geometry,
   // and comparing it is instant where comparing the document's JSON is not. Subselection drags
@@ -17192,10 +17225,14 @@
     }
     return pose ?? undefined;
   }
+  // Each brush scene root keeps its own JSON, recomputed only when that root changes. Reading
+  // the epoch made the signature current, which read every root of the scene.
+  const brushRootText = (shape: Vector) => signatureFromRoots ? brushRootJson.get(shape)?.last : undefined;
   function paintStageScene(ctx: CanvasRenderingContext2D, alphaOnly = false) {
     setGeometryEpoch(geometryEpoch);
+    setGeometryText(brushRootText);
     try { paintStageSceneArtwork(ctx, alphaOnly); }
-    finally { setGeometryEpoch(undefined); }
+    finally { setGeometryEpoch(undefined); setGeometryText(undefined); }
   }
   function paintStageSceneArtwork(ctx: CanvasRenderingContext2D, alphaOnly: boolean) {
     ctx.shadowColor = '#0005';
@@ -17515,6 +17552,91 @@
     return { key, dpr, a, d, tx, ty, tracks,
       width: Math.round(viewWidth * dpr), height: Math.round(viewHeight * dpr),
       padding: 4 / (dpr * Math.min(a, d)) };
+  }
+  /** Artwork a region repaint can draw: nothing it paints reaches past its padded control bounds. */
+  function isRegionPaint(s: Vector) {
+    return s.kind !== 'text' && s.kind !== 'symbol' && !s.bitmap && !s.blurRadius && !s.groupBlur &&
+      !s.blendMode && !s.tint?.amount;
+  }
+  const regionBounds = new WeakMap<Vector, { text: string | undefined; bounds: Bounds }>();
+  /** A root's control bounds grown by what its stroke can paint past them (miter joins at the
+   * limit of 4 reach twice the stroke width). Cached while the root's own JSON is unchanged. */
+  function regionPaintBounds(s: Vector): Bounds {
+    const text = brushRootText(s), cached = regionBounds.get(s);
+    if (cached && text !== undefined && cached.text === text) return cached.bounds;
+    const box = mergeControlBounds(s), m = shapeMatrix(s);
+    const pad = 2 * (s.strokeWidth || 0) * Math.max(Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3]));
+    const bounds = { left: box.left - pad, right: box.right + pad, top: box.top - pad, bottom: box.bottom + pad };
+    regionBounds.set(s, { text, bounds });
+    return bounds;
+  }
+  /** When the scene is plain artwork on one key per layer, an edit that replaces some roots can
+   * repaint only where those lie instead of every shape. Captured before the edit. */
+  function regionBackdropView() {
+    if (scopedSymbol || !activeLayer.visible || project.layerMasks?.length || project.symbols?.length ||
+      groupScope.length || playing || liveCurveHooks || grid || onion || multiFrame || crossLayerMode ||
+      fitCandidate || canvasResize || !/^#[0-9a-f]{6}$/i.test(project.background) ||
+      !project.layers.every(layer => !layer.visible || !layer.outline && !layer.liveMotionSpans?.length && layer.keys.length === 1))
+      return;
+    const dpr = displayPixelRatio(), key = backdropKey(dpr);
+    const [a, b, c, d, tx, ty] = camera.matrix;
+    if (!key || b || c || a <= 0 || d <= 0 || ![dpr, a, d, tx, ty].every(Number.isFinite)) return;
+    return { key, dpr, a, d, tx, ty, width: Math.round(viewWidth * dpr), height: Math.round(viewHeight * dpr),
+      padding: 4 / (dpr * Math.min(a, d)) };
+  }
+  function updateRegionBackdrop(view: NonNullable<ReturnType<typeof regionBackdropView>>, before: string, after: string, changed: Vector[]) {
+    try {
+      const current = regionBackdropView();
+      if (projectRenderSignature !== after || !current || current.key !== view.key || current.width !== view.width ||
+        current.height !== view.height || current.dpr !== view.dpr || current.a !== view.a || current.d !== view.d ||
+        current.tx !== view.tx || current.ty !== view.ty || !changed.length || !changed.every(isRegionPaint))
+        return;
+      const bounds = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
+      for (const shape of changed) {
+        const box = regionPaintBounds(shape);
+        bounds.left = Math.min(bounds.left, box.left);
+        bounds.right = Math.max(bounds.right, box.right);
+        bounds.top = Math.min(bounds.top, box.top);
+        bounds.bottom = Math.max(bounds.bottom, box.bottom);
+      }
+      const { dpr, a, d, tx, ty, width, height } = view;
+      const x = Math.floor((a * bounds.left + tx) * dpr) - 2, y = Math.floor((d * bounds.top + ty) * dpr) - 2;
+      const endX = Math.ceil((a * bounds.right + tx) * dpr) + 2, endY = Math.ceil((d * bounds.bottom + ty) * dpr) + 2;
+      // Inside the opaque paper the patch needs no stage shadow; a large change repaints everything anyway.
+      if (![x, y, endX, endY].every(Number.isSafeInteger) || endX <= x || endY <= y ||
+        x < Math.max(0, Math.ceil(tx * dpr) + 1) || y < Math.max(0, Math.ceil(ty * dpr) + 1) ||
+        endX > Math.min(width, Math.floor((tx + a * project.width) * dpr) - 1) ||
+        endY > Math.min(height, Math.floor((ty + d * project.height) * dpr) - 1) ||
+        (endX - x) * (endY - y) > width * height / 2)
+        return;
+      stageBackdrop.updateRegion(width, height, view.key, before, after,
+        { x, y, width: endX - x, height: endY - y }, (ctx, offset) => {
+          ctx.fillStyle = project.background;
+          ctx.fillRect(x + offset, y + offset, endX - x, endY - y);
+          // Compose the transform as the full scene does, so every edge rounds the same way.
+          ctx.setTransform(dpr, 0, 0, dpr, offset, offset);
+          ctx.transform(a, 0, 0, d, tx, ty);
+          setGeometryEpoch(geometryEpoch);
+          setGeometryText(brushRootText);
+          try {
+            // Every root that can paint into the region, in stacking order, as the full scene does.
+            for (const layer of project.layers) {
+              if (!layer.visible) continue;
+              for (const shape of layer.keys[0].shapes) {
+                if (!overlaps(bounds, regionPaintBounds(shape), view.padding)) continue;
+                if (!isRegionPaint(shape)) throw Error('This artwork needs the whole scene repainted.');
+                ctx.save();
+                try { drawShape(ctx, shape, project.assets, bitmapReady); } finally { ctx.restore(); }
+              }
+            }
+          } finally {
+            setGeometryEpoch(undefined);
+            setGeometryText(undefined);
+          }
+        }, deviceCamera(dpr));
+    } catch {
+      stageBackdrop.clear();
+    }
   }
   function updateBrushBackdrop(view: NonNullable<ReturnType<typeof brushBackdropView>>, before: string, after: string, damage: BrushDamage) {
     try {

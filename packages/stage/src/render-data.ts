@@ -12,7 +12,7 @@ export type RenderVector = Omit<Vector, 'points' | 'nodes' | 'brush'> & {
 // geometry signature detects in-place edits, including Svelte proxy mutations.
 const geometryCache = new WeakMap<Vector, {
   signature: string; commands: Command[]; pressurePaint?: BrushOpacityPart[];
-  epoch?: unknown; vector?: RenderVector;
+  epoch?: unknown; vector?: RenderVector; text?: string;
 }>();
 // While the caller vouches that no geometry changed in place, a shape checked under the same
 // epoch skips its geometry signature: serializing every point of a dense drawing on each
@@ -22,6 +22,13 @@ let geometryEpoch: unknown;
  * value must change whenever any painted shape may have been edited in place. */
 export function setGeometryEpoch(epoch: unknown) {
   geometryEpoch = epoch;
+}
+let geometryText: ((s: Vector) => string | undefined) | undefined;
+/** While an epoch is set, a caller that already keeps some shapes' complete JSON (kept up to
+ * date as they change) names it here. After an edit the epoch changes, and an unchanged text
+ * then vouches for the shape instead of serializing its points again. */
+export function setGeometryText(read: ((s: Vector) => string | undefined) | undefined) {
+  geometryText = read;
 }
 const canvasPaths = new WeakMap<Command[], Path2D>();
 function brightenedPaint(s: Vector, amount: number): Partial<Vector> {
@@ -50,6 +57,12 @@ export function renderData(s: Vector): RenderVector {
   let cached = geometryCache.get(s);
   // Under the same epoch nothing changed in place, so the whole render vector stands.
   if (cached?.vector && geometryEpoch !== undefined && cached.epoch === geometryEpoch) return cached.vector;
+  const text = geometryEpoch === undefined ? undefined : geometryText?.(s);
+  // The whole shape's text is unchanged, so its paint and placement are too.
+  if (cached?.vector && text !== undefined && cached.text === text) {
+    cached.epoch = geometryEpoch;
+    return cached.vector;
+  }
   const signature = JSON.stringify([
     s.kind,
     s.width,
@@ -71,6 +84,7 @@ export function renderData(s: Vector): RenderVector {
   const vector: RenderVector = { ...s, ...(s.paintBrightness ? brightenedPaint(s,s.paintBrightness) : {}), commands: cached.commands, ...(cached.pressurePaint ? { pressurePaint: cached.pressurePaint } : {}) };
   cached.epoch = geometryEpoch;
   cached.vector = geometryEpoch === undefined ? undefined : vector;
+  cached.text = cached.vector && text;
   return vector;
 }
 export function canvasPath(s: RenderVector): Path2D | undefined {
