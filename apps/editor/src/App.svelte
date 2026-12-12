@@ -20858,8 +20858,7 @@
           {#snippet linkedSource()}
             {#if owner}
               <div class="library-props-linked" role="note">
-                <span><strong>Linked from {owner}.</strong> Edits are saved into {owner} when you save, and every project that links it gets them.</span>
-                <button title="Copy this asset and everything it uses into this project as ordinary items." onclick={()=>void cloneLinkedMirror(rowKey)}>Clone Asset</button>
+                <span><strong>Linked from {owner}.</strong> Edits are saved into {owner} when you save, and every project that links it gets them. To keep your own copy, right-click it in the Library and choose Clone Asset.</span>
               </div>
             {/if}
           {/snippet}

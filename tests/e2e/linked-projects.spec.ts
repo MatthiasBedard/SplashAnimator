@@ -109,6 +109,8 @@ test('link a project, use and edit its assets, and clone one with its dependenci
   await page.getByRole('menuitem', { name: 'Properties…', exact: true }).click();
   const properties = page.getByRole('dialog', { name: 'Library properties Tree', exact: true });
   await expect(properties.getByText('Linked from Shared.')).toBeVisible();
+  // Clone Asset lives in the right-click menu, not in the properties window.
+  await expect(properties.getByRole('button', { name: 'Clone Asset', exact: true })).toHaveCount(0);
   if (process.env.SPLASH_LINKED_SCREENSHOTS)
     await properties.screenshot({ path: process.env.SPLASH_LINKED_SCREENSHOTS + '/shared-library-properties.png' });
   await properties.getByLabel('Symbol name', { exact: true }).fill('Big tree');
@@ -117,6 +119,9 @@ test('link a project, use and edit its assets, and clone one with its dependenci
 
   // Saving writes the edited linked symbol back into Shared.
   await expect(f.library.getByRole('option', { name: 'Library item Big tree', exact: true })).toHaveClass(/library-linked/);
+  await f.library.getByRole('option', { name: 'Library item Big tree', exact: true }).click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Clone Asset', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('button', { name: /^Save Ctrl S$/ }).click();
   await expect.poll(async () => (await f.read('Shared.spl')).symbols!.find(symbol => symbol.id === 'tree')?.name).toBe('Big tree');
