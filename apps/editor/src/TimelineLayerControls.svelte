@@ -1,12 +1,14 @@
 <script lang="ts">
   import type { ShortcutAction } from './editor-shortcuts';
   import type { Layer } from '../../../packages/document/src';
+  import CameraIcon from './CameraIcon.svelte';
   import InlineLayerName from './InlineLayerName.svelte';
   import LayerOptionIcon from './LayerOptionIcon.svelte';
   import { DEFAULT_LAYER_OUTLINE } from './layer-outline';
   let {
     layer,
     current,
+    attach,
     shortcutTitle,
     renameShortcut,
     isRenameKey,
@@ -23,6 +25,7 @@
   }: {
     layer: Layer;
     current: boolean;
+    attach?:()=>void;
     renameShortcut?: string;
     isRenameKey: (event:KeyboardEvent) => boolean;
     shortcutTitle: (label:string, action:ShortcutAction) => string;
@@ -53,11 +56,15 @@
     title={shortcutTitle((layer.collisionLayer?'Collision layer · ':'')+'Rename '+label,'renameLayer')}
     onkeydown={renameKey}
     ondblclick={rename}
-    onclick={select}>{icon} <span>{label}</span></button
+    onclick={select}>{#if layer.cameraLayer}<CameraIcon/>{:else}{icon}{/if} <span>{label}</span></button
   >{/if}
 {#if tween}<small aria-label={`${tween} layer`} title={tween}
     >{tween === 'Shape tween' ? 'S' : tween === 'Motion tween' ? 'M' : 'M/S'}</small
   >{/if}
+{#if attach && !layer.cameraLayer}
+  <button class="layer-option" aria-label={'Attach to camera '+layer.name} title="Attach to camera"
+    aria-pressed={!layer.detached} onclick={attach}>{#if !layer.detached}<CameraIcon/>{/if}</button>
+{/if}
 <button
   class="layer-option"
   aria-label={`Toggle outline ${layer.name}`}

@@ -1,3 +1,5 @@
+import { hasCamera } from '../../../packages/document/src/camera';
+import { paintCameraFrame,drawShape } from '../../../packages/stage/src';
 import { compositeLayerMasks } from '../../../packages/stage/src/layer-mask-compositor';
 import { movieLayerView, type Project } from '../../../packages/document/src';
 import { withLayerScene } from '../../../packages/animation/src/layer-scene';
@@ -121,6 +123,12 @@ export function createLiveMoviePainter(
         ctx.fillStyle = source.background;
         ctx.fillRect(0, 0, work.width, work.height);
         withLayerScene(scene, (data) => {
+          if(hasCamera(source)){
+            const tracks=new Map(data.layers.map(layer=>[layer.layerId,{items:[...layer.shapes]}]));
+            paintCameraFrame(ctx,movieLayerView(source),phase.frame,undefined,tracks,
+              (target,shape)=>drawShape(target,shape,source.assets,undefined,r.lease.images));
+            return;
+          }
           const paintLayer = (ctx: CanvasRenderingContext2D, id: string) => {
             const layer = data.layers.find((l) => l.layerId === id);
             if (!layer?.visible) return;

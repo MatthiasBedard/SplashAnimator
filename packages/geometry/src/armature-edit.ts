@@ -478,7 +478,12 @@ export function reconcileArmatures(layers: Layer[], duration: number, previous?:
     if (!armature) return layer;
     const beyond = armature.poses.at(-1)!.frame >= duration || (armature.end !== undefined && armature.end >= duration);
     const frames = bakedFrames(armature, duration);
-    if (!beyond && frames.length === layer.keys.length && frames.every((frame, i) => layer.keys[i].frame === frame)) return layer;
+    // Depth-only keys can split a hold without changing the rig's pose timing.
+    let generated = 0;
+    if (!beyond && layer.keys.every(key => {
+      if (key.frame === frames[generated]) { generated++; return true; }
+      return !!key.spatial && key.frame < (armature.end ?? duration);
+    }) && generated === frames.length) return layer;
     changed = true;
     const old = previous?.find(item => item.id === layer.id);
     if (old?.armature && JSON.stringify(old.armature) === JSON.stringify(armature)) {

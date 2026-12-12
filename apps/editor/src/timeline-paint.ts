@@ -112,6 +112,11 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
       const y = rowTop(row);
       const held = f < duration && !l.folderRowId ? timelineHeldKey(l, f) : undefined;
       const tween = held && timelineTweenCell(l, f, held.frame)?.span;
+      if (held?.spatial?.interpolate && (f===frameStart || f===held.frame)) {
+        const next=l.keys[l.keys.indexOf(held)+1];
+        if (next && !next.endOfLayer && (next.spatial || !l.cameraLayer))
+          tweenSpans[row].push({start:held.frame,end:next.frame});
+      }
       const openMotion = held?.shapes.length && held.openMotionTween;
       // Pose layers (IK armatures) draw their span in one color with markers on pose keyframes only;
       // the keys between them are generated from the rig.
@@ -122,6 +127,7 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
           ? colors.timelineOutside
           : posed
             ? '#b9a4ff'
+          : l.cameraLayer && !forcedColors ? (l.id === layerId ? '#f6ce53' : '#bf9f45')
           : tween
             ? tweenCellKind(tween) === 'shape'
               ? '#4ade80'
@@ -173,11 +179,11 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
           tween.autoRefresh && tween.start < f && f < tween.end;
         const key = held?.frame === f && !generated && !posed ? held : undefined;
         const pending = pendingKey?.layerId === l.id && pendingKey.frame === f;
-        ctx.fillStyle = tween || openMotion ? '#000000' : l.visible ? colors.timelineKey : colors.timelineHiddenKey;
+        ctx.fillStyle = tween || openMotion || l.cameraLayer && !forcedColors ? '#000000' : l.visible ? colors.timelineKey : colors.timelineHiddenKey;
         if (key || pending) {
           ctx.beginPath();
           ctx.arc(x + inset(8), y + 17, 3, 0, Math.PI * 2);
-          if (pending || key!.shapes.length) ctx.fill();
+          if (pending || key!.shapes.length || key!.spatial?.camera) ctx.fill();
           else {
             ctx.strokeStyle = colors.timelineEmptyKey;
             ctx.stroke();
@@ -192,7 +198,9 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
           ctx.lineTo(x + inset(8) - 4, y + 17);
           ctx.closePath();
           ctx.fill();
-        } else if (!tween && !posed && held?.shapes.length) ctx.fillRect(x + inset(4), y + 19, inset(10), 1);
+        } else if (!tween && !posed && (held?.shapes.length || held?.spatial?.camera)) {
+          ctx.fillRect(x + inset(4), y + 19, inset(10), 1);
+        }
       }
     });
   }

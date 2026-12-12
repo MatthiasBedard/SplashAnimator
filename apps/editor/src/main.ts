@@ -106,7 +106,17 @@ async function boot() {
 
 const panelSession = location.hash.match(/^#script-panel=([a-f0-9-]{36})$/)?.[1];
 const framePickerSession = location.hash.match(/^#frame-picker=([a-f0-9-]{36})$/)?.[1];
-if (panelSession) {
+const previewSession = location.hash.match(/^#(camera|observer)=([a-f0-9-]{36})$/);
+if(previewSession){
+  startup.remove();
+  app.inert=false;
+  app.removeAttribute('aria-hidden');
+  document.title=(previewSession[1]==='camera'?'Camera Preview':'3D Preview')+' · Splash Animator';
+  void Promise.all([import('svelte'),import('./CameraWindow.svelte'),import('./style.css')]).then(([{mount},{default:Panel}])=>{
+    mount(Panel,{target:app,props:{session:previewSession[2]}});
+    if(desktop)followDesktopTheme();else followWebTheme();
+  });
+} else if (panelSession) {
   startup.remove();
   app.inert = false;
   app.removeAttribute('aria-hidden');

@@ -1,3 +1,4 @@
+import { splitSpatial } from '../../document/src/camera';
 import { validateProject, type Keyframe, type Project } from '../../document/src';
 import { validateLiveGraphicData } from '../../document/src/live-motion';
 import { createLiveMotionSpanSampler } from '../../animation/src/live-motion';
@@ -26,8 +27,11 @@ export function prepareLiveHTMLTimeline(snapshot: Project): Project {
         throw Error('Live motion HTML export exceeds one million compiled shapes.');
       const sampler = createLiveMotionSpanSampler(snapshot, layer.id, span);
       try {
-        for (let frame = span.start + 1; frame < span.end; frame++)
-          interior.push({ frame, shapes: sampler.sample(frame) });
+        for (let frame = span.start + 1; frame < span.end; frame++){
+          const key={ frame, shapes: sampler.sample(frame) };
+          if(first.spatial)splitSpatial(layer,key);
+          interior.push(key);
+        }
       } finally {
         sampler.dispose();
       }

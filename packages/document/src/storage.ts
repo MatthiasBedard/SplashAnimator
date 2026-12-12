@@ -183,6 +183,7 @@ export function encodeProjectRevision(project: Project, autosave = false): Encod
       vectors[ref] = key.shapes;
       return {
         frame: key.frame,
+        ...(key.spatial ? {spatial:key.spatial} : {}),
         ref,
         ...(key.openMotionTween ? { openMotionTween: key.openMotionTween } : {}),
         ...(key.endOfLayer ? { endOfLayer: true as const } : {}),
@@ -231,6 +232,7 @@ export async function loadProject(store: DirectoryStore, autosave = false): Prom
     keys: l.keys.map((k) => ({
       frame: k.frame,
       shapes: vectors[k.ref],
+      ...('spatial' in k ? {spatial:k.spatial} : {}),
       ...('openMotionTween' in k ? { openMotionTween: k.openMotionTween } : {}),
       ...('endOfLayer' in k ? { endOfLayer: k.endOfLayer } : {}),
     })),

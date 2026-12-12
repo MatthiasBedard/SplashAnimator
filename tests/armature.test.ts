@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { defaultDepth } from '../packages/document/src/camera';
 import { newProject, validateProject, type Layer, type Project, type Vector } from '../packages/document/src';
 import { loadProject, saveProject, type DirectoryStore } from '../packages/document/src/storage';
 import {
   bakeArmatureLayer, constrainAngle, easeProgress, poseAt, solveForward, solveReach, wrapAngle,
 } from '../packages/geometry/src/armature';
 import {
-  addChildBone, clearPose, createArmature, deleteBone, fitArmatureToDuration, setBoneSettings, setPose, setPoseEase,
+  addChildBone, clearPose, createArmature, deleteBone, fitArmatureToDuration, reconcileArmatures, setBoneSettings, setPose, setPoseEase,
 } from '../packages/geometry/src/armature-edit';
 import { createRig } from '../packages/geometry/src/rig';
 
@@ -48,6 +49,20 @@ function arm() {
 const rig = (p: Project) => p.layers.find(layer => layer.id === 'rig')!;
 
 describe('armature kinematics', () => {
+  it('preserves the pose layer’s depth keys when a bone pose regenerates artwork', () => {
+    const p = arm();
+    const spatial = { depth: { ...defaultDepth, z: 320, resize: true }, interpolate: true };
+    rig(p).keys[0].spatial = structuredClone(spatial);
+    rig(p).keys.push({ frame: 12, shapes: structuredClone(rig(p).keys[0].shapes),
+      spatial: { depth: { ...defaultDepth, z: 80 } } });
+    p.layers = setPose(p.layers, 'rig', { frame: 5, x: 0, y: 0, angles: [90, 0] }, p.duration);
+    expect(rig(p).keys[0].spatial).toEqual(spatial);
+    expect(rig(p).keys.at(-1)).toMatchObject({ frame: 12, spatial: { depth: { z: 80 } } });
+    expect(rig(p).keys.at(-1)!.shapes).toEqual(rig(p).keys[5].shapes);
+    expect(reconcileArmatures(p.layers, p.duration)).toBe(p.layers);
+    validateProject(p);
+  });
+
   it('wraps, constrains and eases angles', () => {
     expect(wrapAngle(190)).toBe(-170);
     expect(wrapAngle(-180)).toBe(180);

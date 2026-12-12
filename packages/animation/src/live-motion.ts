@@ -1,3 +1,4 @@
+import { splitSpatial } from '../../document/src/camera';
 import { validateGroupMotionPaths } from '../../document/src/motion-group-paths';
 import { freezeSnapshot } from '../../document/src/immutable-snapshot';
 import {
@@ -667,14 +668,10 @@ export function captureLiveMotionTimeline(readSource: () => LiveMotionSource) {
             const span = layer.liveMotionSpans?.find(
               (span) => span.start < frame && frame < span.end,
             );
-            return span
-              ? {
-                  layerId: layer.id,
-                  key: { frame, shapes: plans.get(layer.id)!.get(span.id)!.sample(frame) },
-                  sampled: true,
-                  spanId: span.id,
-                }
-              : { layerId: layer.id, key: structuredClone(keyAt(layer, frame)), sampled: false };
+            if(!span)return { layerId: layer.id, key: structuredClone(keyAt(layer, frame)), sampled: false };
+            const key={frame,shapes:plans.get(layer.id)!.get(span.id)!.sample(frame)};
+            if(keyAt(layer,frame).spatial)splitSpatial(layer,key);
+            return {layerId:layer.id,key,sampled:true,spanId:span.id};
           });
         const outputStamp = selectionTrajectoryStamp(output),
           candidate = structuredClone(data);

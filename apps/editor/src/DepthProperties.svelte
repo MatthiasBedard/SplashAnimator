@@ -1,0 +1,65 @@
+<script lang="ts">
+  import { PropBool, PropGroup, PropNumber } from './properties';
+  import type { Depth } from '../../../packages/document/src/camera';
+  let {
+    value,
+    owner,
+    disabled,
+    change,
+    tween,
+    toggleTween,
+  }: {
+    value: Depth;
+    owner: string;
+    disabled: boolean;
+    change: (value: Depth) => void;
+    tween: boolean;
+    toggleTween: (enabled: boolean) => void;
+  } = $props();
+</script>
+
+<PropGroup title={owner + ' depth'} collapsible>
+  <PropNumber
+    label="Z"
+    ariaLabel={owner + ' Z'}
+    tooltip="Positive values move farther away. Symbol depth adds to layer depth."
+    scrub
+    min={-10000000}
+    max={10000000}
+    default={0}
+    {disabled}
+    value={value.z}
+    onchange={(z) => change({ ...value, z })}
+  />
+  {#each [['resize', 'Resize with distance'], ['sort', 'Use Z axis for draw order'], ['face', 'Always face camera'], ['tilt', 'Enable 3D rotation']] as const as [key, label]}
+    <PropBool
+      {label}
+      ariaLabel={owner + ' ' + label}
+      {disabled}
+      checked={value[key]}
+      onchange={(v) => change({ ...value, [key]: v })}
+    />
+  {/each}
+  {#if value.tilt}
+    {#each ['rx', 'ry'] as const as key}
+      <PropNumber
+        label={key === 'rx' ? 'Rotation X' : 'Rotation Y'}
+        unit="°"
+        scrub
+        min={-36000}
+        max={36000}
+        default={0}
+        disabled={disabled || value.face}
+        value={value[key]}
+        onchange={(angle) => change({ ...value, [key]: angle })}
+      />
+    {/each}
+  {/if}
+  <PropBool
+    label="Tween depth to next keyframe"
+    tooltip="Interpolates layer and instance depth and tilt together on this track."
+    {disabled}
+    checked={tween}
+    onchange={toggleTween}
+  />
+</PropGroup>

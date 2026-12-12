@@ -1,4 +1,7 @@
 // Symbol paint items retain per-instance compositing during expansion.
+import { cameraRig, cameraRenderer } from './camera-render';
+import { hasCamera, sampleSpatial, type Camera } from '../../document/src/camera';
+import { paintBoxBlur } from './box-blur';
 import { compositeLayerMasks } from './layer-mask-compositor';
 import { paintSymbolItems } from './symbol-mask-painter';
 import { hasInstanceBlur, type SymbolPaintItem } from '../../geometry/src/symbols';
@@ -18,7 +21,7 @@ export function drawShape(
   s: Vector,
   assets: Project['assets'] = [],
   onReady?: () => void,
-  images?: ReadonlyMap<string, HTMLImageElement>,
+  images?: ReadonlyMap<string, HTMLImageElement | ImageBitmap>,
 ): void {
   const data = renderData(s);
   paintCommands(
@@ -48,7 +51,9 @@ export class CanvasStage implements StageRenderer {
     }
     const paint = (target: CanvasRenderingContext2D, shape: Vector) =>
       drawShape(target, shape, project.assets, undefined, this.capture?.images);
-    if (project.symbols?.length || hasInstanceBlur(project)) {
+    if(hasCamera(project,frame)){
+      paintCameraFrame(ctx,project,frame,movieFrames,tracks,paint);
+    } else if (project.symbols?.length || hasInstanceBlur(project)) {
       paintMaskedSymbols(ctx, project, frame, movieFrames, tracks, paint);
     } else if (project.layerMasks?.length) {
       const posed = evaluateLayers(project, frame, movieFrames);
@@ -67,6 +72,29 @@ export class CanvasStage implements StageRenderer {
   destroy() {
     this.canvas.getContext('2d')?.clearRect(0, 0, this.canvas.width, this.canvas.height);
   }
+}
+
+export function paintCameraFrame(ctx:CanvasRenderingContext2D,project:Project,frame:number,movieFrames?:Record<string,number>,
+  tracks?:ReadonlyMap<string,{items:SymbolPaintItem[]}>,
+  paint=(target:CanvasRenderingContext2D,shape:Vector)=>drawShape(target,shape,project.assets),override?:Camera){
+  const renderer=cameraRenderer(cameraRig(project,override,frame),frame,sampleSpatial,paintBoxBlur);
+  const poses=project.layers.filter(l=>l.visible&&!l.cameraLayer).map(layer=>{
+    const prepared=tracks?.get(layer.id);
+    const shapes:SymbolPaintItem[]=prepared?.items??[];
+    if(!prepared)evaluate({...project,layers:[layer]},frame,movieFrames,shapes);
+    return {id:layer.id,shapes};
+  });
+  const decoded=project.assets.reduce((n,a)=>n+(a.bitmap?a.bitmap.width*a.bitmap.height:0),0);
+  const masked=!!project.layerMasks?.length;
+  const reserved=decoded+(masked?3*ctx.canvas.width*ctx.canvas.height:0);
+  const batches=renderer.batches(poses,masked);
+  const render=(target:CanvasRenderingContext2D,id?:string)=>{
+    for(const batch of batches)if(!id||batch.id===id)renderer.paint(target,batch.plane,
+      tile=>paintSymbolItems(tile,batch.items,paint,reserved),reserved);
+  };
+  if(masked)compositeLayerMasks(ctx,renderer.layerOrder(project.layers),project.layerMasks!,render,decoded);
+  else render(ctx);
+  return renderer;
 }
 
 function paintMaskedSymbols(ctx: CanvasRenderingContext2D, project: Project, frame: number, movieFrames?: Record<string, number>, tracks?: ReadonlyMap<string, { items: SymbolPaintItem[] }>, paint = (target: CanvasRenderingContext2D, shape: Vector) => drawShape(target, shape, project.assets)) {

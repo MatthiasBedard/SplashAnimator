@@ -1,4 +1,5 @@
 import type { Armature, ArmaturePose, BezierNode, Keyframe, Layer, Point, Vector } from '@splash/document';
+import { clone } from '@splash/document';
 import { mapPoint, matrix, multiply, type Matrix } from './affine';
 import { armatureKernel, type BoneState, type ReachOptions } from './armature-kernel';
 import { normalizeVector } from './drawing';
@@ -214,6 +215,20 @@ export function bakeArmatureLayer(layer: Layer, duration: number): Layer {
   if (start >= end) return { ...layer, keys: [{ frame: 0, shapes: [] }] };
   if (start > 0) keys.push({ frame: 0, shapes: [] });
   for (const framed of armatureFramePoses(armature, duration)) keys.push({ frame: framed.frame, shapes: pose(framed) });
+  // Replacing the rig's artwork must retain authored depth keys, including on a held pose.
+  const held: Keyframe[] = [];
+  let index = 0;
+  for (const key of layer.keys) {
+    if (!key.spatial || key.frame >= end) continue;
+    while (index + 1 < keys.length && keys[index + 1].frame <= key.frame) index++;
+    const generated = keys[index];
+    if (generated.frame === key.frame) generated.spatial = clone(key.spatial);
+    else held.push({ frame: key.frame, shapes: clone(generated.shapes), spatial: clone(key.spatial) });
+  }
+  if (held.length) {
+    keys.push(...held);
+    keys.sort((a, b) => a.frame - b.frame);
+  }
   if (end < duration) keys.push({ frame: end, shapes: [], endOfLayer: true });
   return { ...layer, keys };
 }
