@@ -15,6 +15,7 @@
     audio,
     convert,
     canConvert = false,
+    link,
   }: {
     search?: string;
     kind?: string;
@@ -29,6 +30,8 @@
     audio: () => void;
     convert: () => void;
     canConvert?: boolean;
+    /** Link another project and share its Library. */
+    link?: () => void;
   } = $props();
   let root: HTMLDivElement,
     filterMenu: HTMLDetailsElement,
@@ -154,6 +157,14 @@
           audio();
         }}>Import audio…</button
       >
+      {#if link}<button
+        disabled={blocked}
+        title="Use the Library of another Splash Animator project. Its assets stay in that project."
+        onclick={() => {
+          newMenu.open = false;
+          link();
+        }}>Link project…</button
+      >{/if}
       <p class="hint">Images: PNG, JPEG, WebP. You can also drop files into the Library.</p>
     </div>
   </details>

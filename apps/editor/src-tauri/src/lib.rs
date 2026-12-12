@@ -486,6 +486,16 @@ fn project_operation(request: Request, state: tauri::State<Projects>, window: ta
         "release" => { release_folder(&state, required(&q.project)?)?; return Ok(Value::Null); }
         #[cfg(desktop)]
         "select" => { let Some(folder) = project_dialog(&window, "Open a .spl project folder", "SPLASH_NATIVE_PROJECT_OPEN_FOLDER").pick_folder() else { return Ok(Value::Null) }; return Ok(json!(register(&state, folder)?)); }
+        // A project's Library can link other .spl projects the user chose with "Link project".
+        // The link stores the folder, so it is registered again when the project opens.
+        #[cfg(desktop)]
+        "link" => { return Ok(json!(register(&state, PathBuf::from(required(&q.project)?))?)); }
+        #[cfg(mobile)]
+        "link" => {
+            let name = required(&q.project)?;
+            if !valid_project_name(name) { return Err("Invalid project folder name".into()); }
+            return Ok(json!(register(&state, mobile_projects(&window)?.join(name))?));
+        }
         #[cfg(mobile)]
         "list" => {
             return Ok(json!(mobile_project_names(&mobile_projects(&window)?)?));
