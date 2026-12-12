@@ -75,7 +75,7 @@ function joint(ctx: CanvasRenderingContext2D, at: Point, zoom: number, fill: str
 }
 
 /** Paint an armature's bones over the stage, in stage coordinates. */
-export function drawArmature(ctx: CanvasRenderingContext2D, armature: Armature, pose: Pick<ArmaturePose, 'x' | 'y' | 'angles'>,
+export function drawArmature(ctx: CanvasRenderingContext2D, armature: Armature, pose: Pick<ArmaturePose, 'x' | 'y' | 'angles' | 'shifts'>,
   zoom: number, selected?: string, colors = BONE_COLORS) {
   const states = solveForward(armature, pose);
   ctx.save();
@@ -101,6 +101,16 @@ export function drawArmature(ctx: CanvasRenderingContext2D, armature: Armature, 
     joint(ctx, state.tail, zoom, armature.bones[i].fixed ? colors.outline : colors.joint, colors.outline);
   });
   joint(ctx, states[0].head, zoom, colors.joint, colors.outline, 4.5);
+  // Pinned tails get a square pin, like Flash.
+  states.forEach((state, i) => {
+    if (!armature.bones[i].pinned) return;
+    const size = 5 / zoom;
+    ctx.fillStyle = colors.selected;
+    ctx.strokeStyle = colors.outline;
+    ctx.lineWidth = 1 / zoom;
+    ctx.fillRect(state.tail.x - size, state.tail.y - size, size * 2, size * 2);
+    ctx.strokeRect(state.tail.x - size, state.tail.y - size, size * 2, size * 2);
+  });
   ctx.restore();
 }
 

@@ -379,7 +379,7 @@ export function createScriptSession(config:ScriptTimelineConfig,frames:readonly 
           admit();
           if(breakpoint&&breakpoint.frame!==frame)throw Error('Script breakpoint no longer matches the source frame.');
           try{
-            output=await executeIsolatedFrameWithState(breakpoint?.source??table.get(frame)??'',next.timeline,next.state,{...execution,stage,placements:placements?.at(frame),spawnable:placements?.spawnable,scriptLibrary:placements?.scriptLibrary,allowSound,entryDispatch:dispatch==='entry',input:event?.bodyInput,
+            output=await executeIsolatedFrameWithState(breakpoint?.source??table.get(frame)??'',next.timeline,next.state,{...execution,stage,placements:placements?.at(frame),armatures:placements?.armaturesAt(frame),spawnable:placements?.spawnable,scriptLibrary:placements?.scriptLibrary,allowSound,entryDispatch:dispatch==='entry',input:event?.bodyInput,
               ...(boundedEngine?{boundedEngine,openBoundedEngine}:{}),
               ...(breakpoint?{debug:{points:breakpoint.points,functions:breakpoint.functions,onPause(pause:FramePause){
                 admit();execution.signal?.throwIfAborted();

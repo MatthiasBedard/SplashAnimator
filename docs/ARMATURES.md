@@ -18,6 +18,19 @@ Splash Animator's Bone tool works like the Bone tool in Flash / Adobe Animate.
 - **Armature panel.** Shown while an armature layer is active: pick a bone, rename it, set its
   angle at this frame, switch joint rotation off, constrain it to a minimum and maximum angle,
   delete it (Delete key with the Bone tool), set the pose span's ease or clear a pose keyframe.
+- **Joint translation.** Turn on X and/or Y translation for a bone to let IK slide its joint
+  along the parent bone's axes (the stage's for the root), within a minimum and maximum.
+- **Pins.** A pinned bone keeps its tail where it is while you drag other bones: the pinned
+  branch bends to stay put, and dragging below a pin leaves the bones above it alone. Pins show
+  as squares on the stage. Drag a pinned bone itself to move it.
+- **Springs.** Spring strength (0 is off) and damping make a bone trail the motion of its
+  parents and settle after the last pose keyframe; the layer's frames run on past the last pose
+  until the bone comes to rest. The stage overlay shows the pose keys' targets.
+- **Drawing on pose layers.** Any tool can edit a frame of a pose layer: paint, transforms, new
+  artwork and deletions go back into the rig's rest artwork, so every frame updates. Artwork that
+  follows a bone moves back through that bone's pose; bendable drawings are unbent; new artwork
+  follows the nearest bone.
+- **Timeline commands.** Inserting or removing frames moves the pose keyframes after them.
 - **Timeline.** A pose layer's span is drawn in violet with a diamond on each pose keyframe.
 
 Deleting the first (root) bone removes the armature; the layer keeps its animation as ordinary
@@ -30,11 +43,11 @@ An armature is saved on its layer as `layer.armature` (see
 
 | field      | meaning |
 |------------|---------|
-| `bones`    | Rest pose. Each bone has a head (`x`, `y`), a direction `angle` (degrees, clockwise from +x), a `length`, an optional `parentId`, and joint settings `fixed`, `minAngle`, `maxAngle`. Parents come before children; the first bone is the root. |
+| `bones`    | Rest pose. Each bone has a head (`x`, `y`), a direction `angle` (degrees, clockwise from +x), a `length`, an optional `parentId`, and joint settings `fixed`, `minAngle`, `maxAngle`, `pinned`, `slideX`/`slideY` (`{ min, max }` translation range) and `spring` (`{ strength, damping }`, 0 to 100). Parents come before children; the first bone is the root. |
 | `artwork`  | The rigged artwork in its rest pose. |
 | `bindings` | `{ shapeId, boneId }`: artwork that follows a bone rigidly (instances, objects). |
 | `skins`    | `{ shapeId, boneIds }`: drawings whose points bend with those bones. Weights are worked out from the rest geometry when the pose is applied, so they are not saved. |
-| `poses`    | Pose keyframes: `{ frame, x, y, angles, ease? }`. `x`, `y` place the root head; `angles` has one entry per bone, the root's stage angle followed by each bone's angle relative to its parent. |
+| `poses`    | Pose keyframes: `{ frame, x, y, angles, shifts?, ease? }`. `x`, `y` place the root head; `angles` has one entry per bone, the root's stage angle followed by each bone's angle relative to its parent; `shifts` holds each joint's translation as `[x0, y0, x1, y1, ...]` when any joint has slid. |
 | `end`      | First frame after the armature's span, when it ends before the timeline does. |
 
 A pose is only a position and one number per bone, so per-frame rig data stays small. The
@@ -44,34 +57,57 @@ export, onion skins and every other reader treat the layer as ordinary keyframes
 
 ## Driving rigs from code
 
-`packages/geometry/src/rig.ts` is the code-facing API. The editor's Bone tool goes through the
-same functions, and it is the surface intended for the scripting runtime:
+All rig math lives in one self-contained function, `armatureKernel()` in
+`packages/geometry/src/armature-kernel.ts`. The editor uses it, and the script runtime embeds the
+same source in its sandbox, so a pose computed in a script matches the editor exactly. Its
+`poseSession` is the pose API both sides share.
+
+### In frame scripts
+
+`stage.getArmature(name, layerId?)` returns the armature on the current frame (or `undefined`):
+
+```js
+const arm = stage.getArmature('Armature');
+arm.bones;                               // ['Bone_1', 'Bone_2', ...]
+arm.rotate('Bone_1', 5);                 // turn a joint (limits still apply)
+arm.reach('Bone_2', { x: 300, y: 120 }); // IK; pins hold unless { ignorePins: true }
+arm.aim('Bone_3', { x: 0, y: 0 });
+arm.slide('Bone_2', 10, 0);              // joints with translation on
+arm.moveTo(200, 150);                    // move the root joint
+arm.tail('Bone_2'); arm.worldAngle('Bone_1'); arm.pose();
+arm.reset();                             // follow the timeline again
+```
+
+A scripted pose overrides the timeline's pose for that armature on every frame until `reset()`,
+and the next frame's script continues from it. It is kept in script state under
+`$splashArmaturePoses` and shown by the Script Preview (`applyStageArmatures` in
+`packages/scripting/src/stage-armature.ts`). Web export replays don't record scripted armature
+poses yet.
+
+### In editor code
+
+`packages/geometry/src/rig.ts` wraps the same session for editor-side code:
 
 ```ts
 import { createRig } from '../packages/geometry/src/rig';
 
 const rig = createRig(layer.armature!);
-rig.bones;                       // [{ id, name, parent, length, fixed, limits }]
-const pose = rig.poseAt(12);     // a pose session starting from what frame 13 shows
+rig.bones;                       // [{ id, name, parent, length, fixed, limits, pinned, slideX, slideY, spring }]
+const pose = rig.poseAt(12);     // a pose session from the pose keys at frame 13 (shownAt adds springs)
 pose.rotate('Upper arm', 20);    // turn a joint (degrees, relative to its parent)
 pose.reach('Hand', { x: 300, y: 120 }); // IK: bend the chain so the hand's tail reaches the point
 pose.aim('Head', { x: 0, y: 0 });       // point one bone without moving its parents
 pose.moveTo(200, 150);           // move the root joint
-pose.tail('Hand');               // read placements: head(), tail(), angle(), worldAngle()
+pose.tail('Hand');               // read placements: head(), tail(), angle(), worldAngle(), offset()
 pose.artwork();                  // the posed artwork as vectors
 layer.armature = rig.withPose(pose.toKey(12, 50)); // write a pose keyframe (ease 50)
 // then re-bake: bakeArmatureLayer(layer, duration)
 ```
 
 Lower-level building blocks in `armature.ts`: `solveForward` (forward kinematics), `solveReach`
-(constrained CCD inverse kinematics), `solveAim`, `poseAt` (interpolated pose at a frame),
+(constrained CCD inverse kinematics with joint translation and pins), `solveAim`, `poseAt`
+(interpolated pose at a frame), `armatureFramePoses`/`poseAtFrame` (with springs),
 `createArmaturePoser` (pose to artwork) and `bakeArmatureLayer`. Authoring operations (create an
-armature, add or delete bones, joint settings, pose keys, ease) are in `armature-edit.ts`; each
-returns new layers and never changes its input.
-
-## Not yet
-
-- Exposing `createRig` inside the scripting runtime (the API above is shaped for it).
-- Pins, spring physics and joint translation from Flash's bone properties.
-- Editing an armature layer with drawing tools; they are blocked on pose layers, as in Flash.
-- Timeline frame commands (insert/remove frames, cut/paste) don't move pose keyframes yet; a pose layer re-bakes its keys from the rig after such a change, and pose keys past a shortened timeline are dropped.
+armature, add or delete bones, joint settings, pose keys, ease, absorbing artwork edits,
+following frame inserts) are in `armature-edit.ts`; each returns new layers and never changes
+its input.

@@ -1,5 +1,6 @@
-import type { Armature, ArmatureBone, ArmaturePose, BezierNode, Keyframe, Layer, Point, Vector } from '@splash/document';
+import type { Armature, ArmaturePose, BezierNode, Keyframe, Layer, Point, Vector } from '@splash/document';
 import { mapPoint, matrix, multiply, type Matrix } from './affine';
+import { armatureKernel, type BoneState, type ReachOptions } from './armature-kernel';
 import { normalizeVector } from './drawing';
 import { objectBounds } from './layout';
 import { symbolLocalPivot } from './symbols';
@@ -12,163 +13,47 @@ import { symbolLocalPivot } from './symbols';
  * clockwise from +x in layer coordinates (y points down), like `Vector.rotation`.
  */
 
-const RAD = Math.PI / 180;
 const DEG = 180 / Math.PI;
+const kernel = armatureKernel();
 
-/** A bone's placement in a pose: head point, absolute angle and the bone-to-layer matrix. */
-export type BoneState = { head: Point; tail: Point; angle: number; matrix: Matrix };
+export type { BoneState, ReachOptions } from './armature-kernel';
+export { armatureKernel } from './armature-kernel';
 
 /** Wrap an angle to (-180, 180]. */
-export function wrapAngle(degrees: number) {
-  const wrapped = ((degrees % 360) + 540) % 360 - 180;
-  return wrapped === -180 ? 180 : wrapped;
-}
-
-const boneMatrix = (head: Point, angle: number): Matrix => {
-  const c = Math.cos(angle * RAD), s = Math.sin(angle * RAD);
-  return [c, s, -s, c, head.x, head.y];
-};
-function invertRigid(m: Matrix): Matrix {
-  const [c, s] = m;
-  return [c, -s, s, c, -(c * m[4] + s * m[5]), s * m[4] - c * m[5]];
-}
-
-export function boneIndex(armature: Pick<Armature, 'bones'>, idOrName: string) {
-  const byId = armature.bones.findIndex(bone => bone.id === idOrName);
-  return byId >= 0 ? byId : armature.bones.findIndex(bone => bone.name === idOrName);
-}
-const parentIndex = (armature: Pick<Armature, 'bones'>, bone: ArmatureBone) =>
-  bone.parentId === undefined ? -1 : armature.bones.findIndex(item => item.id === bone.parentId);
-
+export const wrapAngle = kernel.wrapAngle;
+export const boneIndex = (armature: Pick<Armature, 'bones'>, idOrName: string) => kernel.boneIndex(armature, idOrName);
 /** The rest pose as a pose record: root position and each bone's own (parent-relative) angle. */
-export function restPose(armature: Pick<Armature, 'bones'>, frame = 0): ArmaturePose {
-  const root = armature.bones[0];
-  return {
-    frame,
-    x: root.x,
-    y: root.y,
-    angles: armature.bones.map(bone => {
-      const parent = parentIndex(armature, bone);
-      return parent < 0 ? bone.angle : wrapAngle(bone.angle - armature.bones[parent].angle);
-    }),
-  };
-}
-
-/** Where each child's head sits in its parent's bone space, measured in the rest pose. */
-function restOffsets(armature: Pick<Armature, 'bones'>) {
-  return armature.bones.map(bone => {
-    const parent = parentIndex(armature, bone);
-    if (parent < 0) return { x: 0, y: 0 };
-    const p = armature.bones[parent];
-    return mapPoint(invertRigid(boneMatrix(p, p.angle)), bone);
-  });
-}
-
+export const restPose = (armature: Pick<Armature, 'bones'>, frame = 0): ArmaturePose => kernel.restPose(armature, frame);
+const restOffsets = (armature: Pick<Armature, 'bones'>) => kernel.restOffsets(armature);
 /** Forward kinematics: every bone's placement for a pose. */
-export function solveForward(armature: Pick<Armature, 'bones'>, pose: Pick<ArmaturePose, 'x' | 'y' | 'angles'>,
-  offsets = restOffsets(armature)): BoneState[] {
-  const states: BoneState[] = [];
-  armature.bones.forEach((bone, index) => {
-    const parent = parentIndex(armature, bone);
-    let head: Point, angle: number;
-    if (parent < 0) {
-      head = { x: pose.x, y: pose.y };
-      angle = pose.angles[index];
-    } else {
-      const p = states[parent];
-      head = mapPoint(p.matrix, offsets[index]);
-      angle = p.angle + pose.angles[index];
-    }
-    const m = boneMatrix(head, angle);
-    states.push({ head, angle, matrix: m, tail: mapPoint(m, { x: bone.length, y: 0 }) });
-  });
-  return states;
-}
-
+export const solveForward = (armature: Pick<Armature, 'bones'>, pose: Pick<ArmaturePose, 'x' | 'y' | 'angles' | 'shifts'>,
+  offsets?: Point[]): BoneState[] => kernel.solveForward(armature, pose, offsets);
 /** Keep a joint angle inside its limits, choosing the turn closest to the limits' middle. */
-export function constrainAngle(bone: Pick<ArmatureBone, 'minAngle' | 'maxAngle'>, angle: number) {
-  if (bone.minAngle === undefined || bone.maxAngle === undefined) return angle;
-  const middle = (bone.minAngle + bone.maxAngle) / 2;
-  const near = middle + wrapAngle(angle - middle);
-  return Math.min(bone.maxAngle, Math.max(bone.minAngle, near));
-}
-
-export type ReachOptions = {
-  /** Point on the dragged bone, in its own space (x along the bone). Defaults to the tail. */
-  grip?: Point;
-  /** Stop climbing the chain at this many bones (the dragged bone counts as one). */
-  chainLength?: number;
-  iterations?: number;
-};
-
-/**
- * Inverse kinematics: turn the chain from `bone` up to the root so the grip point reaches the
- * target, the way dragging a bone works in Flash. Joints with rotation switched off stay put,
- * limits are respected, and the root head never moves. Uses cyclic coordinate descent, which
- * handles limits well and keeps successive drags stable because it starts from the current pose.
- */
-export function solveReach(armature: Pick<Armature, 'bones'>, pose: ArmaturePose, bone: number, target: Point,
-  options: ReachOptions = {}): ArmaturePose {
-  if (!(bone >= 0 && bone < armature.bones.length)) throw Error('Choose a bone of this armature.');
-  if (![target.x, target.y].every(Number.isFinite)) throw Error('Choose a finite target point.');
-  const offsets = restOffsets(armature);
-  const grip = options.grip ?? { x: armature.bones[bone].length, y: 0 };
-  const chain: number[] = [];
-  for (let at = bone; at >= 0 && chain.length < (options.chainLength ?? Infinity);
-    at = parentIndex(armature, armature.bones[at])) chain.push(at);
-  const angles = [...pose.angles];
-  const iterations = options.iterations ?? 24;
-  for (let round = 0; round < iterations; round++) {
-    let moved = 0;
-    for (const joint of chain) {
-      if (armature.bones[joint].fixed) continue;
-      const states = solveForward(armature, { ...pose, angles }, offsets);
-      const effector = mapPoint(states[bone].matrix, grip);
-      const pivot = states[joint].head;
-      const from = Math.atan2(effector.y - pivot.y, effector.x - pivot.x) * DEG;
-      const to = Math.atan2(target.y - pivot.y, target.x - pivot.x) * DEG;
-      if (Math.hypot(effector.x - pivot.x, effector.y - pivot.y) < 1e-9 ||
-          Math.hypot(target.x - pivot.x, target.y - pivot.y) < 1e-9) continue;
-      const next = constrainAngle(armature.bones[joint], angles[joint] + wrapAngle(to - from));
-      moved = Math.max(moved, Math.abs(next - angles[joint]));
-      angles[joint] = next;
-    }
-    const end = mapPoint(solveForward(armature, { ...pose, angles }, offsets)[bone].matrix, grip);
-    if (Math.hypot(end.x - target.x, end.y - target.y) < 1e-3 || moved < 1e-6) break;
-  }
-  return { ...pose, angles };
-}
-
+export const constrainAngle = kernel.constrainAngle;
+/** Inverse kinematics (constrained CCD with pins and joint translation); see armature-kernel.ts. */
+export const solveReach = (armature: Pick<Armature, 'bones'>, pose: ArmaturePose, bone: number, target: Point,
+  options?: ReachOptions): ArmaturePose => kernel.solveReach(armature, pose, bone, target, options);
 /** Turn one bone (and everything below it) to point at a target, leaving its parents alone. */
-export function solveAim(armature: Pick<Armature, 'bones'>, pose: ArmaturePose, bone: number, target: Point): ArmaturePose {
-  const state = solveForward(armature, pose)[bone];
-  if (armature.bones[bone].fixed) return pose;
-  const to = Math.atan2(target.y - state.head.y, target.x - state.head.x) * DEG;
-  const angles = [...pose.angles];
-  angles[bone] = constrainAngle(armature.bones[bone], angles[bone] + wrapAngle(to - state.angle));
-  return { ...pose, angles };
-}
-
+export const solveAim = (armature: Pick<Armature, 'bones'>, pose: ArmaturePose, bone: number, target: Point): ArmaturePose =>
+  kernel.solveAim(armature, pose, bone, target);
 /** Flash classic ease: -100 eases in (slow start), 100 eases out (slow end). */
-export function easeProgress(t: number, ease = 0) {
-  const e = Math.max(-1, Math.min(1, ease / 100));
-  return t + e * t * (1 - t);
+export const easeProgress = kernel.easeProgress;
+/** The pose keys' pose at a frame (holding and interpolating), before springs. */
+export const poseAt = (armature: Pick<Armature, 'poses'>, frame: number): ArmaturePose => kernel.poseAt(armature, frame);
+export const hasSprings = (armature: Pick<Armature, 'bones'>) => kernel.hasSprings(armature);
+
+/** The poses the layer shows from its span start, springs applied; see `framePoses` in the kernel. */
+export function armatureFramePoses(armature: Armature, duration: number, until?: number): ArmaturePose[] {
+  const { end } = armatureSpan(armature, duration);
+  return kernel.framePoses(armature, end, until);
 }
 
-/** The pose shown at a frame: pose keys hold, and the frames between two keys turn each joint. */
-export function poseAt(armature: Pick<Armature, 'poses'>, frame: number): ArmaturePose {
-  const poses = armature.poses;
-  let index = poses.length - 1;
-  while (index > 0 && poses[index].frame > frame) index--;
-  const from = poses[index], to = poses[index + 1];
-  if (!to || frame <= from.frame) return { ...from, frame, angles: [...from.angles] };
-  const t = easeProgress((frame - from.frame) / (to.frame - from.frame), from.ease);
-  return {
-    frame,
-    x: from.x + (to.x - from.x) * t,
-    y: from.y + (to.y - from.y) * t,
-    angles: from.angles.map((angle, i) => angle + (to.angles[i] - angle) * t),
-  };
+/** What the stage shows at a frame, springs included. */
+export function poseAtFrame(armature: Armature, frame: number, duration: number): ArmaturePose {
+  if (!hasSprings(armature)) return poseAt(armature, frame);
+  const poses = armatureFramePoses(armature, duration, frame);
+  const found = [...poses].reverse().find(pose => pose.frame <= frame);
+  return found ? { ...found, frame } : poseAt(armature, frame);
 }
 
 /** The point an instance or drawing joins a bone at: its transformation point. */
@@ -224,7 +109,7 @@ function deformShapePoints(shape: Vector, deform: Deform): Vector {
 }
 
 /** Move a rigidly bound shape by a rigid bone motion, keeping its own rotation and skew fields. */
-function moveRigid(shape: Vector, motion: Matrix): Vector {
+export function moveRigid(shape: Vector, motion: Matrix): Vector {
   const position = mapPoint(motion, shape);
   const turn = Math.atan2(motion[1], motion[0]) * DEG;
   if (Math.abs(position.x - shape.x) < 1e-12 && Math.abs(position.y - shape.y) < 1e-12 && Math.abs(turn) < 1e-12)
@@ -239,7 +124,7 @@ function moveRigid(shape: Vector, motion: Matrix): Vector {
 export function createArmaturePoser(armature: Armature) {
   const offsets = restOffsets(armature);
   const rest = solveForward(armature, restPose(armature), offsets);
-  const inverseRest = rest.map(state => invertRigid(state.matrix));
+  const inverseRest = rest.map(state => kernel.invertRigid(state.matrix));
   const bindings = new Map(armature.bindings.map(binding => [binding.shapeId, boneIndex(armature, binding.boneId)]));
   const skins = new Map((armature.skins ?? []).map(skin => {
     const bones = skin.boneIds.map(id => {
@@ -257,7 +142,7 @@ export function createArmaturePoser(armature: Armature) {
     if (!weights) cache.set(key, weights = pointWeights(p, skins.get(shapeId)!));
     return weights;
   };
-  return (pose: Pick<ArmaturePose, 'x' | 'y' | 'angles'>): Vector[] => {
+  return (pose: Pick<ArmaturePose, 'x' | 'y' | 'angles' | 'shifts'>): Vector[] => {
     const states = solveForward(armature, pose, offsets);
     const motions = states.map((state, i) => multiply(state.matrix, inverseRest[i]));
     return armature.artwork.map(shape => {
@@ -282,6 +167,34 @@ export function createArmaturePoser(armature: Armature) {
   };
 }
 
+/** Each bone's motion from the rest pose to a pose, as a rigid matrix. */
+export function armatureMotions(armature: Armature, pose: Pick<ArmaturePose, 'x' | 'y' | 'angles' | 'shifts'>): Matrix[] {
+  const offsets = restOffsets(armature);
+  const rest = solveForward(armature, restPose(armature), offsets);
+  return solveForward(armature, pose, offsets).map((state, i) => multiply(state.matrix, kernel.invertRigid(rest[i].matrix)));
+}
+
+/**
+ * Bring a drawing that was edited in a posed frame back to the rest pose: each point is undone
+ * through the blend of the posed bones near it. Exact for points that follow one bone.
+ */
+export function unbendShape(shape: Vector, armature: Armature, pose: Pick<ArmaturePose, 'x' | 'y' | 'angles' | 'shifts'>, boneIds: string[]): Vector {
+  const states = solveForward(armature, pose);
+  const motions = armatureMotions(armature, pose);
+  const bones = boneIds.map(id => {
+    const index = boneIndex(armature, id);
+    return { index, head: states[index].head, tail: states[index].tail, length: armature.bones[index].length };
+  });
+  return deformShapePoints(shape, p => {
+    const m = [0, 0, 0, 0, 0, 0];
+    for (const { index, weight } of pointWeights(p, bones)) motions[index].forEach((value, i) => { m[i] += value * weight; });
+    const det = m[0] * m[3] - m[1] * m[2];
+    if (Math.abs(det) < 1e-12) return p;
+    const x = p.x - m[4], y = p.y - m[5];
+    return { x: (m[3] * x - m[2] * y) / det, y: (m[0] * y - m[1] * x) / det };
+  });
+}
+
 /** The frames an armature's generated keys cover: [start, end). */
 export function armatureSpan(armature: Pick<Armature, 'poses' | 'end'>, duration: number) {
   return { start: armature.poses[0].frame, end: Math.min(armature.end ?? duration, duration) };
@@ -300,15 +213,13 @@ export function bakeArmatureLayer(layer: Layer, duration: number): Layer {
   const keys: Keyframe[] = [];
   if (start >= end) return { ...layer, keys: [{ frame: 0, shapes: [] }] };
   if (start > 0) keys.push({ frame: 0, shapes: [] });
-  const last = armature.poses.at(-1)!.frame;
-  for (let frame = start; frame < end && frame <= last; frame++)
-    keys.push({ frame, shapes: pose(poseAt(armature, frame)) });
+  for (const framed of armatureFramePoses(armature, duration)) keys.push({ frame: framed.frame, shapes: pose(framed) });
   if (end < duration) keys.push({ frame: end, shapes: [], endOfLayer: true });
   return { ...layer, keys };
 }
 
 /** Pose a single frame's key in place of a full bake; used while dragging. */
-export function posedArtwork(armature: Armature, pose: Pick<ArmaturePose, 'x' | 'y' | 'angles'>) {
+export function posedArtwork(armature: Armature, pose: Pick<ArmaturePose, 'x' | 'y' | 'angles' | 'shifts'>) {
   return createArmaturePoser(armature)(pose);
 }
 
@@ -316,7 +227,8 @@ export function posedArtwork(armature: Armature, pose: Pick<ArmaturePose, 'x' | 
 export function withPoseKey(armature: Armature, pose: ArmaturePose): Armature {
   const existing = armature.poses.find(item => item.frame === pose.frame);
   const ease = pose.ease ?? existing?.ease;
-  const key: ArmaturePose = { frame: pose.frame, x: pose.x, y: pose.y, angles: [...pose.angles], ...(ease ? { ease } : {}) };
+  const key: ArmaturePose = { frame: pose.frame, x: pose.x, y: pose.y, angles: [...pose.angles],
+    ...(pose.shifts?.some(shift => shift !== 0) ? { shifts: [...pose.shifts] } : {}), ...(ease ? { ease } : {}) };
   const poses = [...armature.poses.filter(item => item.frame !== pose.frame), key].sort((a, b) => a.frame - b.frame);
   return { ...armature, poses };
 }

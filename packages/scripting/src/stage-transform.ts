@@ -3,6 +3,7 @@ import type { StagePlacement } from './stage-placements';
 import { applyStageVisibility, bakeScriptedTweens, hiddenPlacementKeys, hiddenPlacementsKey } from './stage-visibility';
 import { applyStageSpawns, type SpawnPose } from './stage-spawn';
 import type { ScriptState } from './timeline';
+import { applyStageArmatures } from './stage-armature';
 import { graphicTransformOwner, readPlacementTransforms, type PlacementTransform, type PlacementBasis, type TransformEntry } from '../../animation/src/placement-transform';
 export { graphicTransformOwner, readPlacementTransforms, type PlacementTransform, type PlacementBasis } from '../../animation/src/placement-transform';
 
@@ -69,6 +70,7 @@ export function createStageTransforms(
 }
 
 export function applyStagePresentation(project: Project, state?: ScriptState, buttons?: Set<string>, pose?: SpawnPose): Project {
+  project = applyStageArmatures(project, state);
   const transforms = new Map(readPlacementTransforms(state?.[placementTransformsKey])
     .map(([key, x, y, rotation, basis]) => [key, { x, y, rotation, ...(basis ? {transform:basis} : {}) }]));
   if (!transforms.size) return applyStageVisibility(applyStageSpawns(project,state,pose), state, buttons);

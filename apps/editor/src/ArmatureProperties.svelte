@@ -5,7 +5,8 @@
   import { PropBool, PropButton, PropButtons, PropChoice, PropGroup, PropHelp, PropNote, PropNumber, PropText } from './properties';
 
   // Flash's Property inspector for bones and pose layers: the selected bone's name, its joint
-  // rotation switch and limits, its angle in the current pose, and the ease of the pose span.
+  // rotation switch and limits, joint translation, pin and spring, its angle in the current pose,
+  // and the ease of the pose span.
   let {
     armature,
     frame,
@@ -70,6 +71,35 @@
         <PropNumber label="Max" ariaLabel="Joint maximum angle" unit="°" min={-360} max={360} {disabled} value={bone.maxAngle}
           tooltip="Largest angle relative to the parent bone (to the stage for the root)."
           onchange={value => settings(bone.id, { limits: { min: Math.min(value, bone.minAngle!), max: value } })} />
+      {/if}
+    </PropGroup>
+    {#each [['X', 'slideX'], ['Y', 'slideY']] as const as [axis, field] (field)}
+      {@const range = bone[field]}
+      <PropGroup title={`Joint: ${axis} translation`}>
+        <PropBool label="Enable" ariaLabel={`Joint ${axis} translation enabled`}
+          tooltip={`Let IK slide this joint along its parent's ${axis} axis${bone.parentId ? '' : ' (the stage for the root)'}.`}
+          {disabled} checked={!!range} onchange={checked => settings(bone.id, { [field]: checked ? { min: -20, max: 20 } : null })} />
+        {#if range}
+          <PropNumber label="Min" ariaLabel={`Joint ${axis} translation minimum`} unit="px" min={-10000} max={10000} {disabled} value={range.min}
+            tooltip="Furthest the joint slides back from where it was drawn."
+            onchange={value => settings(bone.id, { [field]: { min: Math.min(0, value), max: range.max } })} />
+          <PropNumber label="Max" ariaLabel={`Joint ${axis} translation maximum`} unit="px" min={-10000} max={10000} {disabled} value={range.max}
+            tooltip="Furthest the joint slides forward from where it was drawn."
+            onchange={value => settings(bone.id, { [field]: { min: range.min, max: Math.max(0, value) } })} />
+        {/if}
+      </PropGroup>
+    {/each}
+    <PropGroup title="Pin and spring">
+      <PropBool label="Pin" ariaLabel="Pin bone" tooltip="Keep this bone's tail in place while you drag other bones. Bones above a pin hold still."
+        {disabled} checked={!!bone.pinned} onchange={checked => settings(bone.id, { pinned: checked })} />
+      <PropNumber label="Strength" ariaLabel="Spring strength" min={0} max={100} step={1} int scrub {disabled}
+        value={bone.spring?.strength ?? 0}
+        tooltip="Spring: 0 is off. Higher values make the bone follow its pose more stiffly; it trails motion and settles after the last pose."
+        onchange={value => settings(bone.id, { spring: value > 0 ? { strength: value, damping: bone.spring?.damping ?? 50 } : null })} />
+      {#if bone.spring}
+        <PropNumber label="Damping" ariaLabel="Spring damping" min={0} max={100} step={1} int scrub {disabled}
+          value={bone.spring.damping} tooltip="How quickly the spring stops bouncing: 0 bounces longest, 100 settles without overshoot."
+          onchange={value => settings(bone.id, { spring: { strength: bone.spring!.strength, damping: value } })} />
       {/if}
     </PropGroup>
     <PropButton wide variant="danger" {disabled} tooltip="Delete this bone and the bones below it (Delete). Deleting the first bone removes the armature and keeps its frames."

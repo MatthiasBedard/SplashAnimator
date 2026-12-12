@@ -256,3 +256,143 @@ describe('armature upkeep', () => {
     expect(rig(p).drawingMode).toBe('object');
   });
 });
+
+describe('pins, joint translation, springs and edits', () => {
+  it('keeps a pinned bone in place while dragging another', async () => {
+    const { solveReach: reach } = await import('../packages/geometry/src/armature');
+    const p = arm();
+    p.layers = addChildBone(p.layers, { layerId: 'rig', parent: 'upper', head: { x: 100, y: 0 }, tail: { x: 100, y: 60 },
+      frame: 0, duration: p.duration, id: 'other' });
+    p.layers = setBoneSettings(p.layers, 'rig', 'other', { pinned: true }, p.duration);
+    const armature = rig(p).armature!;
+    const index = armature.bones.findIndex(bone => bone.id === 'other');
+    const before = solveForward(armature, poseAt(armature, 0))[index].tail;
+    // Dragging the forearm tail: the shared upper arm may turn, the pinned branch bends to stay.
+    const pose = reach(armature, poseAt(armature, 0), 1, { x: 120, y: 80 });
+    near(solveForward(armature, pose)[index].tail, before, 1);
+    // A pin on the dragged chain holds the bones above it.
+    p.layers = setBoneSettings(p.layers, 'rig', 'other', { pinned: false }, p.duration);
+    p.layers = setBoneSettings(p.layers, 'rig', 'upper', { pinned: true }, p.duration);
+    const held = reach(rig(p).armature!, poseAt(rig(p).armature!, 0), 1, { x: 120, y: 80 });
+    expect(held.angles[0]).toBe(0);
+  });
+
+  it('slides joints within their limits', () => {
+    const p = arm();
+    p.layers = setBoneSettings(p.layers, 'rig', 'upper', { fixed: true, slideX: { min: -20, max: 20 }, slideY: { min: 0, max: 0 } }, p.duration);
+    const armature = rig(p).armature!;
+    // Only sliding is allowed at the root and the elbow is locked out, so the arm moves along x.
+    const locked = setBoneSettings(p.layers, 'rig', 'lower', { fixed: true }, p.duration);
+    const stiff = locked.find(layer => layer.id === 'rig')!.armature!;
+    const pose = solveReach(stiff, poseAt(stiff, 0), 1, { x: 250, y: 0 });
+    expect(pose.shifts?.slice(0, 2)).toEqual([20, 0]);
+    near(solveForward(stiff, pose)[1].tail, { x: 200, y: 0 });
+    p.layers = setPose(p.layers, 'rig', { ...pose, frame: 6 }, p.duration);
+    validateProject(p);
+    expect(rig(p).armature!.poses[1].shifts).toEqual([20, 0, 0, 0]);
+    // Shifts interpolate like angles.
+    expect(poseAt(rig(p).armature!, 3).shifts?.[0]).toBeCloseTo(10, 9);
+    expect(armature.bones[0].slideX).toEqual({ min: -20, max: 20 });
+  });
+
+  it('springs make bones lag and settle after the last pose', async () => {
+    const { armatureFramePoses } = await import('../packages/geometry/src/armature');
+    const p = arm();
+    p.layers = setPose(p.layers, 'rig', { frame: 4, x: 0, y: 0, angles: [90, 0] }, p.duration);
+    const stiff = rig(p).keys.length;
+    p.layers = setBoneSettings(p.layers, 'rig', 'lower', { spring: { strength: 40, damping: 70 } }, p.duration);
+    validateProject(p);
+    const poses = armatureFramePoses(rig(p).armature!, p.duration);
+    // The forearm trails the upper arm (it lags behind, so its own angle goes negative)...
+    expect(poses[2].angles[1]).toBeLessThan(-1);
+    // ...and keeps moving after the last pose key until it settles.
+    expect(rig(p).keys.length).toBeGreaterThan(stiff);
+    expect(Math.abs(poses.at(-1)!.angles[1])).toBeLessThan(0.5);
+  });
+
+  it('moves pose keys with inserted and removed frames', async () => {
+    const { reconcileArmatures } = await import('../packages/geometry/src/armature-edit');
+    const p = arm();
+    p.layers = setPose(p.layers, 'rig', { frame: 4, x: 0, y: 0, angles: [90, 0] }, p.duration);
+    const before = structuredClone(p.layers);
+    // Insert 3 frames at frame 2: keys from 2 on move 3 later.
+    const inserted = structuredClone(p.layers);
+    const layer = inserted.find(item => item.id === 'rig')!;
+    layer.keys = layer.keys.map(key => key.frame >= 2 ? { ...key, frame: key.frame + 3 } : key);
+    let fixed = reconcileArmatures(inserted, p.duration, before).find(item => item.id === 'rig')!;
+    expect(fixed.armature!.poses.map(pose => pose.frame)).toEqual([0, 7]);
+    // Remove frames 1-2: the rest move 2 earlier.
+    const removed = structuredClone(p.layers);
+    const cut = removed.find(item => item.id === 'rig')!;
+    cut.keys = cut.keys.filter(key => key.frame < 1 || key.frame > 2).map(key => key.frame > 2 ? { ...key, frame: key.frame - 2 } : key);
+    fixed = reconcileArmatures(removed, p.duration, before).find(item => item.id === 'rig')!;
+    expect(fixed.armature!.poses.map(pose => pose.frame)).toEqual([0, 2]);
+    expect(fixed.keys.map(key => key.frame)).toEqual([0, 1, 2]);
+  });
+
+  it('carries edits made on a posed frame back to the rest artwork', async () => {
+    const { absorbArmatureEdits } = await import('../packages/geometry/src/armature-edit');
+    const p = arm();
+    p.layers = setPose(p.layers, 'rig', { frame: 4, x: 0, y: 0, angles: [90, 0] }, p.duration);
+    const before = structuredClone(rig(p));
+    const after = structuredClone(before);
+    const key = after.keys.find(item => item.frame === 4)!;
+    // Recolor A, nudge B, and draw a new box near the forearm tail.
+    key.shapes = key.shapes.map(shape => shape.id === 'A' ? { ...shape, fill: '#ff00ff' }
+      : shape.id === 'B' ? { ...shape, x: shape.x + 5 } : shape);
+    key.shapes.push(box('N', -10, 175, 10));
+    const absorbed = absorbArmatureEdits(before, after, p.duration);
+    const armature = absorbed.armature!;
+    expect(armature.artwork.find(shape => shape.id === 'A')!.fill).toBe('#ff00ff');
+    // B follows the forearm, which points down at frame 5, so a +5 x nudge is +5 along -y at rest.
+    const restB = armature.artwork.find(shape => shape.id === 'B')!;
+    near(restB, { x: 130, y: -15 });
+    expect(armature.bindings.find(binding => binding.shapeId === 'N')!.boneId).toBe('lower');
+    // The new box shows on every frame now, in the bone's pose.
+    expect(absorbed.keys[0].shapes.some(shape => shape.id === 'N')).toBe(true);
+    const shown = absorbed.keys.find(item => item.frame === 4)!.shapes.find(shape => shape.id === 'N')!;
+    near(shown, { x: -10, y: 175 });
+    p.layers = p.layers.map(item => item.id === 'rig' ? absorbed : item);
+    validateProject(p);
+  });
+});
+
+describe('armatures in frame scripts', () => {
+  it('poses an armature from embedded script code and shows it in the preview artwork', async () => {
+    const { armatureKernel } = await import('../packages/geometry/src/armature-kernel');
+    const { armaturePosesKey, createStageArmatures, readArmaturePoses } = await import('../packages/scripting/src/stage-armature');
+    const { captureStagePlacements } = await import('../packages/scripting/src/stage-placements');
+    const { applyStagePresentation } = await import('../packages/scripting/src/stage-transform');
+    const p = arm();
+    p.layers = setPose(p.layers, 'rig', { frame: 4, x: 0, y: 0, angles: [90, 0] }, p.duration);
+    const capture = (await captureStagePlacements(p.layers, p, false, p.duration))!;
+    expect(capture.armaturesAt(4)[0]).toMatchObject({ layerId: 'rig', name: 'Armature', pose: { angles: [90, 0] } });
+    // Rebuild both functions from source text, as the sandboxed worker does, to prove they are self-contained.
+    const kernel = new Function(`return (${armatureKernel.toString()})()`)();
+    const create = new Function(`return (${createStageArmatures.toString()})`)() as typeof createStageArmatures;
+    const state: Record<string, never> = {};
+    const stage = create(capture.armaturesAt(4), state, armaturePosesKey, kernel);
+    expect(stage.getArmature('Nope')).toBeUndefined();
+    const armature = stage.getArmature('Armature')!;
+    expect(armature.bones).toEqual(['Bone_1', 'Bone_2']);
+    expect(armature.scripted).toBe(false);
+    armature.setAngle('Bone_1', 0).reach('Bone_2', { x: 120, y: 60 });
+    near(armature.tail('Bone_2'), { x: 120, y: 60 }, 2);
+    expect(armature.scripted).toBe(true);
+    const [entry] = readArmaturePoses(state[armaturePosesKey]);
+    expect(entry[0]).toBe('rig');
+    // The next frame's script picks up the scripted pose.
+    const later = create(capture.armaturesAt(5), state, armaturePosesKey, kernel).getArmature('Armature')!;
+    near(later.tail('Bone_2'), { x: 120, y: 60 }, 2);
+    // The preview shows the scripted pose on every frame of the armature.
+    const shown = applyStagePresentation(p, state).layers.find(layer => layer.id === 'rig')!;
+    const forearm = shown.keys.at(-1)!.shapes.find(shape => shape.id === 'C')!;
+    const expected = solveForward(rig(p).armature!, { x: 0, y: 0, angles: entry[3] })[1];
+    expect(Math.hypot(forearm.x - expected.head.x, forearm.y - expected.head.y)).toBeLessThan(90);
+    expect(shown.keys).not.toEqual(rig(p).keys);
+    later.reset();
+    expect(state[armaturePosesKey]).toBeUndefined();
+    expect(() => readArmaturePoses([['rig', 0, 0, [Number.NaN]]])).toThrow(/Invalid/);
+    expect(() => applyStagePresentation(p, { [armaturePosesKey]: [['ghost', 0, 0, [0, 0]]] } as never)).toThrow(/Unknown/);
+  });
+});

@@ -5,6 +5,7 @@ import { graphicTransformOwner, type PlacementBasis, type PlacementTransform } f
 import { spawnableGraphics } from './stage-spawn';
 import { captureGraphicChildren, type ScriptGraphicParent } from './stage-children';
 import { captureScriptLibrary, type ScriptLibrarySource } from './stage-library';
+import { captureArmatures, type ScriptArmature } from './stage-armature';
 
 export interface StagePlacement {
   readonly id: string;
@@ -52,12 +53,14 @@ export async function captureStagePlacements(layers: readonly Layer[], project?:
   const spawnable = project && layers.length < 1000
     ? spawnableGraphics(project).map(definition => definition.id).sort() : [];
   const scriptLibrary = project ? captureScriptLibrary(project,spawnable,layers.length < 1000) : [];
-  if (!tracks.length && !spawnable.length && !scriptLibrary.length && !deepButtons.length) return undefined;
+  const armatures = duration !== undefined && layers.some(layer => layer.armature) ? captureArmatures(layers, duration) : undefined;
+  if (!tracks.length && !spawnable.length && !scriptLibrary.length && !deepButtons.length && !armatures) return undefined;
   const graphicHierarchy=children?.identity();
+  const captured = scriptLibrary.length ? [tracks,animated,spawnable,graphicHierarchy,scriptLibrary]
+    : graphicHierarchy?.length ? [tracks,animated,spawnable,graphicHierarchy]
+    : spawnable.length ? [tracks,animated,spawnable] : animated.length ? [tracks,animated] : tracks;
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(
-    scriptLibrary.length ? [tracks,animated,spawnable,graphicHierarchy,scriptLibrary]
-      : graphicHierarchy?.length ? [tracks,animated,spawnable,graphicHierarchy]
-      : spawnable.length ? [tracks,animated,spawnable] : animated.length ? [tracks,animated] : tracks,
+    armatures ? [captured,armatures.identity] : captured,
   )));
   const identity = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
   return {
@@ -65,6 +68,8 @@ export async function captureStagePlacements(layers: readonly Layer[], project?:
     animatedButtonSpans: () => [...animated,...deepButtons].map(span=>({...span,placement:{...span.placement}})),
     spawnable: Object.freeze(spawnable),
     scriptLibrary: Object.freeze(scriptLibrary.map(item=>Object.freeze(item))),
+    /** Armature layers a frame script can pose with `stage.getArmature` on this frame. */
+    armaturesAt: (frame: number): ScriptArmature[] => armatures?.at(frame) ?? [],
     at(frame: number): StagePlacement[] {
       const placements: StagePlacement[] = [];
       for (const keys of tracks) {

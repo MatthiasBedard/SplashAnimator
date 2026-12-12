@@ -30,6 +30,38 @@ interface SplashDynamicText {
   set(binding: string, content: string): void;
   setForInstance(instanceName: string, binding: string, content: string): void;
 }
+interface SplashArmaturePoint { x: number; y: number }
+interface SplashArmature {
+  readonly name: string; readonly layerId: string;
+  /** Bone names, parents before children. */
+  readonly bones: readonly string[];
+  /** True while a script pose overrides the timeline pose. */
+  readonly scripted: boolean;
+  /** A joint's own angle in degrees, relative to its parent (or the stage for the root). */
+  angle(bone: string): number;
+  /** A bone's direction on the stage in degrees, clockwise from +x. */
+  worldAngle(bone: string): number;
+  head(bone: string): SplashArmaturePoint;
+  tail(bone: string): SplashArmaturePoint;
+  /** The root joint's position. */
+  position(): SplashArmaturePoint;
+  /** How far a joint has slid along its parent's axes (joint translation). */
+  offset(bone: string): SplashArmaturePoint;
+  /** Set a joint's own angle; its rotation limits still apply. */
+  setAngle(bone: string, degrees: number): SplashArmature;
+  rotate(bone: string, degrees: number): SplashArmature;
+  /** Move the whole armature by its root joint. */
+  moveTo(x: number, y: number): SplashArmature;
+  /** Slide a joint with translation on, within its limits. */
+  slide(bone: string, x: number, y: number): SplashArmature;
+  /** Inverse kinematics: bend the chain so the bone's tail (or grip, in bone space) reaches the target. Pins hold unless ignorePins. */
+  reach(bone: string, target: SplashArmaturePoint, options?: { grip?: SplashArmaturePoint; chainLength?: number; iterations?: number; ignorePins?: boolean }): SplashArmature;
+  /** Point one bone at a target without moving its parents. */
+  aim(bone: string, target: SplashArmaturePoint): SplashArmature;
+  pose(): { readonly x: number; readonly y: number; readonly angles: readonly number[]; readonly shifts?: readonly number[] };
+  /** Drop the script pose and follow the timeline again. */
+  reset(): SplashArmature;
+}
 interface SplashPlacement { readonly id: string; readonly name: string; readonly layerId: string; readonly symbolId: string; readonly visible: boolean; readonly parentId?: string }
 type SplashMovieEventName = ${movieClipEvents.map(name=>JSON.stringify(name)).join(' | ')};
 interface SplashMovieEvent {
@@ -167,6 +199,8 @@ interface SplashStage {
   setBasis(name: string, basis: SplashPlacementBasis, layerId?: string): void;
   /** Change preview visibility of a named graphic or eligible direct button exposure without changing its playback. */
   setVisible(name: string, visible: boolean, layerId?: string): void;
+  /** Find an armature (a Bone tool rig) by name on the current frame. Its pose changes show in the preview and hold until reset(). */
+  getArmature(name: string, layerId?: string): SplashArmature | undefined;
   /** Find a named Movie Clip in the current scene to handle input or change playback properties. */
   getMovieClip(name:string, layerId?:string):SplashMovieClip | undefined;
   /** Find an authored symbol on the current frame of this timeline. Missing names return undefined. Supply a layer ID to disambiguate names across layers. */

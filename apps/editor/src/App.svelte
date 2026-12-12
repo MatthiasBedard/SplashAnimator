@@ -1054,7 +1054,7 @@
   import TwoBoneControls from './TwoBoneControls.svelte';
   import type { ArmaturePose } from '../../../packages/document/src';
   import { armatureSpan, boneIndex, poseAt, solveAim, solveForward, solveReach, posedArtwork } from '../../../packages/geometry/src/armature';
-  import { addChildBone, clearPose, createArmature, deleteBone, reconcileArmatures, setBoneSettings, setPose, setPoseEase } from '../../../packages/geometry/src/armature-edit';
+  import { absorbArmatureEdits, addChildBone, clearPose, createArmature, deleteBone, reconcileArmatures, setBoneSettings, setPose, setPoseEase } from '../../../packages/geometry/src/armature-edit';
   import { boneGrip, drawArmature, drawBoneDraft, hitBone, type BoneHit } from './bone-tool';
   import ArmatureProperties from './ArmatureProperties.svelte';
   import { inkContour, inkSegment, contourInkPlan } from '../../../packages/geometry/src/ink-contour';
@@ -5190,9 +5190,16 @@
   }
   function recordChange(before: Project | HistoryCapture<Project>, label: string,
     beforeSignature = before instanceof HistoryCapture ? before.json : JSON.stringify(before)) {
-    // Pose layers regenerate their keys from the rig; repair them if a timeline command moved them.
+    // Pose layers regenerate their keys from the rig: artwork edited on a posed frame goes back
+    // into the rig's rest artwork, and pose keys follow inserted or removed frames.
     if (project.layers.some(layer => layer.armature)) {
-      const reconciled = reconcileArmatures(project.layers, project.duration);
+      const previous = (before instanceof HistoryCapture ? before.snapshot : before).layers;
+      let layers = project.layers.map(layer => {
+        const old = layer.armature && previous.find(item => item.id === layer.id);
+        return old ? absorbArmatureEdits(old, layer, project.duration) : layer;
+      });
+      if (layers.every((layer, i) => layer === project.layers[i])) layers = project.layers;
+      const reconciled = reconcileArmatures(layers, project.duration, previous);
       if (reconciled !== project.layers) project.layers = reconciled;
     }
     if (beforeSignature === projectRenderSignature) return;
@@ -9154,11 +9161,6 @@
     )
       return;
     if (beginBoneGesture(e, temporarySelect)) return;
-    if (poseLayer && armatureCovers(poseLayer) && !temporarySelect && !['select', 'hand', 'zoom', 'eyedropper', 'bone'].includes(tool) && !eyedrop) {
-      e.preventDefault();
-      error = 'This is an armature (pose) layer. Pose it with the Bone or Selection tool, or draw on another layer.';
-      return;
-    }
     if (drawingInput && tool === 'path' && !stylusErase && !(pencilWidth > 0 && pencilWidth <= 200)) {
       e.preventDefault(); error = 'Choose a positive Pencil width up to 200.'; return;
     }

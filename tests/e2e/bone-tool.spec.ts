@@ -6,7 +6,7 @@ function box(id: string, x: number, fill: string): Vector {
     strokeWidth: 0, drawingMode: 'object', points: [] };
 }
 
-test('Bone tool joins instances, poses them with IK across frames and deletes bones', async ({ page }) => {
+test('Bone tool joins instances, poses them with IK, takes drawing and bone settings, and deletes bones', async ({ page }) => {
   const p = newProject();
   p.width = 300;
   p.height = 200;
@@ -84,6 +84,25 @@ test('Bone tool joins instances, poses them with IK across frames and deletes bo
   await page.getByLabel('Bone name', { exact: true }).fill('Forearm');
   await page.getByLabel('Bone name', { exact: true }).press('Enter');
   await expect.poll(async () => (await read()).layers[1].armature?.bones[1].name).toBe('Forearm');
+
+  // Pin and spring settings from the panel.
+  await page.getByLabel('Pin bone', { exact: true }).check();
+  await expect.poll(async () => (await read()).layers[1].armature?.bones[1].pinned).toBe(true);
+  await page.getByLabel('Pin bone', { exact: true }).uncheck();
+  await expect.poll(async () => (await read()).layers[1].armature?.bones[1].pinned).toBeUndefined();
+  await page.getByLabel('Joint X translation enabled', { exact: true }).check();
+  await expect.poll(async () => (await read()).layers[1].armature?.bones[1].slideX).toEqual({ min: -20, max: 20 });
+
+  // Drawing on a posed frame adds the new artwork to the rig: it follows the nearest bone.
+  await stage.focus();
+  await page.keyboard.press('r');
+  await drag([20, 150], [40, 170]);
+  await expect.poll(async () => (await read()).layers[1].armature?.artwork.length).toBe(4);
+  saved = await read();
+  const added = saved.layers[1].armature!.artwork.find(shape => !['A', 'B', 'C'].includes(shape.id))!;
+  expect(saved.layers[1].armature!.bindings.some(binding => binding.shapeId === added.id)).toBe(true);
+  expect(saved.layers[1].keys[0].shapes.some(shape => shape.id === added.id)).toBe(true);
+  expect(saved.layers[1].keys.length).toBe(10);
 
   // Deleting the root removes the armature and keeps the animation as keys.
   await page.getByRole('combobox', { name: 'Selected bone' }).selectOption({ label: 'Bone_1' });

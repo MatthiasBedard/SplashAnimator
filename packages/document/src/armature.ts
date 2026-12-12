@@ -44,6 +44,16 @@ export type ArmatureBone = {
    */
   minAngle?: number;
   maxAngle?: number;
+  /** Pinned: while posing other bones, IK keeps this bone's tail where it is (Flash "Pin"). */
+  pinned?: true;
+  /**
+   * Joint translation (Flash "Joint: X/Y Translation"): the head may slide along the parent bone's
+   * axes (the stage axes for the root) within these limits, in pixels from its rest place.
+   */
+  slideX?: { min: number; max: number };
+  slideY?: { min: number; max: number };
+  /** Spring (Flash "Spring"): 0-100 stiffness and 0-100 damping; the bone lags and settles. */
+  spring?: { strength: number; damping: number };
 };
 
 export type ArmatureBinding = { shapeId: string; boneId: string };
@@ -56,6 +66,8 @@ export type ArmaturePose = {
   y: number;
   /** One angle per bone, in `bones` order: the root's stage angle, then each bone relative to its parent. */
   angles: number[];
+  /** Joint translation per bone, as [x0, y0, x1, y1, ...] along each slide axis. Absent means none. */
+  shifts?: number[];
   /** Ease of the span that starts at this pose, -100 (ease in) to 100 (ease out). */
   ease?: number;
 };
@@ -88,7 +100,8 @@ export function validateArmature(armature: unknown, duration: number): asserts a
   check(Array.isArray(a.bones) && a.bones.length > 0 && a.bones.length <= 500, 'bone count');
   const bones = new Map<string, number>();
   a.bones.forEach((bone, index) => {
-    check(plain(bone, ['id', 'name', 'x', 'y', 'angle', 'length'], ['parentId', 'fixed', 'minAngle', 'maxAngle']), 'bone fields');
+    check(plain(bone, ['id', 'name', 'x', 'y', 'angle', 'length'],
+      ['parentId', 'fixed', 'minAngle', 'maxAngle', 'pinned', 'slideX', 'slideY', 'spring']), 'bone fields');
     check(typeof bone.id === 'string' && ID.test(bone.id) && !bones.has(bone.id), 'bone id');
     check(typeof bone.name === 'string' && bone.name.length <= 200, 'bone name');
     check(finite(bone.x) && finite(bone.y) && finite(bone.angle, 1e6) && finite(bone.length) && bone.length > 1e-6, 'bone geometry');
@@ -98,6 +111,13 @@ export function validateArmature(armature: unknown, duration: number): asserts a
     check((bone.minAngle === undefined) === (bone.maxAngle === undefined), 'bone limits come in pairs');
     if (bone.minAngle !== undefined)
       check(finite(bone.minAngle, 1e6) && finite(bone.maxAngle, 1e6) && bone.minAngle <= bone.maxAngle!, 'bone limits');
+    check(bone.pinned === undefined || bone.pinned === true, 'bone pin');
+    for (const slide of [bone.slideX, bone.slideY])
+      if (slide !== undefined)
+        check(plain(slide, ['min', 'max']) && finite(slide.min, 1e6) && finite(slide.max, 1e6) && slide.min <= slide.max, 'joint translation');
+    if (bone.spring !== undefined)
+      check(plain(bone.spring, ['strength', 'damping']) && finite(bone.spring.strength, 100) && bone.spring.strength >= 0 &&
+        finite(bone.spring.damping, 100) && bone.spring.damping >= 0, 'spring');
     bones.set(bone.id, index);
   });
   check(Array.isArray(a.artwork) && a.artwork.length <= 100000, 'artwork');
@@ -127,7 +147,7 @@ export function validateArmature(armature: unknown, duration: number): asserts a
   check(Array.isArray(a.poses) && a.poses.length > 0, 'poses');
   let previous = -1;
   for (const pose of a.poses) {
-    check(plain(pose, ['frame', 'x', 'y', 'angles'], ['ease']), 'pose fields');
+    check(plain(pose, ['frame', 'x', 'y', 'angles'], ['ease', 'shifts']), 'pose fields');
     // Frames past the timeline's end are tolerated (they are trimmed when the change is recorded),
     // so shortening the timeline never leaves a project that cannot open.
     check(Number.isSafeInteger(pose.frame) && pose.frame > previous && pose.frame < Math.max(duration, 100000), 'pose frames');
@@ -135,6 +155,8 @@ export function validateArmature(armature: unknown, duration: number): asserts a
     check(finite(pose.x) && finite(pose.y), 'pose position');
     check(Array.isArray(pose.angles) && pose.angles.length === a.bones.length &&
       pose.angles.every(angle => finite(angle, 1e6)), 'pose angles');
+    check(pose.shifts === undefined || (Array.isArray(pose.shifts) && pose.shifts.length === a.bones.length * 2 &&
+      pose.shifts.every(shift => finite(shift))), 'pose shifts');
     check(pose.ease === undefined || (finite(pose.ease, 100)), 'pose ease');
   }
   if (a.end !== undefined)

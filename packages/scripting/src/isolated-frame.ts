@@ -5,6 +5,8 @@ import { createStageSpawns, readSpawnedGraphics, spawnedGraphicsKey } from './st
 import { createScriptLibrary, type ScriptLibraryItem } from './stage-library';
 import {createScriptSound,createScriptSoundChannels,readScriptSound,readScriptSounds,scriptSoundKey,scriptSoundPosition,sameScriptSoundOrigin} from './stage-sound';
 import { captureScriptStage, type ScriptStageInfo } from './script-stage';
+import { armaturePosesKey, createStageArmatures, readArmaturePoses, type ScriptArmature } from './stage-armature';
+import { armatureKernel } from '../../geometry/src/armature-kernel';
 import { cloneScriptState, type ScriptState, createScriptTimeline, createScriptTimelineRuntime, type ScriptTimelineCheckpoint } from './timeline';
 import { captureDynamicTextValues, isDynamicTextBinding, isDynamicTextInstanceName } from '../../document/src/dynamic-text';
 import { createScriptText, scriptTextStateKey } from './dynamic-text';
@@ -31,7 +33,7 @@ export function executeIsolatedFrame(source: string, checkpoint: ScriptTimelineC
 }
 
 export function executeIsolatedFrameWithState(source:string,checkpoint:ScriptTimelineCheckpoint,state:ScriptState,
-  options:{signal?:AbortSignal;timeoutMs?:number;entryDispatch?:boolean;input?:ScriptState;stage?:ScriptStageInfo;placements?:StagePlacement[];spawnable?:readonly string[];scriptLibrary?:readonly ScriptLibraryItem[];allowSound?:boolean;debug?:FrameDebug;boundedEngine?:boolean;openBoundedEngine?:()=>Worker}={}):Promise<{timeline:ScriptTimelineCheckpoint;state:ScriptState;entryPending?:boolean}>{
+  options:{signal?:AbortSignal;timeoutMs?:number;entryDispatch?:boolean;input?:ScriptState;stage?:ScriptStageInfo;placements?:StagePlacement[];armatures?:readonly ScriptArmature[];spawnable?:readonly string[];scriptLibrary?:readonly ScriptLibraryItem[];allowSound?:boolean;debug?:FrameDebug;boundedEngine?:boolean;openBoundedEngine?:()=>Worker}={}):Promise<{timeline:ScriptTimelineCheckpoint;state:ScriptState;entryPending?:boolean}>{
   const assertHost = () => assertBrowserScriptExecution(options.boundedEngine === true && !!options.openBoundedEngine);
   assertHost();
   const stage=captureScriptStage(options.stage);
@@ -40,6 +42,7 @@ export function executeIsolatedFrameWithState(source:string,checkpoint:ScriptTim
     ...(authoredTransform ? {authoredTransform:{...authoredTransform}} : {}),
     ...(authoredBasis ? {authoredBasis:[...authoredBasis] as PlacementBasis} : {}),
   }));
+  const armatures=options.armatures?.map(item=>structuredClone(item) as ScriptArmature);
   const initialState=cloneScriptState(state),initialInput=cloneScriptState(options.input??{});
   const spawnable = new Set(options.spawnable);
   const scriptLibrary = options.scriptLibrary?.map(item=>({...item})) ?? [];
@@ -89,6 +92,7 @@ export function executeIsolatedFrameWithState(source:string,checkpoint:ScriptTim
           ...(${createStageVisibility.toString()})(lookup,state,${JSON.stringify(hiddenPlacementsKey)},(${hiddenPlacementKeys.toString()})),
           ...(${createStageTransforms.toString()})(lookup,state,${JSON.stringify(placementTransformsKey)},(${readPlacementTransforms.toString()})),
           ...spawns,
+          ...(${createStageArmatures.toString()})(data.armatures??[],state,${JSON.stringify(armaturePosesKey)},(${armatureKernel.toString()})()),
           library:(${createScriptLibrary.toString()})(data.scriptLibrary,spawns.spawnGraphic,spawnBitmap,spawnTimeline,lookup),
           ...(data.allowSound?{sound:(${createScriptSoundChannels.toString()})(state,${JSON.stringify(scriptSoundKey)},new Map(data.scriptLibrary.filter(item=>item.kind==='audio').map(item=>[item.id,item])),data.checkpoint.tick,data.checkpoint.fps,(${readScriptSound.toString()}),(${scriptSoundPosition.toString()}),(${readScriptSounds.toString()}),(${createScriptSound.toString()}))}:{}),
         });
@@ -325,11 +329,19 @@ export function executeIsolatedFrameWithState(source:string,checkpoint:ScriptTim
         for (const key of new Set([...transformsBefore.keys(), ...transformsAfter.keys()]))
           if (transformsBefore.get(key) !== transformsAfter.get(key) && !transformOwners.has(key))
             throw Error('Unknown script placement transform target.');
+        const posesBefore = new Map(readArmaturePoses(initialState[armaturePosesKey]).map(entry => [entry[0], JSON.stringify(entry)]));
+        const posesAfter = readArmaturePoses(state[armaturePosesKey]);
+        const rigs = new Map(armatures?.map(item => [item.layerId, item.bones.length]));
+        for (const entry of posesAfter)
+          if (posesBefore.get(entry[0]) !== JSON.stringify(entry) && rigs.get(entry[0]) !== entry[3].length)
+            throw Error('Unknown scripted armature.');
+        for (const key of posesBefore.keys())
+          if (!posesAfter.some(entry => entry[0] === key) && !rigs.has(key)) throw Error('Unknown scripted armature.');
         if(entryDispatch&&typeof message.entryPending!=='boolean')throw new Error('Invalid entry dispatch response.');
         finish(undefined,{timeline:next,state,...(entryDispatch?{entryPending:message.entryPending}:{})});
       }catch(error){finish(error);}
     };
-    const payload={source,checkpoint:initial,state:initialState,input:initialInput,stage,placements,
+    const payload={source,checkpoint:initial,state:initialState,input:initialInput,stage,placements,armatures,
       spawnable:[...spawnable],bitmapIds:[...bitmapIds],timelineIds:[...timelineIds],scriptLibrary,allowSound,entryDispatch,
       ...(debug?{debug:{count:debug.points.length,functions:debug.functions.map(fn=>({calls:fn.calls,count:fn.points.length}))}}:{})};
     if(boundedEngine){
