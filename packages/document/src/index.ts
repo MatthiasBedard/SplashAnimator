@@ -64,7 +64,9 @@ export type Gradient = {
   focal?: number;
 };
 export type Tint = { color: string; amount: number };
+import { splitSpatial, validateSpatial, type Camera, type Depth, type SpatialKey } from './camera';
 export type Vector = {
+  depth?: Depth;
   id: string;
   bone?: BoneBinding;
   boneAttachment?: BoneAttachment;
@@ -148,7 +150,7 @@ export type Vector = {
   };
 };
 export type OpenMotionTween = { affine: boolean; ease: MotionEase };
-export type Keyframe = { frame: number; shapes: Vector[]; openMotionTween?: OpenMotionTween; endOfLayer?: true };
+export type Keyframe = { spatial?: SpatialKey; frame: number; shapes: Vector[]; openMotionTween?: OpenMotionTween; endOfLayer?: true };
 export type LayerFolder = { id: string; name: string; parentId?: string; afterLayerId?: string };
 export const MOTION_SPAN_OPTIONS = [
   'affine',
@@ -228,6 +230,8 @@ export type BasicMotionSpan = {
   paintEase?: MotionEase;
 };
 export type Layer = {
+  cameraLayer?: true;
+  detached?: boolean;
   liveMotionSpans?: LiveMotionSpan[];
   folderId?: string;
   id: string;
@@ -359,6 +363,7 @@ export function assertSymbolHasArtwork(layers: readonly Layer[]): void {
 }
 export interface FrameScript { frame: number; source: string; layerId?: string }
 export type Project = {
+  camera?: Camera;
   layerMasks?: {maskLayerId:string;layerIds:string[]}[];
   /** Optional non-rendering organization, independent of timeline layer folders. */
   libraryFolders?: LibraryFolder[];
@@ -463,10 +468,13 @@ export function insertKey(layer: Layer, frame: number, blank = false): void {
     if (blank) {
       existing.shapes = [];
       delete existing.openMotionTween;
+      delete existing.spatial;
     }
     return;
   }
-  layer.keys.push({ frame, shapes: blank ? [] : clone(keyAt(layer, frame).shapes) });
+  const added = { frame, shapes: blank ? [] : clone(keyAt(layer, frame).shapes) };
+  if (!blank && keyAt(layer,frame).spatial) splitSpatial(layer,added);
+  layer.keys.push(added);
   layer.keys.sort((a, b) => a.frame - b.frame);
 }
 export function safePath(path: string): string {
@@ -779,8 +787,11 @@ function validateDocument(input: unknown, references?: Set<string>): void {
       current = folders.get(current.parentId);
     }
   }
+  if (p.camera !== undefined) validateSpatial(p.camera,true);
   const layerIds = new Set<string>();
   for (const l of p.layers) {
+    assert(l.cameraLayer === undefined || l.cameraLayer === true, 'camera layer');
+    assert(l.detached === undefined || typeof l.detached === 'boolean','camera attachment');
     assert(!('restrictedArc' in l), 'restricted arc timing belongs to independent group bindings');
     assert(
       typeof l.id === 'string' &&
@@ -813,6 +824,14 @@ function validateDocument(input: unknown, references?: Set<string>): void {
     assert(Array.isArray(l.keys) && l.keys.length > 0 && l.keys[0].frame === 0, 'initial keyframe');
     let previous = -1;
     for (const k of l.keys) {
+      if (k.spatial !== undefined) {
+        assert(k.spatial && typeof k.spatial === 'object' && !Array.isArray(k.spatial), 'spatial key');
+        const {camera,depth,interpolate}=k.spatial;
+        assert(interpolate===undefined || typeof interpolate==='boolean','spatial interpolation');
+        if(camera!==undefined){assert(l.cameraLayer,'camera key on artwork layer');validateSpatial(camera,true);}
+        if(depth!==undefined)validateSpatial(depth,false);
+      }
+      assert(!l.cameraLayer || !k.shapes.length, 'Select an artwork layer to draw');
       validateOpenMotionTween(k);
       assert(!('restrictedArc' in k), 'restricted arc timing belongs to independent group bindings');
       assert(
@@ -826,6 +845,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
       const ids = new Set<string>();
       const groupParents = new Map<string, string>();
       for (const s of k.shapes) {
+        if (s.depth!==undefined) validateSpatial(s.depth,false);
         assert(!('restrictedArc' in s), 'restricted arc timing belongs to independent group bindings');
         assert(typeof s.id === 'string' && !ids.has(s.id), 'shape identity');
         ids.add(s.id);

@@ -2,10 +2,12 @@
   import type { Snippet } from 'svelte';
 
   let {
+    title='Frame Picker',
     children,
     close,
     detach,
   }: {
+    title?:string;
     children: Snippet;
     close: () => void;
     /** Desktop only: the title bar was dropped outside the app, at these screen coordinates. */
@@ -68,19 +70,19 @@
 
 <svelte:window bind:innerWidth={viewportWidth} bind:innerHeight={viewportHeight} />
 
-<div role="dialog" aria-label="Frame Picker" class="frame-picker-surface" class:outside data-frame-picker bind:this={surface}
+<div role="dialog" aria-label={title} class="frame-picker-surface" class:preview-window={title!=='Frame Picker'} class:observer={title==='3D Preview'} class:outside data-frame-picker bind:this={surface}
   style:--top-inset={topInset + 'px'} style:left={position ? position.x + 'px' : undefined} style:top={position ? position.y + 'px' : undefined}>
   <div class="window-header">
-    <button type="button" class="titlebar" aria-label="Move Frame Picker"
+    <button type="button" class="titlebar" aria-label={'Move '+title}
       title={detach ? 'Drag to move, or drag outside the app to open it in its own window' : 'Drag or use arrow keys to move'}
       onpointerdown={start} onpointermove={follow} onpointerup={finish} onpointercancel={finish} onlostpointercapture={finish} onkeydown={nudge}>
-      Frame Picker{#if outside}<span class="hint"> · release to open in its own window</span>{/if}
+      {title}{#if outside}<span class="hint"> · release to open in its own window</span>{/if}
     </button>
     {#if detach}
       <button type="button" class="window-button" aria-label="Open in its own window" title="Open in its own window"
         onclick={() => { const rect = surface.getBoundingClientRect(); detach({ x: window.screenX + rect.left, y: window.screenY + rect.top, width: rect.width, height: rect.height }); }}>⧉</button>
     {/if}
-    <button type="button" class="window-button" aria-label="Close Frame Picker" title="Close Frame Picker" onclick={close}>×</button>
+    <button type="button" class="window-button" aria-label={'Close '+title} title={'Close '+title} onclick={close}>×</button>
   </div>
   <div class="content">{@render children()}</div>
 </div>
@@ -107,6 +109,10 @@
     border-radius: 6px;
     box-shadow: 0 12px 40px #0009;
   }
+  .frame-picker-surface.preview-window { width:min(500px,95vw);height:min(360px,85vh); }
+  .frame-picker-surface.preview-window { left: max(8px, calc(100dvw - 512px)); }
+  .frame-picker-surface.observer { left: 8px; }
+  .frame-picker-surface:focus-within { z-index:10; }
   .frame-picker-surface.outside { opacity: .55; outline: 2px dashed var(--accent, #6ab0ff); }
   .window-header { display: flex; align-items: stretch; background: var(--script-tabs-background, #343944); }
   .window-button { flex: none; min-width: 32px; font-size: 16px; line-height: 1; }

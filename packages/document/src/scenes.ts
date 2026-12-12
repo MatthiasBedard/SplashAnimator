@@ -1,7 +1,7 @@
 import type { Project } from './index';
 
 const sceneFields = [
-  'layers', 'duration', 'folders', 'layerMasks', 'guides', 'frameLabels', 'frameComments',
+  'camera', 'layers', 'duration', 'folders', 'layerMasks', 'guides', 'frameLabels', 'frameComments',
   'frameScripts', 'audioClips', 'audioMasterGain', 'multiFramePivot',
 ] as const;
 

@@ -713,7 +713,7 @@ async fn script_panel_window(window: tauri::WebviewWindow, session: String, acti
 
 #[cfg(desktop)]
 #[tauri::command]
-async fn frame_picker_window(window: tauri::WebviewWindow, session: String, action: String, x: Option<f64>, y: Option<f64>, width: Option<f64>, height: Option<f64>) -> Result<()> {
+async fn frame_picker_window(window: tauri::WebviewWindow, session: String, action: String, preview: Option<String>, x: Option<f64>, y: Option<f64>, width: Option<f64>, height: Option<f64>) -> Result<()> {
     use tauri::{Emitter, WebviewUrl, WebviewWindowBuilder};
     if window.label() != "main" || session.len() != 36 || !session.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
         return Err("Invalid frame picker session".into());
@@ -735,10 +735,15 @@ async fn frame_picker_window(window: tauri::WebviewWindow, session: String, acti
     let finite = |value: Option<f64>| value.filter(|v| v.is_finite());
     let width = finite(width).unwrap_or(420.0).clamp(240.0, 4000.0);
     let height = finite(height).unwrap_or(520.0).clamp(200.0, 4000.0);
-    let url = WebviewUrl::App(format!("index.html#frame-picker={session}").into());
+    let (route,title) = match preview.as_deref() {
+        Some("camera") => ("camera", "Camera Preview"),
+        Some("observer") => ("observer", "3D Preview"),
+        _ => ("frame-picker", "Frame Picker"),
+    };
+    let url = WebviewUrl::App(format!("index.html#{route}={session}").into());
     // Owned by the editor window, like a Flash panel: always above it (not above other apps)
     // and hidden with it when it is minimized.
-    let mut builder = WebviewWindowBuilder::new(app, label, url).title("Frame Picker · Splash Animator")
+    let mut builder = WebviewWindowBuilder::new(app, label, url).title(format!("{title} · Splash Animator"))
         .inner_size(width, height).min_inner_size(240.0, 200.0).parent(&window).map_err(err)?;
     // Opens where the in-app panel was dropped, in logical screen pixels.
     if let (Some(x), Some(y)) = (finite(x), finite(y)) {

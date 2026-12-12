@@ -680,6 +680,9 @@ kbd {
   background: var(--accent-surface);
   box-shadow: inset 2px 0 var(--accent);
 }
+.layer-row.camera-track { background: #d3a72b44; box-shadow: inset 3px 0 #f6ce53; }
+.layer-row.camera-track.current { background: #d3a72b66; }
+.layer-row.camera-track .layer-name svg { color: #ffd860; flex: none; }
 .layer-row button {
   font-size: 11px;
   padding: 3px 8px;

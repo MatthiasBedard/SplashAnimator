@@ -2,7 +2,9 @@
 
 The reader accepts schema 82 only, for both the manifest and the embedded document. Older projects are not migrated and do not open. The version checks are in [storage.ts](../packages/document/src/storage.ts), and the document is validated in [index.ts](../packages/document/src/index.ts).
 
-Remembered motion recipes (`motionSpans`), root opacity bindings (`opacityBindings`) and every per-version migration were removed in December 2026. Tweens are saved only as live tweens (`liveMotionSpans`).
+Remembered motion recipes (`motionSpans`), root opacity bindings (`opacityBindings`) and every per-version migration were removed in December 2026. Artwork motion tweens are saved as live tweens (`liveMotionSpans`).
+
+[Camera and depth settings](CAMERA.md) are optional schema 82 fields. Each scene can have a `camera` pose. A layer may carry `cameraLayer: true` or opt out of the projection with `detached: true`. Its timeline keys may carry `spatial` with a camera pose or depth settings and an `interpolate` flag. Camera keys have empty artwork. A blank camera key has no camera pose. Individual symbol placements can store `depth` in the vector table. No spatial data is required for a 2D document. Older editors that write only the original key fields can discard these settings when saving.
 
 The sections below record historical format changes. They describe older checkpoints, including fields and migrations that no longer exist.
 

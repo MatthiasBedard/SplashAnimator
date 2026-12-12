@@ -4,6 +4,7 @@
   import WorkspaceDivider from './WorkspaceDivider.svelte';
   import { PropNumber } from './properties';
   import TimelineScrollbar from './TimelineScrollbar.svelte';
+  import CameraIcon from './CameraIcon.svelte';
   import LayerOptionIcon from './LayerOptionIcon.svelte';
   import { timelineFrameMax, zoomTimeline } from './timeline-zoom';
   import { revealToolbarFocus } from './toolbar-focus';
@@ -45,6 +46,7 @@
     keyframe,
     removeKey,
     addLayer,
+    addCamera,hasCameraLayer,
     addFolder,
     layerWidth,
     resizeLayers,
@@ -113,6 +115,7 @@
     keyframe: (blank?: boolean) => void;
     removeKey: () => void;
     addLayer: () => void;
+    addCamera?:()=>void;hasCameraLayer?:boolean;
     addFolder?: () => void;
     layerWidth?: number;
     resizeLayers: (width: number) => void;
@@ -283,6 +286,7 @@
         ondrop={rootDrop}
       >
         <span>Layer</span><span class="layer-option-headings">
+          {#if hasCameraLayer}<span role="img" title="Attach to camera" aria-label="Attach to camera"><CameraIcon/></span>{/if}
           <span role="img" aria-label="Outline" title="Outline"
             ><LayerOptionIcon kind="outline" /></span
           ><span role="img" aria-label="Hide" title="Hide"><LayerOptionIcon kind="hide" /></span
@@ -334,6 +338,7 @@
   {#if audioLane}{@render audioLane(width)}{/if}
   <div class="timeline-bottom">
     <div class="layer-actions">
+      {#if addCamera}<button title="Add camera layer" aria-label="Add camera layer" onclick={addCamera}><CameraIcon/></button>{/if}
       <button title={shortcutTitle('Add layer','addLayer')} aria-label={addLabel} onclick={addLayer}>＋</button>
       {#if addFolder}<button type="button" aria-label="Add new folder" title="Add new folder" onclick={addFolder}>
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">

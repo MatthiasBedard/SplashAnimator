@@ -1,3 +1,4 @@
+import { splitSpatial } from '../../document/src/camera';
 import { needsGraphicBoundaryCut } from '../../document/src/graphic-clock';
 import { liveNumericChannels, liveColorChannels } from '../../document/src/live-motion';
 import { copyLayerArtwork } from './layers';
@@ -104,7 +105,9 @@ function reverseLayerFrameRanges(project: Project, ids: string[], start: number,
     if (end + 1 < project.duration && !keys.has(end + 1)) {
       const held = keyAt(layer, end + 1);
       const shapes = restoredExposure(held, end + 1, definitions);
-      keys.set(end + 1, { frame:end + 1, shapes });
+      const restored = { frame:end + 1, shapes };
+      if(held.spatial)splitSpatial(layer,restored);
+      keys.set(end + 1, restored);
     }
 
     const destinations = new Map<number, number>();
@@ -252,10 +255,11 @@ function removeLayerFrameRanges(
       // A cut inside the same exposure already closes naturally. Two empty
       // holds also join, provided neither changes the layer's active cells.
       const joins = previous && (previous === following ||
-        (!previous.shapes.length && !following.shapes.length && previous.endOfLayer === following.endOfLayer));
+        (!previous.spatial && !following.spatial && !previous.shapes.length && !following.shapes.length && previous.endOfLayer === following.endOfLayer));
       if (!joins) keys.push({
         frame: start,
         shapes: clone(following.shapes),
+        ...(following.spatial?{spatial:clone(following.spatial)}:{}),
         ...(following.endOfLayer ? { endOfLayer: true as const } : {}),
       });
     }
@@ -536,6 +540,8 @@ function pastedKeys(layer: Layer, duration: number, at: number, clip: FrameClip,
     )
   )
     throw new Error('Invalid clipboard exposure ordering.');
+  if(clip.keys.some(k=>layer.cameraLayer?k.shapes.length:k.spatial?.camera))
+    throw Error('Paste camera keys on camera layers and artwork on artwork layers.');
   const keys = layer.keys.map((k) => ({
     ...k,
     frame: k.frame >= at ? k.frame + clip.duration : k.frame,
@@ -546,7 +552,7 @@ function pastedKeys(layer: Layer, duration: number, at: number, clip: FrameClip,
     return key;
   }));
   if (!options?.holdPastedArtwork && at < duration && !keys.some((k) => k.frame === at + clip.duration))
-    keys.push({ frame: at + clip.duration, shapes: clone(keyAt(layer, at).shapes) });
+    keys.push({...copyFrames(layer,at,at).keys[0],frame:at+clip.duration});
   return keys.sort((a, b) => a.frame - b.frame);
 }
 /** One bounded edge-scroll step; invoked at a fixed cadence, not pointer-event frequency. */
@@ -663,7 +669,9 @@ export function retimeLayerFrameRanges(
     const place = (frame: number, source: number, shapes: Layer['keys'][number]['shapes']) => {
       if (origins.has(frame)) throw new Error('Compression would collapse keyframes. Choose a longer duration.');
       origins.set(frame, source);
-      keys.push({ frame, shapes });
+      const pose={frame:source,shapes};
+      if(source<project.duration && keyAt(layer,source).spatial)splitSpatial(layer,pose);
+      keys.push({ ...pose,frame });
     };
     if (!layer.keys.some(key => key.frame === start))
       place(start, start, clone(keyAt(layer, start).shapes));
@@ -1306,7 +1314,11 @@ export function keyEveryFrame(layer: Layer, start: number, end: number,
   for (let frame = start; frame <= end; frame++) {
     while (index + 1 < layer.keys.length && layer.keys[index + 1].frame <= frame) index++;
     const held = layer.keys[index];
-    if (held.frame !== frame) added.push({ frame, shapes: restoredExposure(held, frame, definitions) });
+    if (held.frame !== frame) {
+      const key={ frame, shapes: restoredExposure(held, frame, definitions) };
+      if(held.spatial) splitSpatial(layer,key);
+      added.push(key);
+    }
   }
   return [...keys, ...added].sort((a, b) => a.frame - b.frame);
 }

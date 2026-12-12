@@ -3,6 +3,7 @@ export default defineConfig({
   testDir: './tests/e2e',
   testMatch: [
     'production.spec.ts',
+    'camera.spec.ts',
     'startup.spec.ts',
     'scenes.spec.ts',
     'licensing.spec.ts',

@@ -2811,6 +2811,14 @@
   import TimelinePanel from './TimelinePanel.svelte';
   import CanvasResizeOverlay, { type CanvasResizeBounds } from './CanvasResizeOverlay.svelte';
   import InlineLayerName from './InlineLayerName.svelte';
+  import { hasCamera, sceneCamera, sampleSpatial, defaultCamera, defaultDepth, type Depth, type Camera } from '../../../packages/document/src/camera';
+  import { paintCameraFrame } from '../../../packages/stage/src';
+  import CameraPreview from './CameraPreview.svelte';
+  let showCamera=$state(false),showObserver=$state(false);
+  import CameraProperties from './CameraProperties.svelte';
+  import DepthProperties from './DepthProperties.svelte';
+  import CameraPreferences from './CameraPreferences.svelte';
+  import { readCameraPrefs, saveCameraPrefs } from './camera-controls';
   import TimelineLayerControls from './TimelineLayerControls.svelte';
   import TimelineLanes from './TimelineLanes.svelte';
   import TimelineLaneHeader from './TimelineLaneHeader.svelte';
@@ -6315,6 +6323,8 @@
         if (!otherRoots?.has(shape)) published[output] = shape;
       }
       if (region) {
+        // These are local identity lookups during one synchronous commit, never UI state.
+        // eslint-disable-next-line svelte/prefer-svelte-reactivity
         const kept = new Set<Vector>(), keptInputs = new Set<number>();
         for (const { input: source, output } of unchangedRoots)
           if (published[output] === originalShapes[source]) { kept.add(published[output]); keptInputs.add(source); }
@@ -8459,7 +8469,8 @@
           label:'Add collision layer',disabled:project.layers.some(layer=>layer.collisionLayer),run:()=>addTimelineTrack(true)
         }] : []),
         { label: 'Add layer', shortcut:shortcutLabel('addLayer'), run: addLayer },
-        { label: 'Duplicate layer', disabled: locked, run: () => organizeLayer('duplicate') },
+        ...(canAddCamera?[{label:'Add camera layer',run:addCamera}]:[]),
+        { label: 'Duplicate layer', disabled: locked||!!activeLayer.cameraLayer&&!canAddCamera, run: () => organizeLayer('duplicate') },
         { label: 'Distribute artwork to layers', disabled: locked, run: () => organizeLayer('distribute') },
         {
           label: activeLayer.visible ? 'Hide layer' : 'Show layer', shortcut:shortcutLabel('showLayer'),
@@ -8918,6 +8929,9 @@
   });
 
   function downAuthored(e:PointerEvent,temporarySelect:boolean){
+    if(activeLayer.cameraLayer && !temporarySelect && !['select','hand','zoom','eyedropper'].includes(tool)){
+      status='Choose an artwork layer to draw.';return;
+    }
     if(floatingSelection()){if(resumeSelectionFloat(e))return;flushSelectionFloat();}
     if (liveTweenMove || beginLiveTweenMove(e, temporarySelect)) return;
     if (liveInputBlocked() && tool !== 'hand' && tool !== 'zoom') {
@@ -14156,6 +14170,7 @@
     action: 'duplicate' | 'distribute' | 'top' | 'bottom' | 'solo' | 'show' | 'lockOthers' | 'unlock',
   ) {
     if (busy || gesture || timelineDrag) return;
+    if(action==='duplicate' && activeLayer.cameraLayer && !canAddCamera)return;
     if (action === 'duplicate' || action === 'distribute') {
       try {
         assertLiveTimelineUntouched([layerId]);
@@ -14196,6 +14211,42 @@
     else if (position < layerStart) layerStart = Math.max(0, position);
     else if (position >= layerStart + timelineArtworkRows)
       layerStart = position - timelineArtworkRows + 1;
+  }
+  let cameraPrefs=$state(readCameraPrefs());
+  $effect(()=>saveCameraPrefs(cameraPrefs));
+  const cameraLayers=$derived(project.layers.filter(l=>l.cameraLayer));
+  const canAddCamera=$derived(!scopedSymbol && (cameraPrefs.multiple||!cameraLayers.length));
+  const spatialPose=$derived(sampleSpatial(activeLayer.keys,frame));
+  const currentShot=$derived(sceneCamera(project,frame));
+  const cameraBusy=$derived.by(()=>!!scopedSymbol||busy||playing||!!gesture||!!timelineDrag||!!penDraft||!!preview||!!liveCurveConfig||liveInputBlocked());
+  function addCamera(){
+    if(!canAddCamera||cameraBusy)return;
+    edit('Add camera',()=>{
+      const layer=newLayer(cameraLayers.length?'Camera '+(cameraLayers.length+1):'Camera',project.layers);
+      layer.cameraLayer=true;
+      layer.keys[0].spatial={camera:{...currentShot.camera},interpolate:true};
+      project.layers.push(layer);layerId=layer.id;selected=[];layerStart=0;
+    },true);
+    revealActiveLayer();
+  }
+  function setSpatial(layer:Project['layers'][number],settings:{camera?:Camera;depth?:Depth;interpolate?:boolean}){
+    if(cameraBusy||layer.locked||!project.layers.includes(layer))return;
+    edit(layer.cameraLayer?'Edit camera':'Edit depth',()=>{
+      insertKey(layer,frame);
+      const key=keyAt(layer,frame);
+      key.spatial={interpolate:!!layer.cameraLayer,...key.spatial,...settings};
+      if(layer.cameraLayer&&!key.spatial.camera)key.spatial.camera={...currentShot.camera};
+      validateProject(project);
+    },true);
+  }
+  function setSceneCamera(value:Camera,layer?:Project['layers'][number]){
+    if(cameraBusy)return;
+    if(layer)setSpatial(layer,{camera:value});
+    else edit('Edit canvas camera',()=>{
+      if(JSON.stringify(value)===JSON.stringify(defaultCamera))delete project.camera;
+      else project.camera={...value};
+      validateProject(project);
+    },true);
   }
   function addLayer() { addTimelineTrack(false); }
   function addTimelineTrack(collision:boolean) {
@@ -16015,7 +16066,7 @@
       if(session!==previewSession)return;
       const target=previewCanvas;
       try{
-        if(hasInstanceBlur(source) || source.layerMasks?.length || source.symbols?.some(d=>d.timeline?.layerMasks?.length))throw Error('Layer masks use Canvas compositing.');
+        if(hasCamera(source) || hasInstanceBlur(source) || source.layerMasks?.length || source.symbols?.some(d=>d.timeline?.layerMasks?.length))throw Error('Layer masks use Canvas compositing.');
         const hasDrawingEffect=(layer:Project['layers'][number])=>layer.keys.some(key=>key.shapes.some(s=>s.blurRadius||s.blendMode||s.tint?.amount));
         if(source.layers.some(hasDrawingEffect)||source.symbols?.some(def=>symbolLayers(def).some(hasDrawingEffect)))throw Error('Drawing effects use Canvas compositing.');
         const {createPixiStage}=await import('../../../packages/stage/src/pixi');
@@ -17327,7 +17378,17 @@
     ctx.shadowBlur = 0;
     if(liveCurveHooks?.scene(ctx,1/zoom))return;
     if (!alphaOnly) paintStageDecorations(ctx);
-    if(liveVisibleInterior){if(liveStageReady&&liveStagePainter){try{liveStagePainter.paint(ctx,frame,1/zoom,liveStagePlacements());}catch(cause){liveStageReady=false;liveStageMessage=String(cause);}}return;}
+    if(liveVisibleInterior){if(liveStageReady&&liveStagePainter){try{
+      if(playing && !scopedSymbol && hasCamera(project,frame)) paintCameraFrame(ctx,liveStagePainter.cameraSource(frame),frame,authoringMovieFrames);
+      else liveStagePainter.paint(ctx,frame,1/zoom,liveStagePlacements());}catch(cause){liveStageReady=false;liveStageMessage=String(cause);}}return;}
+    if(playing && !scopedSymbol && hasCamera(project,frame)){
+      ctx.save();
+      try{
+        ctx.beginPath();ctx.rect(0,0,project.width,project.height);ctx.clip();
+        paintCameraFrame(ctx,authoringButtonPose?.project??project,frame,authoringMovieFrames,authoringButtonPose?.masked?.tracks);
+      }finally{ctx.restore();}
+      return;
+    }
     if(paintSelectionRaster(ctx,alphaOnly))return;
     const movingRegion = pendingRegionMove?.preview;
     const affineRegion=regionTransformOperation??displayedDropTransform;
@@ -18953,6 +19014,7 @@
 {/if}
 {#if modal === 'preferences'}
   <PreferencesWindow close={closePreferences} {desktop}>
+    {#snippet camera()}<CameraPreferences bind:prefs={cameraPrefs}/>{/snippet}
     {#snippet encoder()}<div class="preference-fields"><EncoderSourcePreference /></div>{/snippet}
     {#snippet plugins()}<PluginPreferences />{/snippet}
     {#snippet themes()}<ThemePreferences />{/snippet}
@@ -19458,6 +19520,8 @@
                   <button disabled={busy} onclick={()=>openBrowserScriptPanel('picture-in-picture')}>Always-on-top Script Editor</button>
                 {/if}
               {/if}
+              <button aria-pressed={showCamera} onclick={()=>{menu='';showCamera=!showCamera;}}>Camera Preview<span class="menu-check" aria-hidden="true">{showCamera?'✓':'　'}</span></button>
+              <button aria-pressed={showObserver} onclick={()=>{menu='';showObserver=!showObserver;}}>3D Preview<span class="menu-check" aria-hidden="true">{showObserver?'✓':'　'}</span></button>
               <button aria-pressed={framePickerOpen} onclick={toggleFramePicker}>Frame Picker<span class="menu-check" aria-hidden="true">{framePickerOpen ? '✓' : '　'}</span></button>
               <button disabled={documentActionBlocked()} onclick={()=>{menu='';workspaceManagerOpen=true;}}>Workspaces…</button>
               <hr />
@@ -19782,6 +19846,14 @@
         {@render scriptEditor('floating')}
       </ScriptFloatingSurface>
     {/if}
+    {#each [false,true] as observer}
+      {#if observer?showObserver:showCamera}
+        <CameraPreview {observer} {desktop} {frame} project={liveVisibleInterior&&liveStageReady&&liveStagePainter?liveStagePainter.cameraSource(frame):authoringButtonPose?.project??project}
+          tracks={authoringButtonPose?.masked?.tracks} revision={historyTick} clocks={authoringMovieFrames} prefs={cameraPrefs}
+          apply={pose=>setSceneCamera(pose,currentShot.layer)} busy={cameraBusy||!!modal}
+          close={()=>{if(observer)showObserver=false;else showCamera=false;}} failed={message=>error=message}/>
+      {/if}
+    {/each}
     {#if framePickerOpen && !framePickerWindow}
       <FramePickerSurface close={closeFramePicker} detach={detachFramePicker}>
         <FramePicker
@@ -19991,7 +20063,7 @@
         changeZoom={view=>{cellWidth=view.cellWidth;frameStart=view.frameStart;}}
         layerMax={Math.max(0,expandedLayers.length-timelineArtworkRows)}
         first={()=>transportTimeline(0)} last={()=>transportTimeline(project.duration-1)} play={toggleTimelinePlayback} toggleOnion={()=>onion=!onion} bind:onionBefore bind:onionAfter
-        keyframe={keyframe} removeKey={() => removeTimelineSelection('keys')} addLayer={addLayer}
+        keyframe={keyframe} removeKey={() => removeTimelineSelection('keys')} addLayer={addLayer} addCamera={canAddCamera?addCamera:undefined} hasCameraLayer={!!cameraLayers.length}
         addFolder={() => openFolderDialog()} layerWidth={panelLayout.timelineLayerWidth}
         resizeLayers={width=>panelLayout={...panelLayout,timelineLayerWidth:width}} canResizeLayers={()=>canResizeWorkspace('timeline')} deleteLayer={deleteLayer} shiftLayer={shiftLayer} deleteDisabled={activeLayer.locked||project.layers.length<2||!!scopedSymbol&&layerId==='@base'}
         changeFrameStart={value=>frameStart=value} changeLayerStart={value=>layerStart=value} down={timelineClick} move={timelineMove} up={timelineUp} keys={timelineKeys}
@@ -20056,7 +20128,7 @@
                 data-context={layer.folderRowId ? 'folder' : 'layer'}
                 data-context-id={layer.folderRowId ?? layer.id}
                 tabindex="-1"
-                class="layer-row"
+                class="layer-row" class:camera-track={!!layer.cameraLayer}
                 class:layer-drop-above={hierarchyDrop?.marker===layer.id&&hierarchyDrop.side==='above'}
                 class:layer-drop-below={hierarchyDrop?.marker===layer.id&&hierarchyDrop.side==='below'}
                 class:layer-drop-inside={hierarchyDrop?.marker===layer.id&&hierarchyDrop.side==='inside'}
@@ -20103,7 +20175,7 @@
                     title={`Show or hide ${rowLanes.map(lane => lane.label.toLowerCase()).join(', ')}`}
                     onclick={() => toggleTimelineLanes(layer.id)}>{timelineExpandedLayers.includes(layer.id) ? '▾' : '▸'}</button>
                   {/if}
-                  <TimelineLayerControls {shortcutTitle} renameShortcut={shortcutAria(shortcutOverrides,'renameLayer',macShortcuts)} isRenameKey={event=>shortcutForKey(event,shortcutOverrides)==='renameLayer'} {layer} current={layer.id===layerId} icon={project.layerMasks?.some(m=>m.maskLayerId===layer.id)?'◩':maskOwner(layer.id)?'↳':layer.collisionLayer?'⬡':layer.guideLayer?'⌁':'▱'} tween={tweenLayerLabel(layer)} renaming={!!rename} name={rename?.name ?? layer.name}
+                  <TimelineLayerControls attach={cameraLayers.length?()=>edit('Attach to camera',()=>{layer.detached=!layer.detached;},true):undefined} {shortcutTitle} renameShortcut={shortcutAria(shortcutOverrides,'renameLayer',macShortcuts)} isRenameKey={event=>shortcutForKey(event,shortcutOverrides)==='renameLayer'} {layer} current={layer.id===layerId} icon={project.layerMasks?.some(m=>m.maskLayerId===layer.id)?'◩':maskOwner(layer.id)?'↳':layer.collisionLayer?'⬡':layer.guideLayer?'⌁':'▱'} tween={tweenLayerLabel(layer)} renaming={!!rename} name={rename?.name ?? layer.name}
                   select={()=>{layerId=layer.id;selected=[];}} rename={()=>beginTimelineRename('layer',layer.id)} commit={(name,restore)=>{if(rename)closeTimelineRename(rename,restore,name);}} cancel={restore=>{if(rename)closeTimelineRename(rename,restore);}}
                   toggle={kind=>toggleLayerOption(layer,kind)}/>
 
@@ -20218,6 +20290,11 @@
             </PropGroup>
         {/if}
       {/snippet}
+      {#if !scopedSymbol && activeLayer.cameraLayer}
+        <CameraProperties camera={spatialPose.camera??currentShot.camera} animated disabled={cameraBusy||activeLayer.locked}
+          tween={spatialPose.key.spatial?.interpolate??true} toggleTween={interpolate=>setSpatial(activeLayer,{interpolate})}
+          change={value=>setSceneCamera(value,activeLayer)} add={canAddCamera?addCamera:undefined}/>
+      {/if}
       <PanelWorkspace tabMenu={openDockTabMenu} layout={panelLayout} change={value=>panelLayout=value}>
       {#if selectedKeyframe && !playing && !timelineDrag}
         {@const settings = selectedKeyframe}
@@ -20628,6 +20705,12 @@
               searchable={false} value={instance.symbolId} {disabled}
               options={(project.symbols ?? []).map(item => ({ value: item.id, label: item.name }))}
               onchange={id => swapSymbolInstance(instance, id)} />
+            {#if !scopedSymbol}
+              {@const pose=sampleSpatial(inspectorLayer.keys,frame)}
+              <DepthProperties owner="Symbol" value={pose.instance(instance.id,instance.depth)??defaultDepth} disabled={disabled||cameraBusy}
+                tween={!!pose.key.spatial?.interpolate} toggleTween={interpolate=>setSpatial(inspectorLayer,{interpolate})}
+                change={depth=>editSymbolInstance(instance,'Edit symbol depth',target=>{target.depth=depth;})}/>
+            {/if}
             <PropText label="Instance name" ariaLabel="Symbol instance name" tooltip="Name scripts use to find this instance on the stage."
               maxLength={200} value={instance.instanceName ?? ''} {disabled}
               onchange={name => renameSymbolInstance(instance, name)} />
@@ -21011,6 +21094,10 @@
                 onclick={beginCanvasResize}>Resize canvas</button>
             {/if}
           {/if}
+          {#if !scopedSymbol && !cameraLayers.length}
+            <CameraProperties camera={project.camera??defaultCamera} animated={false} disabled={cameraBusy}
+              tween={false} toggleTween={()=>{}} change={value=>setSceneCamera(value)} add={addCamera}/>
+          {/if}
           <PropRow tooltip="Color of the stage behind the artwork. Exports use it as the background." label="Stage color">
             <input type="color" aria-label="Stage color" value={project.background}
               onchange={(e) => edit('Change stage color', () => (project.background = e.currentTarget.value))} />
@@ -21019,6 +21106,11 @@
       <DockPanel id="layer" heading="LAYER" blocked={liveInputBlocked()||!!liveCurveConfig}>
         <PropText tooltip="Name shown for this layer in the timeline." label="Name" ariaLabel="Layer name" maxLength={80} value={activeLayer.name}
           onchange={(name) => edit('Rename layer', () => (activeLayer.name = name.slice(0, 80)))} />
+        {#if !scopedSymbol && !activeLayer.cameraLayer}
+          <DepthProperties owner="Layer" value={spatialPose.depth??defaultDepth} disabled={cameraBusy||activeLayer.locked}
+            tween={!!spatialPose.key.spatial?.interpolate} toggleTween={interpolate=>setSpatial(activeLayer,{interpolate,depth:spatialPose.depth??{...defaultDepth}})}
+            change={depth=>setSpatial(activeLayer,{depth})}/>
+        {/if}
         <PropNote tone="status">{activeLayer.locked ? 'Locked' : 'Editable'} · {shapes.length} object{shapes.length === 1 ? '' : 's'} at frame {frame + 1}</PropNote>
       </DockPanel>
       <DockPanel id="color" heading="COLOR">
