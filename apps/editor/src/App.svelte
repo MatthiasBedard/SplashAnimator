@@ -4566,8 +4566,10 @@
     return { ...sceneEditorState(), tool, clipboard, clipboardDepth, frameClipboard, timelineBlockClipboard,
       batchClipboard, crossClipboard };
   }
-  function documentActionBlocked(inScenes = false, inUpdate = false) {
-    return !!(busy || gesture || pendingDrawingJobs || penDraft || timelineDrag || workspacePreview ||
+  /** `look`: for how a control looks. A stroke and the work that finishes it don't dim
+   * anything; a click made meanwhile waits for that work (deferWhileDrawingSettles). */
+  function documentActionBlocked(inScenes = false, inUpdate = false, look = false) {
+    return !!((look ? foregroundBusy : busy || gesture || pendingDrawingJobs) || penDraft || timelineDrag || workspacePreview ||
       hierarchyDrag || stageText || playing || preview || timelineAudio || (modal && !(inScenes && modal === 'scenes')) ||
       (helpDialog && !(inUpdate && helpDialog === 'update')) || workspaceManagerOpen ||
       scopedSymbol || exportScope || symbolEditing || panelOpen || liveCurveConfig ||
@@ -6410,8 +6412,80 @@
       drawingQueueOwner = undefined;
       busy = false;
       if (draft?.kind !== 'brush' && draft?.kind !== 'path') drawingWorker.cancel();
+      for (const settled of drawingSettledWaiters.splice(0)) settled();
     }
   }
+  /*
+   * While released strokes finish, the panels around the stage keep their look and stay
+   * usable: a click, a typed value or a key in a field made meanwhile waits until the
+   * strokes are in the drawing, then happens. Presses that would start a drag are dropped,
+   * as are presses on the stage itself (drawing goes on there as usual).
+   */
+  let drawingSettledWaiters: (() => void)[] = [];
+  const drawingSettled = () => new Promise<void>(resolve => {
+    if (!drawingQueue.length) resolve();
+    else drawingSettledWaiters.push(resolve);
+  });
+  const SETTLING_GUARDED = '.stage-toolbar, #properties-sidebar, #timeline-panel, .document-tab-list, .menubar, .publish, [data-drawing-tool]';
+  let settlingReplay: { target: EventTarget; event: Event }[] = [];
+  let settlingReplaying = false;
+  function settlingGuarded(event: Event) {
+    if (!event.isTrusted || !drawingQueue.length || !(event.target instanceof Element)) return;
+    const target = event.target;
+    const area = target.closest(SETTLING_GUARDED);
+    if (!area || target.closest('.viewport, [role="dialog"], dialog')) return;
+    // Switching to another drawing tool already waits for the strokes by itself.
+    const toolButton = target.closest<HTMLElement>('[data-drawing-tool]');
+    if (toolButton && queuedDrawingTool(toolButton.dataset.drawingTool as Tool)) return;
+    return target;
+  }
+  function deferWhileDrawingSettles(event: Event) {
+    const target = settlingGuarded(event);
+    if (!target) return;
+    if (event.type === 'pointerdown' || event.type === 'dblclick') {
+      // A drag or double-click can't be replayed faithfully; the field still takes focus.
+      event.stopImmediatePropagation();
+      return;
+    }
+    if (event.type === 'keydown' && !target.closest('input, select, textarea, [contenteditable="true"]')) return;
+    event.stopImmediatePropagation();
+    let replay: Event;
+    if (event.type === 'click') {
+      event.preventDefault();
+      replay = event;
+    } else if (event instanceof KeyboardEvent) {
+      replay = new KeyboardEvent('keydown', {
+        key: event.key, code: event.code, shiftKey: event.shiftKey, ctrlKey: event.ctrlKey,
+        altKey: event.altKey, metaKey: event.metaKey, repeat: event.repeat, bubbles: true, cancelable: true,
+      });
+    } else replay = new Event(event.type, { bubbles: true });
+    const last = settlingReplay.at(-1);
+    if (last && last.target === target && last.event.type === event.type && event.type === 'input') last.event = replay;
+    else settlingReplay.push({ target, event: replay });
+    void replayAfterDrawingSettles();
+  }
+  async function replayAfterDrawingSettles() {
+    if (settlingReplaying) return;
+    settlingReplaying = true;
+    try {
+      while (settlingReplay.length) {
+        await drawingSettled();
+        await tick();
+        if (drawingQueue.length) continue;
+        const { target, event } = settlingReplay.shift()!;
+        if (!(target instanceof HTMLElement) || !target.isConnected) continue;
+        if (event.type === 'click') target.click();
+        else target.dispatchEvent(event);
+      }
+    } finally {
+      settlingReplaying = false;
+    }
+  }
+  onMount(() => {
+    const types = ['pointerdown', 'click', 'dblclick', 'input', 'change', 'keydown'] as const;
+    for (const type of types) window.addEventListener(type, deferWhileDrawingSettles, true);
+    return () => { for (const type of types) window.removeEventListener(type, deferWhileDrawingSettles, true); };
+  });
   function mergeDrawings(input: Vector[]) {
     return input.some(s => s.kind === 'bezier' && s.fillEnabled === false)
       ? mergeStrokeCurvesInWorker(input) : mergeInWorker(input);
@@ -14187,9 +14261,9 @@
     });
   }
 
-  function canvasResizeBlocked() {
-    return !!(!panelLayout.sidebarVisible || inspectorCollapsed || primary || scopedSymbol || symbolEditing || busy ||
-      pendingDrawingJobs || gesture || timelineDrag || playing || preview ||
+  function canvasResizeBlocked(look = false) {
+    return !!(!panelLayout.sidebarVisible || inspectorCollapsed || primary || scopedSymbol || symbolEditing ||
+      (look ? foregroundBusy : busy || pendingDrawingJobs || gesture) || timelineDrag || playing || preview ||
       timelineAudio || stageText || penDraft || modal || liveCurveConfig ||
       liveInputBlocked() || editMotionOnStage || editNodeHintsOnStage);
   }
@@ -19608,13 +19682,13 @@
         {@const documentName = tab.state?.project.name ?? scopedSymbol?.source.project.name ?? project.name}
         <div class="document-tab-item" class:current>
           <button type="button" class="document-tab" class:current aria-current={current ? 'page' : undefined}
-            aria-label={'Switch to ' + documentName} disabled={!current && documentActionBlocked()}
+            aria-label={'Switch to ' + documentName} disabled={!current && documentActionBlocked(false, false, true)}
             onclick={() => activateDocument(tab.id)}>
             <span class="file-dot" aria-hidden="true"></span>{documentName}{(tab.state?.dirty ?? dirty) ? ' •' : ''}
             <span class="file-type" aria-hidden="true">.spl</span>
           </button>
           <button type="button" class="document-close" aria-label={'Close ' + documentName}
-            title={'Close ' + documentName} disabled={documentActionBlocked()}
+            title={'Close ' + documentName} disabled={documentActionBlocked(false, false, true)}
             onclick={event => requestDocumentClose(tab.id, event.currentTarget)}>×</button>
         </div>
       {/each}
@@ -19737,7 +19811,7 @@
     {/snippet}
     <section class="work-area" bind:this={workspaceArea}>
       {@render canvasScriptTabs()}
-      <div class="stage-toolbar" inert={pendingDrawingJobs} onfocusin={revealToolbarFocus}>
+      <div class="stage-toolbar" onfocusin={revealToolbarFocus}>
         <span class="scene-icon">▣</span>
         {#if scopedSymbol}
           <nav aria-label="Symbol edit breadcrumbs">
@@ -19763,7 +19837,7 @@
             </div>
           {/if}
         {:else}
-          <button class="scene-breadcrumb" data-scene-manager title={`Manage scenes · ${sceneName}`} aria-haspopup="dialog" disabled={documentActionBlocked()}
+          <button class="scene-breadcrumb" data-scene-manager title={`Manage scenes · ${sceneName}`} aria-haspopup="dialog" disabled={documentActionBlocked(false, false, true)}
             onclick={event => openSceneManager(event.currentTarget)}>{sceneName}</button><span class="crumb">/</span>
         {/if}
         {#if groupScope.length}<span aria-label="Group editing depth"
@@ -19910,7 +19984,7 @@
         blocked={navigationBlocked} change={value=>{pan=value;hover=null;}}/>
       </div>
       {#snippet bottomTimeline()}
-      <TimelinePanel {shortcutTitle} {shortcutLabel} showTitle={false} inert={pendingDrawingJobs || bottomCollapsed || activeBottomTab !== 'workspace'} bind:canvas={timelineCanvas} bind:layerList {frame} activeLayerName={activeLayer.name} frameLabel={project.frameLabels?.find(label => label.frame === frame)?.name} frameComment={project.frameComments?.find(comment => comment.frame === frame && comment.layerId === layerId)?.text} frameScript={project.frameScripts?.some(script => script.frame === frame)} duration={project.duration} fps={project.fps} playing={playing||!!timelineAudio} {onion} height={timelineArtworkHeight} {frameStart} {layerStart}
+      <TimelinePanel {shortcutTitle} {shortcutLabel} showTitle={false} inert={bottomCollapsed || activeBottomTab !== 'workspace'} bind:canvas={timelineCanvas} bind:layerList {frame} activeLayerName={activeLayer.name} frameLabel={project.frameLabels?.find(label => label.frame === frame)?.name} frameComment={project.frameComments?.find(comment => comment.frame === frame && comment.layerId === layerId)?.text} frameScript={project.frameScripts?.some(script => script.frame === frame)} duration={project.duration} fps={project.fps} playing={playing||!!timelineAudio} {onion} height={timelineArtworkHeight} {frameStart} {layerStart}
         frameSelection={{start:futureTimelineBlock?.start??timelineRangeStart,end:futureTimelineBlock?.end??timelineRangeEnd,layers:timelineBlockSelected||(dragBatchFrames&&timelineRangeEnd>timelineRangeStart)?selectedBatchLayers.length:1}}
         {cellWidth} frameLimit={scopedSymbol?10000:100000}
         canZoom={()=>!timelineScrub.active&&!timelineDrag&&!timelineEdit.active&&!gesture&&!hierarchyDrag&&!modal&&!contextMenu&&!busy}
@@ -19941,7 +20015,7 @@
         {#snippet frameOverlay(width)}
           {#if timelineLayout.rows.some(box => box.lanes.length)}
             <TimelineLanes rows={timelineLayout.rows} {project} {frameStart} {cellWidth} {width} {frame} fps={project.fps}
-              disabled={pendingDrawingJobs || playing || !!preview}
+              disabled={playing || !!preview}
               commitEase={commitTimelineLaneEase} commitEnvelope={commitTimelineLaneEnvelope}
               resize={(id, key, height) => resizeTimelineLane(id, key, height)} />
           {/if}
@@ -20064,7 +20138,7 @@
       />
     </section>
     {#if panelLayout.sidebarVisible && !inspectorCollapsed}<WorkspaceDivider label="Resize properties sidebar" controls="properties-sidebar" reverse={!inspectorLeft} offset={inspectorLeft?workspace.tools:0} value={workspace.inspector} min={workspace.inspectorMin} max={workspace.inspectorMax} defaultValue={DEFAULT_WORKSPACE_SIZES.inspector} context={workspaceContext} canStart={() => canResizeWorkspace('inspector')} preview={value => previewWorkspace('inspector', value)} commit={value => commitWorkspace('inspector', value)} />{/if}
-    <aside id="properties-sidebar" class="inspector" aria-label="Properties" class:workspace-hidden={!panelLayout.sidebarVisible} inert={!panelLayout.sidebarVisible || pendingDrawingJobs}>
+    <aside id="properties-sidebar" class="inspector" aria-label="Properties" class:workspace-hidden={!panelLayout.sidebarVisible} inert={!panelLayout.sidebarVisible}>
       <div class="inspector-tabs" class:inspector-rail={inspectorCollapsed}>
         {#if !inspectorCollapsed}<strong>Properties</strong>{/if}
         <button type="button" class="inspector-toggle"
@@ -20087,7 +20161,7 @@
             {#each buttonStateRoles as role}
               <label>{buttonStateLabels[role]}<input type="number" min="1" max={project.duration} step="1"
                 aria-label={`Button ${buttonStateLabels[role]} frame`} value={scopedButtonStates[role] + 1}
-                disabled={busy || playing || !!penDraft || !!timelineDrag}
+                disabled={foregroundBusy || playing || !!penDraft || !!timelineDrag}
                 onchange={event => editButtonStateFrame(role, event.currentTarget)} /></label>
             {/each}
           </div>
@@ -20095,7 +20169,7 @@
             {#if role !== 'hit'}
               <label>{buttonStateLabels[role]} sound
                 <select aria-label={`Button ${role} sound`} value={scopedButtonSounds?.[role] ?? ''}
-                  disabled={busy || playing || !!timelineAudio || !!penDraft || !!timelineDrag}
+                  disabled={foregroundBusy || playing || !!timelineAudio || !!penDraft || !!timelineDrag}
                   onchange={event => edit('Set button sound', () => setSymbolSceneButtonSound(project, role, event.currentTarget.value), true)}>
                   <option value="">None</option>
                   {#each librarySoundOptions as sound (sound.id)}<option value={sound.id}>{sound.name}</option>{/each}
@@ -20424,7 +20498,7 @@
       <div inert={(liveInputBlocked() && !pickedTweenRoots)||!!liveCurveConfig}>
       {#if bonePair.length}
         {#key [layerId, frame, ...selected].join(':')}
-          <TwoBoneControls pair={bonePair} disabled={busy || activeLayer.locked || !activeLayer.visible || playing}
+          <TwoBoneControls pair={bonePair} disabled={foregroundBusy || activeLayer.locked || !activeLayer.visible || playing}
             apply={editBonePair} />
         {/key}
       {/if}
@@ -20933,7 +21007,7 @@
                 <PropButton tooltip="Keep the previous canvas size." onclick={() => finishCanvasResize(false)}>Cancel</PropButton>
               </PropButtons>
             {:else}
-              <button title="Drag the canvas edges on the stage to change its size." type="button" class="prop-button wide" bind:this={resizeCanvasButton} disabled={canvasResizeBlocked()}
+              <button title="Drag the canvas edges on the stage to change its size." type="button" class="prop-button wide" bind:this={resizeCanvasButton} disabled={canvasResizeBlocked(true)}
                 onclick={beginCanvasResize}>Resize canvas</button>
             {/if}
           {/if}
@@ -20950,7 +21024,7 @@
       <DockPanel id="color" heading="COLOR">
         <ColorPanel targets={colorTargets()} {projectColors}
           scope={JSON.stringify([project.id, scopedSymbol?.session.id, layerId, frame,
-            crossLayerMode ? multiSelection : selected, historyTick])} />
+            crossLayerMode ? multiSelection : selected])} />
       </DockPanel>
       <DockPanel id="library" heading="LIBRARY" blocked={!!liveCurveConfig}>
 
@@ -21019,11 +21093,11 @@
                   {#key project}
                     {#key picked.asset.id + ':' + timelineAudioFolder}
                       <LibrarySoundTest asset={picked.asset} folder={timelineAudioFolder}
-                        disabled={busy || playing || !!timelineAudio || !!modal || !!preview} />
+                        disabled={foregroundBusy || playing || !!timelineAudio || !!modal || !!preview} />
                     {/key}
                   {/key}
                 {/if}
-                <button title="Listen to this sound." data-library-audition disabled={busy||playing} onclick={()=>auditionLibraryAudio(picked.id)}>Preview library audio…</button>
+                <button title="Listen to this sound." data-library-audition disabled={foregroundBusy||playing} onclick={()=>auditionLibraryAudio(picked.id)}>Preview library audio…</button>
               </div>
             {/if}
           {:else if linkedEntries.find(entry=>entry.key===linkedFocus)}
