@@ -236,16 +236,16 @@ pub fn stop(state: &WebServer) {
     }
 }
 
-/// Send a message to one browser, or to every browser when `client` is omitted.
+/// Send a message to one browser, or to every browser (but `except`) when `client` is omitted.
 #[tauri::command]
-pub fn web_server_send(window: WebviewWindow, state: tauri::State<WebServer>, client: Option<u64>, message: String) -> Result<()> {
+pub fn web_server_send(window: WebviewWindow, state: tauri::State<WebServer>, client: Option<u64>, except: Option<u64>, message: String) -> Result<()> {
     main_window(&window)?;
     let guard = state.0.lock().map_err(|e| e.to_string())?;
     let Some(running) = guard.as_ref() else { return Ok(()) };
     let senders = running.clients.senders.lock().map_err(|e| e.to_string())?;
     match client {
         Some(id) => { if let Some(sender) = senders.get(&id) { let _ = sender.send(message); } }
-        None => for sender in senders.values() { let _ = sender.send(message.clone()); },
+        None => for (id, sender) in senders.iter() { if Some(*id) != except { let _ = sender.send(message.clone()); } },
     }
     Ok(())
 }

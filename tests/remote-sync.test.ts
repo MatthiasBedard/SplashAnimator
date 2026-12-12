@@ -145,6 +145,24 @@ describe('compact keyframe changes', () => {
     expect(merged.project.layers[0].keys[0].shapes.map(item => item.id)).not.toContain('pc');
   });
 
+  it('takes a short confirmation for an edit that landed as sent', () => {
+    const start = busy(), host = new HostDocument('d', start), client = new ClientDocument('d', start, host.rev);
+    const drawn = clone(start);
+    (drawn.layers[0].keys[0].shapes as unknown[]).push(shape('t1'));
+    const edit = client.nextEdit(drawn)!;
+    const merged = host.merge(start, edit.ops, noCheck, edit.base);
+    expect(merged.ops).toEqual(edit.ops);
+    const shown = client.receive(drawn, { t: 'update', doc: 'd', rev: merged.rev, ops: [], origin: 'me', seq: edit.seq, same: 1 }, 'me');
+    expect(shown).toBe(drawn);
+    expect(client.waiting).toBe(false);
+    // The client's version now matches the PC's: the next edit builds on it.
+    const more = clone(drawn);
+    more.layers[1].name = 'Next';
+    const next = client.nextEdit(more)!;
+    expect(next.ops).toEqual([{ p: ['layers', { k: 'b' }, 'name'], v: 'Next' }]);
+    expect(host.merge(merged.project, next.ops, noCheck, next.base).project).toEqual(more);
+  });
+
   it('compares JSON values like JSON.stringify does', () => {
     expect(sameJson({ a: 1, b: undefined }, { a: 1 })).toBe(true);
     expect(sameJson([1, { x: [2] }], [1, { x: [2] }])).toBe(true);

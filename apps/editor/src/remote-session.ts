@@ -70,9 +70,15 @@ export class RemoteHost {
     const { invoke } = await import('@tauri-apps/api/core');
     return invoke<T>(command, args);
   }
-  private send(message: HostMessage, client?: number) {
-    void this.invoke('web_server_send', { client: client ?? null, message: inlineBitmapUrls(JSON.stringify(message)) }).catch(console.warn);
+  /** To one device, or to every device (but `except`) when `client` is omitted. */
+  private send(message: HostMessage, client?: number, except?: number) {
+    void this.invoke('web_server_send', { client: client ?? null, except: except ?? null, message: inlineBitmapUrls(JSON.stringify(message)) }).catch(console.warn);
   }
+  /**
+   * How the device that made an edit hears it was taken: 'note' sends a short
+   * confirmation when the result is exactly its edit; 'full' sends the changes back.
+   */
+  confirm: 'note' | 'full' = 'note';
   private setStatus(status: WebServerStatus) {
     this.status = status;
     this.editor.changed(status);
@@ -83,7 +89,8 @@ export class RemoteHost {
     if (this.status.running) await this.listen();
   }
 
-  async start(port: number, https = false) {
+  async start(port: number, https = false, confirm: 'note' | 'full' = 'note') {
+    this.confirm = confirm;
     await this.listen();
     this.setStatus(await this.invoke<WebServerStatus>('web_server_start', { port, https }));
   }
@@ -178,9 +185,15 @@ export class RemoteHost {
         continue;
       }
       try {
+        const before = shared.rev;
         const merged = shared.merge(current.project, edit.ops, project => this.editor.validate(project), edit.base);
         this.editor.adopt(edit.doc, merged.project, 'Edit from tablet');
-        this.send({ t: 'update', doc: edit.doc, rev: merged.rev, ops: merged.ops, origin: String(edit.client), seq: edit.seq });
+        const update = { t: 'update', doc: edit.doc, rev: merged.rev, ops: merged.ops, origin: String(edit.client), seq: edit.seq } as const;
+        // The edit landed as sent: its device needs only a note, the others the changes.
+        if (this.confirm === 'note' && edit.base === before && JSON.stringify(merged.ops) === JSON.stringify(edit.ops)) {
+          this.send(update, undefined, edit.client);
+          this.send({ ...update, ops: [], same: 1 }, edit.client);
+        } else this.send(update);
       } catch (cause) {
         // A keyframe the PC changed since: the browser sends its edit again with whole keyframes.
         if (cause instanceof ResendNeeded && !edit.full) { this.send({ t: 'resend', doc: edit.doc, seq: edit.seq }, edit.client); continue; }

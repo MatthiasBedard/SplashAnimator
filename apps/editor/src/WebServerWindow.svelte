@@ -7,10 +7,12 @@
   let { host, status, onclose }: { host: RemoteHost; status: WebServerStatus; onclose: () => void } = $props();
   const portKey = 'splash-web-server-port';
   const httpsKey = 'splash-web-server-https';
+  const confirmKey = 'splash-web-server-confirm';
   const savedPort = Number(localStorage.getItem(portKey));
   let dialog = $state<HTMLDialogElement>(null!);
   let port = $state(Number.isInteger(savedPort) && savedPort >= 1024 && savedPort <= 65535 ? savedPort : 8420);
   let https = $state(localStorage.getItem(httpsKey) === 'true');
+  let confirm = $state<'note' | 'full'>(localStorage.getItem(confirmKey) === 'full' ? 'full' : 'note');
   let busy = $state(false);
   let problem = $state('');
   let copied = $state('');
@@ -30,7 +32,8 @@
   const deploy = () => run(async () => {
     localStorage.setItem(portKey, String(port));
     localStorage.setItem(httpsKey, String(https));
-    await host.start(port, https);
+    localStorage.setItem(confirmKey, confirm);
+    await host.start(port, https, confirm);
   });
   const takeDown = () => run(() => host.stop());
   async function copy(url: string) {
@@ -115,6 +118,11 @@
       <legend class="label">Connection</legend>
       <label><input type="radio" name="web-server-protocol" value={false} bind:group={https} /> <span><strong>HTTP</strong> Opens without warnings. Browsers limit some features on plain HTTP, such as smooth brush input.</span></label>
       <label><input type="radio" name="web-server-protocol" value={true} bind:group={https} /> <span><strong>HTTPS</strong> Encrypted, with every browser feature. The browser asks you to accept this PC's certificate once.</span></label>
+    </fieldset>
+    <fieldset class="protocol" disabled={busy}>
+      <legend class="label">After a device's edit</legend>
+      <label><input type="radio" name="web-server-confirm" value="note" bind:group={confirm} /> <span><strong>Short confirmation</strong> The device that drew gets a short note instead of its own edit back. About half the data per stroke.</span></label>
+      <label><input type="radio" name="web-server-confirm" value="full" bind:group={confirm} /> <span><strong>Full changes</strong> The PC sends every edit back to the device that made it as well.</span></label>
     </fieldset>
     <p class="note">The first time, Windows may ask to let Splash Animator through the firewall. Allow it on private networks so your tablet can connect.</p>
   {/if}
