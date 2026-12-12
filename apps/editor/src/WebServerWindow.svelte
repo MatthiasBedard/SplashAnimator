@@ -6,16 +6,18 @@
 
   let { host, status, onclose }: { host: RemoteHost; status: WebServerStatus; onclose: () => void } = $props();
   const portKey = 'splash-web-server-port';
+  const httpsKey = 'splash-web-server-https';
   const savedPort = Number(localStorage.getItem(portKey));
   let dialog = $state<HTMLDialogElement>(null!);
   let port = $state(Number.isInteger(savedPort) && savedPort >= 1024 && savedPort <= 65535 ? savedPort : 8420);
+  let https = $state(localStorage.getItem(httpsKey) === 'true');
   let busy = $state(false);
   let problem = $state('');
   let copied = $state('');
   const validPort = $derived(Number.isInteger(port) && port >= 1024 && port <= 65535);
   const address = $derived(status.urls[0] ?? '');
   const others = $derived(status.urls.slice(1));
-  const shown = (url: string) => url.replace(/^http:\/\//, '').replace(/\/\?k=.*$/, '');
+  const shown = (url: string) => url.replace(/\/\?k=.*$/, '');
   const devices = $derived(status.clients === 0 ? 'Waiting for a device' :
     status.clients === 1 ? '1 device connected' : `${status.clients} devices connected`);
 
@@ -27,7 +29,8 @@
   }
   const deploy = () => run(async () => {
     localStorage.setItem(portKey, String(port));
-    await host.start(port);
+    localStorage.setItem(httpsKey, String(https));
+    await host.start(port, https);
   });
   const takeDown = () => run(() => host.stop());
   async function copy(url: string) {
@@ -48,7 +51,7 @@
   <div class="state" class:live={status.running} role="status">
     <span class="dot" aria-hidden="true"></span>
     {#if status.running}
-      <strong>Live on port {status.port}</strong><span class="sep" aria-hidden="true">·</span><span>{devices}</span>
+      <strong>Live on port {status.port}</strong><span class="sep" aria-hidden="true">·</span><span>{status.https ? 'HTTPS' : 'HTTP'}</span><span class="sep" aria-hidden="true">·</span><span>{devices}</span>
     {:else}
       <strong>Offline</strong><span class="sep" aria-hidden="true">·</span><span>Not shared on your network</span>
     {/if}
@@ -86,6 +89,9 @@
         {/if}
       </div>
     </div>
+    {#if status.https}
+      <p class="note">This PC made its own certificate, so a browser warns about it the first time. Choose to continue to the site (in Chrome: Advanced, then Proceed). The Splash Animator app checks the certificate from the link instead.</p>
+    {/if}
     <p class="note"><span aria-hidden="true">🔒</span> The link carries a private key. Only devices you give it to can connect, until you take the server down.</p>
   {:else}
     <div class="intro">
@@ -105,6 +111,11 @@
       <input type="number" min="1024" max="65535" step="1" bind:value={port} disabled={busy} aria-invalid={!validPort} />
       <span class="hint">{validPort ? 'Any free port from 1024 to 65535' : 'Choose a port from 1024 to 65535'}</span>
     </label>
+    <fieldset class="protocol" disabled={busy}>
+      <legend class="label">Connection</legend>
+      <label><input type="radio" name="web-server-protocol" value={false} bind:group={https} /> <span><strong>HTTP</strong> Opens without warnings. Browsers limit some features on plain HTTP, such as smooth brush input.</span></label>
+      <label><input type="radio" name="web-server-protocol" value={true} bind:group={https} /> <span><strong>HTTPS</strong> Encrypted, with every browser feature. The browser asks you to accept this PC's certificate once.</span></label>
+    </fieldset>
     <p class="note">The first time, Windows may ask to let Splash Animator through the firewall. Allow it on private networks so your tablet can connect.</p>
   {/if}
 
@@ -164,6 +175,12 @@
   .port input { width: 100%; padding: 7px 9px; border-radius: 6px; font-variant-numeric: tabular-nums; font-size: 14px; }
   .port input[aria-invalid='true'] { outline: 1px solid #e5484d; }
   .hint { color: var(--ws-muted); font-size: 12px; }
+
+  .protocol { margin: 0; padding: 0; border: 0; display: grid; gap: 6px; }
+  .protocol legend { margin-bottom: 6px; }
+  .protocol label { display: flex; gap: 8px; align-items: flex-start; color: var(--ws-muted); cursor: pointer; }
+  .protocol label input { margin-top: 3px; }
+  .protocol strong { color: var(--surface-text); margin-right: 4px; }
 
   .live-panel { display: grid; grid-template-columns: 196px 1fr; gap: 20px; align-items: start; }
   .qr { margin: 0; display: grid; gap: 8px; justify-items: center; }

@@ -22,7 +22,7 @@ export function remoteAccessKey(): string | undefined {
   return new URLSearchParams(location.search).get('k') ?? undefined;
 }
 
-export type WebServerStatus = { running: boolean; port: number; urls: string[]; qrSvg: string | null; clients: number };
+export type WebServerStatus = { running: boolean; port: number; https?: boolean; urls: string[]; qrSvg: string | null; clients: number };
 
 function toBase64(bytes: Uint8Array) {
   let text = '';
@@ -79,9 +79,9 @@ export class RemoteHost {
     if (this.status.running) await this.listen();
   }
 
-  async start(port: number) {
+  async start(port: number, https = false) {
     await this.listen();
-    this.setStatus(await this.invoke<WebServerStatus>('web_server_start', { port }));
+    this.setStatus(await this.invoke<WebServerStatus>('web_server_start', { port, https }));
   }
 
   async stop() {
