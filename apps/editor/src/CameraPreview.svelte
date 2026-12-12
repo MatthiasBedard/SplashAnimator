@@ -1,10 +1,12 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
   import FramePickerSurface from './FramePickerSurface.svelte';
-  import CameraViewport from './CameraViewport.svelte';
+  import CameraSurface from './CameraSurface.svelte';
   import {
     observerPose,
-    drawFrustum,
+    type PreviewMeta,
+    type PreviewFrame,
+    type PreviewDraft,
     detachPreview,
     type ControlUpdate,
     type PreviewState,
@@ -12,8 +14,7 @@
   } from './camera-preview';
   import type { CameraPrefs } from './camera-controls';
   import { defaultCamera, sceneCamera, type Camera } from '../../../packages/document/src/camera';
-  import { movieLayerView, type Project } from '../../../packages/document/src';
-  import { paintCameraFrame, drawShape } from '../../../packages/stage/src';
+  import type { Project } from '../../../packages/document/src';
 
   let {
     project,
@@ -28,6 +29,7 @@
     clocks,
     failed,
     tracks,
+    draft,
   }: {
     project: Project;
     frame: number;
@@ -40,14 +42,13 @@
     busy: boolean;
     clocks?: Record<string, number>;
     failed: (message: string) => void;
-    tracks?: Parameters<typeof paintCameraFrame>[4];
+    tracks?: PreviewFrame['tracks'];
+    draft?: PreviewDraft;
   } = $props();
-  let canvas = $state<HTMLCanvasElement>(),
-    remote = $state.raw<ReturnType<typeof detachPreview>>();
+  let remote = $state.raw<ReturnType<typeof detachPreview>>();
   let ready = $state(false),
-    refresh = $state(0),
     local = $state.raw<ControlUpdate>();
-  const buffer = document.createElement('canvas');
+
   const shot = $derived(sceneCamera(project, frame));
   const version = $derived(
     [
@@ -63,7 +64,8 @@
     version,
     frame,
     disabled: !observer && (busy || !!shot.layer?.locked),
-    pose: local?.version === version ? local.pose : observer ? home : shot.camera,
+    pose:
+      local?.version === version ? local.pose : observer ? home : (draft?.camera ?? shot.camera),
   });
   function update(next: ControlUpdate) {
     if (next.version !== version || view.disabled) return;
@@ -81,6 +83,7 @@
       (event) => {
         if (event.data.type === 'ready') ready = true;
         if (event.data.type === 'move') update(event.data.value);
+        if (event.data.type === 'error') failed(event.data.message);
       },
       (dock) => {
         remote = undefined;
@@ -90,71 +93,27 @@
       failed,
     );
   }
-  const bitmapReady = () => refresh++;
-  // Keep one pending paint when input or playback updates faster than the monitor.
-  let request = 0,
-    draw: (() => void) | undefined;
+  const exposure = $derived({ frame, clocks, tracks, revision });
+  const meta = $derived<PreviewMeta>({ view, observer, shot: draft?.camera ?? shot.camera, draft });
+  // A detached window owns its GPU and input loop. Keep scene transfers
+  // separate from the small messages produced during a property scrub.
   $effect(() => {
-    const target = remote ? buffer : canvas;
-    if (!target || (remote && !ready)) return;
-    const meta = view,
-      at = frame,
-      source = project,
-      movies = clocks,
-      prepared = tracks;
+    if (!remote || !ready) return;
+    const source = project;
     void revision;
-    void refresh;
-    draw = () => {
-      try {
-        const ratio = Math.min(1, 960 / source.width, 720 / source.height);
-        const width = Math.max(1, Math.round(source.width * ratio)),
-          height = Math.max(1, Math.round(source.height * ratio));
-        if (target.width !== width || target.height !== height) {
-          target.width = width;
-          target.height = height;
-        }
-        const ctx = target.getContext('2d')!;
-        ctx.setTransform(width / source.width, 0, 0, height / source.height, 0, 0);
-        ctx.fillStyle = source.background;
-        ctx.fillRect(0, 0, source.width, source.height);
-        const lens = paintCameraFrame(
-          ctx,
-          movieLayerView(source),
-          at,
-          movies,
-          prepared,
-          (dest, s) => drawShape(dest, s, source.assets, bitmapReady),
-          observer || local?.version === version ? meta.pose : undefined,
-        );
-        if (observer) drawFrustum(ctx, lens, shot.camera, source.width, source.height);
-        if (remote)
-          remote.send({
-            type: 'frame',
-            view: $state.snapshot(meta),
-            observer,
-            image: ctx.getImageData(0, 0, width, height),
-          });
-      } catch (cause) {
-        failed(String(cause));
-      }
-    };
-    if (!request)
-      request = requestAnimationFrame(() => {
-        request = 0;
-        draw?.();
-      });
-    return () => {
-      draw = undefined;
-    };
+    remote.send({ type: 'scene', project: untrack(() => $state.snapshot(source)) });
   });
-  onDestroy(() => {
-    cancelAnimationFrame(request);
-    untrack(() => remote?.shutdown());
+  $effect(() => {
+    if (remote && ready) remote.send({ type: 'frame', exposure: $state.snapshot(exposure) });
   });
+  $effect(() => {
+    if (remote && ready) remote.send({ type: 'view', meta: $state.snapshot(meta) });
+  });
+  onDestroy(() => untrack(() => remote?.shutdown()));
 </script>
 
 {#if !remote}
   <FramePickerSurface title={observer ? '3D Preview' : 'Camera Preview'} {close} {detach}>
-    <CameraViewport {view} bind:canvas {update} {observer} />
+    <CameraSurface {project} {meta} {exposure} finish={update} {failed} />
   </FramePickerSurface>
 {/if}

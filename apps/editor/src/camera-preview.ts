@@ -1,7 +1,22 @@
 import { defaultCamera, type Camera } from '../../../packages/document/src/camera';
 import type { cameraRenderer } from '../../../packages/stage/src/camera-render';
+import type { DepthDraft } from '../../../packages/stage/src/camera-render';
+import type { prepareCameraFrame } from '../../../packages/stage/src';
 import type { CameraPrefs } from './camera-controls';
 
+export type PreviewDraft = { camera?: Camera; depth?: DepthDraft };
+export type PreviewFrame = {
+  revision: number;
+  frame: number;
+  clocks?: Record<string, number>;
+  tracks?: Parameters<typeof prepareCameraFrame>[3];
+};
+export type PreviewMeta = {
+  view: PreviewState;
+  observer: boolean;
+  shot: Camera;
+  draft?: PreviewDraft;
+};
 export type PreviewState = {
   pose: Camera;
   home: Camera;

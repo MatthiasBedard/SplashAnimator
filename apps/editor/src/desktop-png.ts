@@ -91,6 +91,7 @@ export async function* streamProjectCanvasFrames(
   const faces: FontFace[] = [];
   const canvas = document.createElement('canvas');
   const output = samples > 1 ? document.createElement('canvas') : canvas;
+  let renderer: CanvasStage | undefined;
   try {
     active();
     const original = validateProject(snapshot);
@@ -127,7 +128,7 @@ export async function* streamProjectCanvasFrames(
     const context = canvas.getContext('2d');
     if (!context) throw Error('Desktop frame canvas could not be allocated.');
     context.scale(raster.width / source.width, raster.height / source.height);
-    const renderer = new CanvasStage(canvas, { transparent, images: new Map(bitmaps) });
+    renderer = new CanvasStage(canvas, { transparent, images: new Map(bitmaps) });
     const clock = createMovieTreeClock();
     const up = source.symbols?.some((definition) => definition.buttonStates)
       ? createUpButtonPlayback(source) : undefined;
@@ -171,6 +172,7 @@ export async function* streamProjectCanvasFrames(
   } finally {
     signal.removeEventListener('abort', stop);
     for (const face of faces) document.fonts.delete(face);
+    renderer?.destroy();
     canvas.width = canvas.height = 0;
     if (output !== canvas) output.width = output.height = 0;
   }

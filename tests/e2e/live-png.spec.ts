@@ -2,6 +2,7 @@ import { openExportSettings } from './export-settings';
 import { test, expect, type Page } from '@playwright/test';
 import { build } from 'vite';
 import { livePresentationFixture } from '../live-motion-presentation-fixture';
+import { defaultCamera } from '../../packages/document/src/camera';
 import type { Project } from '../../packages/document/src';
 import { readFile } from 'node:fs/promises';
 type API = typeof import('../live-png-fixture');
@@ -193,8 +194,9 @@ for (const change of ['source', 'abort', 'restored'])
     expect(result).toEqual({ hit: true, rejected: true, hosts: 0 });
   });
 
-async function editor(page: Page) {
+async function editor(page: Page, cameraX = 0) {
   const p = livePresentationFixture('movie');
+  if (cameraX) p.camera = { ...defaultCamera, x: cameraX };
   p.fps = 1;
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -209,9 +211,8 @@ async function editor(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   const timeline = page.getByLabel('Timeline frames', { exact: true });
-  await timeline.focus();
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');
+  await timeline.click({ position: { x: 2 * 18 + 9, y: 39 } });
+  await expect(page.getByText('Frame 3 / 10', { exact: true })).toBeVisible();
   return {
     p,
     errors,
@@ -221,36 +222,42 @@ async function editor(page: Page) {
       ),
   };
 }
-test('main PNG action downloads actual live root and independently replayed movie pixels without edits', async ({
-  page,
-}) => {
-  const f = await editor(page),
-    download = page.waitForEvent('download');
-  await openExportSettings(page);
-  await page.getByRole('button', { name: 'Export current frame PNG…', exact: true }).click();
-  const bytes = await readFile((await (await download).path())!);
-  const pixels = await page.evaluate(async (base64) => {
-    const image = new Image();
-    image.src = 'data:image/png;base64,' + base64;
-    await image.decode();
-    const c = document.createElement('canvas');
-    c.width = image.width;
-    c.height = image.height;
-    const ctx = c.getContext('2d')!;
-    ctx.drawImage(image, 0, 0);
-    return [
-      [45, 5],
-      [65, 45],
-    ].map(([x, y]) => Array.from(ctx.getImageData(x, y, 1, 1).data));
-  }, bytes.toString('base64'));
-  expect(pixels).toEqual([
-    [255, 0, 0, 255],
-    [0, 0, 255, 255],
-  ]);
-  expect(await f.read()).toEqual(f.p);
-  expect(f.errors).toEqual([]);
-  await expect(page.locator('iframe[title="PNG frame renderer"]')).toHaveCount(0);
-});
+for (const cameraX of [0, 25])
+  test(
+    'main PNG action downloads actual live root and independently replayed movie pixels without edits' +
+      (cameraX ? ' with a camera' : ''),
+    async ({ page }) => {
+      const f = await editor(page, cameraX),
+        download = page.waitForEvent('download');
+      await openExportSettings(page);
+      await page.getByRole('button', { name: 'Export current frame PNG…', exact: true }).click();
+      const bytes = await readFile((await (await download).path())!);
+      const pixels = await page.evaluate(
+        async ({ base64, cameraX }) => {
+          const image = new Image();
+          image.src = 'data:image/png;base64,' + base64;
+          await image.decode();
+          const c = document.createElement('canvas');
+          c.width = image.width;
+          c.height = image.height;
+          const ctx = c.getContext('2d')!;
+          ctx.drawImage(image, 0, 0);
+          return [
+            [45 - cameraX, 5],
+            [65 - cameraX, 45],
+          ].map(([x, y]) => Array.from(ctx.getImageData(x, y, 1, 1).data));
+        },
+        { base64: bytes.toString('base64'), cameraX },
+      );
+      expect(pixels).toEqual([
+        [255, 0, 0, 255],
+        [0, 0, 255, 255],
+      ]);
+      expect(await f.read()).toEqual(f.p);
+      expect(f.errors).toEqual([]);
+      await expect(page.locator('iframe[title="PNG frame renderer"]')).toHaveCount(0);
+    },
+  );
 
 for (const change of ['cancel', 'restored-frame'])
   test(`main live PNG rejects ${change} at complete Blob URL publication and revokes it`, async ({
@@ -278,7 +285,7 @@ for (const change of ['cancel', 'restored-frame'])
           ).click();
         else
           for (const title of ['Last frame', 'First frame'])
-            (document.querySelector(`button[title="${title}"]`) as HTMLButtonElement).click();
+            (document.querySelector(`button[aria-label="${title}"]`) as HTMLButtonElement).click();
         return url;
       };
       URL.revokeObjectURL = (url) => {
@@ -361,9 +368,7 @@ for (const change of ['snapshot', 'restored-options'])
     expect(f.errors).toEqual([]);
   });
 
-test('live PNG sequence and single-frame actions remain available together', async ({
-  page,
-}) => {
+test('live PNG sequence and single-frame actions remain available together', async ({ page }) => {
   const f = await editor(page);
   await openExportSettings(page);
   const archive = page.waitForEvent('download');

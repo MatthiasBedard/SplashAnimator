@@ -1,9 +1,10 @@
 // Symbol paint items retain per-instance compositing during expansion.
-import { cameraRig, cameraRenderer } from './camera-render';
+import { createCameraGPU } from './camera-gpu';
+import { cameraRig, cameraRenderer, type DepthDraft } from './camera-render';
 import { hasCamera, sampleSpatial, type Camera } from '../../document/src/camera';
 import { paintBoxBlur } from './box-blur';
 import { compositeLayerMasks } from './layer-mask-compositor';
-import { paintSymbolItems } from './symbol-mask-painter';
+import { paintSymbolItems, selectionSymbolRasterBounds } from './symbol-mask-painter';
 import { hasInstanceBlur, type SymbolPaintItem } from '../../geometry/src/symbols';
 import { outlineAlpha } from './onion-outline';
 import { paintStyledText } from './rich-text';
@@ -35,6 +36,7 @@ export function drawShape(
   );
 }
 export class CanvasStage implements StageRenderer {
+  private readonly textures=createCameraTextures();
   constructor(private canvas: HTMLCanvasElement, private capture?: {
     transparent: boolean;
     images: ReadonlyMap<string, HTMLImageElement>;
@@ -52,7 +54,8 @@ export class CanvasStage implements StageRenderer {
     const paint = (target: CanvasRenderingContext2D, shape: Vector) =>
       drawShape(target, shape, project.assets, undefined, this.capture?.images);
     if(hasCamera(project,frame)){
-      paintCameraFrame(ctx,project,frame,movieFrames,tracks,paint);
+      paintCameraFrame(ctx,project,frame,movieFrames,tracks,paint,undefined,
+        this.capture && !tracks ? this.textures : undefined);
     } else if (project.symbols?.length || hasInstanceBlur(project)) {
       paintMaskedSymbols(ctx, project, frame, movieFrames, tracks, paint);
     } else if (project.layerMasks?.length) {
@@ -70,31 +73,125 @@ export class CanvasStage implements StageRenderer {
     } else evaluate(project, frame, movieFrames).forEach((s) => paint(ctx, s));
   }
   destroy() {
+    this.textures.dispose();
     this.canvas.getContext('2d')?.clearRect(0, 0, this.canvas.width, this.canvas.height);
   }
 }
 
-export function paintCameraFrame(ctx:CanvasRenderingContext2D,project:Project,frame:number,movieFrames?:Record<string,number>,
-  tracks?:ReadonlyMap<string,{items:SymbolPaintItem[]}>,
-  paint=(target:CanvasRenderingContext2D,shape:Vector)=>drawShape(target,shape,project.assets),override?:Camera){
-  const renderer=cameraRenderer(cameraRig(project,override,frame),frame,sampleSpatial,paintBoxBlur);
-  const poses=project.layers.filter(l=>l.visible&&!l.cameraLayer).map(layer=>{
-    const prepared=tracks?.get(layer.id);
-    const shapes:SymbolPaintItem[]=prepared?.items??[];
-    if(!prepared)evaluate({...project,layers:[layer]},frame,movieFrames,shapes);
-    return {id:layer.id,shapes};
-  });
-  const decoded=project.assets.reduce((n,a)=>n+(a.bitmap?a.bitmap.width*a.bitmap.height:0),0);
-  const masked=!!project.layerMasks?.length;
-  const reserved=decoded+(masked?3*ctx.canvas.width*ctx.canvas.height:0);
-  const batches=renderer.batches(poses,masked);
-  const render=(target:CanvasRenderingContext2D,id?:string)=>{
-    for(const batch of batches)if(!id||batch.id===id)renderer.paint(target,batch.plane,
-      tile=>paintSymbolItems(tile,batch.items,paint,reserved),reserved);
+let cameraGPU: ReturnType<typeof createCameraGPU> | null;
+export function cameraGPUAvailable() {
+  if (cameraGPU === undefined) cameraGPU = createCameraGPU() ?? null;
+  return !!cameraGPU;
+}
+// The owner changes this cache when artwork can change in place. Adjacent
+// frames of a camera tween often hold exactly the same artwork references.
+export function createCameraTextures() {
+  const ranges = new WeakMap<SymbolPaintItem, { items: SymbolPaintItem[]; key: object }>();
+  let active = new Set<object>();
+  let used = new Set<object>();
+  function token(items: SymbolPaintItem[]) {
+    const old = ranges.get(items[0]);
+    if (
+      old &&
+      old.items.length === items.length &&
+      items.every((item, i) => item === old.items[i])
+    ) {
+      used.add(old.key);
+      return old.key;
+    }
+    const key = {};
+    ranges.set(items[0], { items, key });
+    used.add(key);
+    return key;
+  }
+  function finish() {
+    for (const key of active) if (!used.has(key)) cameraGPU?.release(key);
+    active = used;
+    used = new Set();
+  }
+  function dispose() {
+    for (const key of [...active, ...used]) cameraGPU?.release(key);
+    active.clear();
+    used.clear();
+  }
+  return { token, finish, dispose };
+}
+type CameraTextures = ReturnType<typeof createCameraTextures>;
+export function paintCameraFrame(
+  ctx: CanvasRenderingContext2D,
+  project: Project,
+  frame: number,
+  movieFrames?: Record<string, number>,
+  tracks?: ReadonlyMap<string, { items: SymbolPaintItem[] }>,
+  paint = (target: CanvasRenderingContext2D, shape: Vector) =>
+    drawShape(target, shape, project.assets),
+  override?: Camera,
+  textures?: CameraTextures,
+) {
+  return prepareCameraFrame(project, frame, movieFrames, tracks, paint, textures).render(
+    ctx,
+    override,
+  );
+}
+
+// One immutable artwork exposure can be projected many times while navigating
+// or scrubbing. Animated movie children get fresh artwork references.
+export function prepareCameraFrame(
+  project: Project,
+  frame: number,
+  movieFrames?: Record<string, number>,
+  tracks?: ReadonlyMap<string, { items: SymbolPaintItem[] }>,
+  paint = (target: CanvasRenderingContext2D, shape: Vector) =>
+    drawShape(target, shape, project.assets),
+  textures?: CameraTextures,
+) {
+  const rig = cameraRig(project, undefined, frame);
+  const poses = project.layers
+    .filter((l) => l.visible && !l.cameraLayer)
+    .map((layer) => {
+      const prepared = tracks?.get(layer.id);
+      const shapes: SymbolPaintItem[] = prepared?.items ?? [];
+      if (!prepared) evaluate({ ...project, layers: [layer] }, frame, movieFrames, shapes);
+      return { id: layer.id, shapes };
+    });
+  const decoded = project.assets.reduce(
+    (n, a) => n + (a.bitmap ? a.bitmap.width * a.bitmap.height : 0),
+    0,
+  );
+  const masked = !!project.layerMasks?.length;
+  return {
+    render(ctx: CanvasRenderingContext2D, override?: Camera, draft?: DepthDraft) {
+      const renderer = cameraRenderer(rig, frame, sampleSpatial, paintBoxBlur, override, draft);
+      const reserved = decoded + (masked ? 3 * ctx.canvas.width * ctx.canvas.height : 0);
+      const batches = renderer.batches(poses, masked);
+      cameraGPUAvailable();
+      const render = (target: CanvasRenderingContext2D, id?: string) => {
+        renderer.composite(
+          target,
+          id === undefined ? batches : batches.filter((b) => b.id === id),
+          reserved,
+          cameraGPU ?? undefined,
+          (tile, batch) => paintSymbolItems(tile, batch.items, paint, reserved),
+          (items) => selectionSymbolRasterBounds(items, 3),
+          textures?.token ?? (() => undefined),
+        );
+      };
+      try {
+        if (masked)
+          compositeLayerMasks(
+            ctx,
+            renderer.layerOrder(project.layers),
+            project.layerMasks!,
+            render,
+            decoded,
+          );
+        else render(ctx);
+        return renderer;
+      } finally {
+        textures?.finish();
+      }
+    },
   };
-  if(masked)compositeLayerMasks(ctx,renderer.layerOrder(project.layers),project.layerMasks!,render,decoded);
-  else render(ctx);
-  return renderer;
 }
 
 function paintMaskedSymbols(ctx: CanvasRenderingContext2D, project: Project, frame: number, movieFrames?: Record<string, number>, tracks?: ReadonlyMap<string, { items: SymbolPaintItem[] }>, paint = (target: CanvasRenderingContext2D, shape: Vector) => drawShape(target, shape, project.assets)) {

@@ -1,29 +1,19 @@
 <script lang="ts">
-  import { onMount, tick, untrack } from 'svelte';
-  import CameraViewport from './CameraViewport.svelte';
-  import type { PreviewState } from './camera-preview';
+  import { onMount, untrack } from 'svelte';
+  import CameraSurface from './CameraSurface.svelte';
+  import type { PreviewMeta, PreviewFrame } from './camera-preview';
+  import type { Project } from '../../../packages/document/src';
   let { session }: { session: string } = $props();
   const channel = new BroadcastChannel('preview-' + untrack(() => session));
-  let view = $state.raw<PreviewState>(),
-    canvas = $state<HTMLCanvasElement>(),
-    observer = $state(false);
+  let project = $state.raw<Project>(),
+    exposure = $state.raw<PreviewFrame>(),
+    meta = $state.raw<PreviewMeta>();
   onMount(() => {
-    channel.onmessage = async ({ data }) => {
-      if (data.type === 'shutdown') {
-        window.close();
-        return;
-      }
-      if (data.type !== 'frame') return;
-      view = data.view;
-      observer = data.observer;
-      await tick();
-      if (!canvas) return;
-      const image: ImageData = data.image;
-      if (canvas.width !== image.width || canvas.height !== image.height) {
-        canvas.width = image.width;
-        canvas.height = image.height;
-      }
-      canvas.getContext('2d')!.putImageData(image, 0, 0);
+    channel.onmessage = ({ data }) => {
+      if (data.type === 'shutdown') window.close();
+      if (data.type === 'scene') project = data.project;
+      if (data.type === 'frame') exposure = data.exposure;
+      if (data.type === 'view') meta = data.meta;
     };
     channel.postMessage({ type: 'ready' });
     return () => channel.close();
@@ -31,12 +21,13 @@
 </script>
 
 <div style="width:100vw;height:100vh">
-  {#if view}
-    <CameraViewport
-      {view}
-      {observer}
-      bind:canvas
-      update={(value) => channel.postMessage({ type: 'move', value })}
+  {#if project && exposure && meta}
+    <CameraSurface
+      {project}
+      {exposure}
+      {meta}
+      finish={(value) => channel.postMessage({ type: 'move', value })}
+      failed={(message) => channel.postMessage({ type: 'error', message })}
       dock={() => channel.postMessage({ type: 'dock' })}
     />
   {/if}

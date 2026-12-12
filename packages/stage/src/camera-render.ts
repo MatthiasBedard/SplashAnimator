@@ -1,5 +1,7 @@
 import { defaultCamera, sampleSpatial, type Camera, type Depth } from '../../document/src/camera';
 import type { Project, Vector } from '../../document/src';
+import type { createCameraGPU } from './camera-gpu';
+import type { Bounds } from '../../geometry/src/layout';
 import type { paintBoxBlur } from './box-blur';
 
 // The web player only needs depth tracks and anchors, never a second copy of the artwork.
@@ -39,8 +41,9 @@ export function cameraRig(project: Project, override?: Camera, at?: number) {
 }
 
 type Rig = ReturnType<typeof cameraRig>;
-type Item = { id?: string; layers?: { items: Item[] }[]; cameraId?: string };
+type Item = { blendMode?: string; id?: string; layers?: { items: Item[] }[]; cameraId?: string };
 type Point3 = [number, number, number];
+export type DepthDraft = { layer: string; depth: Depth; instance?: Vector };
 type Plane = {
   origin: Point3;
   u: Point3;
@@ -50,7 +53,7 @@ type Plane = {
   fog: number;
   blur: number;
 };
-type Batch<T> = { id: string; items: T[]; plane?: Plane };
+export type Batch<T> = { id: string; items: T[]; plane?: Plane };
 
 // Kept self-contained so packaged HTML, capture and CanvasStage use exactly the same lens.
 export function cameraRenderer(
@@ -58,6 +61,8 @@ export function cameraRenderer(
   frame: number,
   sample: typeof sampleSpatial,
   effect: typeof paintBoxBlur,
+  override?: Camera,
+  draft?: DepthDraft,
 ) {
   const cx = rig.width / 2,
     cy = rig.height / 2,
@@ -66,7 +71,7 @@ export function cameraRenderer(
   const tracks = rig.layers.map((l) => ({ ...l, ...sample(l.keys, frame) }));
   const byLayer = new Map(tracks.map((track) => [track.id, track]));
   const shot = tracks.filter((l) => l.cameraLayer && l.camera && !l.key.endOfLayer).at(-1);
-  const c = shot?.camera ?? rig.camera;
+  const c = override ?? shot?.camera ?? rig.camera;
   const t = (frame - (shot?.key.frame ?? 0)) / rig.fps;
   const shake = c.shake && t < c.duration ? c.intensity * (1 - t / c.duration) : 0;
   const phase = t * c.frequency * Math.PI * 2;
@@ -152,15 +157,24 @@ export function cameraRenderer(
         output.push({ id: pose.id, items: pose.shapes });
         continue;
       }
-      const root = plane(l?.depth);
+      // A scrub is an already sampled value, including on a tween. Keep the
+      // authored keys intact and allow the first depth edit to split a batch.
+      const edit = draft?.layer === pose.id ? draft : undefined;
+      const depth = edit && !edit.instance ? edit.depth : l?.depth;
+      const root = plane(depth);
       const instances = new Map(l?.key.shapes.map((s) => [s.id, s]));
+      if (edit?.instance) instances.set(edit.instance.id, edit.instance);
       let last: Vector | undefined;
       for (const item of pose.shapes) {
         const id = instances.size ? idOf(item) : undefined;
         const shape = id ? (instances.get(id) ?? instances.get(id.split('/')[0])) : undefined;
         if (output.at(-1)?.id !== pose.id || last !== shape) {
           const projection = shape
-            ? plane(l?.depth, l?.instance(shape.id, shape.depth), shape)
+            ? plane(
+                depth,
+                edit?.instance === shape ? edit.depth : l?.instance(shape.id, shape.depth),
+                shape,
+              )
             : root;
           output.push({ id: pose.id, items: [], plane: projection });
           last = shape;
@@ -230,23 +244,25 @@ export function cameraRenderer(
       );
     else project(target);
   }
-  // Intersect each output ray with a tilted artwork plane. Flat artwork never pays for a texture.
-  function warp(
+  // Also used for unbounded glyphs and dynamic artwork in the GPU renderer.
+  function sourceRect(
     ctx: CanvasRenderingContext2D,
-    o: Point3,
-    u: Point3,
-    v: Point3,
-    draw: (ctx: CanvasRenderingContext2D) => void,
+    { origin: o, u, v }: Pick<Plane, 'origin' | 'u' | 'v'>,
   ) {
     const m = ctx.getTransform(),
       inv = m.inverse();
     const width = ctx.canvas.width,
       height = ctx.canvas.height;
-    const surface = document.createElement('canvas');
     // Crop the source texture to the visible part of the plane, including off-stage art.
     function ray(px: number, py: number) {
       const a = (inv.a * px + inv.c * py + inv.e - x0) / focal,
         b = (inv.b * px + inv.d * py + inv.f - y0) / focal;
+      if (c.orthographic) {
+        const x = (a * focal * 100) / c.zoom - o[0],
+          y = (b * focal * 100) / c.zoom - o[1];
+        const det = u[0] * v[1] - u[1] * v[0];
+        return [(x * v[1] - y * v[0]) / det, (u[0] * y - u[1] * x) / det, det];
+      }
       const A = u[0] - a * u[2],
         B = v[0] - a * v[2],
         C = a * o[2] - o[0],
@@ -271,11 +287,32 @@ export function cameraRenderer(
       Math.sqrt(4194304 / (w * h)),
       8192 / Math.max(w, h),
     );
+    return { left: minX, top: minY, width: w, height: h, ratio };
+  }
+  // Software fallback for devices without WebGL2.
+  function warp(
+    ctx: CanvasRenderingContext2D,
+    o: Point3,
+    u: Point3,
+    v: Point3,
+    draw: (ctx: CanvasRenderingContext2D) => void,
+  ) {
+    const {
+      left: minX,
+      top: minY,
+      width: w,
+      height: h,
+      ratio,
+    } = sourceRect(ctx, { origin: o, u, v });
+    const width = ctx.canvas.width,
+      height = ctx.canvas.height;
+    const surface = document.createElement('canvas');
     surface.width = Math.max(1, Math.ceil(w * ratio));
     surface.height = Math.max(1, Math.ceil(h * ratio));
     const tile = surface.getContext('2d', { willReadFrequently: true })!;
     tile.setTransform(ratio, 0, 0, ratio, -minX * ratio, -minY * ratio);
     draw(tile);
+    const inv = ctx.getTransform().inverse();
     const tex = tile.getImageData(0, 0, surface.width, surface.height);
     const src = new Uint32Array(tex.data.buffer);
     const sw = surface.width,
@@ -324,7 +361,12 @@ export function cameraRenderer(
   // compositor to paint the members through their original mask sources.
   function layerOrder<T extends { id: string }>(layers: T[]) {
     const placements = new Map(
-      tracks.filter((l) => !l.detached && !l.cameraLayer).map((l) => [l.id, plane(l.depth)]),
+      tracks
+        .filter((l) => !l.detached && !l.cameraLayer)
+        .map((l) => [
+          l.id,
+          plane(draft?.layer === l.id && !draft.instance ? draft.depth : l.depth),
+        ]),
     );
     const ordered = layers.filter((l) => placements.has(l.id));
     ordered.sort((a, b) => {
@@ -335,5 +377,47 @@ export function cameraRenderer(
     let index = 0;
     return layers.map((l) => (placements.has(l.id) ? ordered[index++] : l));
   }
-  return { batches, layerOrder, paint, screen, view, home };
+  function composite<T extends Item>(
+    target: CanvasRenderingContext2D,
+    batches: Batch<T>[],
+    reserved: number,
+    gpu: ReturnType<typeof createCameraGPU>,
+    draw: (ctx: CanvasRenderingContext2D, batch: Batch<T>) => void,
+    bounds: (items: T[]) => Bounds | null,
+    token: (items: T[]) => object | undefined,
+  ) {
+    let run: Batch<T>[] = [];
+    function flush() {
+      if (!run.length) return;
+      if (!gpu?.render(target, lens, run, draw, bounds, token)) {
+        for (const b of run) paint(target, b.plane, (tile) => draw(tile, b), reserved);
+      }
+      run = [];
+    }
+    for (const batch of batches) {
+      // Detached HUDs and backdrop blends must see the original destination.
+      const p = batch.plane;
+      const flat = p && (c.orthographic || Math.abs(p.u[2]) + Math.abs(p.v[2]) <= 1e-8);
+      if (!p || (flat && !p.fog && !p.blur && batch.items.some((item) => item.blendMode))) {
+        flush();
+        paint(target, batch.plane, (tile) => draw(tile, batch), reserved);
+      } else run.push(batch);
+    }
+    flush();
+  }
+  const lens = {
+    batches,
+    layerOrder,
+    paint,
+    screen,
+    view,
+    home,
+    sourceRect,
+    c,
+    x0,
+    y0,
+    focal,
+    composite,
+  };
+  return lens;
 }

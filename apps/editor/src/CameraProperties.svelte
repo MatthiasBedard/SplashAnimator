@@ -5,6 +5,7 @@
     camera,
     disabled,
     change,
+    preview,
     animated,
     tween,
     toggleTween,
@@ -13,6 +14,7 @@
     camera: Camera;
     disabled: boolean;
     change: (value: Camera) => void;
+    preview: (value?: Camera) => void;
     animated: boolean;
     tween: boolean;
     toggleTween: (enabled: boolean) => void;
@@ -32,6 +34,8 @@
     scrub
     value={Math.round(camera[key] * 1000) / 1000}
     default={defaultCamera[key]}
+    oninput={(value) => preview({ ...camera, [key]: value })}
+    onScrubEnd={() => preview()}
     onchange={(value) => change({ ...camera, [key]: value })}
   />
 {/snippet}

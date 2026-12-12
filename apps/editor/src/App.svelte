@@ -2817,8 +2817,9 @@
   import CanvasResizeOverlay, { type CanvasResizeBounds } from './CanvasResizeOverlay.svelte';
   import InlineLayerName from './InlineLayerName.svelte';
   import { hasCamera, sceneCamera, sampleSpatial, defaultCamera, defaultDepth, type Depth, type Camera } from '../../../packages/document/src/camera';
-  import { paintCameraFrame } from '../../../packages/stage/src';
+  import { cameraGPUAvailable, createCameraTextures, paintCameraFrame } from '../../../packages/stage/src';
   import CameraPreview from './CameraPreview.svelte';
+  import type { PreviewDraft } from './camera-preview';
   let showCamera=$state(false),showObserver=$state(false);
   import CameraProperties from './CameraProperties.svelte';
   import DepthProperties from './DepthProperties.svelte';
@@ -14428,6 +14429,13 @@
   $effect(()=>saveCameraPrefs(cameraPrefs));
   const cameraLayers=$derived(project.layers.filter(l=>l.cameraLayer));
   const canAddCamera=$derived(!scopedSymbol && (cameraPrefs.multiple||!cameraLayers.length));
+  let cameraDraft=$state.raw<PreviewDraft>();
+  function previewDepth(layer:string,depth?:Depth,instance?:Vector){
+    cameraDraft=depth?{depth:{layer,depth,instance}}:undefined;
+  }
+  function previewCamera(camera?:Camera,layer?:string){
+    cameraDraft=camera&&currentShot.layer?.id===layer?{camera}:undefined;
+  }
   const spatialPose=$derived(sampleSpatial(activeLayer.keys,frame));
   const currentShot=$derived(sceneCamera(project,frame));
   const cameraBusy=$derived.by(()=>!!scopedSymbol||busy||playing||!!gesture||!!timelineDrag||!!penDraft||!!preview||!!liveCurveConfig||liveInputBlocked());
@@ -16286,7 +16294,8 @@
         renderer=await createPixiStage(target,source.width,source.height);engine='WebGL · PixiJS';
       }catch{
         if(session!==previewSession)return;
-        target.width=source.width;target.height=source.height;renderer=new CanvasStage(target);engine='Canvas2D fallback';
+        target.width=source.width;target.height=source.height;renderer=new CanvasStage(target);
+        engine=hasCamera(source)&&cameraGPUAvailable()?'WebGL2 · Camera':'Canvas2D fallback';
       }
       if(session!==previewSession){renderer.destroy();return;}
       validateFonts?.();
@@ -17588,6 +17597,12 @@
     try { paintStageSceneArtwork(ctx, alphaOnly); }
     finally { setGeometryEpoch(undefined); setGeometryText(undefined); }
   }
+  const playbackTextures=createCameraTextures();
+  $effect(()=>{
+    if(!playing)return;
+    void geometryEpoch;
+    return playbackTextures.dispose;
+  });
   function paintStageSceneArtwork(ctx: CanvasRenderingContext2D, alphaOnly: boolean) {
     ctx.shadowColor = '#0005';
     ctx.shadowBlur = 16;
@@ -17603,7 +17618,8 @@
       ctx.save();
       try{
         ctx.beginPath();ctx.rect(0,0,project.width,project.height);ctx.clip();
-        paintCameraFrame(ctx,authoringButtonPose?.project??project,frame,authoringMovieFrames,authoringButtonPose?.masked?.tracks);
+        paintCameraFrame(ctx,authoringButtonPose?.project??project,frame,authoringMovieFrames,authoringButtonPose?.masked?.tracks,
+          undefined,undefined,authoringButtonPose||project.assets.some(asset=>asset.bitmap)?undefined:playbackTextures);
       }finally{ctx.restore();}
       return;
     }
@@ -20074,7 +20090,7 @@
     {/if}
     {#each [false,true] as observer}
       {#if observer?showObserver:showCamera}
-        <CameraPreview {observer} {desktop} {frame} project={liveVisibleInterior&&liveStageReady&&liveStagePainter?liveStagePainter.cameraSource(frame):authoringButtonPose?.project??project}
+        <CameraPreview draft={cameraDraft} {observer} {desktop} {frame} project={liveVisibleInterior&&liveStageReady&&liveStagePainter?liveStagePainter.cameraSource(frame):authoringButtonPose?.project??project}
           tracks={authoringButtonPose?.masked?.tracks} revision={historyTick} clocks={authoringMovieFrames} prefs={cameraPrefs}
           apply={pose=>setSceneCamera(pose,currentShot.layer)} busy={cameraBusy||!!modal}
           close={()=>{if(observer)showObserver=false;else showCamera=false;}} failed={message=>error=message}/>
@@ -20517,7 +20533,7 @@
         {/if}
       {/snippet}
       {#if !scopedSymbol && activeLayer.cameraLayer}
-        <CameraProperties camera={spatialPose.camera??currentShot.camera} animated disabled={cameraBusy||activeLayer.locked}
+        <CameraProperties preview={value=>previewCamera(value,activeLayer.id)} camera={spatialPose.camera??currentShot.camera} animated disabled={cameraBusy||activeLayer.locked}
           tween={spatialPose.key.spatial?.interpolate??true} toggleTween={interpolate=>setSpatial(activeLayer,{interpolate})}
           change={value=>setSceneCamera(value,activeLayer)} add={canAddCamera?addCamera:undefined}/>
       {/if}
@@ -20950,7 +20966,7 @@
               onchange={id => swapSymbolInstance(instance, id)} />
             {#if !scopedSymbol}
               {@const pose=sampleSpatial(inspectorLayer.keys,frame)}
-              <DepthProperties owner="Symbol" value={pose.instance(instance.id,instance.depth)??defaultDepth} disabled={disabled||cameraBusy}
+              <DepthProperties owner="Symbol" preview={depth=>previewDepth(inspectorLayer.id,depth,instance)} value={pose.instance(instance.id,instance.depth)??defaultDepth} disabled={disabled||cameraBusy}
                 tween={!!pose.key.spatial?.interpolate} toggleTween={interpolate=>setSpatial(inspectorLayer,{interpolate})}
                 change={depth=>editSymbolInstance(instance,'Edit symbol depth',target=>{target.depth=depth;})}/>
             {/if}
@@ -21338,7 +21354,7 @@
             {/if}
           {/if}
           {#if !scopedSymbol && !cameraLayers.length}
-            <CameraProperties camera={project.camera??defaultCamera} animated={false} disabled={cameraBusy}
+            <CameraProperties preview={value=>previewCamera(value)} camera={project.camera??defaultCamera} animated={false} disabled={cameraBusy}
               tween={false} toggleTween={()=>{}} change={value=>setSceneCamera(value)} add={addCamera}/>
           {/if}
           <PropRow tooltip="Color of the stage behind the artwork. Exports use it as the background." label="Stage color">
@@ -21350,7 +21366,7 @@
         <PropText tooltip="Name shown for this layer in the timeline." label="Name" ariaLabel="Layer name" maxLength={80} value={activeLayer.name}
           onchange={(name) => edit('Rename layer', () => (activeLayer.name = name.slice(0, 80)))} />
         {#if !scopedSymbol && !activeLayer.cameraLayer}
-          <DepthProperties owner="Layer" value={spatialPose.depth??defaultDepth} disabled={cameraBusy||activeLayer.locked}
+          <DepthProperties owner="Layer" preview={depth=>previewDepth(activeLayer.id,depth)} value={spatialPose.depth??defaultDepth} disabled={cameraBusy||activeLayer.locked}
             tween={!!spatialPose.key.spatial?.interpolate} toggleTween={interpolate=>setSpatial(activeLayer,{interpolate,depth:spatialPose.depth??{...defaultDepth}})}
             change={depth=>setSpatial(activeLayer,{depth})}/>
         {/if}

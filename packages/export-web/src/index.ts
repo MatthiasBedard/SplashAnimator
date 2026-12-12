@@ -2,7 +2,7 @@ import { bitmapDataUrlFormat, bitmapFileExtension, inlineProjectBitmaps } from '
 import {blurAxes} from '../../document/src/blur';
 import {createMovieClipArtwork} from './movie-clip-artwork';
 import { publishedStopFrames, createFrameStopCursor, playWithFrameStops } from './frame-stops';
-import {symbolBlurBounds} from '../../stage/src/symbol-mask-painter';
+import {symbolBlurBounds,selectionSymbolRasterBounds} from '../../stage/src/symbol-mask-painter';
 import {createLayerMaskCompositor} from '../../stage/src/layer-mask-compositor';
 import {hasMaskChain, maskAncestors, maskPaintChains} from '../../document/src/layer-masks';
 import {MASK_WORKING_PIXELS} from '../../stage/src/mask-budget';
@@ -43,6 +43,7 @@ import { matrix, multiply } from '../../geometry/src/affine';
 import { paintBoxBlur } from '../../stage/src/box-blur';
 import { softwareBlend } from '../../stage/src/software-blend';
 import { hasCamera, sampleSpatial } from '../../document/src/camera';
+import { createCameraGPU } from '../../stage/src/camera-gpu';
 import { cameraRenderer, cameraRig } from '../../stage/src/camera-render';
 import { renderData, paintCommands } from '../../stage/src/render-data';
 import { gradientPaint } from '../../stage/src/gradient-paint';
@@ -962,7 +963,8 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
           const textInstance = textOwners?.get(shape);
           if (rig) {
             const cameraId = shape.kind==='masked-symbol' ? shape.layers.flatMap(layer=>layer.items).find(item=>item.kind!=='masked-symbol')?.id : shape.id;
-            return {...data,...transformTag,cameraId,textInstance};
+            const cameraBounds = !transformTag && textInstance===undefined && shape.kind!=='masked-symbol' && shape.kind!=='symbol' ? selectionSymbolRasterBounds([shape],3) : null;
+            return {...data,...transformTag,cameraId,textInstance,...(cameraBounds?{cameraBounds}:{})};
           }
           if (textInstance === undefined && !transformTag) return data;
           return {
@@ -1064,7 +1066,19 @@ const {fontFamilyForRendering:fontFamilies}=(${createFontFamilyResolver.toString
 const selectSoftwareBlend=${softwareBlend.toString()}, paintBoxBlur=${paintBoxBlur.toString()};
 const blurDrawing=(target,shape,paint,decodedPixels)=>paintBoxBlur(target,shape,paint,decodedPixels,selectSoftwareBlend);
 
-${rig?`const cameraRenderer=(${cameraRenderer.toString()}),sampleSpatial=(${sampleSpatial.toString()});`:""}
+${rig?`const cameraRenderer=(${cameraRenderer.toString()}),sampleSpatial=(${sampleSpatial.toString()}),cameraGPU=(${createCameraGPU.toString()})();
+const cameraKeys=new WeakMap();
+function cameraToken(items){
+  if(items.some(item=>!item.cameraBounds))return;
+  const previous=cameraKeys.get(items[0]);
+  if(previous&&previous.length===items.length&&items.every((s,i)=>previous[i]===s))return previous;
+  cameraKeys.set(items[0],items);
+  return items;
+}
+function cameraBounds(items){
+  if(items.some(s=>!s.cameraBounds))return null;
+  return items.reduce((b,{cameraBounds:r})=>({left:Math.min(b.left,r.left),right:Math.max(b.right,r.right),top:Math.min(b.top,r.top),bottom:Math.max(b.bottom,r.bottom)}),items[0].cameraBounds);
+}`:""}
 const paintCommands=${paintCommands.toString()}, gradientPaint=${gradientPaint.toString()};
 ${sharedPaint?.artwork.length ? `const placementMatrix=(${matrix.toString()}),composePlacement=(${multiply.toString()});` : ''}
 const ${dynamicText ? 'paintBase' : 'paint'}=(ctx,shape,layout,image,richPaint)=>paintCommands(ctx,shape,layout,image,richPaint,undefined,fontFamilies,blurDrawing,reservedMaskPixels,gradientPaint);
@@ -1192,7 +1206,10 @@ ${captureFrame !== undefined && transparentCapture ? "x.clearRect(0,0,p.width,p.
 }
 if(s.maskLayers&&(s.blurRadius||s.blendMode||s.tint)){blurDrawing(target,{blurRadius:s.blurRadius,blendMode:s.blendMode,tint:s.tint,opacity:s.opacity,worldBounds:s.worldBounds},tile=>{const previous=reservedMaskPixels;reservedMaskPixels=tile.maskReservedPixels;try{render([{...s,blurRadius:undefined,blendMode:undefined,tint:undefined,opacity:1}],layer,clocks,instanceId,tile${resolveTextOwner ? ',textOwner' : ''});}finally{reservedMaskPixels=previous;}},reservedMaskPixels);continue;}if(s.maskLayers){const reserve=reservedMaskPixels;reservedMaskPixels+=s.masks.length?3*target.canvas.width*target.canvas.height:0;try{compositeMasks(target,s.maskLayers,s.masks,(dest,id)=>render(s.maskLayers.find(l=>l.id===id).shapes,layer,clocks,instanceId,dest${resolveTextOwner ? ',textOwner' : ''}),reserve,1,s.opacity);}finally{reservedMaskPixels=reserve;}continue;}if(s.button!==undefined){if(hidden?.has(p.buttons[s.button].token))continue;const state=buttonRuntime.state(s.button);const sampled=buttonMovies.sample(s.button,state,seconds);stateFrames.set(s.button,sampled);render(buttonRuntime.pose(s.button),'root',sampled,p.buttons[s.button].instanceId,target${resolveTextOwner ? ',textOwner' : ''});continue;}const frames=s.movie===undefined?undefined:p.movieFrames[s.movie];if(frames){const id=instanceId===undefined?s.id:'preview'+s.id.slice(instanceId.length);const local=(clocks[layer+'/'+id+'/'+s.symbolId]??0)%frames.length;${movieScripts ? `if(s.clip){const desc={...s.clip,id:s.id,symbolId:s.symbolId,layerId:layer,token:JSON.stringify([layer,s.id,s.symbolId]),currentFrame:(local+s.symbolPlayback.firstFrame)%frames.length,totalFrames:frames.length,visible:true,mouseEnabled:true,mouseChildren:true,buttonMode:false,useHandCursor:true};movieArtwork.draw(target,desc,(dest,index)=>render(frames[(index-s.symbolPlayback.firstFrame%frames.length+frames.length)%frames.length],layer,clocks,instanceId,dest),(dest,fx,draw)=>blurDrawing(dest,fx,draw,reservedMaskPixels));continue;}` : ''}render(frames[local],layer,clocks,instanceId,target${resolveTextOwner ? ',textOwner' : ''});}else paint(target,s,layout,s.bitmap?images[s.bitmap.assetId]:undefined,richPaint${resolveTextOwner ? ',textOwner' : ''});}}${rig?`const lens=cameraRenderer(p.rig,f,sampleSpatial,blurDrawing);
 const batches=lens.batches(rootPoses,!!p.layerMasks?.length);
-function renderCamera(target,id){for(const batch of batches)if(id===undefined||id===batch.id)lens.paint(target,batch.plane,tile=>render(batch.items,batch.id,movies,undefined,tile),reservedMaskPixels);}
+function renderCamera(target,id){
+  lens.composite(target,id===undefined?batches:batches.filter(b=>b.id===id),reservedMaskPixels,cameraGPU,
+    (tile,batch)=>render(batch.items,batch.id,movies,undefined,tile),cameraBounds,cameraToken);
+}
 ${p.layerMasks?.length?'compositeMasks(x,lens.layerOrder(p.layers),p.layerMasks,renderCamera,reservedMaskPixels);':'renderCamera(x);'}`:p.layerMasks?.length?`compositeMasks(x,p.layers,p.layerMasks,(target,id)=>{const l=rootPoses.find(l=>l.id===id);if(!l)return;reservedMaskPixels+=maskScratchPixels;try{render(l.shapes,l.id,movies,undefined,target);}finally{reservedMaskPixels-=maskScratchPixels;}},p.assets.reduce((n,a)=>n+(a.bitmap?a.bitmap.width*a.bitmap.height:0),0));`:'for(const l of rootPoses)render(l.shapes,l.id);'}${windowResolution ? '});' : ''}if(exactFrame===undefined)requestAnimationFrame(draw)}
 ${movieScripts && eventAudio && !scriptedEvents ? artworkReady : ''}
 ${playback ?? (trajectory ? `Promise.all([ready,document.fonts.ready]).then(async()=>{const poses=${JSON.stringify(trajectory).replace(/</g, '\\u003c')};let hiddenButtons;for(let i=0;i<poses.length;i++){hiddenButtons=poses[i].hiddenButtons??hiddenButtons;${textData ? 'presentText=i===poses.length-1;' : ''}draw(0,poses[i].frame,poses[i].tick,poses[i].buttonState,hiddenButtons);if(i%32===31)await new Promise(resolve=>setTimeout(resolve,0));}c.dataset.frame=String(poses.at(-1).frame);c.dataset.tick=String(poses.at(-1).tick);c.splashButtonAt=(x,y)=>buttonRuntime.targetAt(x,y);c.dataset.capture='ready';}).catch(()=>{c.dataset.capture='error';});` : captureFrame === undefined ? standalonePlayback : captureFrame === 'sequence' ? `Promise.all([ready,document.fonts.ready]).then(()=>{let next=0;c.addEventListener('capture-next',()=>{try{if(next>=p.duration)throw new Error('Capture finished');draw(0,next);c.dataset.frame=String(next++);c.dataset.capture='ready';}catch{c.dataset.capture='error';}});c.dataset.capture='waiting';}).catch(()=>{c.dataset.capture='error';});` : `Promise.all([ready,document.fonts.ready]).then(async()=>{for(let f=0;f<=${captureFrame};f++){draw(0,f);if(f%32===31)await new Promise(resolve=>setTimeout(resolve,0));}c.dataset.capture="ready";}).catch(()=>{c.dataset.capture="error";});`)}

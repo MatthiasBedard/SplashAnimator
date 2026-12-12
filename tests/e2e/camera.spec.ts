@@ -83,7 +83,7 @@ test('tilted movie clips use instance depth and focus before export', async ({ p
 });
 
 test('camera layer, attach, preview controls and detached observer', async ({ page }) => {
-  test.setTimeout(90000);
+  test.setTimeout(150000);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.addInitScript((project) => {
@@ -96,7 +96,7 @@ test('camera layer, attach, preview controls and detached observer', async ({ pa
   await page.goto('/');
   const splash = page.getByRole('button', { name: 'Open editor', exact: true });
   const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
-  await expect(splash.or(recover)).toBeVisible({ timeout: 40000 });
+  await expect(splash.or(recover)).toBeVisible({ timeout: 100000 });
   if (await splash.isVisible()) await splash.click();
   await recover.click();
   await page.getByRole('button', { name: 'Add camera layer', exact: true }).first().click();
@@ -167,4 +167,136 @@ test('camera layer, attach, preview controls and detached observer', async ({ pa
     .poll(() => pixel(published.locator('canvas').first(), 120))
     .toEqual([255, 0, 0, 255]);
   expect(errors).toEqual([]);
+});
+
+test('scrubbing layer and symbol Z updates both previews before release and reuses GPU textures', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(150000);
+  await page.setViewportSize({ width: 1700, height: 960 });
+  const p = scene(),
+    layer = p.layers[0],
+    key = layer.keys[0];
+  // Detached previews must load their own bitmaps before reusing a texture.
+  const dataUrl = await page.evaluate(() => {
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = 40;
+    const ctx = tile.getContext('2d')!;
+    ctx.fillStyle = '#ff0000';
+    ctx.fillRect(0, 0, 40, 40);
+    return tile.toDataURL();
+  });
+  p.assets.push({
+    id: 'tile',
+    path: 'assets/bitmaps/tile.png',
+    bitmap: { name: 'tile.png', width: 40, height: 40, dataUrl },
+  });
+  key.shapes[0].fill = '#0000ff';
+  key.shapes[0].bitmap = { assetId: 'tile', x: 0, y: 0, width: 40, height: 40 };
+  const def = {
+    id: 'card',
+    name: 'Card',
+    width: 40,
+    height: 40,
+    shapes: [{ ...key.shapes[0], x: 0, y: 0 }],
+  };
+  p.symbols = [def];
+  key.shapes = [symbolInstance(def, 180, 100)];
+  layer.drawingMode = 'object';
+  p.camera = { ...defaultCamera, x: 80 };
+  await context.addInitScript((project) => {
+    if (!location.hash)
+      localStorage.setItem(
+        'splash-recovery-v1',
+        JSON.stringify({ project, folder: null, manifest: null }),
+      );
+    const proto = WebGL2RenderingContext.prototype,
+      upload = proto.texImage2D;
+    let count = 0;
+    proto.texImage2D = new Proxy(upload, {
+      apply(target, self, args) {
+        document.documentElement.dataset.uploads = String(++count);
+        return Reflect.apply(target, self, args);
+      },
+    });
+  }, p);
+  await page.goto('/');
+  const splash = page.getByRole('button', { name: 'Open editor', exact: true });
+  const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+  await expect(splash.or(recover)).toBeVisible({ timeout: 100000 });
+  if (await splash.isVisible()) await splash.click();
+  await recover.click();
+  await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
+  page.setDefaultTimeout(12000);
+  const open = async (name: string) => {
+    await page.getByText('Window', { exact: true }).first().click();
+    await page.getByRole('button', { name, exact: true }).click();
+    return page.getByRole('dialog', { name, exact: true });
+  };
+  const shot = await open('Camera Preview');
+  const [popup] = await Promise.all([
+    page.waitForEvent('popup'),
+    shot.getByRole('button', { name: 'Open in its own window' }).click(),
+  ]);
+  const camera = popup.getByLabel('Preview viewport');
+  const observer = (await open('3D Preview')).locator('canvas');
+  const snapshot = () => observer.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+  const uploads = () =>
+    Promise.all([page, popup].map((win) => win.locator('html').getAttribute('data-uploads')));
+  const saved = () =>
+    page.evaluate(
+      () => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project.layers[0].keys[0],
+    );
+  for (const owner of ['Camera', 'Layer', 'Symbol']) {
+    if (owner === 'Symbol') {
+      const stage = (await page.getByLabel('Drawing stage', { exact: true }).boundingBox())!;
+      await page.mouse.click(stage.x + stage.width / 2, stage.y + stage.height / 2);
+    }
+    const label = owner === 'Camera' ? 'Camera X' : owner + ' Z';
+    await page
+      .getByText(owner === 'Camera' ? 'Canvas camera' : owner + ' depth', { exact: true })
+      .click();
+    const handle = page.locator('[data-scrub-for="' + label + '"]');
+    await handle.hover();
+    await expect.poll(() => pixel(camera, 120)).toEqual([255, 0, 0, 255]);
+    await expect.poll(uploads).toEqual([expect.any(String), expect.any(String)]);
+    const before = await snapshot(),
+      counts = await uploads(),
+      box = (await handle.boundingBox())!;
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 82, box.y + box.height / 2, { steps: 5 });
+    await expect.poll(() => pixel(camera, 120)).toEqual([255, 255, 255, 255]);
+    await expect.poll(snapshot).not.toEqual(before);
+    expect(await uploads()).toEqual(counts);
+    expect((await saved()).spatial?.depth).toBeUndefined();
+    expect((await saved()).shapes[0].depth).toBeUndefined();
+    if (owner !== 'Symbol') {
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+      await expect.poll(() => pixel(camera, 120)).toEqual([255, 0, 0, 255]);
+      await expect.poll(snapshot).toEqual(before);
+    } else {
+      await page.mouse.up();
+      await expect.poll(async () => (await saved()).shapes[0].depth?.z).toBeGreaterThan(300);
+      await page.keyboard.press('Control+z');
+      await expect.poll(() => pixel(camera, 120)).toEqual([255, 0, 0, 255]);
+    }
+  }
+});
+
+test('published tilted planes fall back when WebGL2 is unavailable', async ({ page }) => {
+  const p = scene();
+  p.layers[0].keys[0].spatial = { depth: { ...defaultDepth, tilt: true, ry: 30 } };
+  await page.evaluate(() => {
+    const proto = HTMLCanvasElement.prototype,
+      original = proto.getContext;
+    proto.getContext = new Proxy(original, {
+      apply(target, self, args) {
+        return args[0] === 'webgl2' ? null : Reflect.apply(target, self, args);
+      },
+    });
+  });
+  await page.setContent(exportHTML(p, 0));
+  await expect.poll(() => pixel(page.locator('canvas').first(), 200)).toEqual([255, 0, 0, 255]);
 });

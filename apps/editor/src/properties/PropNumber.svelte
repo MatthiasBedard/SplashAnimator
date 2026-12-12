@@ -24,6 +24,7 @@
     inline = false,
     live,
     oninput,
+    onScrubEnd,
     onchange,
   }: {
     label: string;
@@ -53,6 +54,7 @@
     live?: boolean;
     /** Live value while scrubbing, before the change is committed. */
     oninput?: (value: number) => void;
+    onScrubEnd?: () => void;
     onchange?: (value: number) => void;
   } = $props();
 
@@ -66,6 +68,7 @@
   const shown = $derived(typing ?? String(draft ?? value));
 
   function commit(next: number) {
+    if (draft !== null) onScrubEnd?.();
     draft = null;
     const clean = normalizeNumber(next, typedLimits);
     if (Object.is(clean, value)) return;
@@ -125,6 +128,7 @@
     if (draft !== null) {
       draft = null;
       oninput?.(value);
+      onScrubEnd?.();
     }
   }
 
@@ -143,11 +147,23 @@
       clearTimeout(wheelTimer);
       wheelTimer = setTimeout(() => draft !== null && commit(draft), 250);
     };
+    const escape = (event: KeyboardEvent) => {
+      if (!onScrubEnd || draft === null || event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      clearTimeout(wheelTimer);
+      drag = null;
+      draft = null;
+      onScrubEnd();
+    };
+    if (onScrubEnd) window.addEventListener('keydown', escape, true);
     node.addEventListener('wheel', listener, { passive: false });
     return () => {
       node.removeEventListener('wheel', listener);
+      window.removeEventListener('keydown', escape, true);
       clearTimeout(wheelTimer);
-      if (draft !== null) commit(draft);
+      if (draft !== null && onScrubEnd) onScrubEnd();
+      else if (draft !== null) commit(draft);
     };
   }
 

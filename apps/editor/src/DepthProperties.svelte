@@ -6,6 +6,7 @@
     owner,
     disabled,
     change,
+    preview,
     tween,
     toggleTween,
   }: {
@@ -13,6 +14,7 @@
     owner: string;
     disabled: boolean;
     change: (value: Depth) => void;
+    preview: (value?: Depth) => void;
     tween: boolean;
     toggleTween: (enabled: boolean) => void;
   } = $props();
@@ -29,6 +31,8 @@
     default={0}
     {disabled}
     value={value.z}
+    oninput={(z) => preview({ ...value, z })}
+    onScrubEnd={() => preview()}
     onchange={(z) => change({ ...value, z })}
   />
   {#each [['resize', 'Resize with distance'], ['sort', 'Use Z axis for draw order'], ['face', 'Always face camera'], ['tilt', 'Enable 3D rotation']] as const as [key, label]}
@@ -51,6 +55,8 @@
         default={0}
         disabled={disabled || value.face}
         value={value[key]}
+        oninput={(angle) => preview({ ...value, [key]: angle })}
+        onScrubEnd={() => preview()}
         onchange={(angle) => change({ ...value, [key]: angle })}
       />
     {/each}
