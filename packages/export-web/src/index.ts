@@ -42,7 +42,9 @@ import { addWebMedia, createWindowResolutionPainter, webCanvasLayout, webDataScr
 import { matrix, multiply } from '../../geometry/src/affine';
 import { paintBoxBlur } from '../../stage/src/box-blur';
 import { softwareBlend } from '../../stage/src/software-blend';
-import { hasCamera, sampleSpatial } from '../../document/src/camera';
+import { rotationDelta } from '../../document/src/motion-rotation';
+import { createMotionMath } from '../../document/src/motion-ease';
+import { hasCamera, sampleSpatialWithEase } from '../../document/src/camera';
 import { createCameraGPU } from '../../stage/src/camera-gpu';
 import { cameraRenderer, cameraRig } from '../../stage/src/camera-render';
 import { renderData, paintCommands } from '../../stage/src/render-data';
@@ -1066,7 +1068,7 @@ const {fontFamilyForRendering:fontFamilies}=(${createFontFamilyResolver.toString
 const selectSoftwareBlend=${softwareBlend.toString()}, paintBoxBlur=${paintBoxBlur.toString()};
 const blurDrawing=(target,shape,paint,decodedPixels)=>paintBoxBlur(target,shape,paint,decodedPixels,selectSoftwareBlend);
 
-${rig?`const cameraRenderer=(${cameraRenderer.toString()}),sampleSpatial=(${sampleSpatial.toString()}),cameraGPU=(${createCameraGPU.toString()})();
+${rig?`const cameraRenderer=(${cameraRenderer.toString()}),cameraMath=(${createMotionMath.toString()})(),cameraRotation=(${rotationDelta.toString()}),cameraSample=(${sampleSpatialWithEase.toString()}),sampleSpatial=(keys,frame)=>cameraSample(keys,frame,cameraMath.evaluatedMotionProgress,cameraRotation),cameraGPU=(${createCameraGPU.toString()})();
 const cameraKeys=new WeakMap();
 function cameraToken(items){
   if(items.some(item=>!item.cameraBounds))return;

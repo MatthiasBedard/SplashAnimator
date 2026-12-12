@@ -1,3 +1,11 @@
+import {
+  evaluatedMotionProgress,
+  splitMotionCurve,
+  validateMotionEase,
+  type MotionEase,
+} from './motion-ease';
+import { rotationDelta, validateMotionRotation, type MotionRotation } from './motion-rotation';
+import { motionEaseCurvePoints } from './motion-ease-presets';
 import type { Keyframe, Layer, Project } from './index';
 
 export const defaultCamera = {
@@ -36,7 +44,47 @@ export const defaultDepth = {
   ry: 0,
 };
 export type Depth = typeof defaultDepth;
-export type SpatialKey = { camera?: Camera; depth?: Depth; interpolate?: boolean };
+export type CameraChannel = {
+  [K in keyof Camera]: Camera[K] extends boolean ? never : K;
+}[keyof Camera];
+export type CameraEases = Partial<Record<CameraChannel, MotionEase>>;
+export type SpatialKey = {
+  camera?: Camera;
+  depth?: Depth;
+  interpolate?: boolean;
+  ease?: MotionEase;
+  cameraEases?: CameraEases;
+  rollRotation?: Pick<MotionRotation, 'direction' | 'turns'>;
+};
+
+export function validateCameraTiming(key: SpatialKey) {
+  if (key.ease === undefined && key.cameraEases === undefined && key.rollRotation === undefined)
+    return;
+  if (!key.camera) throw Error('Camera timing requires a camera key.');
+  if (key.rollRotation !== undefined) {
+    const rotation = key.rollRotation;
+    if (
+      !rotation ||
+      Object.keys(rotation).some((name) => name !== 'direction' && name !== 'turns') ||
+      rotation.turns > 10000
+    )
+      throw Error('Invalid camera roll rotation.');
+    validateMotionRotation(rotation);
+  }
+  if (key.ease !== undefined) validateMotionEase(key.ease);
+  const overrides = key.cameraEases;
+  if (overrides === undefined) return;
+  if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides))
+    throw Error('Invalid camera easing overrides.');
+  for (const [name, ease] of Object.entries(overrides)) {
+    if (
+      !Object.hasOwn(defaultCamera, name) ||
+      typeof defaultCamera[name as keyof Camera] === 'boolean'
+    )
+      throw Error('Invalid camera easing channel.');
+    validateMotionEase(ease);
+  }
+}
 
 export function validateSpatial(value: Camera | Depth, camera: boolean) {
   const defaults = camera ? defaultCamera : defaultDepth;
@@ -75,10 +123,18 @@ export function validateSpatial(value: Camera | Depth, camera: boolean) {
   }
 }
 
-// Self-contained for the embedded player. Discrete choices switch at the destination key.
 export function sampleSpatial(
   keys: Pick<Keyframe, 'frame' | 'spatial' | 'endOfLayer' | 'shapes'>[],
   frame: number,
+) {
+  return sampleSpatialWithEase(keys, frame, evaluatedMotionProgress, rotationDelta);
+}
+// Self-contained for the embedded player. Discrete choices switch at the destination key.
+export function sampleSpatialWithEase(
+  keys: Pick<Keyframe, 'frame' | 'spatial' | 'endOfLayer' | 'shapes'>[],
+  frame: number,
+  progress: typeof evaluatedMotionProgress,
+  turn: typeof rotationDelta,
 ) {
   let lo = 0,
     hi = keys.length;
@@ -94,21 +150,28 @@ export function sampleSpatial(
     next && !next.endOfLayer && value?.interpolate
       ? Math.max(0, (frame - key.frame) / (next.frame - key.frame))
       : 0;
+  const common = amount && value?.ease ? progress(amount, value.ease) : amount;
   function mix<T extends Camera | Depth>(first: T | undefined, last: T | undefined): T | undefined {
     if (!first || !last || !amount) return first;
     const result = { ...first };
     for (const name of Object.keys(first) as (keyof T)[]) {
       const a = first[name],
         b = last[name];
+      const override =
+        first === value?.camera ? value.cameraEases?.[name as CameraChannel] : undefined;
+      const t = override ? progress(amount, override) : first === value?.camera ? common : amount;
       if (typeof a === 'number' && typeof b === 'number')
-        result[name] = (a + (b - a) * amount) as T[keyof T];
+        result[name] = (a +
+          (name === 'roll' && value?.rollRotation ? turn(a, b, value.rollRotation) : b - a) *
+            t) as T[keyof T];
       if (name === 'fogColor' && typeof a === 'string' && typeof b === 'string') {
+        const blend = Math.max(0, Math.min(1, t));
         result[name] = ('#' +
           [1, 3, 5]
             .map((i) =>
               Math.round(
-                parseInt(a.slice(i, i + 2), 16) * (1 - amount) +
-                  parseInt(b.slice(i, i + 2), 16) * amount,
+                parseInt(a.slice(i, i + 2), 16) * (1 - blend) +
+                  parseInt(b.slice(i, i + 2), 16) * blend,
               )
                 .toString(16)
                 .padStart(2, '0'),
@@ -121,10 +184,27 @@ export function sampleSpatial(
   // Frame-by-frame artwork holds layer depth across keys without a depth edit.
   let depth = value?.depth;
   if (!depth && lo && keys[0].spatial?.depth) depth = keys[0].spatial.depth;
+  const camera = mix(value?.camera, next?.spatial?.camera);
+  // Overshooting curves must never invert the lens or produce invalid colors.
+  if (camera && amount && next?.spatial?.camera) {
+    for (const field of Object.keys(camera) as CameraChannel[]) {
+      if (field !== 'fogColor' && typeof camera[field] === 'number')
+        camera[field] = Math.max(-1e8, Math.min(1e8, camera[field]));
+    }
+    camera.fov = Math.min(175, Math.max(1, camera.fov));
+    camera.zoom = Math.min(10000, Math.max(0.1, camera.zoom));
+    camera.depthScale = Math.min(1000, camera.depthScale);
+    camera.near = Math.min(1e8 - 0.01, Math.max(0.01, camera.near));
+    camera.far = Math.min(1e8, Math.max(camera.near + 0.01, camera.far));
+    camera.fogStrength = Math.min(100, Math.max(0, camera.fogStrength));
+    camera.blur = Math.min(100, Math.max(0, camera.blur));
+    for (const field of ['intensity', 'duration', 'frequency', 'depthScale', 'focusRange'] as const)
+      camera[field] = Math.max(0, camera[field]);
+  }
   return {
     key,
     index: lo,
-    camera: mix(value?.camera, next?.spatial?.camera),
+    camera,
     depth: mix(depth, next?.spatial?.depth),
     instance: (id: string, d: Depth | undefined) =>
       mix(d, next?.shapes.find((shape) => shape.id === id)?.depth),
@@ -143,11 +223,58 @@ export function sceneCamera(project: Project, frame: number) {
   return { layer: undefined, camera: project.camera ?? defaultCamera, start: 0 };
 }
 
-export function splitSpatial(layer: Layer, destination: Keyframe) {
+export function splitCameraTiming(start: SpatialKey, fraction: number, end: Camera) {
+  const left = { ...start },
+    right = { ...start };
+  const split = (ease: MotionEase) =>
+    ease === 'linear'
+      ? (['linear', 'linear'] as const)
+      : splitMotionCurve({ kind: 'curve', points: motionEaseCurvePoints(ease) }, fraction);
+  if (start.ease) [left.ease, right.ease] = split(start.ease);
+  if (start.cameraEases) {
+    left.cameraEases = {};
+    right.cameraEases = {};
+    for (const channel of Object.keys(start.cameraEases) as CameraChannel[])
+      [left.cameraEases[channel], right.cameraEases[channel]] = split(start.cameraEases[channel]!);
+  }
+  if (start.camera && start.rollRotation) {
+    // The inserted key stores the actual unwrapped roll, including turns so
+    // far. Only the remaining arc needs a direction and turn count.
+    delete left.rollRotation;
+    const delta = rotationDelta(start.camera.roll, end.roll, start.rollRotation);
+    const t = evaluatedMotionProgress(fraction, start.cameraEases?.roll ?? start.ease ?? 'linear');
+    const remaining = delta * (1 - t);
+    right.rollRotation = {
+      direction: remaining < 0 ? 'counterclockwise' : 'clockwise',
+      turns: Math.floor(Math.abs(remaining) / 360),
+    };
+  }
+  return [left, right];
+}
+
+// Clipboard sampling must not change the original outgoing curve.
+export function splitSpatial(layer: Layer, destination: Keyframe, inserting = false) {
   const sampled = sampleSpatial(layer.keys, destination.frame);
   if (!sampled.key.spatial || sampled.key.endOfLayer) return;
   destination.spatial = { ...sampled.key.spatial };
-  if (sampled.camera) destination.spatial.camera = { ...sampled.camera };
+  if (sampled.camera) {
+    const start = sampled.key,
+      next = layer.keys[sampled.index + 1];
+    if (
+      inserting &&
+      start.spatial?.interpolate &&
+      next?.spatial?.camera &&
+      !next.endOfLayer &&
+      (start.spatial.ease || start.spatial.cameraEases || start.spatial.rollRotation)
+    ) {
+      [start.spatial, destination.spatial] = splitCameraTiming(
+        start.spatial,
+        (destination.frame - start.frame) / (next.frame - start.frame),
+        next.spatial.camera,
+      );
+    }
+    destination.spatial.camera = { ...sampled.camera };
+  }
   if (sampled.depth) destination.spatial.depth = { ...sampled.depth };
   for (const shape of destination.shapes)
     if (shape.depth) shape.depth = { ...sampled.instance(shape.id, shape.depth)! };

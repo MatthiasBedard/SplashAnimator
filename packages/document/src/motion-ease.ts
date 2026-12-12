@@ -62,59 +62,67 @@ export function validateMotionEase(ease: MotionEase): void {
     throw new Error('Choose a supported motion easing.');
 }
 
-const bezier = (u: number, a: number, b: number, c: number, d: number) => {
-  const v = 1 - u;
-  return v * v * v * a + 3 * v * v * u * b + 3 * v * u * u * c + u * u * u * d;
-};
-/** Bezier parameter of a monotonic segment at time `t`. */
-function solveSegment(t: number, a: number, b: number, c: number, d: number) {
-  let low = 0, high = 1;
-  for (let i = 0; i < 60; i++) {
-    const u = (low + high) / 2;
-    if (bezier(u, a, b, c, d) < t) low = u;
-    else high = u;
-  }
-  return (low + high) / 2;
-}
-function curveSegment(points: readonly MotionCurvePoint[], t: number) {
-  let index = 0;
-  while (index < points.length - 2 && t > points[index + 1].x) index++;
-  return index;
-}
-
-/** Pure kernel shared with the offline renderer after source validation. */
-export function evaluatedMotionProgress(t:number,ease:MotionEase):number {
-  if (typeof ease === 'object' && ease?.kind === 'curve') {
-    if (!Number.isFinite(t) || t < 0 || t > 1)
-      throw new Error('Motion progress must be between 0 and 1.');
-    if (t === 0 || t === 1) return t;
-    const points = ease.points, i = curveSegment(points, t), p = points[i], q = points[i + 1];
-    const u = solveSegment(t, p.x, p.x + p.ox, q.x + q.ix, q.x);
-    return bezier(u, p.y, p.y + p.oy, q.y + q.iy, q.y);
-  }
-  if (typeof ease === 'object' && ease?.kind === 'cubic') {
-    const { x1, y1, x2, y2 } = ease;
-    if (!Number.isFinite(t) || t < 0 || t > 1)
-      throw new Error('Motion progress must be between 0 and 1.');
-    if (t === 0 || t === 1 || (x1 === y1 && x2 === y2)) return t;
-    const cubic = (u: number, a: number, b: number) =>
-      3 * (1 - u) * (1 - u) * u * a + 3 * (1 - u) * u * u * b + u * u * u;
-    // Solve time (x), then sample progress (y). Bisection also handles flat tangents.
-    let low = 0,
-      high = 1;
+// Also embedded in camera-enabled web players. Keep the curve solver and
+// its dependencies together so bundler renaming cannot change playback.
+export function createMotionMath() {
+  const bezier = (u: number, a: number, b: number, c: number, d: number) => {
+    const v = 1 - u;
+    return v * v * v * a + 3 * v * v * u * b + 3 * v * u * u * c + u * u * u * d;
+  };
+  /** Bezier parameter of a monotonic segment at time `t`. */
+  function solveSegment(t: number, a: number, b: number, c: number, d: number) {
+    let low = 0, high = 1;
     for (let i = 0; i < 60; i++) {
       const u = (low + high) / 2;
-      if (cubic(u, x1, x2) < t) low = u;
+      if (bezier(u, a, b, c, d) < t) low = u;
       else high = u;
     }
-    return cubic((low + high) / 2, y1, y2);
+    return (low + high) / 2;
   }
-  if (ease === 'linear') return t;
-  if (ease === 'in') return t * t;
-  if (ease === 'out') return 1 - (1 - t) * (1 - t);
-  if (ease === 'in-out') return t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t);
-  throw new Error('Choose a supported motion easing.');
+  function curveSegment(points: readonly MotionCurvePoint[], t: number) {
+    let index = 0;
+    while (index < points.length - 2 && t > points[index + 1].x) index++;
+    return index;
+  }
+
+  /** Pure kernel shared with the offline renderer after source validation. */
+  function evaluatedMotionProgress(t:number,ease:MotionEase):number {
+    if (typeof ease === 'object' && ease?.kind === 'curve') {
+      if (!Number.isFinite(t) || t < 0 || t > 1)
+        throw new Error('Motion progress must be between 0 and 1.');
+      if (t === 0 || t === 1) return t;
+      const points = ease.points, i = curveSegment(points, t), p = points[i], q = points[i + 1];
+      const u = solveSegment(t, p.x, p.x + p.ox, q.x + q.ix, q.x);
+      return bezier(u, p.y, p.y + p.oy, q.y + q.iy, q.y);
+    }
+    if (typeof ease === 'object' && ease?.kind === 'cubic') {
+      const { x1, y1, x2, y2 } = ease;
+      if (!Number.isFinite(t) || t < 0 || t > 1)
+        throw new Error('Motion progress must be between 0 and 1.');
+      if (t === 0 || t === 1 || (x1 === y1 && x2 === y2)) return t;
+      const cubic = (u: number, a: number, b: number) =>
+        3 * (1 - u) * (1 - u) * u * a + 3 * (1 - u) * u * u * b + u * u * u;
+      // Solve time (x), then sample progress (y). Bisection also handles flat tangents.
+      let low = 0,
+        high = 1;
+      for (let i = 0; i < 60; i++) {
+        const u = (low + high) / 2;
+        if (cubic(u, x1, x2) < t) low = u;
+        else high = u;
+      }
+      return cubic((low + high) / 2, y1, y2);
+    }
+    if (ease === 'linear') return t;
+    if (ease === 'in') return t * t;
+    if (ease === 'out') return 1 - (1 - t) * (1 - t);
+    if (ease === 'in-out') return t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t);
+    throw new Error('Choose a supported motion easing.');
+  }
+
+  return { evaluatedMotionProgress, solveSegment, curveSegment };
 }
+const { evaluatedMotionProgress, solveSegment, curveSegment } = createMotionMath();
+export { evaluatedMotionProgress };
 
 /** Detached copy of any easing value, keeping only its own fields. */
 export function cloneMotionEase(value: MotionEase): MotionEase {

@@ -2468,6 +2468,7 @@
   let selectedFolder = $state(''),
     collapsedFolders = $state<string[]>([]);
   // Layers whose editing lanes (tween, sound, effects) are open, and each lane's height.
+  let cameraChannelsByLayer=$state<Record<string,CameraChannel|undefined>>({});
   let timelineExpandedLayers = $state<string[]>([]);
   let timelineLaneHeights = $state<Record<string, number>>({});
   let folderDraft = $state<{ id?: string; name: string; parent: string; message: string }>();
@@ -2841,6 +2842,8 @@
   import ConvertSymbol from './ConvertSymbol.svelte';
   import {captureMergeNodeSelection,restoreMergeNodeSelection,captureMergeNodeSets,restoreMergeNodeSets} from './merge-node-selection';
   import {subselectionHandlePicker,subselectionNodes,subselectionOutline,selectAnchorBox,prepareAnchorSetEdit,connectedAnchorSets,captureStrokeMoveJunctions,type AnchorSets} from './subselection';
+  import {cameraTweenAt,cameraSegments,changeCameraEase} from './camera-tween';
+  import type {CameraChannel} from '../../../packages/document/src/camera';
   import {prepareTimelineTween,timelineTweenRange,tweenLayerLabel,type TweenKind,type TimelineTweenInput} from './timeline-tween';
   import { prepareAutomaticTimelineTween } from './timeline-tween-automatic';
   import LayerProperties from './LayerProperties.svelte';
@@ -5129,7 +5132,7 @@
       ? timelineAudioImportLocation : null);
   const layerWaveformsAvailable=$derived(project.audioClips?.some(clip => clip.layerId !== undefined));
   const timelineArtworkHeight=$derived(workspace.timelineContent-timelineAudioLaneHeight);
-  const timelineLayout=$derived(layoutTimelineRows(expandedLayers,layerStart,timelineArtworkHeight,row=>timelineLanes(project,row),
+  const timelineLayout=$derived(layoutTimelineRows(expandedLayers,layerStart,timelineArtworkHeight,row=>timelineLanes(project,row,cameraChannelsByLayer[row.id]),
     new Set(timelineExpandedLayers),(row,lane)=>timelineLaneHeights[`${row.id}:${lane.key}`]??TIMELINE_LANE_HEIGHT));
   const timelineArtworkRows=$derived(Math.max(1,expandedLayers.length-timelineLayout.layerMax));
   const visibleLayers = $derived(timelineLayout.rows.map(box=>box.row));
@@ -7981,7 +7984,7 @@
     }catch(cause){if(connectedSelectionJob===job){if(job.signal.aborted)status=`Connected ${label} selection cancelled.`;else error=String(cause);}}
     finally{if(connectedSelectionJob===job){connectedSelectionJob=null;busy=false;}}
   }
-  let timelineTween=$state.raw<{hintSource?:{project:Project;track:string;spanId:string;validate:()=>void};timingOnly?:boolean;origin?:HTMLElement;kind:TweenKind;name:string;start:number;end:number;duration:number;initialEase:MotionEase;initialAffine:boolean;apply:(input:TimelineTweenInput,validate:()=>void)=>void}>();
+  let timelineTween=$state.raw<{camera?:boolean;hintSource?:{project:Project;track:string;spanId:string;validate:()=>void};timingOnly?:boolean;origin?:HTMLElement;kind:TweenKind;name:string;start:number;end:number;duration:number;initialEase:MotionEase;initialAffine:boolean;apply:(input:TimelineTweenInput,validate:()=>void)=>void}>();
   let liveShapeHints:ReturnType<typeof LiveShapeHints>|undefined=$state.raw();
   let automaticTweenPreparing=false,automaticTweenPoisoned=false;
   function timelineRangeIncludesLayer(id: string) {
@@ -8058,7 +8061,7 @@
   $effect(()=>{if(modal!=='timelineTween')timelineTween=undefined;});
   function dismissTimelineTween(){
     const invoker=timelineTween?.origin;
-    const origin=timelineTween?.timingOnly || timelineTween?.hintSource ? (invoker?.isConnected ? invoker : timelineCanvas)
+    const origin=timelineTween?.timingOnly || timelineTween?.camera || timelineTween?.hintSource ? (invoker?.isConnected ? invoker : timelineCanvas)
       : applicationMenuTrigger('Control')??undefined;
     modal=null;
     void restoreFileCommandFocus(origin);
@@ -8072,15 +8075,17 @@
       validateLiveGraphicData(source);validateProject(source);const stamp=selectionTrajectoryStamp(source),snapshot=structuredClone($state.snapshot(source)) as Project;
       const layer=snapshot.layers.find(l=>l.id===track)!;
       const symbolScope=scopedSymbol, held=timelineHeldKey(layer,at);
-      if(timingOnly && (!held.openMotionTween || !held.shapes.length || layer.locked || !layer.visible)) return;
+      const cameraTiming=cameraTweenAt(layer,at);
+      if(layer.cameraLayer&&(kind!=='motion'||layer.locked||!layer.visible))return;
+      if(timingOnly && !cameraTiming && (!held.openMotionTween || !held.shapes.length || layer.locked || !layer.visible)) return;
       const hintSpan=hintId ? layer.liveMotionSpans?.find(s=>s.id===hintId) : undefined;
       if(hintId && !hintSpan) return;
-      const range=hintSpan ? {start:hintSpan.start,end:hintSpan.end} :timingOnly ? {start:held.frame,end:held.frame} : timelineTweenRange(snapshot,track,at,{start:timelineRangeStart,end:timelineRangeEnd});
+      const range=hintSpan ? {start:hintSpan.start,end:hintSpan.end} :timingOnly ? {start:held.frame,end:cameraTiming?.end??held.frame} : timelineTweenRange(snapshot,track,at,{start:timelineRangeStart,end:timelineRangeEnd});
       const existing=(layer.liveMotionSpans??[]).find(s=>s.start===range.start&&s.end===range.end);
       const open=kind==='motion'?openMotionAt(layer,range.start):undefined;
       const current=()=>{if(project!==source||history!==sourceHistory||historyTick!==revision||frame!==at||layerId!==track||projectFolder!==folder||manifest!==savedManifest||tool!==currentTool||JSON.stringify(groupScope)!==scope||selectionTrajectoryStamp(selected)!==selection||frameAnchor!==anchor||frameAnchorLayer!==anchorLayer||liveCurveConfig||multiFrameArtworkMode||busy||gesture||timelineDrag||playing||preview||selectionTrajectoryStamp(source)!==stamp||selectionTrajectoryStamp(snapshot)!==stamp)throw Error('The original layer or timeline changed. Reopen tween conversion.');};current();
       let publishing=false,poisoned=false;
-      timelineTween={...(hintSpan?{hintSource:{project:snapshot,track,spanId:hintSpan.id,validate:current}}:{}),timingOnly,origin,kind,name:layer.name,...range,duration:snapshot.duration,initialEase:clone(existing?.ease??open?.ease??'linear'),initialAffine:existing?.options?.affine??open?.affine??false,apply(input,validateInput){
+      timelineTween={camera:!!layer.cameraLayer,...(hintSpan?{hintSource:{project:snapshot,track,spanId:hintSpan.id,validate:current}}:{}),timingOnly,origin,kind,name:layer.name,...range,duration:snapshot.duration,initialEase:clone(layer.cameraLayer?(keyAt(layer,range.start).spatial?.ease??'linear'):(existing?.ease??open?.ease??'linear')),initialAffine:existing?.options?.affine??open?.affine??false,apply(input,validateInput){
         if(publishing){poisoned=true;throw Error('Tween conversion cannot reenter.');}publishing=true;poisoned=false;
         try{
           validateLiveGraphicData(input);const inputStamp=selectionTrajectoryStamp(input);
@@ -8090,12 +8095,12 @@
             if(scopedSymbol!==symbolScope || (symbolScope && selectionTrajectoryStamp(symbolScope.source.project)!==symbolScope.session.sourceStamp))
               throw Error('The enclosing scene changed. Reopen tween settings.');
           };
-          if(timingOnly && (input.start!==held.frame || input.end!==held.frame || input.affine!==held.openMotionTween!.affine || input.createEndpoints || input.symbolize))
+          if(timingOnly && (input.start!==held.frame || input.end!==range.end || input.affine!==(held.openMotionTween?.affine??false) || input.createEndpoints || input.symbolize))
             throw Error('The original open tween settings changed.');
           admitScope();
           const candidate=prepareTimelineTween(snapshot,track,input,admitScope,symbolScope?.session.id),output=selectionTrajectoryStamp(candidate),serialized=JSON.stringify(candidate),before=structuredClone(snapshot),chosen=candidate.layers.find(l=>l.id===track)!.keys.find(k=>k.frame===input.start)!.shapes.map(s=>s.id);
-          const label=hintId?'Edit shape tween hints':timingOnly?'Change open motion tween easing':`Convert to ${kind} tween`;
-          if((timingOnly || hintId) && output===stamp){admitScope();dismissTimelineTween();return;}
+          const label=layer.cameraLayer?'Edit camera motion tween':hintId?'Edit shape tween hints':timingOnly?'Change open motion tween easing':`Convert to ${kind} tween`;
+          if((layer.cameraLayer || timingOnly || hintId) && output===stamp){admitScope();dismissTimelineTween();return;}
           const commit=sourceHistory.prepareRecord(before,label),recovery=symbolScope?undefined:JSON.stringify({project:candidate,folder,manifest:savedManifest});
           if(symbolScope){
             const draft = captureSymbolDraft(symbolScope);
@@ -8105,12 +8110,12 @@
           }
           admit();validateProject(candidate);validateLiveGraphicData(candidate);if(selectionTrajectoryStamp(candidate)!==output||JSON.stringify(candidate)!==serialized||selectionTrajectoryStamp(before)!==stamp)throw Error('Tween conversion candidate changed.');admitScope();
           commit();project=candidate;
-          if(!timingOnly){frame=input.start;frameAnchor=input.start;frameAnchorLayer=track;groupScope=[];nodeSelection=null;nodeIndices=[];tool='select';}
-          if(timingOnly||hintId)dismissTimelineTween();else modal=null;
+          if(!timingOnly&&!layer.cameraLayer){frame=input.start;frameAnchor=input.start;frameAnchorLayer=track;groupScope=[];nodeSelection=null;nodeIndices=[];tool='select';}
+          if(timingOnly||hintId||layer.cameraLayer)dismissTimelineTween();else modal=null;
           historyTick++;dirty=true;error='';status=label;
-          if(!timingOnly)selectConvertedArtwork(track,chosen);
+          if(!timingOnly&&!layer.cameraLayer)selectConvertedArtwork(track,chosen);
           if(recovery!==undefined)try{writeProjectRecovery(recovery);}catch{status='Recovery cache is full; save the project folder.';}
-          if(!timingOnly&&!hintId)void restoreFileCommandFocus();
+          if(!timingOnly&&!hintId&&!layer.cameraLayer)void restoreFileCommandFocus();
         }finally{publishing=false;}
       }};
       modal='timelineTween';
@@ -8118,6 +8123,11 @@
   }
   // ── Timeline editing lanes (tween easing, sound volume, effect timing) ──
   function timelineLaneBlocked(){return !!(modal||busy||gesture||timelineDrag||playing||preview||penDraft||pendingDrawingJobs||liveCurveConfig||multiFrameArtworkMode);}
+  function openCameraCurve(){
+    menu='';
+    if(!timelineExpandedLayers.includes(layerId))toggleTimelineLanes(layerId);
+    revealActiveLayer();
+  }
   function toggleTimelineLanes(id:string){
     timelineExpandedLayers=timelineExpandedLayers.includes(id)?timelineExpandedLayers.filter(item=>item!==id):[...timelineExpandedLayers,id];
   }
@@ -8144,12 +8154,34 @@
       changed(before,label);
     }catch(cause){error=String(cause);}
   }
-  function commitTimelineLaneEase(track:string,spanId:string,lane:TimelineLane,ease:MotionEase){
+  function commitTimelineLaneEase(track:string,spanId:string,lane:TimelineLane,ease:MotionEase|undefined){
+    if(lane.camera){
+      const layer=project.layers.find(item=>item.id===track);
+      if(!layer?.cameraLayer||!layer.visible||layer.locked||timelineLaneBlocked())return;
+      const span=cameraSegments(layer.keys,lane.channel).find(item=>item.id===spanId);
+      if(!span)return;
+      edit('Edit camera tween easing',()=>{
+        changeCameraEase(keyAt(layer,span.start).spatial!,ease,lane.channel);
+        validateProject(project);
+      },true);
+      return;
+    }
+    if(!ease)return;
     const span=project.layers.find(item=>item.id===track)?.liveMotionSpans?.find(item=>item.id===spanId);
     if(!span)return;
     publishTimelineLaneSpan(track,spanId,laneEaseChange(span,lane,ease),lane.kind==='tween'?'Edit tween easing curve':`Edit ${lane.label.toLowerCase()} timing`);
   }
   /** Live motion tween on the active layer under the playhead, if any. */
+  const playheadCameraTween=$derived(activeLayer?.cameraLayer?cameraTweenAt(activeLayer,frame):undefined);
+  function setCameraRoll(direction:MotionRotation['direction']|'authored',turns:number){
+    const timing=playheadCameraTween?.key.spatial;
+    if(!timing||timelineLaneBlocked()||activeLayer.locked||!activeLayer.visible)return;
+    edit('Edit camera roll tween',()=>{
+      if(direction==='authored')delete timing.rollRotation;
+      else timing.rollRotation={direction,turns:direction==='shortest'?0:turns};
+      validateProject(project);
+    },true);
+  }
   const playheadTween=$derived(activeLayer?.liveMotionSpans?.find(span=>span.start<=frame&&frame<=span.end));
   /** Change the playhead tween's rotation direction or extra turns as one undo step. */
   function setPlayheadTweenRotation(direction:MotionRotation['direction'],turns:number){
@@ -8162,18 +8194,21 @@
   /** Span the template dropdown acts on: the one under the playhead, else the first. */
   function timelineLaneSpan(layer:Project['layers'][number],lane:TimelineLane){
     const spans=laneSpans(layer,lane);
-    return spans.find(span=>span.start<=frame&&frame<=span.end)??spans[0];
+    return (lane.camera?spans.find(span=>span.start===frame):undefined)??spans.find(span=>span.start<=frame&&frame<=span.end)??spans[0];
   }
   function chooseTimelineLaneTemplate(layer:Project['layers'][number],lane:TimelineLane,template:string){
     const span=timelineLaneSpan(layer,lane);
-    if(!span||!MOTION_EASE_TEMPLATES.some(item=>item.id===template))return;
+    if(!span)return;
+    if(lane.camera&&lane.channel&&template==='inherit')return commitTimelineLaneEase(layer.id,span.id,lane,undefined);
+    if(!MOTION_EASE_TEMPLATES.some(item=>item.id===template))return;
+    if(lane.camera)return commitTimelineLaneEase(layer.id,span.id,lane,motionEaseTemplate(template as MotionEaseTemplate));
     const label=MOTION_EASE_TEMPLATES.find(item=>item.id===template)!.label;
     publishTimelineLaneSpan(layer.id,span.id,laneEaseChange(span,lane,motionEaseTemplate(template as MotionEaseTemplate)),
       `Set ${lane.kind==='tween'?'tween easing':lane.label.toLowerCase()+' timing'} to ${label}`);
   }
   function timelineLaneTemplate(layer:Project['layers'][number],lane:TimelineLane){
     const span=timelineLaneSpan(layer,lane);
-    return span?motionEaseTemplateOf(laneEase(span,lane)):'linear';
+    return span?.inherited?'inherit':span?motionEaseTemplateOf(laneEase(span,lane)):'linear';
   }
   function commitTimelineLaneEnvelope(clipId:string,field:'volumeEnvelope'|'leftVolumeEnvelope'|'rightVolumeEnvelope',points:AudioGainPoint[]){
     if(timelineLaneBlocked())return;
@@ -8219,7 +8254,7 @@
     },true);
   }
   function timelineLaneOptions(lane:TimelineLane){
-    if(isCurveLane(lane))return MOTION_EASE_TEMPLATES.map(item=>({value:item.id,label:item.label}));
+    if(isCurveLane(lane))return [...(lane.channel?[{value:'inherit',label:'Use tween easing'}]:[]),...MOTION_EASE_TEMPLATES.map(item=>({value:item.id,label:item.label}))];
     if(lane.kind==='volume'||lane.kind==='volume-left')return [{value:'linked',label:'L + R linked'},{value:'split',label:'L / R split'}];
     return [];
   }
@@ -8562,7 +8597,7 @@
       ];
     } else if (surface === 'timeline') {
       const tween = timelineTweenCell(activeLayer, timelineAt);
-      const openMotion = openMotionAt(activeLayer, timelineAt);
+      const openMotion = openMotionAt(activeLayer, timelineAt) ?? cameraTweenAt(activeLayer,timelineAt);
       const tweenKind = openMotion ? 'motion' : tween && tweenCellKind(tween.span);
       const tweenBlocked = locked || !!liveCurveConfig || multiFrameArtworkMode;
       const insertion = timelineInsertionRange(timelineAt);
@@ -8572,7 +8607,7 @@
         Math.max(layerFrameCount(layer, project.duration), insertion.start) + insertion.end - insertion.start + 1 > 100000);
       const conversionBlocked = timelineAt >= project.duration || !!futureTimelineBlock ||
         !!liveCurveConfig || multiFrameArtworkMode ||
-        (automaticTweenLayers().length === 1 && (locked || !keyAt(activeLayer, frame).shapes.length));
+        (automaticTweenLayers().length === 1 && (locked || (activeLayer.cameraLayer ? !activeLayer.visible || !keyAt(activeLayer,timelineAt).spatial?.camera : !keyAt(activeLayer, frame).shapes.length)));
       const removalBlocked = activeLayer.locked || timelineAt >= project.duration || multiFrameArtworkMode ||
         (timelineBlockSelected && project.layers.some(layer =>
           selectedBatchLayers.includes(layer.id) && layer.locked));
@@ -8598,7 +8633,9 @@
       ];
       items = [
         { label: 'Convert to motion tween', disabled: conversionBlocked, run:()=>convertTimelineTween('motion') },
-        { label: 'Convert to shape tween', disabled: conversionBlocked, run:()=>convertTimelineTween('shape') },
+        activeLayer.cameraLayer
+          ? { label:'Advanced motion tween settings…', disabled:conversionBlocked, run:()=>openTimelineTween('motion') }
+          : { label: 'Convert to shape tween', disabled: conversionBlocked, run:()=>convertTimelineTween('shape') },
         ...(tweenKind==='shape' && tween && activeLayer.liveMotionSpans?.some(s=>s.id===tween.span.id && typeof s.correspondence?.nodes==='object' && s.correspondence.nodes.shapes) ? [{
           label:'Edit shape hints', disabled:tweenBlocked || !activeLayer.visible,
           run:()=>openTimelineTween('shape',false,tween.span.id),
@@ -13800,7 +13837,7 @@
     const span = timelineTweenCell(activeLayer, frame, key.frame)?.span;
     if (scopedSymbol && span && 'autoRefresh' in span && span.autoRefresh &&
         span.start < frame && frame < span.end) return undefined;
-    const openMotion = openMotionAt(activeLayer, frame);
+    const openMotion = openMotionAt(activeLayer, frame) ?? cameraTweenAt(activeLayer,frame);
     return { key, openMotion, span, kind: openMotion ? 'motion' as const : span && tweenCellKind(span),
       label: project.frameLabels?.find(label => label.frame === frame)?.name,
       comment: project.frameComments?.find(comment => comment.frame === frame && comment.layerId === layerId)?.text,
@@ -19926,6 +19963,17 @@
               {:else}
                 <button disabled={busy} onclick={openScriptPreview}>Preview saved scripts…</button>
               {/if}
+              {#if activeLayer.cameraLayer}
+                {@const timing=cameraTweenAt(activeLayer,frame)}
+                {@const blocked=maskPreviewBlocked()||activeLayer.locked||!activeLayer.visible||!keyAt(activeLayer,frame).spatial?.camera}
+                <button disabled={blocked} onclick={()=>openTimelineTween('motion')}>Create live tween…</button>
+                <button disabled={blocked} onclick={()=>openTimelineTween('motion')}>Advanced motion tween settings…</button>
+                <button disabled={blocked||!timing} onclick={()=>openTimelineTween('motion',true)}>Edit live tween…</button>
+                <button disabled={blocked||!cameraSegments(activeLayer.keys).length} onclick={openCameraCurve}>Edit live curve controls…</button>
+                <button disabled={blocked||!timing} onclick={()=>{menu='';insertTimelineCell('remove-motion',frame);}}>Remove live tween…</button>
+                <button disabled={maskPreviewBlocked()} onclick={()=>{menu='';showCamera=true;}}>Preview live timeline…</button>
+                <button disabled={blocked||!timing||frame===timing.start} onclick={()=>{menu='';keyframe(false);}}>Insert live tween key…</button>
+              {:else}
               <button disabled={maskPreviewBlocked()} onclick={openLiveCreate}>Create live tween…</button>
               <button disabled={maskPreviewBlocked()} onclick={()=>openTimelineTween('motion')}>Advanced motion tween settings…</button>
               <button disabled={maskPreviewBlocked()} onclick={()=>openTimelineTween('shape')}>Advanced shape tween settings…</button>
@@ -19943,6 +19991,7 @@
               <button disabled={maskPreviewBlocked()||!project.layers.some(layer=>layer.liveMotionSpans?.length)} onclick={openLivePreview}>Preview live timeline…</button>
               <button disabled={maskPreviewBlocked()||!project.layers.some(layer=>layer.liveMotionSpans?.length)} onclick={openLiveSplit}>Insert live tween key…</button>
               <button disabled={maskPreviewBlocked()||!project.layers.some(l=>l.liveMotionSpans?.some(s=>s.rotation?.rigidGroups))} onclick={openLiveGroupSplit}>Insert live group tween key…</button>
+              {/if}
               <button disabled={maskPreviewBlocked()||!project.layers.some(l=>l.liveMotionSpans?.some(s=>s.symbolContinuity==='graphics'))} onclick={openLiveGraphicSplit}>Insert live graphic tween key…</button>
               <button disabled={maskPreviewBlocked()||!project.layers.some(l=>l.liveMotionSpans?.some(s=>s.symbolContinuity==='movies'))} onclick={openLiveMovieSplit}>Insert live movie tween key…</button>
               <button disabled={maskPreviewBlocked()||!project.layers.some(l=>l.liveMotionSpans?.some(s=>s.symbolContinuity==='movie-trees'))} onclick={openLiveMovieTreeSplit}>Insert live nested movie tween key…</button>
@@ -20428,6 +20477,7 @@
                 {@const lane = laneBox.lane}
                 {#if isCurveLane(lane)}
                   <TimelineLaneHeader label={lane.label} height={laneBox.height} {depth} choiceLabel="Easing template"
+                    channel={lane.channel} chooseChannel={lane.camera ? value=>cameraChannelsByLayer[layer.id]=value : undefined}
                     choice={timelineLaneTemplate(layer, lane)}
                     options={[...timelineLaneOptions(lane), ...(timelineLaneTemplate(layer, lane) === 'custom' ? [{value:'custom',label:'Custom',disabled:true}] : [])]}
                     disabled={layer.locked || !layer.visible}
@@ -20518,7 +20568,20 @@
         {/each}
       {/snippet}
       {#snippet tweenRotation()}
-        {#if playheadTween}
+        {#if playheadCameraTween}
+          {@const roll=playheadCameraTween.key.spatial?.rollRotation}
+          <PropGroup title="Motion tween">
+            <PropChoice label="Camera roll" ariaLabel="Tween rotation direction" tooltip="Use the keyed roll angles or choose the direction of the camera roll."
+              options={[{value:'authored',label:'As keyed'},{value:'shortest',label:'Shortest'},{value:'clockwise',label:'Clockwise'},{value:'counterclockwise',label:'Counterclockwise'}] as const}
+              value={roll?.direction??('authored' as const)} disabled={foregroundBusy||activeLayer.locked||!activeLayer.visible}
+              onchange={direction=>setCameraRoll(direction,roll?.turns??0)} />
+            {#if roll&&roll.direction!=='shortest'}
+              <PropNumber label="Extra full turns" ariaLabel="Tween rotation extra turns" int min={0} max={100} default={0}
+                value={roll.turns} disabled={foregroundBusy||activeLayer.locked||!activeLayer.visible}
+                onchange={turns=>setCameraRoll(roll.direction,turns)} />
+            {/if}
+          </PropGroup>
+        {:else if playheadTween}
             {@const rotation=playheadTween.rotation??{direction:'shortest' as const,turns:0}}
             <PropGroup title="Motion tween">
               <PropChoice label="Rotation" ariaLabel="Tween rotation direction" tooltip="Which way the tween turns between its endpoint angles."
@@ -20537,7 +20600,7 @@
       {#if !scopedSymbol && activeLayer.cameraLayer}
         <DockPanel id="camera" heading="CAMERA">
           <CameraProperties preview={value=>previewCamera(value,activeLayer.id)} camera={spatialPose.camera??currentShot.camera} animated disabled={cameraBusy||activeLayer.locked}
-            tween={spatialPose.key.spatial?.interpolate??true} toggleTween={interpolate=>setSpatial(activeLayer,{interpolate})}
+            advanced={activeLayer.visible&&spatialPose.key.spatial?.camera ? origin=>openTimelineTween('motion',false,undefined,origin) : undefined} tween={spatialPose.key.spatial?.interpolate??true} toggleTween={interpolate=>setSpatial(activeLayer,{interpolate})}
             change={value=>setSceneCamera(value,activeLayer)} add={canAddCamera?addCamera:undefined}/>
         </DockPanel>
       {/if}
@@ -20550,7 +20613,7 @@
         <DockPanel id="keyframe" heading="KEYFRAME">
           <div class="keyframe-properties" data-keyframe-properties>
             <PropRow label="Frame"><span class="prop-value">{at + 1} · {activeLayer.name}</span></PropRow>
-            <PropRow label="Contents"><span class="prop-value">{settings.key.shapes.length ? 'Artwork' : 'Blank'}</span></PropRow>
+            <PropRow label="Contents"><span class="prop-value">{settings.key.spatial?.camera ? 'Camera' : settings.key.shapes.length ? 'Artwork' : 'Blank'}</span></PropRow>
             <PropRow label="Tween type"><span class="prop-value">{settings.kind === 'motion' ? 'Motion tween' : settings.kind === 'shape' ? 'Shape tween' : 'None'}</span></PropRow>
             {#key keyframeAnnotationContext}
               <!-- Label and comment save on change and Escape restores them, so they keep their own fields inside the shared rows. -->
@@ -20576,7 +20639,9 @@
             {/if}
             <PropButtons>
               <PropButton disabled={commandsBlocked} title={shortcutTitle('Open frame script','script')} onclick={() => openFrameSource(at, undefined, true)}>Open frame script</PropButton>
-              {#if !settings.kind && settings.key.shapes.length}
+              {#if !settings.kind && settings.key.spatial?.camera}
+                <PropButton disabled={tweenBlocked || !activeLayer.visible} onclick={() => convertTimelineTween('motion')}>Create motion tween</PropButton>
+              {:else if !settings.kind && settings.key.shapes.length}
                 <PropButton title="Tween position, rotation, scale and opacity of this layer's object between keys." disabled={tweenBlocked} onclick={() => convertTimelineTween('motion')}>Create motion tween</PropButton>
                 <PropButton title="Morph the shapes on this layer from one key to the next." disabled={tweenBlocked} onclick={() => convertTimelineTween('shape')}>Create shape tween</PropButton>
               {:else if settings.kind}

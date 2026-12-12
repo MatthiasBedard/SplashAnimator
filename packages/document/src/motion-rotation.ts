@@ -62,3 +62,12 @@ export function validateMotionRotation(rotation: MotionRotation): void {
       'Choose a rotation direction and a nonnegative whole number of safely representable extra turns. Shortest rotation requires zero extra turns.',
     );
 }
+
+/** Positive rotation is clockwise in document coordinates (y points down). */
+export function rotationDelta(from: number, to: number, rotation: MotionRotation): number {
+  const clockwise = ((((to % 360) - (from % 360)) % 360) + 360) % 360;
+  if (rotation.direction === 'shortest')
+    return (((((to % 360) - (from % 360)) % 360) + 540) % 360) - 180;
+  if (rotation.direction === 'clockwise') return clockwise + rotation.turns * 360;
+  return (clockwise === 0 ? 0 : clockwise - 360) - rotation.turns * 360;
+}

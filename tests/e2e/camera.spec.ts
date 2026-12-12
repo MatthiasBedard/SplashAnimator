@@ -54,6 +54,41 @@ test('published camera samples held depth, moves the shot, and applies lens effe
   expect(errors).toEqual([]);
 });
 
+test('published camera follows the timeline curve and individual overrides', async ({ page }) => {
+  const p = scene();
+  p.layers.push({
+    ...p.layers[0],
+    id: 'shot',
+    name: 'Camera',
+    cameraLayer: true,
+    keys: [
+      {
+        frame: 0,
+        shapes: [],
+        spatial: {
+          camera: { ...defaultCamera },
+          interpolate: true,
+          ease: 'out',
+          cameraEases: {
+            x: {
+              kind: 'curve',
+              points: [
+                { x: 0, y: 0, ix: 0, iy: 0, ox: 1 / 3, oy: 0 },
+                { x: 1, y: 1, ix: -1 / 3, iy: -2 / 3, ox: 0, oy: 0 },
+              ],
+            },
+          },
+        },
+      },
+      { frame: 10, shapes: [], spatial: { camera: { ...defaultCamera, x: 160 } } },
+    ],
+  });
+  await page.setContent(exportHTML(p, 5));
+  const surface = page.locator('canvas').first();
+  await expect.poll(() => pixel(surface, 160)).toEqual([255, 0, 0, 255]);
+  expect(await pixel(surface, 120)).toEqual([255, 255, 255, 255]);
+});
+
 test('tilted movie clips use instance depth and focus before export', async ({ page }) => {
   const p = scene(),
     layer = p.layers[0];
@@ -125,14 +160,71 @@ test('camera layer, attach, preview controls and detached observer', async ({ pa
   await x.press('Enter');
   await seek(5);
   await expect(x).toHaveValue('120');
+  await panel.getByRole('button', { name: 'Tween settings…' }).click();
+  const tween = page.getByRole('dialog', { name: 'Convert to motion tween' });
+  await expect(tween.getByLabel('Tween start frame')).toHaveValue('1');
+  await expect(tween.getByLabel('Tween end frame')).toHaveValue('11');
+  await tween.getByLabel('Tween easing', { exact: true }).selectOption('in');
+  await tween.getByRole('button', { name: 'Create motion tween' }).click();
+  await expect(x).toHaveValue('100');
+  await timeline.focus();
+  await page.keyboard.press('Control+z');
+  await expect(x).toHaveValue('120');
+  await page.keyboard.press('Control+Shift+z');
+  await expect(x).toHaveValue('100');
+  await page.getByRole('button', { name: 'Expand Camera editing lanes' }).click();
+  const template = page.getByLabel('Tween easing easing template', { exact: true });
+  await template.selectOption('out');
+  await expect(x).toHaveValue('140');
+  await page.getByLabel('Camera tween property').selectOption('x');
+  await expect(template).toHaveValue('inherit');
+  await template.selectOption('linear');
+  await expect(x).toHaveValue('120');
+  const segment = page.locator('[data-curve-segment="camera-0"] rect.span');
+  const box = (await segment.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 4);
+  await expect(template).toHaveValue('custom');
+  await template.selectOption('inherit');
+  await expect(x).toHaveValue('140');
+  await page.getByRole('button', { name: 'Collapse Camera editing lanes' }).click();
+  const context = () => timeline.click({ button: 'right', position: { x: 99, y: 39 } });
+  await context();
+  await page.getByRole('menuitem', { name: 'Edit motion tween easing', exact: true }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit motion tween easing' });
+  await edit.getByLabel('Tween easing', { exact: true }).selectOption('in-out');
+  await edit.getByRole('button', { name: 'Apply easing' }).click();
+  await expect(x).toHaveValue('120');
+  await context();
+  await page.getByRole('menuitem', { name: 'Remove motion tween', exact: true }).click();
+  await expect(x).toHaveValue('80');
+  await context();
+  await page.getByRole('menuitem', { name: 'Convert to motion tween', exact: true }).click();
+  await expect(x).toHaveValue('120');
   await seek(0);
   await expect(x).toHaveValue('80');
+  const direction = page.getByLabel('Tween rotation direction', { exact: true });
+  await direction.selectOption('clockwise');
+  const turns = page.getByLabel('Tween rotation extra turns', { exact: true });
+  await turns.fill('1');
+  await turns.press('Enter');
+  await seek(5);
+  await expect(panel.getByLabel('Camera Roll', { exact: true })).toHaveValue('180');
+  await seek(0);
+  await direction.selectOption('authored');
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit live tween…', exact: true }).click();
+  await edit.getByLabel('Tween easing', { exact: true }).selectOption('in');
+  await edit.getByRole('button', { name: 'Apply easing' }).click();
   const open = async (name: string) => {
     await page.getByText('Window', { exact: true }).first().click();
     await page.getByRole('button', { name, exact: true }).click();
     return page.getByRole('dialog', { name, exact: true });
   };
   const preview = await open('Camera Preview');
+  await seek(5);
+  await expect(x).toHaveValue('100');
+  await expect.poll(() => pixel(preview.locator('canvas'), 112)).toEqual([255, 0, 0, 255]);
+  await seek(0);
   await expect.poll(() => pixel(preview.locator('canvas'), 120)).toEqual([255, 0, 0, 255]);
   await attach.click();
   await expect.poll(() => pixel(preview.locator('canvas'), 200)).toEqual([255, 0, 0, 255]);

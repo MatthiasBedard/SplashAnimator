@@ -66,7 +66,7 @@ export type Gradient = {
   focal?: number;
 };
 export type Tint = { color: string; amount: number };
-import { splitSpatial, validateSpatial, type Camera, type Depth, type SpatialKey } from './camera';
+import { splitSpatial, validateCameraTiming, validateSpatial, type Camera, type Depth, type SpatialKey } from './camera';
 export type Vector = {
   depth?: Depth;
   id: string;
@@ -477,7 +477,7 @@ export function insertKey(layer: Layer, frame: number, blank = false): void {
     return;
   }
   const added = { frame, shapes: blank ? [] : clone(keyAt(layer, frame).shapes) };
-  if (!blank && keyAt(layer,frame).spatial) splitSpatial(layer,added);
+  if (!blank && keyAt(layer,frame).spatial) splitSpatial(layer,added,true);
   layer.keys.push(added);
   layer.keys.sort((a, b) => a.frame - b.frame);
 }
@@ -842,6 +842,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
     for (const k of restArtwork ? [...l.keys, restArtwork] : l.keys) {
       if (k.spatial !== undefined) {
         assert(k.spatial && typeof k.spatial === 'object' && !Array.isArray(k.spatial), 'spatial key');
+        validateCameraTiming(k.spatial);
         const { camera, depth, interpolate } = k.spatial;
         assert(interpolate === undefined || typeof interpolate === 'boolean', 'spatial interpolation');
         if (camera !== undefined) {

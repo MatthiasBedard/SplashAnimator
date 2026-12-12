@@ -15,6 +15,7 @@ import {
   prepareRemoveLiveMotionSpans,
 } from '../../../packages/animation/src/live-motion';
 import { selectionTrajectoryStamp } from '../../../packages/animation/src/selection-trajectory';
+import { applyCameraTween } from './camera-tween';
 import { symbolizeTweenEndpoints } from './tween-symbol';
 import { ownScopedSymbolCreation } from './symbol-scene-scope';
 import { motionSymbolPlayback } from '../../../packages/animation/src/motion-symbols';
@@ -39,7 +40,8 @@ export function tweenLayerLabel(layer: Layer) {
   const spans = (layer.liveMotionSpans ?? []);
   const shape = spans.some((s) => s.options?.nodes || s.options?.primitives);
   const motion = spans.some((s) => !s.options?.nodes && !s.options?.primitives) ||
-    layer.keys.some(key => key.openMotionTween && key.shapes.length);
+    layer.keys.some(key => (key.openMotionTween && key.shapes.length) ||
+      (layer.cameraLayer && key.spatial?.camera && key.spatial.interpolate));
   return shape && motion
     ? 'Motion / Shape tweens'
     : shape
@@ -67,7 +69,7 @@ export function timelineTweenRange(
   return {
     start: key.frame,
     end: next
-      ? next.shapes.length
+      ? next.shapes.length || (layer.cameraLayer && next.spatial?.camera)
         ? next.frame
         : next.frame - 1
       : Math.min(project.duration - 1, key.frame + Math.max(2, Math.round(project.fps))),
@@ -147,6 +149,13 @@ export function prepareTimelineTween(
       throw Error('Original tween snapshot changed.');
     let layer = candidate.layers.find((l) => l.id === layerId);
     if (!layer || !layer.visible || layer.locked) throw Error('Choose a visible, unlocked layer.');
+    if (layer.cameraLayer) {
+      applyCameraTween(layer, request);
+      validateProject(candidate);
+      validateLiveGraphicData(candidate);
+      current();
+      return candidate;
+    }
     const overlaps = (layer.liveMotionSpans ?? []).filter(
       (s) => s.start < end && s.end > start,
     );

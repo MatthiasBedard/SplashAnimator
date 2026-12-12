@@ -1,3 +1,5 @@
+import { cameraSegments } from './camera-tween';
+import type { CameraChannel } from '../../../packages/document/src/camera';
 import type { AudioClip, Layer, Project } from '../../../packages/document/src';
 import { hasAudioChannelEnvelopes } from '../../../packages/document/src';
 import type { LiveMotionSpan } from '../../../packages/document/src/live-motion';
@@ -7,14 +9,14 @@ import { effectTween, effectTweens, type EffectChannel } from '../../../packages
 /** Editing lanes shown under an expanded timeline layer. */
 export type TimelineLaneKind = 'tween' | 'volume' | 'volume-left' | 'volume-right' | 'effect';
 /** `effect` names the registered effect an effect lane times. */
-export type TimelineLane = { key: string; kind: TimelineLaneKind; label: string; effect?: string };
+export type TimelineLane = { key: string; kind: TimelineLaneKind; label: string; effect?: string; camera?: boolean; channel?: CameraChannel };
 export const TIMELINE_ROW_ORIGIN = 25;
 export const TIMELINE_ROW_HEIGHT = 28;
 export const TIMELINE_LANE_HEIGHT = 72;
 export const TIMELINE_LANE_MIN = 36;
 export const TIMELINE_LANE_MAX = 480;
 
-type Row = Pick<Layer, 'id'> & Partial<Pick<Layer, 'keys' | 'liveMotionSpans'>> & { folderRowId?: string | null };
+type Row = Pick<Layer, 'id'> & Partial<Pick<Layer, 'keys' | 'liveMotionSpans' | 'cameraLayer'>> & { folderRowId?: string | null };
 
 /** Clips placed on a layer, in time order. */
 export function layerAudioClips(project: Pick<Project, 'audioClips'>, layerId: string): AudioClip[] {
@@ -46,10 +48,12 @@ export function effectValueText(values: { from: EffectChannel[]; to: EffectChann
 }
 
 /** Lanes a layer offers. An empty list means the layer has no expand control. */
-export function timelineLanes(project: Pick<Project, 'audioClips'>, layer: Row): TimelineLane[] {
+export function timelineLanes(project: Pick<Project, 'audioClips'>, layer: Row, channel?: CameraChannel): TimelineLane[] {
   if (layer.folderRowId) return [];
   const lanes: TimelineLane[] = [];
-  if (layer.liveMotionSpans?.length) lanes.push({ key: 'tween', kind: 'tween', label: 'Tween easing' });
+  if (layer.cameraLayer && layer.keys?.some((key,index)=>key.spatial?.interpolate && key.spatial.camera && layer.keys?.[index+1]?.spatial?.camera))
+    lanes.push({key:'tween',kind:'tween',label:'Tween easing',camera:true,channel});
+  else if (layer.liveMotionSpans?.length) lanes.push({ key: 'tween', kind: 'tween', label: 'Tween easing' });
   const clips = layerAudioClips(project, layer.id);
   if (clips.length) {
     if (clips.some(hasAudioChannelEnvelopes)) {
@@ -68,17 +72,19 @@ export const isCurveLane = (lane: TimelineLane) => lane.kind === 'tween' || lane
 export const volumeLaneField = { volume: 'volumeEnvelope', 'volume-left': 'leftVolumeEnvelope', 'volume-right': 'rightVolumeEnvelope' } as const;
 
 /** Spans a curve lane shows: every tween, or only those carrying the lane's effect. */
-export function laneSpans(layer: Row, lane: TimelineLane) {
+type LaneSpan=Pick<LiveMotionSpan,'id'|'start'|'end'|'ease'|'opacityEase'|'effectEases'> & {inherited?: boolean};
+export function laneSpans(layer: Row, lane: TimelineLane): LaneSpan[] {
+  if(lane.camera)return cameraSegments(layer.keys??[],lane.channel);
   return (layer.liveMotionSpans ?? []).filter(span => lane.kind === 'tween' || (lane.effect !== undefined && !!effectSpanValues(layer, span, lane.effect)));
 }
 /** Timing a curve lane shows for a span. Effects without their own curve follow the
  * tween (Opacity first follows the dialog's opacity easing). */
-export function laneEase(span: LiveMotionSpan, lane: TimelineLane): MotionEase {
+export function laneEase(span: LaneSpan, lane: TimelineLane): MotionEase {
   if (lane.kind !== 'effect' || lane.effect === undefined) return span.ease;
   return span.effectEases?.[lane.effect] ?? (lane.effect === 'opacity' ? span.opacityEase : undefined) ?? span.ease;
 }
 /** Live tween change that saves `ease` for this lane. */
-export function laneEaseChange(span: LiveMotionSpan, lane: TimelineLane, ease: MotionEase): Partial<Pick<LiveMotionSpan, 'ease' | 'effectEases'>> {
+export function laneEaseChange(span: LaneSpan, lane: TimelineLane, ease: MotionEase): Partial<Pick<LiveMotionSpan, 'ease' | 'effectEases'>> {
   if (lane.kind !== 'effect' || lane.effect === undefined) return { ease };
   // Copy the other effects' curves into plain records: the span may be a reactive
   // proxy, which structuredClone (history, validation) cannot copy.

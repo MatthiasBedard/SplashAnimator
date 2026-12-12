@@ -12,6 +12,7 @@
     initialEase,
     initialAffine,
     timingOnly,
+    camera,
     apply,
     cancel,
   }: {
@@ -23,6 +24,7 @@
     initialEase: MotionEase;
     initialAffine: boolean;
     timingOnly?: boolean;
+    camera?: boolean;
     apply: (input: TimelineTweenInput, validate: () => void) => void;
     cancel: () => void;
   } = $props();
@@ -35,6 +37,7 @@
     initialEase,
     initialAffine,
     timingOnly,
+    camera,
     apply,
     cancel,
   }));
@@ -129,9 +132,13 @@
       }
     }
     label="Tween easing"
-    help={original.timingOnly ? "This curve applies when you add an endpoint keyframe." : "Changes apply to this tween when you create it."}
+    help={original.camera ? 'Camera properties with individual curves keep their own timing.' : original.timingOnly ? "This curve applies when you add an endpoint keyframe." : "Changes apply to this tween when you create it."}
   />
+  {#if original.camera}
+    <p>Sets the timing for camera movement, rotation, lens and effects. Expand the camera layer to draw curves for individual properties. Switches change at the next key.</p>
+  {/if}
   {#if !original.timingOnly}
+  {#if !original.camera}
   <label
     ><input
       type="checkbox"
@@ -143,6 +150,7 @@
       }}
     />Allow scale and skew</label
   >
+  {/if}
   <label
     ><input
       type="checkbox"
@@ -154,11 +162,13 @@
       }}
     />Create missing matching endpoint keys</label
   >
+  {#if !original.camera}
   <p>
     {original.kind === 'shape'
       ? 'Interpolates compatible vector nodes, primitive dimensions, stroke widths and paint. Symbols, text, bitmaps and groups require editable vector artwork first.'
       : 'Interpolates position, rotation, opacity and paint. Existing artwork types and identities must match at the endpoints.'}
   </p>
+  {/if}
   <p>
     {original.kind === 'motion'
       ? 'If the end key is missing, the tween holds its starting pose until you insert a keyframe. Enable matching keys to create the endpoint now.'

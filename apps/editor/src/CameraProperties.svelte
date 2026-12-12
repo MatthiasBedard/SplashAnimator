@@ -9,6 +9,7 @@
     animated,
     tween,
     toggleTween,
+    advanced,
     add,
   }: {
     camera: Camera;
@@ -17,6 +18,7 @@
     preview: (value?: Camera) => void;
     animated: boolean;
     tween: boolean;
+    advanced?: (origin: HTMLElement) => void;
     toggleTween: (enabled: boolean) => void;
     add?: () => void;
   } = $props();
@@ -58,6 +60,9 @@
 
 {#if animated}
   <PropBool label="Tween to next keyframe" {disabled} checked={tween} onchange={toggleTween} />
+  {#if advanced}
+    <PropButton wide {disabled} onclick={(event) => advanced?.(event.currentTarget)}>Tween settings…</PropButton>
+  {/if}
 {/if}
 {@render field(
   'x',

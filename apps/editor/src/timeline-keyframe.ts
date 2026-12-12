@@ -1,4 +1,6 @@
 import { id, layerFrameCount, setLayerFrameCount, validateProject, type AudioClip, type Layer, type LiveMotionSpan, type Project } from '../../../packages/document/src';
+import { cameraTweenAt } from './camera-tween';
+import { splitCameraTiming } from '../../../packages/document/src/camera';
 import { isAudioKeyframe } from '../../../packages/animation/src/audio-frame-anchors';
 import { liveNumericChannels, liveColorChannels, validateLiveGraphicData } from '../../../packages/document/src/live-motion';
 import { insertRootKey, editRootExposure, keyEveryFrame } from '../../../packages/animation/src/timeline';
@@ -224,7 +226,7 @@ export function prepareTimelineFrameInsertion(
     const capturedKeys = layer.keys;
     if (blank) trimTweensForBlankKey(candidate, layer, at);
     const keysBeforeInsertion = capturedKeys === layer.keys ? sourceLayer.keys : structuredClone(layer.keys);
-    if (keyRange && (sourceLayer.liveMotionSpans?.length ||
+    if (keyRange && (sourceLayer.cameraLayer || sourceLayer.liveMotionSpans?.length ||
         sourceLayer.keys.some(key => key.openMotionTween))) {
       // Use the same pose-preserving split as F6 for each tween cell. The far end
       // establishes the continuation before its interior is promoted to keys.
@@ -244,7 +246,14 @@ export function prepareTimelineFrameInsertion(
     const open = held.shapes.length ? held.openMotionTween : undefined;
     const removingOpen = action === 'remove-motion' && !!open && at < source.duration;
     let completedOpen = false;
-    if (removingOpen) {
+    const cameraTween=cameraTweenAt(layer,at);
+    if(removing && action==='remove-motion' && cameraTween && at<source.duration){
+      const timing=cameraTween.key.spatial!;
+      timing.interpolate=false;
+      delete timing.ease;
+      delete timing.cameraEases;
+      delete timing.rollRotation;
+    }else if (removingOpen) {
       delete held.openMotionTween;
     } else if (removing) {
       if (at >= source.duration || !tween || action !== `remove-${tweenCellKind(tween.span)}`)
@@ -255,7 +264,7 @@ export function prepareTimelineFrameInsertion(
     }
     candidate.duration = Math.max(source.duration, end + 1);
     const span = layer.liveMotionSpans?.find((span) => span.start < at && at < span.end);
-    if (action === 'plain' && tween && at <= tween.span.end)
+    if (action === 'plain' && ((tween && at <= tween.span.end) || (cameraTween && at<=cameraTween.end)))
       throw Error('Remove the tween before inserting a plain key inside it.');
     if (action === 'frame') {
       if (at < originalLength) {
@@ -392,6 +401,23 @@ export function prepareTimelineFrameInsertion(
         clip.layerId === layerId && clip.startFrame > at ? { ...clip, startFrame: clip.startFrame + count } : clip);
     }
     const originalFrames = keyRange ? new Set(originalLayer.keys.filter(key => !key.endOfLayer).map(key => key.frame)) : undefined;
+    // Camera insertion may subdivide the preceding curve. Compare the exact
+    // expected timing as well as all other authored settings and artwork.
+    const originalCamera=cameraTweenAt(originalLayer,at);
+    const expectedKeys=originalCamera && (removing || (action==='key' && at>originalCamera.start && at<originalCamera.end))
+      ? keysBeforeInsertion.map(key=>{
+          if(key.frame!==originalCamera.start)return key;
+          const spatial={...key.spatial};
+          if(removing){
+            spatial.interpolate=false;
+            delete spatial.ease;
+            delete spatial.cameraEases;
+            delete spatial.rollRotation;
+            return {...key,spatial};
+          }
+          return {...key,spatial:splitCameraTiming(spatial,(at-key.frame)/(originalCamera.end-key.frame),originalLayer.keys.find(item=>item.frame===originalCamera.end)!.spatial!.camera!)[0]};
+        })
+      :keysBeforeInsertion;
     const outsideKeys = (keys: typeof editedLayer.keys) => keys
       .filter(key => !extendingLayer || !key.endOfLayer || key.frame !== originalLength)
       .filter(key => !(extendingLayer && originalLength === 0 && key.frame === 0 && key.shapes.length === 0))
@@ -443,7 +469,7 @@ export function prepareTimelineFrameInsertion(
                 .concat(extendingLayer && originalLength === 0 ? [{ frame: 0, shapes: [] }] : []),
             )
         : selectionTrajectoryStamp(outsideKeys(editedLayer.keys)) !==
-          selectionTrajectoryStamp(outsideKeys(keysBeforeInsertion)))
+          selectionTrajectoryStamp(outsideKeys(expectedKeys)))
     )
       throw Error('Keyframe preparation changed outside artwork or project settings.');
     if (!removing) {

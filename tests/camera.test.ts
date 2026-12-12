@@ -16,7 +16,14 @@ import {
 } from '../packages/document/src/camera';
 import { cameraRenderer, cameraRig } from '../packages/stage/src/camera-render';
 import { paintBoxBlur } from '../packages/stage/src/box-blur';
-import { prepareTimelineKeyframe } from '../apps/editor/src/timeline-keyframe';
+import { prepareTimelineTween, timelineTweenRange } from '../apps/editor/src/timeline-tween';
+import { prepareAutomaticTimelineTween } from '../apps/editor/src/timeline-tween-automatic';
+import { cameraSegments, changeCameraEase } from '../apps/editor/src/camera-tween';
+import { motionEaseTemplate } from '../packages/document/src/motion-ease-presets';
+import {
+  prepareTimelineFrameInsertion,
+  prepareTimelineKeyframe,
+} from '../apps/editor/src/timeline-keyframe';
 import { copyFrames } from '../packages/animation/src/frame-exposures';
 import { exportHTML } from '../packages/export-web/src';
 
@@ -36,6 +43,67 @@ function scene() {
   p.layers.push(layer);
   return p;
 }
+it('uses shared and per-property camera easing across key splits and holds', () => {
+  const p = scene(),
+    layer = p.layers[1];
+  const range = timelineTweenRange(p, layer.id, 4);
+  expect(range).toEqual({ start: 0, end: 10 });
+  const eased = prepareTimelineTween(p, layer.id, {
+    ...range,
+    kind: 'motion',
+    affine: false,
+    createEndpoints: false,
+    ease: 'in',
+  });
+  const keys = eased.layers[1].keys;
+  changeCameraEase(keys[0].spatial!, 'out', 'focus');
+  keys[0].spatial!.rollRotation = { direction: 'clockwise', turns: 2 };
+  changeCameraEase(keys[0].spatial!, motionEaseTemplate('sine-in'), 'yaw');
+  expect(cameraSegments(keys, 'focus')[0]).toMatchObject({ ease: 'out', inherited: false });
+  expect(cameraSegments(keys, 'x')[0]).toMatchObject({ ease: 'in', inherited: true });
+  expect(sceneCamera(eased, 5).camera).toMatchObject({
+    x: 50,
+    focus: 225,
+    fogColor: '#404040',
+    roll: 180,
+  });
+  expect(sceneCamera(p, 5).camera.x).toBe(100);
+  const split = prepareTimelineKeyframe(eased, layer.id, 5);
+  for (let frame = 0; frame <= 10; frame++) {
+    for (const name of ['x', 'focus', 'yaw', 'roll'] as const)
+      expect(sceneCamera(split, frame).camera[name]).toBeCloseTo(
+        sceneCamera(eased, frame).camera[name],
+        6,
+      );
+  }
+  const held = prepareTimelineFrameInsertion(eased, layer.id, 3, 'remove-motion');
+  expect(sceneCamera(held, 5).camera.x).toBe(0);
+  expect(sceneCamera(held, 10).camera.x).toBe(200);
+  expect(cameraSegments(held.layers[1].keys)).toEqual([]);
+  const restored = prepareAutomaticTimelineTween(held, layer.id, 3, 'motion');
+  expect(sceneCamera(restored, 5).camera.x).toBe(100);
+  expect(restored.layers[1].keys.every((key) => key.shapes.length === 0)).toBe(true);
+});
+it('protects camera keys, cuts, locks and timing channel names', () => {
+  const p = scene(),
+    layer = p.layers[1];
+  const apply = () =>
+    prepareTimelineTween(p, layer.id, {
+      start: 0,
+      end: 10,
+      kind: 'motion',
+      affine: false,
+      createEndpoints: true,
+      ease: 'in-out',
+    });
+  layer.locked = true;
+  expect(apply).toThrow(/unlocked/);
+  layer.locked = false;
+  insertKey(layer, 6, true);
+  expect(apply).toThrow(/adjacent/);
+  Object.assign(layer.keys[0].spatial!, { cameraEases: { fog: 'out' } });
+  expect(() => validateProject(p)).toThrow(/channel/);
+});
 it('leaves flat exports on the normal path', () => {
   const p = newProject();
   expect(hasCamera(p)).toBe(false);
@@ -70,6 +138,8 @@ it('uses the top visible camera, blank keys cut through and a hidden camera fall
 it('persists spatial keys and attachment and rejects invalid camera data', async () => {
   const p = scene();
   p.camera = { ...defaultCamera, roll: 20 };
+  changeCameraEase(p.layers[1].keys[0].spatial!, 'in');
+  changeCameraEase(p.layers[1].keys[0].spatial!, motionEaseTemplate('back-out'), 'zoom');
   p.layers[0].keys[0].spatial = { depth: { ...defaultDepth, z: 400, resize: true } };
   p.layers[0].detached = true;
   const files = new Map<string, string>();
