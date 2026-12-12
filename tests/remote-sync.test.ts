@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from '../packages/document/src/index';
-import { applyOps, ClientDocument, diffProjects, HostDocument } from '../apps/editor/src/remote-sync';
+import { applyOps, ClientDocument, diffProjects, HostDocument, ResendNeeded, resolveOps, sameJson } from '../apps/editor/src/remote-sync';
 
 const shape = (id: string, x = 0) => ({ id, kind: 'rect', x, y: 0, width: 10, height: 10 });
 function project(): Project {
@@ -93,6 +93,62 @@ describe('remote sync change messages', () => {
     expect(() => host.merge(start, diffProjects(start, bad), p => { if (p.width < 0) throw Error('width'); })).toThrow('width');
     expect(host.rev).toBe(0);
     expect(host.shared).toEqual(start);
+  });
+});
+
+describe('compact keyframe changes', () => {
+  const busy = () => {
+    const start = project();
+    start.layers[0].keys[0].shapes = Array.from({ length: 200 }, (_, i) => shape(`s${i}`, i)) as never;
+    return start;
+  };
+
+  it('sends one new shape instead of the whole keyframe and rebuilds it exactly', () => {
+    const start = busy(), after = clone(start);
+    (after.layers[0].keys[0].shapes as unknown[]).push(shape('new', 7));
+    const ops = diffProjects(start, after, true);
+    expect(ops).toEqual([{ p: ['layers', { k: 'a' }, 'keys', { k: 0 }], x: [{ p: ['shapes', { k: 'new' }], v: shape('new', 7) }] }]);
+    expect(JSON.stringify(ops).length).toBeLessThan(JSON.stringify(diffProjects(start, after)).length / 20);
+    expect(applyOps(start, ops)).toEqual(after);
+    expect(resolveOps(ops, start)).toEqual(diffProjects(start, after));
+  });
+
+  it('round-trips a browser stroke through the host with compact messages', () => {
+    const start = busy(), host = new HostDocument('d', start), client = new ClientDocument('d', start, host.rev);
+    const drawn = clone(start);
+    (drawn.layers[0].keys[0].shapes as unknown[]).push(shape('t1'));
+    const edit = client.nextEdit(drawn)!;
+    expect(edit.ops[0]).toHaveProperty('x');
+    const merged = host.merge(start, edit.ops, noCheck, edit.base);
+    expect(merged.project).toEqual(drawn);
+    expect(merged.ops[0]).toHaveProperty('x');
+    const shown = client.receive(drawn, { t: 'update', doc: 'd', rev: merged.rev, ops: merged.ops, origin: 'me', seq: edit.seq }, 'me');
+    expect(shown).toEqual(drawn);
+    expect(client.nextEdit(shown)).toBeUndefined();
+  });
+
+  it('asks for the whole keyframe when the PC changed it in the meantime, and keeps the later edit whole', () => {
+    const start = busy(), host = new HostDocument('d', start), client = new ClientDocument('d', start, host.rev);
+    const drawn = clone(start);
+    (drawn.layers[0].keys[0].shapes as unknown[]).push(shape('tablet'));
+    const edit = client.nextEdit(drawn)!;
+    const pc = clone(start);
+    (pc.layers[0].keys[0].shapes as unknown[]).push(shape('pc'));
+    host.publishLocal(pc);
+    expect(() => host.merge(pc, edit.ops, noCheck, edit.base)).toThrow(ResendNeeded);
+    const again = client.resend(edit.seq)!;
+    expect(again.full).toBe(true);
+    const merged = host.merge(pc, again.ops, noCheck, again.base);
+    // A keyframe is replaced as a whole: the later edit's artwork wins.
+    expect(merged.project.layers[0].keys[0].shapes.map(item => item.id)).toContain('tablet');
+    expect(merged.project.layers[0].keys[0].shapes.map(item => item.id)).not.toContain('pc');
+  });
+
+  it('compares JSON values like JSON.stringify does', () => {
+    expect(sameJson({ a: 1, b: undefined }, { a: 1 })).toBe(true);
+    expect(sameJson([1, { x: [2] }], [1, { x: [2] }])).toBe(true);
+    expect(sameJson({ a: 1 }, { a: 1, b: 2 })).toBe(false);
+    expect(sameJson([1], { 0: 1 })).toBe(false);
   });
 });
 

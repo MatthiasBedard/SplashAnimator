@@ -7,7 +7,7 @@
  */
 import type { Project } from '../../../packages/document/src/index';
 import {
-  ClientDocument, HostDocument,
+  ClientDocument, HostDocument, ResendNeeded,
   type ClientMessage, type HostMessage, type RemoteDocument,
 } from './remote-sync';
 import { inlineBitmapUrls, internBitmapReviver } from '../../../packages/document/src/bitmap-format';
@@ -170,10 +170,12 @@ export class RemoteHost {
         continue;
       }
       try {
-        const merged = shared.merge(current.project, edit.ops, project => this.editor.validate(project));
+        const merged = shared.merge(current.project, edit.ops, project => this.editor.validate(project), edit.base);
         this.editor.adopt(edit.doc, merged.project, 'Edit from tablet');
         this.send({ t: 'update', doc: edit.doc, rev: merged.rev, ops: merged.ops, origin: String(edit.client), seq: edit.seq });
       } catch (cause) {
+        // A keyframe the PC changed since: the browser sends its edit again with whole keyframes.
+        if (cause instanceof ResendNeeded && !edit.full) { this.send({ t: 'resend', doc: edit.doc, seq: edit.seq }, edit.client); continue; }
         this.send({ t: 'snapshot', doc: this.remoteDocument(current), reason: `The PC could not apply an edit: ${String(cause)}` }, edit.client);
       }
     }
@@ -251,6 +253,9 @@ export class RemoteClient {
     } else if (message.t === 'update' || message.t === 'snapshot') {
       this.updates.push(message);
       if (!this.sync()) this.editor.retry();
+    } else if (message.t === 'resend') {
+      const edit = this.docs.get(message.doc)?.resend(message.seq);
+      if (edit) this.send(edit);
     } else if (message.t === 'saved') this.editor.saved(message.doc, message.error);
     else if (message.t === 'audio') {
       const pending = this.audio.get(message.req);
@@ -289,7 +294,8 @@ export class RemoteClient {
         const local = this.editor.documents()?.find(doc => doc.id === update.doc);
         if (!shared || !local) continue;
         const next = shared.receive(local.project, update, this.id);
-        if (JSON.stringify(next) !== JSON.stringify(local.project)) this.editor.adopt(update.doc, next, 'Update from PC');
+        // The same object back means the update left what this browser shows as it is.
+        if (next !== local.project) this.editor.adopt(update.doc, next, 'Update from PC');
       }
     }
     const documents = this.editor.documents();

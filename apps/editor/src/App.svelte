@@ -6223,7 +6223,20 @@
     if (!host || !client) retryRemoteSync();
   }
   function retryRemoteSync() { remoteRetry ??= setTimeout(syncRemote, 150); }
-  onDestroy(() => clearTimeout(remoteRetry));
+  // Sync runs when the editor is idle, not in the frame that finished an edit, so the
+  // next stroke can start at once; several quick edits share one sync.
+  let remoteIdle: number | undefined;
+  function scheduleRemoteSync() {
+    if (remoteIdle !== undefined) return;
+    const run = () => { remoteIdle = undefined; syncRemote(); };
+    remoteIdle = typeof requestIdleCallback === 'function'
+      ? requestIdleCallback(run, { timeout: 250 })
+      : window.setTimeout(run, 16);
+  }
+  onDestroy(() => {
+    clearTimeout(remoteRetry);
+    if (remoteIdle !== undefined) (typeof cancelIdleCallback === 'function' ? cancelIdleCallback : clearTimeout)(remoteIdle);
+  });
   function sharedDocuments(): SharedDocument[] | undefined {
     const floated = floatedSelectionProject();
     if (floated === null || (gesture && !floated) || busy || penDraft || pendingDrawingJobs || timelineDrag || exportScope ||
@@ -6337,7 +6350,7 @@
     // Any committed edit, document switch or end of a drag shares changes and applies waiting ones.
     void historyTick; void activeDocument; void openDocuments; void project.name; void documentActionBlocked(); void remoteAdoptBlocked();
     void selectionFloat; void ordinaryPreview; // a dropped selection floats until it is deselected
-    untrack(syncRemote);
+    if (remoteHost || remoteClient) untrack(scheduleRemoteSync);
   });
   onMount(() => {
     void remoteHost?.refresh().catch(console.warn);
