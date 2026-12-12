@@ -6599,10 +6599,11 @@
       return;
     }
     if (liveTweenMove || ordinaryPreview || gesture?.transform?.free) cancelGesture();
-    history.record(clone(project), label);
+    // The editor keeps the project's text already: Undo and recovery reuse it.
+    history.record(new HistoryCapture<Project>(projectRenderSignature), label);
     showReplacedProject(next);
     status = label;
-    persistRecovery();
+    persistRecovery(projectRenderSignature);
   }
   function remoteFolderFor(doc: string) {
     return doc === activeDocument ? projectFolder : openDocuments.find(entry => entry.id === doc)?.state?.projectFolder ?? null;
