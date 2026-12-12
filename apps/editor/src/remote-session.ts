@@ -332,6 +332,8 @@ export class RemoteClient {
   private bitmapsShared = new Set<string>();
   private running = false;
   private again = false;
+  /** PC changes the worker took that the editor could not show yet. */
+  private adopting: { doc: string; ops: SyncOp[] }[] = [];
   private updates: { message: Extract<HostMessage, { t: 'update' | 'snapshot' }>; text: string }[] = [];
   private audio = new Map<number, { resolve: (bytes: Uint8Array) => void; reject: (cause: Error) => void }>();
   private nextAudio = 0;
@@ -472,12 +474,18 @@ export class RemoteClient {
       this.running = false;
       if (this.again) { this.again = false; this.kick(); }
     });
-    return !!this.editor.documents() && (!this.updates.length || this.editor.canAdopt());
+    return !!this.editor.documents() && (!(this.updates.length || this.adopting.length) || this.editor.canAdopt());
   }
 
   private async pump() {
     const find = (id: string) => this.editor.documents()?.find(doc => doc.id === id);
-    while (this.updates.length) {
+    // PC changes the worker already took wait here until the editor can show them.
+    while (this.adopting.length && this.editor.canAdopt()) {
+      const { doc, ops } = this.adopting.shift()!;
+      const current = find(doc);
+      if (current) this.editor.adopt(doc, applyShared(current.project, ops), 'Update from PC');
+    }
+    while (this.updates.length && !this.adopting.length) {
       const { message, text } = this.updates[0];
       if (message.t === 'snapshot') {
         if (!this.editor.canAdopt()) break;
@@ -490,7 +498,11 @@ export class RemoteClient {
         if (message.reason) this.editor.connection('connected', message.reason);
         continue;
       }
-      const local = find(message.doc);
+      const documents = this.editor.documents();
+      // Mid-stroke the editor shares nothing: keep the update (often the answer to
+      // this tablet's last edit) for the next sync instead of dropping it.
+      if (!documents) break;
+      const local = documents.find(doc => doc.id === message.doc);
       if (!local) { this.updates.shift(); continue; }
       const mode = this.editor.canAdopt() ? 'receive' : 'settle';
       const reply = await this.engine.call({ t: 'update', update: message, json: this.changedJson(local), mode });
@@ -498,14 +510,16 @@ export class RemoteClient {
       this.updates.shift();
       if (reply.ops) {
         // Small changes on top of what the editor shows now; the next sync shares anything newer.
-        const current = find(message.doc);
-        if (current) {
-          const ops = JSON.parse(reply.ops, internBitmapReviver) as SyncOp[];
-          this.editor.adopt(message.doc, applyShared(current.project, ops), 'Update from PC');
-        }
+        // The editor may have started a stroke while the worker ran: then they wait.
+        const ops = JSON.parse(reply.ops, internBitmapReviver) as SyncOp[];
+        const current = this.editor.canAdopt() ? find(message.doc) : undefined;
+        if (current) this.editor.adopt(message.doc, applyShared(current.project, ops), 'Update from PC');
+        else this.adopting.push({ doc: message.doc, ops });
       }
       this.sendText(reply.edit);
     }
+    // Until the PC's changes are shown, the editor's text would undo them.
+    if (this.adopting.length) return;
     for (const doc of this.editor.documents() ?? []) {
       if (!this.known.has(doc.id)) continue;
       const json = this.changedJson(doc);
