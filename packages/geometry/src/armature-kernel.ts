@@ -25,7 +25,10 @@ export type KernelBone = {
   slideY?: { min: number; max: number };
   spring?: { strength: number; damping: number };
 };
-export type KernelPose = { frame: number; x: number; y: number; angles: number[]; shifts?: number[]; ease?: number };
+/** Same shapes as `MotionEase` in the document package (kept local: the kernel is self-contained). */
+export type KernelCurve = 'linear' | 'in' | 'out' | 'in-out' | { kind: 'cubic'; x1: number; y1: number; x2: number; y2: number } |
+  { kind: 'curve'; points: { x: number; y: number; ix: number; iy: number; ox: number; oy: number }[] };
+export type KernelPose = { frame: number; x: number; y: number; angles: number[]; shifts?: number[]; ease?: number; curve?: KernelCurve };
 export type KernelRig = { bones: readonly KernelBone[] };
 export type BoneState = { head: KernelPoint; tail: KernelPoint; angle: number; matrix: KernelMatrix };
 export type ReachOptions = {
@@ -237,6 +240,36 @@ export function armatureKernel() {
     const e = Math.max(-1, Math.min(1, ease / 100));
     return t + e * t * (1 - t);
   }
+  /** Progress through a timeline easing curve, as live tweens evaluate it. */
+  function curveProgress(t: number, curve: KernelCurve) {
+    if (t <= 0 || t >= 1) return t;
+    const bezier = (u: number, a: number, b: number, c: number, d: number) => {
+      const v = 1 - u;
+      return v * v * v * a + 3 * v * v * u * b + 3 * v * u * u * c + u * u * u * d;
+    };
+    const solve = (a: number, b: number, c: number, d: number) => {
+      let low = 0, high = 1;
+      for (let i = 0; i < 60; i++) {
+        const u = (low + high) / 2;
+        if (bezier(u, a, b, c, d) < t) low = u;
+        else high = u;
+      }
+      return (low + high) / 2;
+    };
+    if (typeof curve === 'object' && curve.kind === 'curve') {
+      const points = curve.points;
+      let i = 0;
+      while (i < points.length - 2 && t > points[i + 1].x) i++;
+      const p = points[i], q = points[i + 1];
+      return bezier(solve(p.x, p.x + p.ox, q.x + q.ix, q.x), p.y, p.y + p.oy, q.y + q.iy, q.y);
+    }
+    if (typeof curve === 'object' && curve.kind === 'cubic')
+      return bezier(solve(0, curve.x1, curve.x2, 1), 0, curve.y1, curve.y2, 1);
+    if (curve === 'in') return t * t;
+    if (curve === 'out') return 1 - (1 - t) * (1 - t);
+    if (curve === 'in-out') return t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t);
+    return t;
+  }
 
   /** The pose shown at a frame: pose keys hold, and the frames between two keys turn each joint. */
   function poseAt(rig: { poses: readonly KernelPose[] }, frame: number): KernelPose {
@@ -248,7 +281,8 @@ export function armatureKernel() {
       frame, x: pose.x, y: pose.y, angles: [...pose.angles], ...(pose.shifts ? { shifts: [...pose.shifts] } : {}),
     });
     if (!to || frame <= from.frame) return copy(from);
-    const t = easeProgress((frame - from.frame) / (to.frame - from.frame), from.ease);
+    const linear = (frame - from.frame) / (to.frame - from.frame);
+    const t = from.curve !== undefined ? curveProgress(linear, from.curve) : easeProgress(linear, from.ease);
     const mix = (a: number, b: number) => a + (b - a) * t;
     const out: KernelPose = { frame, x: mix(from.x, to.x), y: mix(from.y, to.y), angles: from.angles.map((a, i) => mix(a, to.angles[i])) };
     if (from.shifts || to.shifts) {
@@ -416,6 +450,6 @@ export function armatureKernel() {
   return {
     poseSession,
     wrapAngle, boneMatrix, mapPoint, invertRigid, multiply, parents, boneIndex, restPose, restOffsets,
-    solveForward, constrainAngle, solveReach, solveAim, easeProgress, poseAt, hasSprings, framePoses,
+    solveForward, constrainAngle, solveReach, solveAim, easeProgress, curveProgress, poseAt, hasSprings, framePoses,
   };
 }

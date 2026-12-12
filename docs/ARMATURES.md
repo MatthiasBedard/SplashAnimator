@@ -14,7 +14,7 @@ Splash Animator's Bone tool works like the Bone tool in Flash / Adobe Animate.
   artwork it moves: the chain bends with inverse kinematics while the root stays put. Shift-drag
   turns only that bone. Drag the root joint to move the whole armature. Posing on a frame that
   has no pose keyframe adds one; the frames in between turn every joint smoothly, eased by the
-  span's Ease setting.
+  span's Ease setting or its easing curve.
 - **Armature panel.** Shown while an armature layer is active: pick a bone, rename it, set its
   angle at this frame, switch joint rotation off, constrain it to a minimum and maximum angle,
   delete it (Delete key with the Bone tool), set the pose span's ease or clear a pose keyframe.
@@ -30,8 +30,16 @@ Splash Animator's Bone tool works like the Bone tool in Flash / Adobe Animate.
   artwork and deletions go back into the rig's rest artwork, so every frame updates. Artwork that
   follows a bone moves back through that bone's pose; bendable drawings are unbent; new artwork
   follows the nearest bone.
-- **Timeline commands.** Inserting or removing frames moves the pose keyframes after them.
+- **Timeline commands.** They work like they do on a tween span. Insert frame (F5) and remove
+  frames stretch or shrink the span and move the pose keyframes after them. Keyframe (F6) inside
+  the span adds a pose keyframe holding the pose at that frame. Blank keyframe (F7) ends the span
+  there: the frames after it are ordinary frames, drawn like any other blank keyframe. Dragging a
+  pose keyframe along the timeline moves it, and undo/redo restore the span with the frames.
   Duplicating an armature layer copies its rig with new artwork ids and a "copy" name.
+- **Easing curves.** Expand the pose layer's lanes (▸ in its timeline header, or right-click a
+  span and choose Edit pose easing curve) to get a Pose easing lane, the same curve editor and
+  presets tween spans use. The right-click Pose easing menu applies a preset directly. A curve
+  replaces the span's numeric Ease, and setting Ease again replaces the curve.
 - **Inside symbols.** Armatures work in a symbol's timeline too; the rig is saved on the
   symbol's layer.
 - **Timeline.** A pose layer's span is drawn in violet with a diamond on each pose keyframe.
@@ -50,13 +58,16 @@ An armature is saved on its layer as `layer.armature` (see
 | `artwork`  | The rigged artwork in its rest pose. |
 | `bindings` | `{ shapeId, boneId }`: artwork that follows a bone rigidly (instances, objects). |
 | `skins`    | `{ shapeId, boneIds }`: drawings whose points bend with those bones. Weights are worked out from the rest geometry when the pose is applied, so they are not saved. |
-| `poses`    | Pose keyframes: `{ frame, x, y, angles, shifts?, ease? }`. `x`, `y` place the root head; `angles` has one entry per bone, the root's stage angle followed by each bone's angle relative to its parent; `shifts` holds each joint's translation as `[x0, y0, x1, y1, ...]` when any joint has slid. |
+| `poses`    | Pose keyframes: `{ frame, x, y, angles, shifts?, ease?, curve? }`. `ease` (-100 to 100) or `curve` (a timeline `MotionEase`, as tweens use) eases the span that starts at the key; a key never has both. `x`, `y` place the root head; `angles` has one entry per bone, the root's stage angle followed by each bone's angle relative to its parent; `shifts` holds each joint's translation as `[x0, y0, x1, y1, ...]` when any joint has slid. |
 | `end`      | First frame after the armature's span, when it ends before the timeline does. |
 
 A pose is only a position and one number per bone, so per-frame rig data stays small. The
 layer's `keys` are generated from this record by `bakeArmatureLayer`
 (`packages/geometry/src/armature.ts`) whenever the rig or a pose changes, which lets playback,
-export, onion skins and every other reader treat the layer as ordinary keyframes.
+export, onion skins and every other reader treat the layer as ordinary keyframes. Keys outside
+the span (before the first pose key, or from `end` on) are the layer's own and are kept by the
+bake. After any timeline command, `reconcileArmatures` compares the layer's keys with the ones
+before the command and moves the pose keys and `end` to follow (`followTimelineEdit`).
 
 ## Driving rigs from code
 
@@ -114,6 +125,6 @@ Lower-level building blocks in `armature.ts`: `solveForward` (forward kinematics
 (constrained CCD inverse kinematics with joint translation and pins), `solveAim`, `poseAt`
 (interpolated pose at a frame), `armatureFramePoses`/`poseAtFrame` (with springs),
 `createArmaturePoser` (pose to artwork) and `bakeArmatureLayer`. Authoring operations (create an
-armature, add or delete bones, joint settings, pose keys, ease, absorbing artwork edits,
+armature, add or delete bones, joint settings, pose keys, ease and curves, absorbing artwork edits,
 following frame inserts) are in `armature-edit.ts`; each returns new layers and never changes
 its input.

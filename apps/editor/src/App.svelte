@@ -1054,7 +1054,7 @@
   import TwoBoneControls from './TwoBoneControls.svelte';
   import type { ArmaturePose } from '../../../packages/document/src';
   import { armatureSpan, boneIndex, poseAt, solveAim, solveForward, solveReach, posedArtwork } from '../../../packages/geometry/src/armature';
-  import { absorbArmatureEdits, addChildBone, clearPose, createArmature, deleteBone, reconcileArmatures, setBoneSettings, setPose, setPoseEase } from '../../../packages/geometry/src/armature-edit';
+  import { addChildBone, clearPose, createArmature, deleteBone, reconcileArmatures, setBoneSettings, setPose, setPoseCurve, setPoseEase } from '../../../packages/geometry/src/armature-edit';
   import { boneGrip, drawArmature, drawBoneDraft, hitBone, type BoneHit } from './bone-tool';
   import ArmatureProperties from './ArmatureProperties.svelte';
   import { inkContour, inkSegment, contourInkPlan } from '../../../packages/geometry/src/ink-contour';
@@ -2828,7 +2828,7 @@
   import TimelineLanes from './TimelineLanes.svelte';
   import TimelineLaneHeader from './TimelineLaneHeader.svelte';
   import type {AudioGainPoint} from '../../../packages/document/src';
-  import {clampLaneHeight,isCurveLane,laneEase,laneEaseChange,laneSpans,layoutTimelineRows,timelineLanes,timelineRowAt,TIMELINE_LANE_HEIGHT,type TimelineLane} from './timeline-lanes';
+  import {clampLaneHeight,isCurveLane,laneEase,laneEaseChange,laneSpans,layoutTimelineRows,POSE_SPAN_PREFIX,poseLaneSpans,timelineLanes,timelineRowAt,TIMELINE_LANE_HEIGHT,type TimelineLane} from './timeline-lanes';
   import {MOTION_EASE_TEMPLATES,motionEaseTemplate,motionEaseTemplateOf,type MotionEaseTemplate} from '../../../packages/document/src/motion-ease-presets';
   import {MAX_AUDIO_ENVELOPE_POINTS} from '../../../packages/document/src/audio-limits';
   import {paintTimeline} from './timeline-paint';
@@ -5198,18 +5198,6 @@
   }
   function recordChange(before: Project | HistoryCapture<Project>, label: string,
     beforeSignature = before instanceof HistoryCapture ? before.json : JSON.stringify(before)) {
-    // Pose layers regenerate their keys from the rig: artwork edited on a posed frame goes back
-    // into the rig's rest artwork, and pose keys follow inserted or removed frames.
-    if (project.layers.some(layer => layer.armature)) {
-      const previous = (before instanceof HistoryCapture ? before.snapshot : before).layers;
-      let layers = project.layers.map(layer => {
-        const old = layer.armature && previous.find(item => item.id === layer.id);
-        return old ? absorbArmatureEdits(old, layer, project.duration) : layer;
-      });
-      if (layers.every((layer, i) => layer === project.layers[i])) layers = project.layers;
-      const reconciled = reconcileArmatures(layers, project.duration, previous);
-      if (reconciled !== project.layers) project.layers = reconciled;
-    }
     if (beforeSignature === projectRenderSignature) return;
     history.record(before, label);
     historyTick++;
@@ -5877,6 +5865,23 @@
   let boneDrag = $state.raw<BoneDrag | undefined>();
   let selectedBone = $state<string | undefined>();
   type ArmatureLayer = Project['layers'][number] & { armature: NonNullable<Project['layers'][number]['armature']> };
+  // Pose layers regenerate their keys from the rig. After every committed change (any tool or
+  // timeline command, undo and redo), compare each pose layer with how it was when last in line:
+  // artwork edited on a posed frame goes into the rig, and frame commands move pose keys and the
+  // span like they move tweens. Undo snapshots are already in line, so they pass unchanged.
+  let armatureBaseline = new Map<string, Project['layers'][number]>();
+  function syncArmatureLayers() {
+    const layers = project.layers;
+    if (!layers.some(layer => layer.armature)) { armatureBaseline = new Map(); return; }
+    const previous = layers.flatMap(layer => armatureBaseline.get(layer.id) ?? []);
+    try {
+      const repaired = reconcileArmatures(layers, project.duration, previous);
+      if (repaired !== layers) { project.layers = repaired; persistRecovery(); }
+    } catch (cause) { error = String(cause); }
+    armatureBaseline = new Map(project.layers.filter(layer => layer.armature)
+      .map(layer => [layer.id, structuredClone($state.snapshot(layer)) as Project['layers'][number]]));
+  }
+  $effect(() => { void historyTick; untrack(syncArmatureLayers); });
   function armatureCovers(layer: Project['layers'][number], at = frame): layer is ArmatureLayer {
     if (!layer.armature) return false;
     const span = armatureSpan(layer.armature, project.duration);
@@ -8143,6 +8148,7 @@
     }catch(cause){error=String(cause);}
   }
   function commitTimelineLaneEase(track:string,spanId:string,lane:TimelineLane,ease:MotionEase){
+    if(spanId.startsWith(POSE_SPAN_PREFIX)){setArmatureSpanEase(track,spanId,ease,'Edit pose easing curve');return;}
     const span=project.layers.find(item=>item.id===track)?.liveMotionSpans?.find(item=>item.id===spanId);
     if(!span)return;
     publishTimelineLaneSpan(track,spanId,laneEaseChange(span,lane,ease),lane.kind==='tween'?'Edit tween easing curve':`Edit ${lane.label.toLowerCase()} timing`);
@@ -8162,10 +8168,26 @@
     const spans=laneSpans(layer,lane);
     return spans.find(span=>span.start<=frame&&frame<=span.end)??spans[0];
   }
+  /** Pose spans of armature layers take their easing from the same lane as tweens. */
+  function setArmatureSpanEase(track:string,spanId:string,ease:MotionEase,label:string){
+    if(timelineLaneBlocked()||boneDrag)return;
+    const layer=project.layers.find(item=>item.id===track);
+    if(!layer?.armature)return;
+    if(layer.locked){error='Unlock the armature layer to edit it.';return;}
+    const before=clone(project);
+    try{
+      project.layers=setPoseCurve($state.snapshot(project.layers) as Project['layers'],track,Number(spanId.slice(POSE_SPAN_PREFIX.length)),
+        structuredClone($state.snapshot(ease)) as MotionEase,project.duration);
+      validateProject(project);
+      error='';
+      changed(before,label);
+    }catch(cause){project=before;error=String(cause);}
+  }
   function chooseTimelineLaneTemplate(layer:Project['layers'][number],lane:TimelineLane,template:string){
     const span=timelineLaneSpan(layer,lane);
     if(!span||!MOTION_EASE_TEMPLATES.some(item=>item.id===template))return;
     const label=MOTION_EASE_TEMPLATES.find(item=>item.id===template)!.label;
+    if(span.id.startsWith(POSE_SPAN_PREFIX)){setArmatureSpanEase(layer.id,span.id,motionEaseTemplate(template as MotionEaseTemplate),`Set pose easing to ${label}`);return;}
     publishTimelineLaneSpan(layer.id,span.id,laneEaseChange(span,lane,motionEaseTemplate(template as MotionEaseTemplate)),
       `Set ${lane.kind==='tween'?'tween easing':lane.label.toLowerCase()+' timing'} to ${label}`);
   }
@@ -8563,6 +8585,7 @@
       const openMotion = openMotionAt(activeLayer, timelineAt);
       const tweenKind = openMotion ? 'motion' : tween && tweenCellKind(tween.span);
       const tweenBlocked = locked || !!liveCurveConfig || multiFrameArtworkMode;
+      const poseSpan = activeLayer.armature ? poseLaneSpans(activeLayer).find(span => span.start <= timelineAt && timelineAt < span.end) : undefined;
       const insertion = timelineInsertionRange(timelineAt);
       const insertionLayers = insertion.layers;
       const insertionBlocked = project.layers.some(layer => layer.locked && insertionLayers.includes(layer.id));
@@ -8604,6 +8627,14 @@
         ...(openMotion && timelineAt < project.duration ? [{
           label:'Edit motion tween easing', disabled:tweenBlocked || !activeLayer.visible,
           run:()=>openTimelineTween('motion',true),
+        }] : []),
+        ...(poseSpan ? [{
+          label: timelineExpandedLayers.includes(activeLayer.id) ? 'Hide pose easing curve' : 'Edit pose easing curve',
+          run: () => toggleTimelineLanes(activeLayer.id),
+        }, {
+          label: 'Pose easing',
+          children: MOTION_EASE_TEMPLATES.map(template => ({ label: template.label, disabled: tweenBlocked || activeLayer.locked,
+            run: () => setArmatureSpanEase(activeLayer.id, poseSpan.id, motionEaseTemplate(template.id as MotionEaseTemplate), `Set pose easing to ${template.label}`) })),
         }] : []),
         ...(tweenKind && timelineAt < project.duration ? [{
           label: tweenKind === 'motion' ? 'Remove motion tween' : 'Remove shape tween',
@@ -14328,7 +14359,19 @@
       ? { start, end, layers: automaticTweenLayers() }
       : { start: at, end: at, layers: [layerId] };
   }
-  function keyframe(blank = false,at=timelineInsertionFrame()) {insertTimelineCell(blank?'blank':'key',at);}
+  function keyframe(blank = false,at=timelineInsertionFrame()) {
+    if(!blank&&insertArmaturePose(at))return;
+    insertTimelineCell(blank?'blank':'key',at);
+  }
+  /** F6 inside a pose span adds a pose keyframe holding what that frame shows, as in Flash. */
+  function insertArmaturePose(at:number){
+    const layer=poseLayer,insertion=timelineInsertionRange(at);
+    if(!layer||!armatureCovers(layer,at)||insertion.layers.length!==1||insertion.layers[0]!==layer.id||insertion.end!==insertion.start)return false;
+    if(!layer.armature.poses.some(pose=>pose.frame===at))
+      editArmature('Insert pose',(layers,track)=>setPose(layers,track.id,{...poseAt(track.armature,at),frame:at},project.duration));
+    frame=at;
+    return true;
+  }
   function insertTimelineCell(action:TimelineCellCommand,at:number,keepFrameSelected=false) {
     if(timelineKeyPreparing){timelineKeyReentered=true;error='Keyframe command is already preparing.';return;}
     if(busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||modal||liveCurveConfig||activeLayer.locked)return;

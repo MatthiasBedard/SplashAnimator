@@ -182,7 +182,7 @@ describe('armature kinematics', () => {
     });
     p.layers = made.layers;
     validateProject(p);
-    expect(rig(p).keys.map(key => [key.frame, !!key.endOfLayer])).toEqual([[0, false], [8, true]]);
+    expect(rig(p).keys.map(key => [key.frame, !!key.endOfLayer])).toEqual([[0, false], [8, false]]);
     expect(() => setPose(p.layers, 'rig', { frame: 9, x: 10, y: 10, angles: [0] }, p.duration)).toThrow(/span/);
     const short = fitArmatureToDuration(rig(p), 6);
     expect(short.keys.map(key => key.frame)).toEqual([0]);
@@ -461,5 +461,148 @@ describe('duplicating armature layers', () => {
     expect(copy.keys[0].shapes.map(shape => shape.id).sort()).toEqual([...ids].sort());
     // Re-baking the copy keeps the copied ids.
     expect(bakeArmatureLayer(copy, p.duration).keys[0].shapes.map(shape => shape.id).sort()).toEqual([...ids].sort());
+  });
+});
+
+describe('timeline commands on pose layers', () => {
+  const posed = () => {
+    const p = arm();
+    p.layers = setPose(p.layers, 'rig', { frame: 4, x: 0, y: 0, angles: [90, 0] }, p.duration);
+    return p;
+  };
+  const follow = async (p: Project, command: (q: Project) => Project | void) => {
+    const { reconcileArmatures } = await import('../packages/geometry/src/armature-edit');
+    const before = structuredClone(p.layers);
+    const q = structuredClone(p);
+    const out = command(q) ?? q;
+    out.layers = reconcileArmatures(out.layers, out.duration, before);
+    validateProject(out);
+    return out;
+  };
+  const insert = async (p: Project, at: number, action: 'frame' | 'key' | 'blank') => {
+    const { prepareTimelineRowInsertions } = await import('../apps/editor/src/timeline-keyframe');
+    return follow(p, q => prepareTimelineRowInsertions(q, ['rig'], at, action, () => {}));
+  };
+  const poses = (p: Project) => rig(p).armature!.poses.map(pose => pose.frame);
+
+  it('stretches the span with inserted frames and shrinks it with removed ones', async () => {
+    const { editLayerFrameRanges } = await import('../packages/animation/src/timeline');
+    let p = await insert(posed(), 2, 'frame');
+    expect(poses(p)).toEqual([0, 5]);
+    expect(rig(p).keys.map(key => key.frame)).toEqual([0, 1, 2, 3, 4, 5]);
+    p = await follow(p, q => editLayerFrameRanges(q, ['rig'], 1, 2, 'remove'));
+    expect(poses(p)).toEqual([0, 3]);
+  });
+
+  it('ends the span at a blank keyframe and shows blank frames after it', async () => {
+    let p = await insert(posed(), 8, 'blank');
+    expect(poses(p)).toEqual([0, 4]);
+    expect(rig(p).armature!.end).toBe(8);
+    const last = rig(p).keys.at(-1)!;
+    expect([last.frame, last.shapes.length, !!last.endOfLayer]).toEqual([8, 0, false]);
+    // Inside the interpolated frames too.
+    p = await insert(posed(), 2, 'blank');
+    expect(poses(p)).toEqual([0]);
+    expect(rig(p).armature!.end).toBe(2);
+    expect(rig(p).keys.map(key => [key.frame, key.shapes.length > 0])).toEqual([[0, true], [2, false]]);
+    // Frames inserted after the span's end stay blank; frames inserted in the span stretch it.
+    p = await insert(p, 1, 'frame');
+    expect(rig(p).armature!.end).toBe(3);
+  });
+
+  it('turns an inserted keyframe into a pose key', async () => {
+    const p = await insert(posed(), 8, 'key');
+    expect(poses(p)).toEqual([0, 4, 8]);
+    expect(rig(p).armature!.poses[2].angles).toEqual([90, 0]);
+  });
+
+  it('moves a pose key dragged along the timeline', async () => {
+    const { prepareTimelineFrameMove } = await import('../apps/editor/src/timeline-frame-move');
+    const p = await follow(posed(), q => prepareTimelineFrameMove(q, [{ sourceId: 'rig', targetId: 'rig' }], 4, 4, 9));
+    expect(poses(p)).toEqual([0, 9]);
+    expect(rig(p).keys.at(-1)!.frame).toBe(9);
+    // Back over the frames in between.
+    const back = await follow(posed(), q => prepareTimelineFrameMove(q, [{ sourceId: 'rig', targetId: 'rig' }], 4, 4, 2));
+    expect(poses(back)).toEqual([0, 2]);
+    expect(back.layers.find(layer => layer.id === 'rig')!.armature!.poses[1].angles).toEqual([90, 0]);
+  });
+
+  it('leaves a consistent layer alone, as undo restores it', async () => {
+    const { reconcileArmatures } = await import('../packages/geometry/src/armature-edit');
+    const p = posed();
+    const other = await insert(p, 2, 'frame');
+    // Undo hands back the earlier layers while the last known state is the later one.
+    expect(reconcileArmatures(p.layers, p.duration, other.layers)).toBe(p.layers);
+  });
+
+  it('moves depth keys on a held pose with inserted frames', async () => {
+    const p = posed();
+    const held = rig(p).keys.find(key => key.frame === 4)!;
+    rig(p).keys.splice(rig(p).keys.indexOf(held) + 1, 0,
+      { frame: 7, shapes: structuredClone(held.shapes), spatial: { depth: { ...defaultDepth, z: 80 } } });
+    validateProject(p);
+    const out = await insert(p, 2, 'frame');
+    expect(poses(out)).toEqual([0, 5]);
+    expect(rig(out).keys.find(key => key.spatial)).toMatchObject({ frame: 8, spatial: { depth: { z: 80 } } });
+  });
+});
+
+describe('pose easing curves', () => {
+  const posed = () => {
+    const p = arm();
+    p.layers = setPose(p.layers, 'rig', { frame: 4, x: 0, y: 0, angles: [90, 0] }, p.duration);
+    return p;
+  };
+
+  it('evaluates every timeline ease template the same way tweens do', async () => {
+    const { armatureKernel } = await import('../packages/geometry/src/armature-kernel');
+    const { evaluatedMotionProgress } = await import('../packages/document/src/motion-ease');
+    const { MOTION_EASE_TEMPLATES, motionEaseTemplate } = await import('../packages/document/src/motion-ease-presets');
+    const kernel = armatureKernel();
+    for (const template of MOTION_EASE_TEMPLATES) {
+      const ease = motionEaseTemplate(template.id as never);
+      for (const t of [0.1, 0.25, 0.5, 0.75, 0.9])
+        expect(kernel.curveProgress(t, ease as never), template.id).toBeCloseTo(evaluatedMotionProgress(t, ease), 3);
+    }
+  });
+
+  it('stores a curve on the span start, replaces the numeric ease, and poses with it', async () => {
+    const { setPoseCurve, poseSpanEase } = await import('../packages/geometry/src/armature-edit');
+    const p = posed();
+    p.layers = setPoseEase(p.layers, 'rig', 0, 50, p.duration);
+    const numeric = poseSpanEase(rig(p).armature!.poses[0]);
+    expect(typeof numeric === 'object' && numeric.kind).toBe('cubic');
+    p.layers = setPoseCurve(p.layers, 'rig', 0, 'in', p.duration);
+    validateProject(p);
+    const first = rig(p).armature!.poses[0];
+    expect(first.curve).toBe('in');
+    expect(first.ease).toBeUndefined();
+    expect(poseAt(rig(p).armature!, 2).angles[0]).toBeCloseTo(90 * 0.25, 4);
+    p.layers = setPoseCurve(p.layers, 'rig', 0, 'linear', p.duration);
+    expect(rig(p).armature!.poses[0].curve).toBeUndefined();
+    expect(() => setPoseCurve(p.layers, 'rig', 4, 'in', p.duration)).toThrow(/pose key after/);
+  });
+
+  it('matches the numeric ease with its cubic stand-in', async () => {
+    const { poseSpanEase } = await import('../packages/geometry/src/armature-edit');
+    const { evaluatedMotionProgress } = await import('../packages/document/src/motion-ease');
+    for (const ease of [-100, -40, 30, 100])
+      for (const t of [0.2, 0.5, 0.8])
+        expect(evaluatedMotionProgress(t, poseSpanEase({ frame: 0, x: 0, y: 0, angles: [], ease })), String(ease)).toBeCloseTo(easeProgress(t, ease), 3);
+  });
+
+  it('rejects a pose that has both a curve and an ease', () => {
+    const p = posed();
+    rig(p).armature!.poses[0] = { ...rig(p).armature!.poses[0], ease: 20, curve: 'in' };
+    expect(() => validateProject(p)).toThrow();
+  });
+
+  it('shows a Pose easing lane whose spans follow the pose keys', async () => {
+    const { timelineLanes, laneSpans } = await import('../apps/editor/src/timeline-lanes');
+    const p = posed();
+    const lanes = timelineLanes(p, rig(p));
+    const lane = lanes.find(item => item.label === 'Pose easing')!;
+    expect(lane.kind).toBe('tween');
+    expect(laneSpans(rig(p), lane).map(span => [span.id, span.start, span.end])).toEqual([['pose:0', 0, 4]]);
   });
 });

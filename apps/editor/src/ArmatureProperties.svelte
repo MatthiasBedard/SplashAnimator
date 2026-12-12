@@ -111,10 +111,13 @@
     <PropNumber label="Ease" ariaLabel="Pose span ease" min={-100} max={100} step={1} int scrub {disabled}
       value={spanStart.ease ?? 0} tooltip="Ease of the span from this pose keyframe: negative eases in, positive eases out."
       onchange={ease} />
+    {#if spanStart.curve}
+      <PropNote tone="status">This span uses a custom easing curve from the timeline's Pose easing lane. Setting Ease here replaces it.</PropNote>
+    {/if}
   {/if}
   <PropButtons>
     <PropButton tooltip="Remove the pose keyframe on this frame." onclick={clear}
       disabled={disabled || !poseKey || poseKey === armature.poses[0]}>Clear pose</PropButton>
   </PropButtons>
-  <PropHelp>Drag bones on the stage to pose. A pose on a new frame adds a pose keyframe; the frames between pose keyframes turn each joint smoothly.</PropHelp>
+  <PropHelp>Drag bones on the stage to pose. A pose on a new frame adds a pose keyframe; the frames between pose keyframes turn each joint smoothly. Open the layer's lanes in the timeline (▸) to shape the easing curve of each span.</PropHelp>
 </PropGroup>
