@@ -6341,7 +6341,8 @@
       JSON.stringify(groupScope) === owner.scope;
   }
   function drawingJobCurrent(owner: DrawingQueueOwner, revision: number, stamp: string) {
-    return drawingOwnerCurrent(owner) && historyTick === revision && JSON.stringify(project) === stamp;
+    // The editor keeps the project's JSON already; making it again here took most of a big project's commit.
+    return drawingOwnerCurrent(owner) && historyTick === revision && projectRenderSignature === stamp;
   }
   function enqueueDrawing(job: DrawingJob) {
     drawingQueue = [...drawingQueue, job];
@@ -6397,7 +6398,7 @@
       ? mergeStrokeCurvesInWorker(input) : mergeInWorker(input);
   }
   async function commitQueuedShape(owner: DrawingQueueOwner, job: QueuedShape) {
-    const stamp = JSON.stringify(project), before: Project = JSON.parse(stamp), revision = historyTick;
+    const stamp = projectRenderSignature, before: Project = JSON.parse(stamp), revision = historyTick;
     const key = keyAt(activeLayer, frame), merge = activeLayer.drawingMode === 'merge';
     const shape = groupScope.length ? { ...job.shape, groups: [...groupScope] } : job.shape;
     const input = merge ? keyAt(before.layers.find(l => l.id === owner.layer)!, frame).shapes : [];
@@ -6555,8 +6556,9 @@
         (symbolEditing && !scopedSymbol)) return;
     const active = scopedSymbol ? liveSymbolRoot(scopedSymbol, floated) : floated ?? project;
     if (!active) return;
+    // The editor keeps the active project's JSON already; live sync reuses it instead of making it again.
     return openDocuments.flatMap(entry => entry.id === activeDocument
-      ? [{ id: entry.id, name: active.name, project: active }]
+      ? [{ id: entry.id, name: active.name, project: active, json: active === project ? projectRenderSignature : undefined }]
       : entry.state ? [{ id: entry.id, name: entry.state.project.name, project: entry.state.project }] : []);
   }
   /** Edits from another device wait only for what is mid-flight here, not for dialogs or symbol editing. */
@@ -7429,7 +7431,7 @@
     ctx.restore();
   }
   async function commitQueuedErase(owner: DrawingQueueOwner, job: QueuedErase) {
-    const stamp = JSON.stringify(project), before: Project = JSON.parse(stamp), revision = historyTick;
+    const stamp = projectRenderSignature, before: Project = JSON.parse(stamp), revision = historyTick;
     const key = keyAt(activeLayer, frame), input = keyAt(before.layers.find(l => l.id === owner.layer)!, frame).shapes;
     const { mode, trail, radius, selection, smoothing, optimize } = job, merge = activeLayer.drawingMode === 'merge';
     const eligible = (s: Vector) => directMember(s) && (!selection || selection.includes(s.id));
@@ -7463,7 +7465,7 @@
     return stagePick(point, editable, 0, editable) ?? stagePick(point, editable, radius, editable);
   }
   async function commitQueuedPaint(owner: DrawingQueueOwner, job: QueuedPaint) {
-    const stamp = JSON.stringify(project), before: Project = JSON.parse(stamp), revision = historyTick;
+    const stamp = projectRenderSignature, before: Project = JSON.parse(stamp), revision = historyTick;
     const picked = pickPaintTarget(job.point, job.radius);
     if (picked?.shape.kind === 'symbol') {
       status = 'Break apart the symbol before changing its paint.';

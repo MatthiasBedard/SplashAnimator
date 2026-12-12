@@ -7,9 +7,10 @@
  */
 import type { Project } from '../../../packages/document/src/index';
 import {
-  ClientDocument, HostDocument, ResendNeeded,
-  type ClientMessage, type HostMessage, type RemoteDocument,
+  applyShared, HostDocument, ResendNeeded,
+  type ClientMessage, type HostMessage, type RemoteDocument, type SyncOp,
 } from './remote-sync';
+import { ClientCore, type CoreReply, type CoreRequest } from './remote-client-core';
 import { inlineBitmapUrls, internBitmapReviver } from '../../../packages/document/src/bitmap-format';
 
 export const REMOTE_FOLDER_PREFIX = 'remote:';
@@ -35,7 +36,8 @@ function fromBase64(text: string) {
   return bytes;
 }
 
-export type SharedDocument = { id: string; name: string; project: Project };
+/** `json`: the project's JSON text when the editor already has it (saves making it again). */
+export type SharedDocument = { id: string; name: string; project: Project; json?: string };
 
 /** What the desktop editor gives the host. */
 export type HostEditor = {
@@ -56,6 +58,8 @@ type Edit = Extract<ClientMessage, { t: 'edit' }> & { client: number };
 
 export class RemoteHost {
   private docs = new Map<string, HostDocument>();
+  /** The editor's project text when its changes were last shared, by document. */
+  private published = new Map<string, string>();
   private queue: Edit[] = [];
   private unlisten: (() => void) | undefined;
   status: WebServerStatus = { running: false, port: 0, urls: [], qrSvg: null, clients: 0 };
@@ -89,6 +93,7 @@ export class RemoteHost {
     this.unlisten?.();
     this.unlisten = undefined;
     this.docs.clear();
+    this.published.clear();
     this.queue = [];
   }
 
@@ -151,10 +156,13 @@ export class RemoteHost {
         this.send({ t: 'snapshot', doc: this.remoteDocument(doc) });
         continue;
       }
+      // Unchanged project text: nothing to share, and no walk over the whole project.
+      if (doc.json !== undefined && this.published.get(doc.id) === doc.json) continue;
       const ops = shared.publishLocal(doc.project);
+      if (doc.json !== undefined) this.published.set(doc.id, doc.json);
       if (ops) this.send({ t: 'update', doc: doc.id, rev: shared.rev, ops, origin: 'host' });
     }
-    for (const id of [...this.docs.keys()]) if (!documents.some(doc => doc.id === id)) this.docs.delete(id);
+    for (const id of [...this.docs.keys()]) if (!documents.some(doc => doc.id === id)) { this.docs.delete(id); this.published.delete(id); }
     if ([...this.docs.keys()].join('\u0000') !== before)
       this.send({ t: 'documents', documents: documents.map(({ id, name }) => ({ id, name })) });
     if (!this.queue.length) return true;
@@ -257,16 +265,64 @@ function nativeSocket(link: string, events: SocketEvents): RemoteSocket {
   };
 }
 
+/** Runs ClientCore in a background worker, or here where workers are unavailable. */
+function syncEngine() {
+  let worker: Worker | undefined, core: ClientCore | undefined, next = 0, failed = false;
+  const waiting = new Map<number, { resolve: (reply: CoreReply) => void; reject: (cause: Error) => void }>();
+  const start = () => {
+    if (failed || typeof Worker === 'undefined') { core ??= new ClientCore(); return; }
+    try {
+      worker = new Worker(new URL('./remote-sync-worker.ts', import.meta.url), { type: 'module', name: 'Splash live sync' });
+    } catch { failed = true; core ??= new ClientCore(); return; }
+    worker.onmessage = (event: MessageEvent<{ id: number; ok: boolean; reply?: CoreReply; error?: string }>) => {
+      const job = waiting.get(event.data.id);
+      waiting.delete(event.data.id);
+      if (event.data.ok) job?.resolve(event.data.reply ?? {});
+      else job?.reject(Error(event.data.error ?? 'Live sync failed.'));
+    };
+    worker.onerror = event => {
+      event.preventDefault();
+      for (const job of waiting.values()) job.reject(Error('Live sync worker failed.'));
+      waiting.clear();
+      worker?.terminate();
+      worker = undefined;
+    };
+  };
+  return {
+    call(request: CoreRequest): Promise<CoreReply> {
+      if (!worker && !core) start();
+      if (core) { const local = core; return Promise.resolve().then(() => local.handle(request)); }
+      const id = ++next;
+      return new Promise((resolve, reject) => {
+        waiting.set(id, { resolve, reject });
+        worker!.postMessage({ id, request });
+      });
+    },
+    stop() {
+      worker?.terminate();
+      worker = undefined;
+      for (const job of waiting.values()) job.reject(Error('Disconnected from the PC.'));
+      waiting.clear();
+    },
+  };
+}
+
 export class RemoteClient {
   private socket: RemoteSocket | undefined;
   private stopped = false;
-  private docs = new Map<string, ClientDocument>();
-  private updates: Extract<HostMessage, { t: 'update' | 'snapshot' }>[] = [];
+  private engine = syncEngine();
+  /** Documents the PC shares. */
+  private known = new Set<string>();
+  /** The editor's project text the worker last saw, by document. */
+  private sent = new Map<string, string>();
+  private texts = new WeakMap<object, string>();
+  private bitmapsShared = new Set<string>();
+  private running = false;
+  private again = false;
+  private updates: { message: Extract<HostMessage, { t: 'update' | 'snapshot' }>; text: string }[] = [];
   private audio = new Map<number, { resolve: (bytes: Uint8Array) => void; reject: (cause: Error) => void }>();
   private nextAudio = 0;
   private retry = 500;
-  /** Messages from this browser come back from the host with this origin. */
-  private id = '';
 
   /**
    * `key`: the access key of the page's own link (a browser opened from it).
@@ -274,8 +330,6 @@ export class RemoteClient {
    */
   constructor(private editor: ClientEditor, private target: { key: string } | { link: string }) {}
 
-  /** Documents this client shows, by id. */
-  get documentIds() { return [...this.docs.keys()]; }
 
   connect() {
     if (this.stopped) return;
@@ -284,7 +338,7 @@ export class RemoteClient {
     const events: SocketEvents = {
       open: () => { this.retry = 500; socket?.send(JSON.stringify({ t: 'hello', client: '' } satisfies ClientMessage)); },
       message: text => {
-        try { this.receive(JSON.parse(text, internBitmapReviver) as HostMessage); } catch (cause) { console.warn(cause); }
+        try { this.receive(text); } catch (cause) { console.warn(cause); }
       },
       close: reason => {
         if (this.socket !== socket) return;
@@ -304,6 +358,7 @@ export class RemoteClient {
   /** Close the connection for good. */
   disconnect() {
     this.stopped = true;
+    this.engine.stop();
     const socket = this.socket;
     this.socket = undefined;
     socket?.close();
@@ -317,28 +372,31 @@ export class RemoteClient {
     if (this.connected) this.socket!.send(inlineBitmapUrls(JSON.stringify(message)));
   }
 
-  private receive(message: HostMessage) {
+  private receive(text: string) {
+    const message = JSON.parse(text, internBitmapReviver) as HostMessage;
     if (message.t === 'welcome') {
-      this.id = message.you;
-      this.docs.clear();
+      this.known.clear();
+      this.sent.clear();
       this.updates = [];
+      void this.engine.call({ t: 'host', text });
       message.documents.forEach((doc, i) => {
-        this.docs.set(doc.id, new ClientDocument(doc.id, doc.project, doc.rev));
+        this.known.add(doc.id);
         this.editor.open(doc, i === 0);
       });
       this.editor.connection('connected');
     } else if (message.t === 'documents') {
-      for (const id of [...this.docs.keys()]) if (!message.documents.some(doc => doc.id === id)) {
-        this.docs.delete(id);
+      void this.engine.call({ t: 'host', text });
+      for (const id of [...this.known]) if (!message.documents.some(doc => doc.id === id)) {
+        this.known.delete(id);
+        this.sent.delete(id);
         this.editor.close(id);
       }
-      for (const doc of message.documents) if (!this.docs.has(doc.id)) this.send({ t: 'resync', doc: doc.id });
+      for (const doc of message.documents) if (!this.known.has(doc.id)) this.send({ t: 'resync', doc: doc.id });
     } else if (message.t === 'update' || message.t === 'snapshot') {
-      this.updates.push(message);
-      if (!this.sync()) this.editor.retry();
+      this.updates.push({ message, text });
+      this.kick();
     } else if (message.t === 'resend') {
-      const edit = this.docs.get(message.doc)?.resend(message.seq);
-      if (edit) this.send(edit);
+      void this.engine.call({ t: 'resend', doc: message.doc, seq: message.seq }).then(reply => this.sendText(reply.edit));
     } else if (message.t === 'saved') this.editor.saved(message.doc, message.error);
     else if (message.t === 'audio') {
       const pending = this.audio.get(message.req);
@@ -348,45 +406,99 @@ export class RemoteClient {
     }
   }
 
-  /** Send local edits and show waiting host updates. Call after every editor change. */
+  private sendText(text: string | undefined) {
+    if (text && this.connected) this.socket!.send(text);
+  }
+
+  /** The editor's JSON of a document: given by the editor, or made once per project object. */
+  private json(doc: SharedDocument) {
+    if (doc.json !== undefined) return doc.json;
+    let text = this.texts.get(doc.project);
+    if (text === undefined) this.texts.set(doc.project, text = JSON.stringify(doc.project));
+    return text;
+  }
+
+  /** Text to send with a request when the editor's project changed since the worker last saw it. */
+  private changedJson(doc: SharedDocument) {
+    const json = this.json(doc);
+    if (this.sent.get(doc.id) === json) return undefined;
+    this.sent.set(doc.id, json);
+    this.shareBitmaps(json);
+    return json;
+  }
+
+  /** The worker reads bitmaps by data: URL; tell it the ones the editor names by blob: URL. */
+  private shareBitmaps(json: string) {
+    if (!json.includes('blob:')) return;
+    const entries: [string, string][] = [];
+    for (const url of json.match(/blob:[^"'\s)\\]+/g) ?? []) {
+      if (this.bitmapsShared.has(url)) continue;
+      const data = inlineBitmapUrls(url);
+      if (data === url) continue;
+      this.bitmapsShared.add(url);
+      entries.push([url, data]);
+    }
+    if (entries.length) void this.engine.call({ t: 'bitmaps', entries });
+  }
+
+  private kick() {
+    if (this.running) { this.again = true; return; }
+    if (!this.sync()) this.editor.retry();
+  }
+
+  /**
+   * Send local edits and show waiting host updates. Call after every editor change.
+   * The work runs in the background; returns false when the editor was busy and an
+   * update has to wait: call again soon.
+   */
   sync(): boolean {
     if (!this.connected) return true;
-    if (this.updates.length && !this.editor.canAdopt()) {
-      // Busy here: still take confirmations that leave the shown project as it is.
-      for (let update = this.updates[0]; update?.t === 'update'; update = this.updates[0]) {
-        const local = this.editor.documents()?.find(doc => doc.id === update.doc);
-        if (!local || !this.docs.get(update.doc)?.settle(local.project, update, this.id)) break;
+    if (this.running) { this.again = true; return true; }
+    this.running = true;
+    void this.pump().catch(console.warn).finally(() => {
+      this.running = false;
+      if (this.again) { this.again = false; this.kick(); }
+    });
+    return !!this.editor.documents() && (!this.updates.length || this.editor.canAdopt());
+  }
+
+  private async pump() {
+    const find = (id: string) => this.editor.documents()?.find(doc => doc.id === id);
+    while (this.updates.length) {
+      const { message, text } = this.updates[0];
+      if (message.t === 'snapshot') {
+        if (!this.editor.canAdopt()) break;
         this.updates.shift();
+        await this.engine.call({ t: 'host', text });
+        const { doc } = message;
+        this.sent.delete(doc.id);
+        if (this.known.has(doc.id)) this.editor.adopt(doc.id, doc.project, 'Update from PC');
+        else { this.known.add(doc.id); this.editor.open(doc, false); }
+        if (message.reason) this.editor.connection('connected', message.reason);
+        continue;
       }
-    }
-    if (this.updates.length && this.editor.canAdopt()) {
-      const updates = this.updates;
-      this.updates = [];
-      for (const update of updates) {
-        if (update.t === 'snapshot') {
-          const { doc } = update;
-          const known = this.docs.get(doc.id);
-          if (known) known.reset(doc.project, doc.rev);
-          else this.docs.set(doc.id, new ClientDocument(doc.id, doc.project, doc.rev));
-          if (known) this.editor.adopt(doc.id, doc.project, 'Update from PC');
-          else this.editor.open(doc, false);
-          if (update.reason) this.editor.connection('connected', update.reason);
-          continue;
+      const local = find(message.doc);
+      if (!local) { this.updates.shift(); continue; }
+      const mode = this.editor.canAdopt() ? 'receive' : 'settle';
+      const reply = await this.engine.call({ t: 'update', update: message, json: this.changedJson(local), mode });
+      if (mode === 'settle' && !reply.settled) break;
+      this.updates.shift();
+      if (reply.ops) {
+        // Small changes on top of what the editor shows now; the next sync shares anything newer.
+        const current = find(message.doc);
+        if (current) {
+          const ops = JSON.parse(reply.ops, internBitmapReviver) as SyncOp[];
+          this.editor.adopt(message.doc, applyShared(current.project, ops), 'Update from PC');
         }
-        const shared = this.docs.get(update.doc);
-        const local = this.editor.documents()?.find(doc => doc.id === update.doc);
-        if (!shared || !local) continue;
-        const next = shared.receive(local.project, update, this.id);
-        // The same object back means the update left what this browser shows as it is.
-        if (next !== local.project) this.editor.adopt(update.doc, next, 'Update from PC');
       }
+      this.sendText(reply.edit);
     }
-    const documents = this.editor.documents();
-    for (const doc of documents ?? []) {
-      const edit = this.docs.get(doc.id)?.nextEdit(doc.project);
-      if (edit) this.send(edit);
+    for (const doc of this.editor.documents() ?? []) {
+      if (!this.known.has(doc.id)) continue;
+      const json = this.changedJson(doc);
+      if (json === undefined) continue;
+      this.sendText((await this.engine.call({ t: 'local', doc: doc.id, json })).edit);
     }
-    return !!documents && !this.updates.length;
   }
 
   save(doc: string) { this.send({ t: 'save', doc }); }

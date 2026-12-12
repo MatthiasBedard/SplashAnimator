@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from '../packages/document/src/index';
-import { applyOps, ClientDocument, diffProjects, HostDocument, ResendNeeded, resolveOps, sameJson } from '../apps/editor/src/remote-sync';
+import { ClientCore } from '../apps/editor/src/remote-client-core';
+import { applyShared, applyOps, ClientDocument, diffProjects, HostDocument, ResendNeeded, resolveOps, sameJson } from '../apps/editor/src/remote-sync';
 
 const shape = (id: string, x = 0) => ({ id, kind: 'rect', x, y: 0, width: 10, height: 10 });
 function project(): Project {
@@ -149,6 +150,41 @@ describe('compact keyframe changes', () => {
     expect(sameJson([1, { x: [2] }], [1, { x: [2] }])).toBe(true);
     expect(sameJson({ a: 1 }, { a: 1, b: 2 })).toBe(false);
     expect(sameJson([1], { 0: 1 })).toBe(false);
+  });
+});
+
+describe('tablet sync worker', () => {
+  it('sends an edit from the editor text, takes the answer without changes, and applies the PC\'s edits as small operations', () => {
+    const start = project(), host = new HostDocument('d', start), core = new ClientCore();
+    core.handle({ t: 'host', text: JSON.stringify({ t: 'welcome', you: '7', documents: [{ id: 'd', name: 'Test', rev: host.rev, project: start }], active: 'd' }) });
+    const drawn = clone(start);
+    (drawn.layers[0].keys[0].shapes as unknown[]).push(shape('t1'));
+    const edit = JSON.parse(core.handle({ t: 'local', doc: 'd', json: JSON.stringify(drawn) }).edit!);
+    expect(edit).toMatchObject({ t: 'edit', doc: 'd', seq: 1 });
+    // While the edit is in flight, the same text sends nothing more.
+    expect(core.handle({ t: 'local', doc: 'd', json: JSON.stringify(drawn) }).edit).toBeUndefined();
+    const merged = host.merge(start, edit.ops, noCheck, edit.base);
+    const echo = core.handle({ t: 'update', update: { t: 'update', doc: 'd', rev: merged.rev, ops: merged.ops, origin: '7', seq: 1 }, mode: 'receive' });
+    expect(echo.ops).toBeUndefined();
+    // The PC renames a layer: the editor gets one small operation.
+    const pc = clone(merged.project);
+    pc.layers[1].name = 'From PC';
+    const ops = host.publishLocal(pc)!;
+    const reply = core.handle({ t: 'update', update: { t: 'update', doc: 'd', rev: host.rev, ops, origin: 'host' }, mode: 'receive' });
+    const shown = applyShared(drawn, JSON.parse(reply.ops!));
+    expect(shown).toEqual(pc);
+    expect(drawn.layers[1].name).toBe('B');
+  });
+
+  it('reads the editor\'s blob: bitmap names as the data: URLs the PC knows', () => {
+    const start = project();
+    (start.assets as unknown[]).push({ id: 'b', bitmap: { dataUrl: 'data:image/png;base64,AAAA' } });
+    const core = new ClientCore();
+    core.handle({ t: 'host', text: JSON.stringify({ t: 'welcome', you: '1', documents: [{ id: 'd', name: 'T', rev: 0, project: start }], active: 'd' }) });
+    core.handle({ t: 'bitmaps', entries: [['blob:x/1', 'data:image/png;base64,AAAA']] });
+    const local = clone(start) as unknown as { assets: { bitmap: { dataUrl: string } }[] };
+    local.assets[0].bitmap.dataUrl = 'blob:x/1';
+    expect(core.handle({ t: 'local', doc: 'd', json: JSON.stringify(local) }).edit).toBeUndefined();
   });
 });
 

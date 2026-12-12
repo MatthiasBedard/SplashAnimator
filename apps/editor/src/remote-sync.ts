@@ -193,7 +193,7 @@ export function resolveOps(ops: readonly SyncOp[], base: Project): SyncOp[] | un
  * shares everything else with `project` and with the operations' values. Neither input
  * is changed, but the result must not be mutated in place.
  */
-function applyShared<T>(project: T, ops: readonly SyncOp[]): T {
+export function applyShared<T>(project: T, ops: readonly SyncOp[]): T {
   const fresh = new WeakSet<object>();
   const own = <C extends Container>(value: C): C => {
     if (fresh.has(value)) return value;
