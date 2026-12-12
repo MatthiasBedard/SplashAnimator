@@ -1,0 +1,10 @@
+{
+  "identifier": "mobile-main-window",
+  "platforms": ["android", "iOS"],
+  "description": "Trusted editor on tablets and phones: core events for Connect to Web Server and the QR code scanner. No filesystem, shell, or remote-content plugin permissions.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "barcode-scanner:default"
+  ]
+}

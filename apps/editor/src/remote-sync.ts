@@ -8,6 +8,13 @@
  * on one keyframe is only valid as a set, so it never mixes shapes from two devices.
  * The host owns the document: it applies each browser's operations to its current
  * project, records one Undo step, and broadcasts the resulting operations to everyone.
+ *
+ * On the wire a changed keyframe travels as the shape-level changes inside it (an `x`
+ * operation) instead of all of its artwork, so one new stroke on a busy keyframe is a few
+ * kilobytes. The receiver rebuilds the whole keyframe from the version both sides last
+ * shared, so a keyframe is still replaced as a whole when two devices edit it at once.
+ * When the host no longer has that version (it changed the keyframe since), it asks the
+ * browser to send the edit again in full.
  */
 import type { Project } from '../../../packages/document/src/index';
 
@@ -15,7 +22,9 @@ export type PathKey = string | { k: string | number };
 export type SyncOp =
   | { p: PathKey[]; v: unknown }
   | { p: PathKey[]; d: 1 }
-  | { p: PathKey[]; o: (string | number)[] };
+  | { p: PathKey[]; o: (string | number)[] }
+  /** The changes inside a keyframe, relative to the version both sides last shared. */
+  | { p: PathKey[]; x: SyncOp[] };
 
 export type RemoteDocument = { id: string; name: string; rev: number; project: Project };
 
@@ -26,12 +35,14 @@ export type HostMessage =
   | { t: 'snapshot'; doc: RemoteDocument; reason?: string }
   | { t: 'update'; doc: string; rev: number; ops: SyncOp[]; origin: string; seq?: number }
   | { t: 'saved'; doc: string; error?: string }
-  | { t: 'audio'; req: number; data?: string; error?: string };
+  | { t: 'audio'; req: number; data?: string; error?: string }
+  /** The host could not rebuild a keyframe of this edit: send it again with whole keyframes. */
+  | { t: 'resend'; doc: string; seq: number };
 
 /** Messages from browsers to the host. */
 export type ClientMessage =
   | { t: 'hello'; client: string }
-  | { t: 'edit'; doc: string; base: number; seq: number; ts: number; ops: SyncOp[] }
+  | { t: 'edit'; doc: string; base: number; seq: number; ts: number; ops: SyncOp[]; full?: boolean }
   | { t: 'resync'; doc: string }
   | { t: 'save'; doc: string }
   | { t: 'audio'; req: number; doc: string; path: string };
@@ -61,24 +72,52 @@ function arrayKey(items: readonly Json[]): 'id' | 'frame' | undefined {
   }
 }
 
-function sameJson(a: Json, b: Json) {
+/** Deep equality of JSON values, without building strings. Keys set to undefined count as absent. */
+export function sameJson(a: Json, b: Json): boolean {
   if (a === b) return true;
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
-  return JSON.stringify(a) === JSON.stringify(b);
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!sameJson(a[i] ?? null, b[i] ?? null)) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  const x = a as Record<string, Json>, y = b as Record<string, Json>;
+  let count = 0;
+  for (const key in x) {
+    if (x[key] === undefined) continue;
+    count++;
+    if (!sameJson(x[key], y[key])) return false;
+  }
+  for (const key in y) if (y[key] !== undefined) count--;
+  return count === 0;
 }
 
 const copy = <T>(value: T): T => (value === undefined ? value : JSON.parse(JSON.stringify(value)) as T);
 
-function diffInto(a: Json, b: Json, path: PathKey[], ops: SyncOp[]) {
+/** `inside`: a and b are the keyframe being described by its inner changes. */
+function diffInto(a: Json, b: Json, path: PathKey[], ops: SyncOp[], compact: boolean, inside = false) {
   if (a === b) return;
-  if (isObject(a) && isObject(b) && !atomic(a) && !atomic(b)) {
+  if (isObject(a) && isObject(b) && (compact || (!atomic(a) && !atomic(b)))) {
+    if (compact && !inside && atomic(a) && atomic(b)) {
+      // Whole-keyframe replacement, sent as the changes inside it.
+      const inner: SyncOp[] = [];
+      diffInto(a, b, [], inner, true, true);
+      for (const op of inner) if ('v' in op && isObject(op.v) && atomic(op.v)) {
+        // A keyframe nested inside a keyframe never happens; keep the plain form if it does.
+        ops.push({ p: path, v: copy(b) });
+        return;
+      }
+      if (inner.length) ops.push({ p: path, x: inner });
+      return;
+    }
     for (const key of Object.keys(a)) if (!(key in b) || b[key] === undefined) {
       if (a[key] !== undefined) ops.push({ p: [...path, key], d: 1 });
     }
     for (const key of Object.keys(b)) {
       if (b[key] === undefined) continue;
       if (!(key in a) || a[key] === undefined) ops.push({ p: [...path, key], v: copy(b[key]) });
-      else diffInto(a[key], b[key], [...path, key], ops);
+      else diffInto(a[key], b[key], [...path, key], ops, compact);
     }
     return;
   }
@@ -90,7 +129,7 @@ function diffInto(a: Json, b: Json, path: PathKey[], ops: SyncOp[]) {
       for (const key of before.keys()) if (!after.has(key)) ops.push({ p: [...path, { k: key }], d: 1 });
       for (const [key, item] of after) {
         if (!before.has(key)) ops.push({ p: [...path, { k: key }], v: copy(item) });
-        else diffInto(before.get(key), item, [...path, { k: key }], ops);
+        else diffInto(before.get(key), item, [...path, { k: key }], ops, compact);
       }
       const order = [...after.keys()];
       // Inserts land at the end; only send an order when that is not already right.
@@ -102,10 +141,14 @@ function diffInto(a: Json, b: Json, path: PathKey[], ops: SyncOp[]) {
   if (!sameJson(a, b)) ops.push({ p: path, v: copy(b) });
 }
 
-/** Operations that turn `before` into `after`. Neither input is changed. */
-export function diffProjects(before: Project, after: Project): SyncOp[] {
+/**
+ * Operations that turn `before` into `after`. Neither input is changed. With `compact`,
+ * changed keyframes are described by the changes inside them (for the wire); otherwise
+ * each changed keyframe is sent whole.
+ */
+export function diffProjects(before: Project, after: Project, compact = false): SyncOp[] {
   const ops: SyncOp[] = [];
-  diffInto(before, after, [], ops);
+  diffInto(before, after, [], ops, compact);
   return ops;
 }
 
@@ -119,24 +162,71 @@ function indexOf(list: Json[], key: string | number) {
   return list.findIndex(item => isObject(item) && (item.id === key || item.frame === key));
 }
 
+/** The value at `path` in `root`, or undefined. */
+function valueAt(root: Json, path: readonly PathKey[]): Json {
+  let node = root;
+  for (const segment of path) {
+    node = child(node, segment);
+    if (node === undefined) return undefined;
+  }
+  return node;
+}
+
 /**
- * Apply operations to a copy of `project`. Operations whose parent was removed by a
- * concurrent edit are skipped: a deletion wins over an edit inside what it deleted.
+ * Turn `x` operations into whole-keyframe values, rebuilt from `base`: the version the
+ * operations were made against. Returns undefined when a keyframe is missing from it.
  */
-export function applyOps<T extends Project>(project: T, ops: readonly SyncOp[]): T {
-  const root = copy(project) as unknown as Json;
-  let result = root;
+export function resolveOps(ops: readonly SyncOp[], base: Project): SyncOp[] | undefined {
+  if (!ops.some(op => 'x' in op)) return ops as SyncOp[];
+  const resolved: SyncOp[] = [];
+  for (const op of ops) {
+    if (!('x' in op)) { resolved.push(op); continue; }
+    const before = valueAt(base, op.p);
+    if (!isObject(before)) return;
+    resolved.push({ p: op.p, v: applyShared(before, op.x) });
+  }
+  return resolved;
+}
+
+/**
+ * Apply operations, copying only the objects and arrays on the changed paths: the result
+ * shares everything else with `project` and with the operations' values. Neither input
+ * is changed, but the result must not be mutated in place.
+ */
+function applyShared<T>(project: T, ops: readonly SyncOp[]): T {
+  const fresh = new WeakSet<object>();
+  const own = <C extends Container>(value: C): C => {
+    if (fresh.has(value)) return value;
+    const made = (Array.isArray(value) ? [...value] : { ...value }) as C;
+    fresh.add(made);
+    return made;
+  };
+  let result = project as unknown as Json;
   for (const op of ops) {
     if (!op.p.length) {
-      if ('v' in op) result = copy(op.v);
+      if ('v' in op) result = op.v;
+      else if ('x' in op && isObject(result)) result = applyShared(result, op.x);
       continue;
     }
-    let parent: Json = result;
+    if (typeof result !== 'object' || result === null) continue;
+    // Copy each container on the way down so the change does not reach the input.
+    result = own(result as Container);
+    let parent = result as Container;
+    let missing = false;
     for (const segment of op.p.slice(0, -1)) {
-      parent = child(parent, segment);
-      if (parent === undefined) break;
+      const node = child(parent, segment);
+      if (typeof node !== 'object' || node === null) { missing = true; break; }
+      const copied = own(node as Container);
+      if (typeof segment === 'string') {
+        if (Array.isArray(parent)) { missing = true; break; }
+        parent[segment] = copied;
+      } else {
+        if (!Array.isArray(parent)) { missing = true; break; }
+        parent[indexOf(parent, segment.k)] = copied;
+      }
+      parent = copied;
     }
-    if (parent === undefined || typeof parent !== 'object' || parent === null) continue;
+    if (missing) continue;
     const last = op.p.at(-1)!;
     if ('o' in op) {
       const list = child(parent, last);
@@ -146,69 +236,126 @@ export function applyOps<T extends Project>(project: T, ops: readonly SyncOp[]):
       // Items the order does not know (a concurrent insert) keep their place at the end.
       const sorted = list.map((item, i) => ({ item, i, r: rank.get(keyed(item)!) ?? op.o.length + i }))
         .sort((x, y) => x.r - y.r || x.i - y.i).map(entry => entry.item);
-      list.splice(0, list.length, ...sorted);
+      const placed = own(list);
+      placed.splice(0, placed.length, ...sorted);
+      if (typeof last === 'string') { if (!Array.isArray(parent)) parent[last] = placed; }
+      else if (Array.isArray(parent)) parent[indexOf(parent, last.k)] = placed;
       continue;
     }
-    const container = parent as Container;
+    // An `x` operation applied here rebuilds the keyframe from the one in `project`.
+    const value = 'x' in op ? (() => {
+      const before = child(parent, last);
+      return isObject(before) ? applyShared(before, op.x) : undefined;
+    })() : 'v' in op ? op.v : undefined;
+    if ('x' in op && value === undefined) continue;
     if (typeof last === 'string') {
-      if (Array.isArray(container)) continue;
-      if ('d' in op) delete container[last];
-      else container[last] = copy(op.v);
+      if (Array.isArray(parent)) continue;
+      if ('d' in op) delete parent[last];
+      else parent[last] = value;
       continue;
     }
-    if (!Array.isArray(container)) continue;
-    const at = indexOf(container, last.k);
+    if (!Array.isArray(parent)) continue;
+    const at = indexOf(parent, last.k);
     if ('d' in op) {
-      if (at >= 0) container.splice(at, 1);
-    } else if (at >= 0) container[at] = copy(op.v);
-    else container.push(copy(op.v));
+      if (at >= 0) parent.splice(at, 1);
+    } else if (at >= 0) parent[at] = value;
+    else parent.push(value);
   }
   return result as T;
+}
+
+/**
+ * Apply operations to a copy of `project`. Operations whose parent was removed by a
+ * concurrent edit are skipped: a deletion wins over an edit inside what it deleted.
+ * An `x` operation rebuilds its keyframe from the one in `project`.
+ */
+export function applyOps<T extends Project>(project: T, ops: readonly SyncOp[]): T {
+  return copy(applyShared(project, ops));
 }
 
 export function opPaths(ops: readonly SyncOp[]) {
   return ops.map(op => op.p.map(keyName).join('/'));
 }
 
+/** Path text of an operation, for telling whether two changes touch the same place. */
+const pathText = (path: readonly PathKey[]) => path.map(keyName).join('\u0000') + '\u0000';
+
+/** The host could not rebuild a keyframe of a browser edit; ask the browser for it in full. */
+export class ResendNeeded extends Error {}
+
 /** Host-side bookkeeping for one shared document. */
 export class HostDocument {
   rev = 0;
   private shadow: Project;
+  /** Recent changes to the shared project by revision, to know whether a browser's base is still current. */
+  private changes: { rev: number; path: string }[] = [];
+  /** Revisions before this one are not in `changes`. */
+  private known = 0;
   constructor(readonly id: string, project: Project) {
     this.shadow = copy(project);
   }
   /** The project as browsers last heard it. */
   get shared() { return this.shadow; }
+  private record(ops: readonly SyncOp[]) {
+    for (const op of ops) this.changes.push({ rev: this.rev, path: pathText(op.p) });
+    if (this.changes.length > 4000) {
+      const dropped = this.changes.splice(0, this.changes.length - 2000);
+      this.known = dropped.at(-1)!.rev + 1;
+    }
+  }
   /** Operations for a local host edit, or undefined when nothing browsers see changed. */
   publishLocal(current: Project): SyncOp[] | undefined {
-    const ops = diffProjects(this.shadow, current);
+    const ops = diffProjects(this.shadow, current, true);
     if (!ops.length) return;
     this.rev++;
-    this.shadow = copy(current);
+    // The operations carry copies of what changed, so the shadow can share the rest.
+    this.shadow = applyShared(this.shadow, ops);
+    this.record(ops);
     return ops;
+  }
+  /** Rebuild the keyframes of a browser edit made against revision `base` from the shadow. */
+  private resolve(ops: readonly SyncOp[], base: number) {
+    if (!ops.some(op => 'x' in op)) return ops as SyncOp[];
+    if (base < this.known) throw new ResendNeeded();
+    const later = this.changes.filter(change => change.rev > base);
+    for (const op of ops) {
+      if (!('x' in op)) continue;
+      const path = pathText(op.p);
+      // The keyframe, or something holding it, changed since the browser's version.
+      if (later.some(change => change.path.startsWith(path) || path.startsWith(change.path))) throw new ResendNeeded();
+    }
+    const resolved = resolveOps(ops, this.shadow);
+    if (!resolved) throw new ResendNeeded();
+    return resolved;
   }
   /**
    * Merge a browser edit onto the host's current project (which `publishLocal` has
    * already shared). Returns the merged project and the operations to broadcast.
+   * `base` is the revision the edit was made against; throws ResendNeeded when a changed
+   * keyframe can no longer be rebuilt from it.
    */
-  merge(current: Project, ops: readonly SyncOp[], validate: (project: Project) => void) {
-    const merged = applyOps(current, ops);
+  merge(current: Project, ops: readonly SyncOp[], validate: (project: Project) => void, base = this.rev) {
+    const merged = applyOps(current, this.resolve(ops, base));
     validate(merged);
-    const result = diffProjects(this.shadow, merged);
+    const result = diffProjects(this.shadow, merged, true);
     this.rev++;
-    this.shadow = copy(merged);
+    this.shadow = applyShared(this.shadow, result);
+    this.record(result);
     return { project: merged, ops: result, rev: this.rev };
   }
   reset(project: Project) {
     this.shadow = copy(project);
     this.rev++;
+    this.changes = [];
+    this.known = this.rev;
   }
 }
 
 /** Browser-side bookkeeping for one shared document. */
 export class ClientDocument {
   private base: Project;
-  private inflight: { seq: number; ops: SyncOp[] } | undefined;
+  /** The edit waiting for the host's answer, with whole keyframes, and as it was sent. */
+  private inflight: { seq: number; ops: SyncOp[]; sent: SyncOp[]; rev: number } | undefined;
   private seq = 0;
   constructor(readonly id: string, project: Project, public rev: number) {
     this.base = copy(project);
@@ -217,10 +364,15 @@ export class ClientDocument {
   /** The edit to send for the local project, if one can go now. */
   nextEdit(local: Project): Extract<ClientMessage, { t: 'edit' }> | undefined {
     if (this.inflight) return;
-    const ops = diffProjects(this.base, local);
-    if (!ops.length) return;
-    this.inflight = { seq: ++this.seq, ops };
-    return { t: 'edit', doc: this.id, base: this.rev, seq: this.seq, ts: Date.now(), ops };
+    const sent = diffProjects(this.base, local, true);
+    if (!sent.length) return;
+    this.inflight = { seq: ++this.seq, ops: resolveOps(sent, this.base)!, sent, rev: this.rev };
+    return { t: 'edit', doc: this.id, base: this.rev, seq: this.seq, ts: Date.now(), ops: sent };
+  }
+  /** The waiting edit again with whole keyframes, after the host asked for it. */
+  resend(seq: number): Extract<ClientMessage, { t: 'edit' }> | undefined {
+    if (this.inflight?.seq !== seq) return;
+    return { t: 'edit', doc: this.id, base: this.inflight.rev, seq, ts: Date.now(), ops: this.inflight.ops, full: true };
   }
   /**
    * Take a host update. Returns the project the browser should now show, keeping its
@@ -229,7 +381,7 @@ export class ClientDocument {
   receive(local: Project, update: Extract<HostMessage, { t: 'update' }>, client: string) {
     const next = this.after(local, update, client);
     this.commit(next, update);
-    return next.project;
+    return next.changed ? copy(next.project) : local;
   }
   /**
    * Take a host update only if the browser's project stays as it is, such as the host
@@ -238,17 +390,19 @@ export class ClientDocument {
    */
   settle(local: Project, update: Extract<HostMessage, { t: 'update' }>, client: string) {
     const next = this.after(local, update, client);
-    if (diffProjects(local, next.project).length) return false;
+    if (next.changed) return false;
     this.commit(next, update);
     return true;
   }
   private after(local: Project, update: Extract<HostMessage, { t: 'update' }>, client: string) {
-    const expected = this.inflight ? applyOps(this.base, this.inflight.ops) : this.base;
+    const expected = this.inflight ? applyShared(this.base, this.inflight.ops) : this.base;
     const unsent = diffProjects(expected, local);
-    const base = applyOps(this.base, update.ops);
+    // The host's `x` operations rebuild keyframes from the version this browser last heard.
+    const base = applyShared(this.base, update.ops);
     const inflight = update.origin === client && update.seq === this.inflight?.seq ? undefined : this.inflight;
-    const pending = inflight ? applyOps(base, inflight.ops) : base;
-    return { base, inflight, project: unsent.length ? applyOps(pending, unsent) : pending };
+    const pending = inflight ? applyShared(base, inflight.ops) : base;
+    const project = unsent.length ? applyShared(pending, unsent) : pending;
+    return { base, inflight, project, changed: !sameJson(project, local) };
   }
   private commit(next: { base: Project; inflight: ClientDocument['inflight'] }, update: { rev: number }) {
     this.base = next.base;

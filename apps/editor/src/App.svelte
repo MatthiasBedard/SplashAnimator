@@ -2674,7 +2674,8 @@
   import type { WebCanvasSizing } from '../../../packages/export-web/src/web-folder';
   import { android, desktop, directory, request, audioDirectory, saveNativeAudioFile, setRemoteAudio } from './storage';
   import WebServerWindow from './WebServerWindow.svelte';
-  import { RemoteClient, RemoteHost, remoteAccessKey, remoteDocumentOf, remoteFolder, type SharedDocument, type WebServerStatus } from './remote-session';
+  import ConnectWebServerWindow from './ConnectWebServerWindow.svelte';
+  import { RemoteClient, RemoteHost, remoteAccessKey, type ClientEditor, remoteDocumentOf, remoteFolder, type SharedDocument, type WebServerStatus } from './remote-session';
   import { applyOps, diffProjects, type RemoteDocument } from './remote-sync';
   import { discardTemporaryAudio, draftAudioAvailable, draftAudioLocation, hasTemporaryAudio,
     isDraftAudioLocation, publishTemporaryAudio } from './draft-audio-storage';
@@ -4321,7 +4322,7 @@
     pendingFirstSaves.delete(documentId);
   }
   function releaseNativeFolder(folder?: string | null) {
-    if (!(desktop || android) || !folder) return;
+    if (!(desktop || android) || !folder || remoteDocumentOf(folder)) return;
     nativeFolderReleases = nativeFolderReleases
       .then(() => request('release', { project: folder }))
       .then(() => undefined, () => undefined);
@@ -6173,6 +6174,9 @@
   let webServerOpen = $state(false);
   let webServerStatus = $state<WebServerStatus>({ running: false, port: 0, urls: [], qrSvg: null, clients: 0 });
   const remoteKey = remoteAccessKey();
+  // Window > Connect to Web Server (the app on a tablet): the link it connects with and how that is going.
+  let connectWebServerOpen = $state(false);
+  let remoteConnection = $state<{ link: string; state: 'connecting' | 'connected' | 'offline'; detail?: string } | null>(null);
   function symbolRootScope(scope: SymbolEditScope) {
     let root = scope;
     while (root.suspendedParent) root = root.suspendedParent.scope;
@@ -6223,7 +6227,20 @@
     if (!host || !client) retryRemoteSync();
   }
   function retryRemoteSync() { remoteRetry ??= setTimeout(syncRemote, 150); }
-  onDestroy(() => clearTimeout(remoteRetry));
+  // Sync runs when the editor is idle, not in the frame that finished an edit, so the
+  // next stroke can start at once; several quick edits share one sync.
+  let remoteIdle: number | undefined;
+  function scheduleRemoteSync() {
+    if (remoteIdle !== undefined) return;
+    const run = () => { remoteIdle = undefined; syncRemote(); };
+    remoteIdle = typeof requestIdleCallback === 'function'
+      ? requestIdleCallback(run, { timeout: 250 })
+      : window.setTimeout(run, 16);
+  }
+  onDestroy(() => {
+    clearTimeout(remoteRetry);
+    if (remoteIdle !== undefined) (typeof cancelIdleCallback === 'function' ? cancelIdleCallback : clearTimeout)(remoteIdle);
+  });
   function sharedDocuments(): SharedDocument[] | undefined {
     const floated = floatedSelectionProject();
     if (floated === null || (gesture && !floated) || busy || penDraft || pendingDrawingJobs || timelineDrag || exportScope ||
@@ -6302,7 +6319,7 @@
     },
     changed: next => { webServerStatus = next; },
   }) : undefined;
-  const remoteClient: RemoteClient | undefined = !desktop && !android && remoteKey ? new RemoteClient({
+  const remoteClientEditor: ClientEditor = {
     retry: retryRemoteSync,
     documents: sharedDocuments,
     canAdopt: () => !remoteAdoptBlocked(),
@@ -6319,6 +6336,7 @@
     close(doc) { finishDocumentClose(doc); },
     adopt: adoptRemoteProject,
     connection(state, detail) {
+      if (remoteConnection) remoteConnection = { ...remoteConnection, state, detail };
       if (state === 'offline') error = detail ?? 'Lost the connection to the PC.';
       else if (state === 'connected') { if (detail) error = detail; else if (error.startsWith('Reconnecting') || error.startsWith('Lost')) error = ''; }
       else status = 'Connecting to the PC…';
@@ -6331,13 +6349,37 @@
         else openDocuments = openDocuments.map(entry => entry.id === doc && entry.state ? { ...entry, state: { ...entry.state, dirty: false } } : entry);
       }
     },
-  }, remoteKey) : undefined;
-  if (remoteClient) setRemoteAudio((doc, path, signal) => remoteClient.readAudio(doc, path, signal));
+  };
+  // A browser opened from a Web Server link connects at once; the app connects from Window > Connect to Web Server.
+  let remoteClient: RemoteClient | undefined = !desktop && !android && remoteKey ? new RemoteClient(remoteClientEditor, { key: remoteKey }) : undefined;
+  if (!desktop) setRemoteAudio((doc, path, signal) => remoteClient ? remoteClient.readAudio(doc, path, signal) : Promise.reject(Error('The PC is not connected.')));
+  function connectToWebServer(link: string) {
+    disconnectFromWebServer();
+    remoteConnection = { link, state: 'connecting' };
+    try { localStorage.setItem('splash-remote-link', link); } catch { /* private mode */ }
+    remoteClient = new RemoteClient(remoteClientEditor, { link });
+    remoteClient.connect();
+  }
+  function disconnectFromWebServer() {
+    const client = remoteClient;
+    if (!client) return;
+    remoteClient = undefined;
+    remoteConnection = null;
+    client.disconnect();
+    // The PC has every edit already; its projects leave with the connection.
+    for (const entry of [...openDocuments]) {
+      const folder = entry.id === activeDocument ? projectFolder : entry.state?.projectFolder;
+      if (remoteDocumentOf(folder)) finishDocumentClose(entry.id);
+    }
+    if (error.startsWith('Reconnecting') || error.startsWith('Lost') || error.includes('Trying again')) error = '';
+    status = 'Disconnected from the PC';
+  }
+  onDestroy(() => remoteClient?.disconnect());
   $effect(() => {
     // Any committed edit, document switch or end of a drag shares changes and applies waiting ones.
     void historyTick; void activeDocument; void openDocuments; void project.name; void documentActionBlocked(); void remoteAdoptBlocked();
     void selectionFloat; void ordinaryPreview; // a dropped selection floats until it is deselected
-    untrack(syncRemote);
+    if (remoteHost || remoteClient) untrack(scheduleRemoteSync);
   });
   onMount(() => {
     void remoteHost?.refresh().catch(console.warn);
@@ -18364,6 +18406,12 @@
 {:else if helpDialog === 'plugins'}
   <PluginsDialog onclose={closeHelpDialog} />
 {/if}
+{#if connectWebServerOpen}
+  <ConnectWebServerWindow connection={remoteConnection} onconnect={connectToWebServer} ondisconnect={disconnectFromWebServer} onclose={() => {
+    connectWebServerOpen = false;
+    applicationMenuTrigger('Window')?.focus();
+  }} />
+{/if}
 {#if webServerOpen && remoteHost}
   <WebServerWindow host={remoteHost} status={webServerStatus} onclose={() => {
     webServerOpen = false;
@@ -18870,6 +18918,7 @@
             {:else if name === 'Window'}
               <button aria-pressed={!!panelLayout.sceneAudioVisible} onclick={toggleSceneAudio}>Scene Audio<span class="menu-check" aria-hidden="true">{panelLayout.sceneAudioVisible ? '✓' : '　'}</span></button>
               {#if desktop}<button onclick={() => { menu = ''; helpDialog = 'plugins'; }}>Plugins…</button>{/if}
+              {#if android}<button onclick={() => { menu = ''; connectWebServerOpen = true; }}>Connect to Web Server…<span class="menu-check" aria-hidden="true">{remoteConnection?.state === 'connected' ? '●' : '　'}</span></button>{/if}
               {#if remoteHost}<button onclick={() => { menu = ''; webServerOpen = true; }}>Web Server…<span class="menu-check" aria-hidden="true">{webServerStatus.running ? '●' : '　'}</span></button>{/if}
               <button disabled={documentActionBlocked()} onclick={event => openSceneManager(event.currentTarget)}>Scenes…</button>
               <button title={shortcutTitle('Script Editor','script')} disabled={busy} onclick={showScriptEditor}>Script Editor{#if shortcutLabel('script')} <kbd aria-hidden="true">{shortcutLabel('script')}</kbd>{/if}</button>

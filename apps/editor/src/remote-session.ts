@@ -7,7 +7,7 @@
  */
 import type { Project } from '../../../packages/document/src/index';
 import {
-  ClientDocument, HostDocument,
+  ClientDocument, HostDocument, ResendNeeded,
   type ClientMessage, type HostMessage, type RemoteDocument,
 } from './remote-sync';
 import { inlineBitmapUrls, internBitmapReviver } from '../../../packages/document/src/bitmap-format';
@@ -22,7 +22,7 @@ export function remoteAccessKey(): string | undefined {
   return new URLSearchParams(location.search).get('k') ?? undefined;
 }
 
-export type WebServerStatus = { running: boolean; port: number; urls: string[]; qrSvg: string | null; clients: number };
+export type WebServerStatus = { running: boolean; port: number; https?: boolean; urls: string[]; qrSvg: string | null; clients: number };
 
 function toBase64(bytes: Uint8Array) {
   let text = '';
@@ -79,9 +79,9 @@ export class RemoteHost {
     if (this.status.running) await this.listen();
   }
 
-  async start(port: number) {
+  async start(port: number, https = false) {
     await this.listen();
-    this.setStatus(await this.invoke<WebServerStatus>('web_server_start', { port }));
+    this.setStatus(await this.invoke<WebServerStatus>('web_server_start', { port, https }));
   }
 
   async stop() {
@@ -170,10 +170,12 @@ export class RemoteHost {
         continue;
       }
       try {
-        const merged = shared.merge(current.project, edit.ops, project => this.editor.validate(project));
+        const merged = shared.merge(current.project, edit.ops, project => this.editor.validate(project), edit.base);
         this.editor.adopt(edit.doc, merged.project, 'Edit from tablet');
         this.send({ t: 'update', doc: edit.doc, rev: merged.rev, ops: merged.ops, origin: String(edit.client), seq: edit.seq });
       } catch (cause) {
+        // A keyframe the PC changed since: the browser sends its edit again with whole keyframes.
+        if (cause instanceof ResendNeeded && !edit.full) { this.send({ t: 'resend', doc: edit.doc, seq: edit.seq }, edit.client); continue; }
         this.send({ t: 'snapshot', doc: this.remoteDocument(current), reason: `The PC could not apply an edit: ${String(cause)}` }, edit.client);
       }
     }
@@ -195,8 +197,69 @@ export type ClientEditor = {
   saved(doc: string, error?: string): void;
 };
 
+/** A connection to the PC: the browser's WebSocket, or the app's native one. */
+type RemoteSocket = {
+  readonly open: boolean;
+  send(text: string): void;
+  close(): void;
+};
+type SocketEvents = { open(): void; message(text: string): void; close(reason?: string): void };
+
+function browserSocket(key: string, events: SocketEvents): RemoteSocket {
+  const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/remote/ws?k=${encodeURIComponent(key)}`);
+  socket.onopen = () => events.open();
+  socket.onmessage = event => events.message(String(event.data));
+  socket.onclose = () => events.close();
+  return {
+    get open() { return socket.readyState === WebSocket.OPEN; },
+    send: text => socket.send(text),
+    close: () => socket.close(),
+  };
+}
+
+/**
+ * The app's connection (Window > Connect to Web Server): the WebSocket runs in the
+ * native layer, which checks an HTTPS server's certificate against the link.
+ */
+function nativeSocket(link: string, events: SocketEvents): RemoteSocket {
+  let id: number | undefined, open = false, closed = false;
+  let unlisten: (() => void) | undefined;
+  const finish = (reason?: string) => {
+    if (closed) return;
+    closed = true;
+    open = false;
+    unlisten?.();
+    events.close(reason);
+  };
+  void (async () => {
+    const [{ invoke }, { listen }] = await Promise.all([import('@tauri-apps/api/core'), import('@tauri-apps/api/event')]);
+    type Event = { id: number } & ({ kind: 'open' } | { kind: 'message'; message: string } | { kind: 'close'; reason?: string | null });
+    // Events can arrive before invoke returns the id, so keep the early ones.
+    const early: Event[] = [];
+    const handle = (event: Event) => {
+      if (event.id !== id || closed) return;
+      if (event.kind === 'open') { open = true; events.open(); }
+      else if (event.kind === 'message') events.message(event.message);
+      else finish(event.reason ?? undefined);
+    };
+    unlisten = await listen<Event>('remote-client', ({ payload }) => { if (id === undefined) early.push(payload); else handle(payload); });
+    if (closed) { unlisten(); return; }
+    id = await invoke<number>('remote_client_connect', { link });
+    early.splice(0).forEach(handle);
+  })().catch(cause => finish(cause instanceof Error ? cause.message : String(cause)));
+  return {
+    get open() { return open; },
+    send: text => { if (id !== undefined) void import('@tauri-apps/api/core').then(({ invoke }) => invoke('remote_client_send', { id, message: text })).catch(console.warn); },
+    close: () => {
+      if (id !== undefined) void import('@tauri-apps/api/core').then(({ invoke }) => invoke('remote_client_close', { id })).catch(console.warn);
+      finish();
+    },
+  };
+}
+
 export class RemoteClient {
-  private socket: WebSocket | undefined;
+  private socket: RemoteSocket | undefined;
+  private stopped = false;
   private docs = new Map<string, ClientDocument>();
   private updates: Extract<HostMessage, { t: 'update' | 'snapshot' }>[] = [];
   private audio = new Map<number, { resolve: (bytes: Uint8Array) => void; reject: (cause: Error) => void }>();
@@ -205,28 +268,50 @@ export class RemoteClient {
   /** Messages from this browser come back from the host with this origin. */
   private id = '';
 
-  constructor(private editor: ClientEditor, private key: string) {}
+  /**
+   * `key`: the access key of the page's own link (a browser opened from it).
+   * `link`: a whole Web Server link, for the app connecting through its native socket.
+   */
+  constructor(private editor: ClientEditor, private target: { key: string } | { link: string }) {}
+
+  /** Documents this client shows, by id. */
+  get documentIds() { return [...this.docs.keys()]; }
 
   connect() {
+    if (this.stopped) return;
     this.editor.connection('connecting');
-    const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/remote/ws?k=${encodeURIComponent(this.key)}`);
+    let socket: RemoteSocket | undefined = undefined;
+    const events: SocketEvents = {
+      open: () => { this.retry = 500; socket?.send(JSON.stringify({ t: 'hello', client: '' } satisfies ClientMessage)); },
+      message: text => {
+        try { this.receive(JSON.parse(text, internBitmapReviver) as HostMessage); } catch (cause) { console.warn(cause); }
+      },
+      close: reason => {
+        if (this.socket !== socket) return;
+        this.socket = undefined;
+        for (const pending of this.audio.values()) pending.reject(Error('The PC disconnected.'));
+        this.audio.clear();
+        if (this.stopped) return;
+        this.editor.connection('offline', reason ? `${reason} Trying again…` : 'Reconnecting to the PC…');
+        setTimeout(() => this.connect(), this.retry);
+        this.retry = Math.min(this.retry * 2, 8000);
+      },
+    };
+    socket = 'link' in this.target ? nativeSocket(this.target.link, events) : browserSocket(this.target.key, events);
     this.socket = socket;
-    socket.onopen = () => { this.retry = 500; socket.send(JSON.stringify({ t: 'hello', client: '' } satisfies ClientMessage)); };
-    socket.onmessage = event => {
-      try { this.receive(JSON.parse(String(event.data), internBitmapReviver) as HostMessage); } catch (cause) { console.warn(cause); }
-    };
-    socket.onclose = () => {
-      if (this.socket !== socket) return;
-      this.socket = undefined;
-      for (const pending of this.audio.values()) pending.reject(Error('The PC disconnected.'));
-      this.audio.clear();
-      this.editor.connection('offline', 'Reconnecting to the PC…');
-      setTimeout(() => this.connect(), this.retry);
-      this.retry = Math.min(this.retry * 2, 8000);
-    };
   }
 
-  get connected() { return this.socket?.readyState === WebSocket.OPEN; }
+  /** Close the connection for good. */
+  disconnect() {
+    this.stopped = true;
+    const socket = this.socket;
+    this.socket = undefined;
+    socket?.close();
+    for (const pending of this.audio.values()) pending.reject(Error('Disconnected from the PC.'));
+    this.audio.clear();
+  }
+
+  get connected() { return !!this.socket?.open; }
 
   private send(message: ClientMessage) {
     if (this.connected) this.socket!.send(inlineBitmapUrls(JSON.stringify(message)));
@@ -251,6 +336,9 @@ export class RemoteClient {
     } else if (message.t === 'update' || message.t === 'snapshot') {
       this.updates.push(message);
       if (!this.sync()) this.editor.retry();
+    } else if (message.t === 'resend') {
+      const edit = this.docs.get(message.doc)?.resend(message.seq);
+      if (edit) this.send(edit);
     } else if (message.t === 'saved') this.editor.saved(message.doc, message.error);
     else if (message.t === 'audio') {
       const pending = this.audio.get(message.req);
@@ -289,7 +377,8 @@ export class RemoteClient {
         const local = this.editor.documents()?.find(doc => doc.id === update.doc);
         if (!shared || !local) continue;
         const next = shared.receive(local.project, update, this.id);
-        if (JSON.stringify(next) !== JSON.stringify(local.project)) this.editor.adopt(update.doc, next, 'Update from PC');
+        // The same object back means the update left what this browser shows as it is.
+        if (next !== local.project) this.editor.adopt(update.doc, next, 'Update from PC');
       }
     }
     const documents = this.editor.documents();

@@ -1,6 +1,11 @@
 //! LAN web server: serves the bundled web editor to tablets and relays live-sync
 //! messages between them and the desktop editor over a WebSocket.
 //!
+//! With HTTPS the server uses a self-signed certificate made on first use and kept in
+//! the app's data folder, so a tablet that accepted it once keeps trusting it. Its
+//! SHA-256 fingerprint travels in the link (`fp`), so the Splash Animator app on a
+//! tablet can check it is talking to this PC without any certificate authority.
+//!
 //! The server is a relay only. The desktop webview owns every project and decides
 //! what each message means; browsers never reach the filesystem through it.
 use std::collections::HashMap;
@@ -28,6 +33,8 @@ pub struct WebServer(Mutex<Option<Running>>);
 
 struct Running {
     port: u16,
+    /// The certificate's SHA-256 fingerprint when serving HTTPS.
+    https: Option<String>,
     token: String,
     clients: Arc<Clients>,
     stop: Option<oneshot::Sender<()>>,
@@ -51,6 +58,7 @@ struct Shared {
 pub struct Status {
     running: bool,
     port: u16,
+    https: bool,
     urls: Vec<String>,
     qr_svg: Option<String>,
     clients: usize,
@@ -104,13 +112,57 @@ fn qr_svg(text: &str) -> Option<String> {
 
 fn status(running: Option<&Running>) -> Status {
     let Some(running) = running else {
-        return Status { running: false, port: 0, urls: vec![], qr_svg: None, clients: 0 };
+        return Status { running: false, port: 0, https: false, urls: vec![], qr_svg: None, clients: 0 };
     };
-    let mut urls: Vec<String> = lan_addresses().iter()
-        .map(|ip| format!("http://{ip}:{}/?k={}", running.port, running.token)).collect();
-    if urls.is_empty() { urls.push(format!("http://127.0.0.1:{}/?k={}", running.port, running.token)); }
+    let mut hosts = lan_addresses();
+    if hosts.is_empty() { hosts.push(Ipv4Addr::LOCALHOST); }
+    let urls: Vec<String> = hosts.iter().map(|ip| link(*ip, running)).collect();
     let clients = running.clients.senders.lock().map(|s| s.len()).unwrap_or(0);
-    Status { running: true, port: running.port, qr_svg: qr_svg(&urls[0]), urls, clients }
+    Status { running: true, port: running.port, https: running.https.is_some(), qr_svg: qr_svg(&urls[0]), urls, clients }
+}
+
+fn link(ip: Ipv4Addr, running: &Running) -> String {
+    match &running.https {
+        Some(fingerprint) => format!("https://{ip}:{}/?k={}&fp={fingerprint}", running.port, running.token),
+        None => format!("http://{ip}:{}/?k={}", running.port, running.token),
+    }
+}
+
+struct Certificate { cert: String, key: String, fingerprint: String }
+
+/// The HTTPS certificate, kept in the app data folder. It is made again only when the
+/// PC's LAN addresses are not all in it, so tablets keep trusting it across restarts.
+fn certificate(app: &AppHandle) -> Result<Certificate> {
+    let folder = app.path().app_data_dir().map_err(|e| e.to_string())?.join("web-server");
+    let mut names: Vec<String> = lan_addresses().iter().map(|ip| ip.to_string()).collect();
+    names.extend(["127.0.0.1".to_string(), "localhost".to_string()]);
+    let (cert_path, key_path, names_path) = (folder.join("cert.pem"), folder.join("key.pem"), folder.join("names.txt"));
+    let known = std::fs::read_to_string(&names_path).unwrap_or_default();
+    let known: Vec<&str> = known.lines().collect();
+    if let (Ok(cert), Ok(key)) = (std::fs::read_to_string(&cert_path), std::fs::read_to_string(&key_path)) {
+        if names.iter().all(|name| known.contains(&name.as_str())) {
+            if let Some(fingerprint) = pem_fingerprint(&cert) { return Ok(Certificate { cert, key, fingerprint }); }
+        }
+    }
+    let made = rcgen::generate_simple_self_signed(names.clone()).map_err(|e| format!("Could not make an HTTPS certificate: {e}"))?;
+    let (cert, key) = (made.cert.pem(), made.signing_key.serialize_pem());
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    std::fs::write(&cert_path, &cert).map_err(|e| e.to_string())?;
+    std::fs::write(&key_path, &key).map_err(|e| e.to_string())?;
+    std::fs::write(&names_path, names.join("\n")).map_err(|e| e.to_string())?;
+    Ok(Certificate { fingerprint: hex_sha256(made.cert.der()), cert, key })
+}
+
+fn pem_fingerprint(pem: &str) -> Option<String> {
+    use base64::Engine;
+    let body: String = pem.lines().filter(|line| !line.starts_with("-----")).collect();
+    let der = base64::engine::general_purpose::STANDARD.decode(body).ok()?;
+    Some(hex_sha256(&der))
+}
+
+fn hex_sha256(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 #[tauri::command]
@@ -120,7 +172,7 @@ pub fn web_server_status(window: WebviewWindow, state: tauri::State<WebServer>) 
 }
 
 #[tauri::command]
-pub async fn web_server_start(window: WebviewWindow, app: AppHandle, port: u16) -> Result<Status> {
+pub async fn web_server_start(window: WebviewWindow, app: AppHandle, port: u16, https: Option<bool>) -> Result<Status> {
     main_window(&window)?;
     if port < 1024 { return Err("Choose a port from 1024 to 65535.".into()); }
     let state = app.state::<WebServer>();
@@ -129,6 +181,7 @@ pub async fn web_server_start(window: WebviewWindow, app: AppHandle, port: u16) 
     }
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await
         .map_err(|e| format!("Port {port} is not available: {e}"))?;
+    let tls = if https.unwrap_or(false) { Some(certificate(&app)?) } else { None };
     let token = uuid::Uuid::new_v4().simple().to_string();
     let clients = Arc::new(Clients::default());
     let shared = Shared { app: app.clone(), token: token.clone(), clients: clients.clone() };
@@ -137,11 +190,32 @@ pub async fn web_server_start(window: WebviewWindow, app: AppHandle, port: u16) 
         .fallback(get(asset))
         .with_state(shared);
     let (stop, stopped) = oneshot::channel::<()>();
-    tauri::async_runtime::spawn(async move {
-        let _ = axum::serve(listener, router).with_graceful_shutdown(async { let _ = stopped.await; }).await;
-    });
+    let fingerprint = match tls {
+        None => {
+            tauri::async_runtime::spawn(async move {
+                let _ = axum::serve(listener, router).with_graceful_shutdown(async { let _ = stopped.await; }).await;
+            });
+            None
+        }
+        Some(tls) => {
+            let _ = rustls::crypto::ring::default_provider().install_default();
+            let config = axum_server::tls_rustls::RustlsConfig::from_pem(tls.cert.into_bytes(), tls.key.into_bytes()).await
+                .map_err(|e| format!("Could not use the HTTPS certificate: {e}"))?;
+            let listener = listener.into_std().map_err(|e| e.to_string())?;
+            let handle = axum_server::Handle::new();
+            let server = axum_server::from_tcp_rustls(listener, config).map_err(|e| e.to_string())?.handle(handle.clone());
+            tauri::async_runtime::spawn(async move {
+                let _ = stopped.await;
+                handle.graceful_shutdown(Some(std::time::Duration::from_secs(1)));
+            });
+            tauri::async_runtime::spawn(async move {
+                let _ = server.serve(router.into_make_service()).await;
+            });
+            Some(tls.fingerprint)
+        }
+    };
     let mut guard = state.0.lock().map_err(|e| e.to_string())?;
-    *guard = Some(Running { port, token, clients, stop: Some(stop) });
+    *guard = Some(Running { port, https: fingerprint, token, clients, stop: Some(stop) });
     Ok(status(guard.as_ref()))
 }
 
@@ -240,5 +314,44 @@ mod tests {
         let svg = super::qr_svg("http://192.168.1.20:8420/?k=abc").unwrap();
         assert!(svg.starts_with("<?xml") || svg.starts_with("<svg"));
         assert!(svg.contains("<svg"));
+    }
+
+    /// An HTTPS server like the one web_server_start runs, reached by the app's client.
+    #[tokio::test]
+    async fn app_connects_over_https_only_with_the_linked_certificate() {
+        use axum::extract::ws::{Message, WebSocketUpgrade};
+        use futures_util::{SinkExt, StreamExt};
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let made = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
+        let fingerprint = super::hex_sha256(made.cert.der());
+        let config = axum_server::tls_rustls::RustlsConfig::from_pem(made.cert.pem().into_bytes(), made.signing_key.serialize_pem().into_bytes()).await.unwrap();
+        let router = axum::Router::new().route("/remote/ws", axum::routing::get(|upgrade: WebSocketUpgrade| async move {
+            upgrade.on_upgrade(|mut socket| async move {
+                while let Some(Ok(Message::Text(text))) = socket.recv().await {
+                    if socket.send(Message::Text(format!("echo {text}").into())).await.is_err() { break; }
+                }
+            })
+        }));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = axum_server::from_tcp_rustls(listener, config).unwrap();
+        tokio::spawn(async move { let _ = server.serve(router.into_make_service()).await; });
+
+        let link = format!("https://127.0.0.1:{port}/?k=key&fp={fingerprint}");
+        let mut socket = crate::remote_client::open(&crate::remote_client::parse_link(&link).unwrap()).await.unwrap();
+        socket.send(tokio_tungstenite::tungstenite::Message::Text("hi".into())).await.unwrap();
+        let answer = socket.next().await.unwrap().unwrap();
+        assert_eq!(answer.into_text().unwrap().as_str(), "echo hi");
+
+        let wrong = format!("https://127.0.0.1:{port}/?k=key&fp={}", "0".repeat(64));
+        let error = crate::remote_client::open(&crate::remote_client::parse_link(&wrong).unwrap()).await.err().unwrap();
+        assert!(error.contains("certificate does not match"), "{error}");
+    }
+
+    #[test]
+    fn certificate_fingerprint_matches_its_pem() {
+        let made = rcgen::generate_simple_self_signed(vec!["192.168.1.20".into()]).unwrap();
+        assert_eq!(super::pem_fingerprint(&made.cert.pem()).unwrap(), super::hex_sha256(made.cert.der()));
     }
 }
