@@ -645,6 +645,11 @@ function validateDocument(input: unknown, references?: Set<string>): void {
         assert(mode ? mode.enumerable && 'value' in mode &&
           (mode.value === undefined || mode.value === 'merge' || mode.value === 'object') : !('drawingMode' in layer),
         'symbol layer drawing mode');
+        // Armatures built inside a symbol keep their rig on the symbol's timeline layer.
+        if (layer.armature !== undefined) {
+          validateArmature(layer.armature, symbol.timeline.duration);
+          assert(!layer.liveMotionSpans?.length, 'armature layers use object drawing without tweens');
+        }
       }
     }
     if (symbol.buttonStates !== undefined) {

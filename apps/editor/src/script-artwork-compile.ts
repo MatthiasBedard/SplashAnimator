@@ -3,6 +3,7 @@ import type {PresentationPose} from '../../../packages/export-web/src';
 import {captureDynamicTextValues} from '../../../packages/document/src/dynamic-text';
 import {captureReplayTextChanges,type ReplayTextChange} from '../../../packages/export-web/src/replay-text';
 import {captureReplayTransforms,replayTransformByteLimit,replayTransformSize} from '../../../packages/animation/src/placement-transform';
+import {captureReplayArmatures,replayArmatureByteLimit,replayArmatureSize} from '../../../packages/animation/src/armature-replay';
 import {captureSpawnArtwork,replaySpawnByteLimit,replaySpawnField,replaySpawnSize} from '../../../packages/animation/src/spawn-artwork';
 import {replayWaveByteLimit} from '../../../packages/export-web/src/replay-wave';
 
@@ -17,7 +18,7 @@ export async function compileScriptArtwork(project:Project,poses:readonly Presen
     throw Error('Invalid replay WAV data.');
   const textValues=captureDynamicTextValues(options.textValues);
   const replayText=replay?captureReplayTextChanges(options.replayText,poses.length-1):undefined;
-  let visibilityBytes=0,transformBytes=0,spawnBytes=0;
+  let visibilityBytes=0,transformBytes=0,spawnBytes=0,armatureBytes=0;
   let spawnSource:ReturnType<typeof captureSpawnArtwork>|undefined;
   const encoder=new TextEncoder();
   for(const pose of poses)for(const hidden of [pose.hiddenButtons,replay?pose.hiddenGraphics:undefined]){
@@ -28,6 +29,11 @@ export async function compileScriptArtwork(project:Project,poses:readonly Presen
   const capturedPoses=poses.map(pose=>{
     const {frame,tick,buttonState,hiddenButtons,hiddenGraphics}=pose;
     const entries=replay?captureReplayTransforms(pose):undefined;
+    const armatures=replay?captureReplayArmatures(pose):undefined;
+    if(armatures!==undefined){
+      armatureBytes+=replayArmatureSize(armatures);
+      if(armatureBytes>replayArmatureByteLimit)throw Error('Replay armature poses exceed the 64 MiB artwork compiler limit.');
+    }
     const rawSpawns=replay?replaySpawnField(pose):undefined;
     let spawnedGraphics;
     if(rawSpawns!==undefined){
@@ -41,7 +47,7 @@ export async function compileScriptArtwork(project:Project,poses:readonly Presen
       if(transformBytes>replayTransformByteLimit)throw Error('Replay transforms exceed the 64 MiB artwork compiler limit.');
     }
     return {frame,tick,buttonState,hiddenButtons,hiddenGraphics:replay?hiddenGraphics:undefined,
-      ...(entries!==undefined?{placementTransforms:entries}:{}),...(spawnedGraphics!==undefined?{spawnedGraphics}:{})};
+      ...(entries!==undefined?{placementTransforms:entries}:{}),...(armatures!==undefined?{armaturePoses:armatures}:{}),...(spawnedGraphics!==undefined?{spawnedGraphics}:{})};
   });
   return new Promise((resolve,reject)=>{
     let worker:Worker|undefined,finished=false;

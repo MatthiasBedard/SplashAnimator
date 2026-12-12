@@ -205,7 +205,7 @@
         if(bytes!==undefined){spawnBytes=bytes;break;}
       }
     }
-    for(const {hiddenPlacements,placementTransforms,spawnedGraphics,...sample} of samples){
+    for(const {hiddenPlacements,placementTransforms,armaturePoses,spawnedGraphics,...sample} of samples){
       delete sample.textValues;
       if(applyPointer)press=applyPointer(sample.tick-1,press);
       let visibility: string[] | undefined;
@@ -228,6 +228,7 @@
       appended.push({...pressedPose(sample,press),...(visibility!==undefined?{hiddenButtons:visibility}:{}),
         ...(graphicVisibility!==undefined?{hiddenGraphics:graphicVisibility}:{}),
         ...(interactiveArtwork&&placementTransforms!==undefined?{placementTransforms,replayTransformBytes:transformBytes}:{}),
+        ...(interactiveArtwork&&armaturePoses!==undefined?{armaturePoses}:{}),
         ...(interactiveArtwork&&spawnedGraphics!==undefined?{spawnedGraphics,replaySpawnBytes:spawnBytes}:{})});
     }
     return {appended,press};

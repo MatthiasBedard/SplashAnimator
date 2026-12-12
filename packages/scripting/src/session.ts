@@ -2,6 +2,7 @@ import { hiddenPlacementsKey, hiddenPlacementKeys } from './stage-visibility';
 import { placementTransformsKey } from './stage-transform';
 import { readPlacementTransforms, replayTransformByteLimit, type TransformEntry } from '../../animation/src/placement-transform';
 import { readSpawnedGraphics, replaySpawnByteLimit, spawnedGraphicsKey, type SpawnedGraphic } from '../../animation/src/spawn-artwork';
+import { armaturePosesKey, readArmaturePoses, replayArmatureByteLimit, type ArmaturePoseEntry } from '../../animation/src/armature-replay';
 import type { StagePlacements } from './stage-placements';
 import { captureScriptStage, type ScriptStageInfo } from './script-stage';
 import {cloneScriptState,createScriptTimeline,type ScriptState,type ScriptTimelineConfig,type ScriptTimelineCheckpoint} from './timeline';
@@ -108,7 +109,7 @@ export class ScriptFrameExecutionError extends Error {
     if(error instanceof IsolatedFrameError)this.generatedLocation=error.generatedLocation;
   }
 }
-export interface ScriptPresentationSample {frame:number;tick:number;playing:boolean;entryPending?:boolean;hiddenPlacements?:string[];retiredMovieButtons?:string[];textValues?:Record<string,string>|null;placementTransforms?:TransformEntry[];spawnedGraphics?:SpawnedGraphic[]}
+export interface ScriptPresentationSample {frame:number;tick:number;playing:boolean;entryPending?:boolean;hiddenPlacements?:string[];retiredMovieButtons?:string[];textValues?:Record<string,string>|null;placementTransforms?:TransformEntry[];armaturePoses?:ArmaturePoseEntry[];spawnedGraphics?:SpawnedGraphic[]}
 export interface ScriptSessionCheckpoint {
   version:1;
   /** Exact canonical source/config identity, not a collision-prone hash. */
@@ -261,6 +262,7 @@ export function createScriptSession(config:ScriptTimelineConfig,frames:readonly 
           return value;
         });
         let visibilityStamp: string | undefined,textStamp:string|undefined,transformStamp:string|undefined,spawnStamp:string|undefined;
+        let armatureStamp:string|undefined,armatureBytes=0;
         let visibilityBytes = 0;
         let textBytes=0;
         let transformBytes=0;
@@ -292,6 +294,14 @@ export function createScriptSession(config:ScriptTimelineConfig,frames:readonly 
             transformBytes+=encoder.encode(currentTransforms).byteLength;
             if(transformBytes>replayTransformByteLimit)throw Error('Replay transforms exceed the 64 MiB artwork limit.');
           }
+          const rawArmatures=next.state[armaturePosesKey];
+          const currentArmatures=rawArmatures===undefined?undefined:JSON.stringify(rawArmatures);
+          const changedArmatures=currentArmatures!==armatureStamp;
+          armatureStamp=currentArmatures;
+          if(changedArmatures){
+            armatureBytes+=encoder.encode(currentArmatures??'[]').byteLength;
+            if(armatureBytes>replayArmatureByteLimit)throw Error('Replay armature poses exceed the 64 MiB artwork limit.');
+          }
           const rawSpawns=next.state[spawnedGraphicsKey];
           const currentSpawns=rawSpawns===undefined?undefined:JSON.stringify(rawSpawns);
           const changedSpawns=currentSpawns!==spawnStamp;
@@ -312,6 +322,7 @@ export function createScriptSession(config:ScriptTimelineConfig,frames:readonly 
             ...(changed?{hiddenPlacements:hiddenPlacementKeys(hidden)}:{}),
             ...(changedText?{textValues:captureDynamicTextValues(rawText)??null}:{}),
             ...(changedTransforms?{placementTransforms:readPlacementTransforms(rawTransforms)}:{}),
+            ...(changedArmatures?{armaturePoses:readArmaturePoses(rawArmatures)}:{}),
             ...(spawnedGraphics!==undefined?{spawnedGraphics}:{})};
         };
         // Initial pose plus every committed host tick, including stopped idle ticks.

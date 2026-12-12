@@ -1,7 +1,9 @@
 import type { Layer, Project } from '../../document/src';
 import type { KernelBone } from '../../geometry/src/armature-kernel';
 import { armatureKernel } from '../../geometry/src/armature-kernel';
-import { armatureSpan, bakeArmatureLayer, poseAtFrame } from '../../geometry/src/armature';
+import { armatureSpan, poseAtFrame } from '../../geometry/src/armature';
+import { armaturePosesKey, readArmaturePoses, scriptedArmatureLayer, type ArmaturePoseEntry } from '../../animation/src/armature-replay';
+export { armaturePosesKey, readArmaturePoses, type ArmaturePoseEntry } from '../../animation/src/armature-replay';
 import type { ScriptState } from './timeline';
 
 /*
@@ -12,7 +14,6 @@ import type { ScriptState } from './timeline';
  * [layerId, x, y, angles, shifts?].
  */
 
-export const armaturePosesKey = '$splashArmaturePoses';
 export type ScriptArmature = {
   readonly layerId: string;
   readonly name: string;
@@ -20,27 +21,6 @@ export type ScriptArmature = {
   /** What the timeline shows on this frame. */
   readonly pose: { readonly x: number; readonly y: number; readonly angles: readonly number[]; readonly shifts?: readonly number[] };
 };
-export type ArmaturePoseEntry = [string, number, number, number[]] | [string, number, number, number[], number[]];
-
-/** Read the scripted pose entries from script state, rejecting anything malformed. */
-export function readArmaturePoses(value: unknown): ArmaturePoseEntry[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > 1000) throw Error('Invalid scripted armature poses.');
-  const seen = new Set<string>();
-  const finite = (item: unknown) => typeof item === 'number' && Number.isFinite(item) && Math.abs(item) <= 1e7;
-  return value.map(entry => {
-    if (!Array.isArray(entry) || (entry.length !== 4 && entry.length !== 5)) throw Error('Invalid scripted armature pose.');
-    const [layerId, x, y, angles, shifts] = entry;
-    if (typeof layerId !== 'string' || !layerId || layerId.length > 200 || seen.has(layerId) || !finite(x) || !finite(y) ||
-        !Array.isArray(angles) || !angles.length || angles.length > 1000 || !angles.every(finite) ||
-        (entry.length === 5 && (!Array.isArray(shifts) || shifts.length !== angles.length * 2 || !shifts.every(finite))))
-      throw Error('Invalid scripted armature pose.');
-    seen.add(layerId);
-    return entry.length === 5
-      ? [layerId, x, y, [...angles], [...shifts]] as ArmaturePoseEntry
-      : [layerId, x, y, [...angles]] as ArmaturePoseEntry;
-  });
-}
 
 /** The armatures a script can reach on one frame: root-timeline armature layers inside their span. */
 export function captureArmatures(layers: readonly Layer[], duration: number) {
@@ -114,17 +94,8 @@ export function applyStageArmatures(project: Project, state?: ScriptState): Proj
   const layers = project.layers.map(layer => {
     const entry = byLayer.get(layer.id);
     if (!entry || !layer.armature) return layer;
-    if (entry[3].length !== layer.armature.bones.length) throw Error('Invalid scripted armature pose.');
     matched++;
-    const start = layer.armature.poses[0].frame;
-    const pose = { frame: start, x: entry[1], y: entry[2], angles: entry[3], ...(entry[4] ? { shifts: entry[4] } : {}) };
-    // Springs follow the timeline; a scripted pose is placed directly.
-    const bones = layer.armature.bones.map(bone => {
-      const rest = { ...bone };
-      delete rest.spring;
-      return rest;
-    });
-    return bakeArmatureLayer({ ...layer, armature: { ...layer.armature, bones, poses: [pose] } }, project.duration);
+    return scriptedArmatureLayer(layer, entry, project.duration);
   });
   if (matched !== byLayer.size) throw Error('Unknown scripted armature.');
   return { ...project, layers };

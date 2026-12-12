@@ -31,6 +31,9 @@ Splash Animator's Bone tool works like the Bone tool in Flash / Adobe Animate.
   follows a bone moves back through that bone's pose; bendable drawings are unbent; new artwork
   follows the nearest bone.
 - **Timeline commands.** Inserting or removing frames moves the pose keyframes after them.
+  Duplicating an armature layer copies its rig with new artwork ids and a "copy" name.
+- **Inside symbols.** Armatures work in a symbol's timeline too; the rig is saved on the
+  symbol's layer.
 - **Timeline.** A pose layer's span is drawn in violet with a diamond on each pose keyframe.
 
 Deleting the first (root) bone removes the armature; the layer keeps its animation as ordinary
@@ -81,8 +84,11 @@ arm.reset();                             // follow the timeline again
 A scripted pose overrides the timeline's pose for that armature on every frame until `reset()`,
 and the next frame's script continues from it. It is kept in script state under
 `$splashArmaturePoses` and shown by the Script Preview (`applyStageArmatures` in
-`packages/scripting/src/stage-armature.ts`). Web export replays don't record scripted armature
-poses yet.
+`packages/scripting/src/stage-armature.ts`). Script replays (replay HTML and replay video)
+record each tick's scripted poses as `armaturePoses` on the presentation pose; the web exporter
+compiles each distinct pose once and swaps it in for the armature layer on those ticks
+(`packages/animation/src/armature-replay.ts`, `armatureVariants` in `packages/export-web`).
+Scripts reach armatures on the main timeline; armatures inside symbols play their timeline poses.
 
 ### In editor code
 

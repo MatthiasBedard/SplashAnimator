@@ -51,6 +51,8 @@ import { captureReplayTextChanges, type ReplayTextChange } from './replay-text';
 import { graphicVisibilityOwner } from '../../animation/src/placement-visibility';
 import { liveTweenRanges } from '../../animation/src/placement-exposure';
 import { graphicTransformOwner, captureReplayTransforms, replayTransformByteLimit, replayTransformSize, type TransformEntry } from '../../animation/src/placement-transform';
+import { captureReplayArmatures, replayArmatureByteLimit, replayArmatureSize, scriptedArmature, type ArmaturePoseEntry } from '../../animation/src/armature-replay';
+import { armatureSpan, posedArtwork } from '../../geometry/src/armature';
 import { captureSpawnArtwork, replaySpawnByteLimit, replaySpawnField, replaySpawnSize, scriptGraphicsLayer, type SpawnedGraphic } from '../../animation/src/spawn-artwork';
 import { encodeReplayWave } from './replay-wave';
 import { prepareScriptEventSound } from './script-event-sound';
@@ -75,6 +77,8 @@ export interface PresentationPose {
   hiddenGraphics?: readonly string[];
   /** Complete transform overrides for this tick. Omission inherits, [] restores authored poses. */
   placementTransforms?: readonly TransformEntry[];
+  /** Complete scripted armature poses for this tick. Omission inherits, [] restores the timeline's poses. */
+  armaturePoses?: readonly ArmaturePoseEntry[];
   /** Omission inherits the preceding spawn set. An empty list removes all script-owned paint. */
   spawnedGraphics?: readonly SpawnedGraphic[];
 }
@@ -164,7 +168,9 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
   };
   const tagKey=(layer:string,frame:number,id:string)=>JSON.stringify([layer,frame,id]);
   const replayGraphicIds=new Map<string,number>();
-  type CompiledPose=Omit<PresentationPose,'hiddenGraphics'|'placementTransforms'|'spawnedGraphics'>&{hiddenGraphics?:number[];transforms?:[number,number][];spawns?:number[]};
+  type CompiledPose=Omit<PresentationPose,'hiddenGraphics'|'placementTransforms'|'spawnedGraphics'|'armaturePoses'>&{hiddenGraphics?:number[];transforms?:[number,number][];spawns?:number[];armatures?:[string,number][]};
+  const armatureChanges=new Map<number,ArmaturePoseEntry[]>();
+  let armatureBytes=0;
   let trajectory:CompiledPose[]|undefined;
   const transformChanges=new Map<number,TransformEntry[]>();
   const transformKeys=new Set<string>();
@@ -215,6 +221,16 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
         if(transformBytes>replayTransformByteLimit)throw Error('Replay transforms exceed the 64 MiB artwork limit.');
         transformChanges.set(index,entries);
         for(const [key] of entries)transformKeys.add(key);
+      }
+      const armatures=replayText?captureReplayArmatures(pose):undefined;
+      if(armatures!==undefined){
+        armatureBytes+=replayArmatureSize(armatures);
+        if(armatureBytes>replayArmatureByteLimit)throw Error('Replay armature poses exceed the 64 MiB artwork limit.');
+        for(const entry of armatures){
+          const rig=valid.layers.find(layer=>layer.id===entry[0])?.armature;
+          if(!rig||rig.bones.length!==entry[3].length)throw Error('Unknown replay armature.');
+        }
+        armatureChanges.set(index,armatures);
       }
       const rawSpawns=replayText?replaySpawnField(pose):undefined;
       if(rawSpawns!==undefined){
@@ -837,6 +853,41 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
       if(stamp!==previous){pose.spawns=active;previous=stamp;}
     }
   }
+  // Scripted armature poses replace the armature layer's artwork while they last. Each distinct
+  // pose compiles once through the ordinary expansion and paint compiler.
+  const armatureVariants:MoviePaint[][]=[];
+  if(armatureChanges.size&&trajectory){
+    const variants=new Map<string,number>();
+    let entries:ArmaturePoseEntry[]=[];
+    let previous='[]';
+    for(const pose of trajectory){
+      entries=armatureChanges.get(pose.tick)??entries;
+      const active:[string,number][]=[];
+      for(const entry of entries){
+        const layer=valid.layers.find(item=>item.id===entry[0])!;
+        const span=armatureSpan(layer.armature!,valid.duration);
+        if(!layer.visible||pose.frame<span.start||pose.frame>=span.end)continue;
+        const advancing=layer.armature!.artwork.some(shape=>shape.symbolPlayback?.mode!=='movie'&&
+          valid.symbols?.some(definition=>definition.id===shape.symbolId&&definition.timeline));
+        const age=advancing?pose.frame-span.start:0;
+        const signature=JSON.stringify([age,entry]);
+        let variant=variants.get(signature);
+        if(variant===undefined){
+          const armature=scriptedArmature(layer.armature!,entry);
+          const shapes=posedArtwork(armature,armature.poses[0]);
+          const leaves=expand(shapes,age,layer.id+'/'+span.start,span.start,span.end,layer.id);
+          compiledShapes+=leaves.length;
+          if(compiledShapes>MAX_HTML_COMPILED_SHAPES)throw Error('Animated symbol export exceeds one million compiled shapes.');
+          variant=armatureVariants.length;
+          armatureVariants.push(groupDrawingPaint(exposurePaint.get(leaves)??leaves).map(item=>compileItem(item,layer.id)));
+          variants.set(signature,variant);
+        }
+        active.push([layer.id,variant]);
+      }
+      const stamp=JSON.stringify(active);
+      if(stamp!==previous){pose.armatures=active;previous=stamp;}
+    }
+  }
   const movieDefinitions = new Set(
     p.layers.flatMap((l) =>
       l.keys.flatMap((k) => k.shapes.filter((s) => s.kind === 'symbol').map((s) => s.symbolId)),
@@ -885,6 +936,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
     buttons,
     buttonPlans,
     ...(transformVariants.length?{transformVariants}:{}),
+    ...(armatureVariants.length?{armatureVariants}:{}),
     ...(spawnLayer?{spawnVariants}:{}),
     assets: webFiles ? bitmapAssets.map((asset, index) => {
       const { dataUrl, ...bitmap } = asset.bitmap!;
@@ -929,7 +981,7 @@ const audioReady=new Promise((resolve,reject)=>{if(soundtrack.error)reject(sound
 Promise.all([ready,document.fonts.ready${wave?',audioReady':''}]).then(()=>{c.dataset.assets='ready';const poses=${JSON.stringify(trajectory).replace(/</g,'\\u003c')};
 ${textTrack?`const textChanges=${textTrack};let textIndex=0;presentText=true;`:''}
 let next=0,hidden;function paintReplay(target){
-const end=Math.min(target+1,next+32);for(;next<end;next++){const pose=poses[next];hidden=pose.hiddenButtons??hidden;${textTrack?'if(textChanges[textIndex]?.tick===pose.tick)textValues=textChanges[textIndex++].values;':''}${visibilityTags.size?'if(pose.hiddenGraphics)hiddenGraphics=new Set(pose.hiddenGraphics);':''}${transformVariants.length?'if(pose.transforms)currentTransforms=new Map(pose.transforms);':''}${spawnLayer?'if(pose.spawns)scriptPaint=pose.spawns.flatMap(index=>p.spawnVariants[index]);':''}draw(0,pose.frame,pose.tick,pose.buttonState,hidden);c.dataset.frame=String(pose.frame);c.dataset.tick=String(pose.tick);}
+const end=Math.min(target+1,next+32);for(;next<end;next++){const pose=poses[next];hidden=pose.hiddenButtons??hidden;${textTrack?'if(textChanges[textIndex]?.tick===pose.tick)textValues=textChanges[textIndex++].values;':''}${visibilityTags.size?'if(pose.hiddenGraphics)hiddenGraphics=new Set(pose.hiddenGraphics);':''}${transformVariants.length?'if(pose.transforms)currentTransforms=new Map(pose.transforms);':''}${armatureVariants.length?'if(pose.armatures)currentArmatures=new Map(pose.armatures);':''}${spawnLayer?'if(pose.spawns)scriptPaint=pose.spawns.flatMap(index=>p.spawnVariants[index]);':''}draw(0,pose.frame,pose.tick,pose.buttonState,hidden);c.dataset.frame=String(pose.frame);c.dataset.tick=String(pose.tick);}
 c.dataset.capture=next===poses.length?'ready':'playing';
 }
 ${replayCapture?`c.addEventListener('capture-next',()=>{try{
@@ -1058,6 +1110,7 @@ const makeHeldKeySampler=${createHeldKeySampler.toString()};
 const rootTracks=p.layers.filter(l=>l.visible).map(l=>({id:l.id,sample:makeHeldKeySampler(l.keys)}));
 ${visibilityTags.size?'let hiddenGraphics=new Set();':''}
 ${spawnLayer?`let scriptPaint=[];const scriptLayer=${JSON.stringify(spawnLayer.id)};`:''}
+${armatureVariants.length?'let currentArmatures=new Map();':''}
 ${transformVariants.length?`let currentTransforms=new Map();
 function replayPaint(shapes){
   if(!currentTransforms.size)return shapes;
@@ -1105,7 +1158,7 @@ buttonRuntime.update([...new Set([...lastActive,...active])],expired);buttonRunt
 let entry;if(hostTick===undefined){if(scope&&clock?.[scope.path]!==undefined&&origin?.[scope.path]!==undefined)entry=movieEntry(scope.start,scope.end,scope.duration,scope.firstFrame,clock[scope.path],origin[scope.path],p.fps);else if(!scope)entry=parent?buttonMovies.entrySeconds(parent.index):crossedEntry(b.exposure.start,b.exposure.end,p.duration,previousButtonPosition,position,position/p.fps,p.fps);}
 const frames=buttonMovies.sample(id,buttonRuntime.state(id),seconds,entry);stateFrames.set(id,frames);stateOrigins.set(id,buttonMovies.origins(id));discover(buttonRuntime.pose(id),'root',frames,b.instanceId,ancestor);
 }else if(s.movie!==undefined){const frames=p.movieFrames[s.movie],id=instanceId===undefined?s.id:'preview'+s.id.slice(instanceId.length);discover(frames[(clocks[layer+'/'+id+'/'+s.symbolId]??0)%frames.length],layer,clocks,instanceId,ancestor);}}}
-const rootPoses=rootTracks.map(l=>({id:l.id,shapes:${spawnLayer?'l.id===scriptLayer?scriptPaint:':''}${transformVariants.length?'replayPaint(l.sample(f).shapes)':'l.sample(f).shapes'}}));
+const rootPoses=rootTracks.map(l=>({id:l.id,shapes:${armatureVariants.length?'currentArmatures.has(l.id)?p.armatureVariants[currentArmatures.get(l.id)]:':''}${spawnLayer?'l.id===scriptLayer?scriptPaint:':''}${transformVariants.length?'replayPaint(l.sample(f).shapes)':'l.sample(f).shapes'}}));
 ${heldPNG?'c.dataset.pngExposure=String(rootTracks.reduce((latest,track)=>Math.max(latest,track.sample(f).frame),0));':''}
 ${(hasSymbolMasks || rootChain) && p.layerMasks?.length && buttons.length ? `for(const l of rootPoses){
   if(p.layerMasks.some(mask=>mask.maskLayerId===l.id))continue;

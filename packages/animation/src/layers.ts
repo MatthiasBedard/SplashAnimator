@@ -51,6 +51,18 @@ export function copyLayerArtwork(source: Project['layers'][number]) {
       shape.id = fresh(ids, shape.id);
       if (shape.groups) shape.groups = shape.groups.map((g) => fresh(groups, g));
     }
+  // A copied armature rigs the copied artwork, under its own name so scripts can tell them apart.
+  if (layer.armature) {
+    const armature = layer.armature;
+    armature.id = id();
+    armature.name = (armature.name.slice(0, 75) + ' copy').slice(0, 80);
+    for (const shape of armature.artwork) {
+      shape.id = fresh(ids, shape.id);
+      if (shape.groups) shape.groups = shape.groups.map((g) => fresh(groups, g));
+    }
+    for (const binding of armature.bindings) binding.shapeId = fresh(ids, binding.shapeId);
+    for (const skin of armature.skins ?? []) skin.shapeId = fresh(ids, skin.shapeId);
+  }
   return { layer, ids, groups };
 }
 

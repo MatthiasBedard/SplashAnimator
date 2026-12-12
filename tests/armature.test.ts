@@ -396,3 +396,55 @@ describe('armatures in frame scripts', () => {
     expect(() => applyStagePresentation(p, { [armaturePosesKey]: [['ghost', 0, 0, [0, 0]]] } as never)).toThrow(/Unknown/);
   });
 });
+
+describe('scripted armature poses in replays', () => {
+  it('compiles each scripted pose once and switches to it on the recorded ticks', async () => {
+    const { exportScriptReplayHTML } = await import('../packages/export-web/src');
+    const p = arm();
+    const entry: [string, number, number, number[]] = ['rig', 0, 0, [90, 0]];
+    const poses = [
+      { frame: 0, tick: 0 },
+      { frame: 1, tick: 1, armaturePoses: [entry] },
+      { frame: 2, tick: 2 },
+      { frame: 3, tick: 3, armaturePoses: [] },
+    ];
+    const html = exportScriptReplayHTML(p, poses, []);
+    expect(html).toContain('"armatureVariants":[[');
+    const recorded = JSON.parse(html.match(/const poses=(\[.*?\]);/)![1]);
+    expect(recorded.map((pose: { armatures?: unknown }) => pose.armatures)).toEqual([undefined, [['rig', 0]], undefined, []]);
+    expect(() => exportScriptReplayHTML(p, [{ frame: 0, tick: 0 }, { frame: 1, tick: 1, armaturePoses: [['ghost', 0, 0, [0, 0]]] }], []))
+      .toThrow(/Unknown replay armature/);
+    expect(() => exportScriptReplayHTML(p, [{ frame: 0, tick: 0 }, { frame: 1, tick: 1, armaturePoses: [['rig', 0, 0, [0]]] }], []))
+      .toThrow(/Unknown replay armature/);
+  });
+});
+
+describe('armatures inside symbols', () => {
+  it('validates a rig saved on a symbol timeline layer', () => {
+    const p = arm();
+    const layer = structuredClone(rig(p));
+    p.layers = p.layers.filter(item => item.id !== 'rig');
+    p.symbols = [{ id: 'puppet', name: 'Puppet', width: 10, height: 10, shapes: [],
+      timeline: { duration: p.duration, keys: [], layers: [layer] } }];
+    validateProject(p);
+    layer.armature!.poses[0].angles = [0];
+    expect(() => validateProject(p)).toThrow();
+  });
+});
+
+describe('duplicating armature layers', () => {
+  it('gives the copy its own artwork ids and armature name', async () => {
+    const { duplicateLayer } = await import('../packages/animation/src/layers');
+    const p = arm();
+    const copyId = duplicateLayer(p, 'rig');
+    validateProject(p);
+    const copy = p.layers.find(layer => layer.id === copyId)!;
+    expect(copy.armature!.name).toBe('Armature copy');
+    const ids = new Set(copy.armature!.artwork.map(shape => shape.id));
+    expect(rig(p).armature!.artwork.some(shape => ids.has(shape.id))).toBe(false);
+    expect(copy.armature!.bindings.every(binding => ids.has(binding.shapeId))).toBe(true);
+    expect(copy.keys[0].shapes.map(shape => shape.id).sort()).toEqual([...ids].sort());
+    // Re-baking the copy keeps the copied ids.
+    expect(bakeArmatureLayer(copy, p.duration).keys[0].shapes.map(shape => shape.id).sort()).toEqual([...ids].sort());
+  });
+});
