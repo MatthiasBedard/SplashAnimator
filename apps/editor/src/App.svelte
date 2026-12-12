@@ -1052,6 +1052,11 @@
   import { symbolStrokeCandidates } from '../../../packages/geometry/src/connected-strokes';
   import { prepareTwoBoneKey, prepareTwoBoneSpan, type BoneEdit, type BoneSpanEdit } from '../../../packages/geometry/src/two-bone-ik';
   import TwoBoneControls from './TwoBoneControls.svelte';
+  import type { ArmaturePose } from '../../../packages/document/src';
+  import { armatureSpan, boneIndex, poseAt, solveAim, solveForward, solveReach, posedArtwork } from '../../../packages/geometry/src/armature';
+  import { addChildBone, clearPose, createArmature, deleteBone, reconcileArmatures, setBoneSettings, setPose, setPoseEase } from '../../../packages/geometry/src/armature-edit';
+  import { boneGrip, drawArmature, drawBoneDraft, hitBone, type BoneHit } from './bone-tool';
+  import ArmatureProperties from './ArmatureProperties.svelte';
   import { inkContour, inkSegment, contourInkPlan } from '../../../packages/geometry/src/ink-contour';
   let inkScope = $state<'object' | 'contour' | 'edge' | 'network'>('object');
   import {
@@ -5185,6 +5190,11 @@
   }
   function recordChange(before: Project | HistoryCapture<Project>, label: string,
     beforeSignature = before instanceof HistoryCapture ? before.json : JSON.stringify(before)) {
+    // Pose layers regenerate their keys from the rig; repair them if a timeline command moved them.
+    if (project.layers.some(layer => layer.armature)) {
+      const reconciled = reconcileArmatures(project.layers, project.duration);
+      if (reconciled !== project.layers) project.layers = reconciled;
+    }
     if (beforeSignature === projectRenderSignature) return;
     history.record(before, label);
     historyTick++;
@@ -5839,6 +5849,197 @@
       error = '';
       editCurve(label, () => { project.layers = project.layers.map(layer => layer.id === old.id ? next : layer); });
     } catch (cause) { error = String(cause); }
+  }
+
+  // ── IK Bone tool and pose layers (Flash Bone tool) ──────────────────────────────────────────
+  // Rig math and armature edits live in packages/geometry/src/armature*.ts and rig.ts; this part
+  // only turns pointer gestures into those calls and records them in the undo history.
+  type BoneDrag =
+    | { kind: 'new'; head: Point; current: Point; from: { layerId: string; shapeId: string } }
+    | { kind: 'child'; layerId: string; parent: string; head: Point; current: Point; pressed?: string }
+    | { kind: 'pose'; layerId: string; bone: number; mode: 'reach' | 'aim' | 'move'; grip: Point; anchor: Point;
+        start: ArmaturePose; pose: ArmaturePose; before: Project; moved: boolean };
+  let boneDrag = $state.raw<BoneDrag | undefined>();
+  let selectedBone = $state<string | undefined>();
+  type ArmatureLayer = Project['layers'][number] & { armature: NonNullable<Project['layers'][number]['armature']> };
+  function armatureCovers(layer: Project['layers'][number], at = frame): layer is ArmatureLayer {
+    if (!layer.armature) return false;
+    const span = armatureSpan(layer.armature, project.duration);
+    return at >= span.start && at < span.end;
+  }
+  const poseLayer = $derived(activeLayer?.armature ? activeLayer as ArmatureLayer : undefined);
+  const shownPose = $derived(poseLayer && armatureCovers(poseLayer) ? poseAt(poseLayer.armature, frame) : undefined);
+  function beginBoneGesture(e: PointerEvent, temporarySelect: boolean): boolean {
+    if (temporarySelect || e.button !== 0 || (tool !== 'bone' && tool !== 'select')) return false;
+    const usingBone = tool === 'bone';
+    const p = point(e), radius = 6 / zoom;
+    let owner: ArmatureLayer | undefined;
+    let hit: BoneHit | undefined;
+    if (poseLayer && poseLayer.visible && armatureCovers(poseLayer)) {
+      owner = poseLayer;
+      hit = hitBone(poseLayer.armature, poseAt(poseLayer.armature, frame), p, radius);
+    }
+    // With either tool, pressing rigged artwork on any pose layer poses the bone it follows.
+    if (!hit && !e.altKey && !(e.shiftKey && !usingBone)) {
+      const picked = stagePick(p, true, 4 / zoom, false);
+      const layer = picked?.layer;
+      if (layer && armatureCovers(layer)) {
+        const armature = layer.armature;
+        const bound = armature.bindings.find(binding => binding.shapeId === picked.shape.id);
+        let index = bound ? boneIndex(armature, bound.boneId) : -1;
+        const skin = armature.skins?.find(item => item.shapeId === picked.shape.id);
+        const pose = poseAt(armature, frame);
+        if (skin) {
+          // Shape bones: take the nearest of the bones that bend this drawing.
+          const states = solveForward(armature, pose);
+          let best = Infinity;
+          for (const id of skin.boneIds) {
+            const i = boneIndex(armature, id), { head, tail } = states[i];
+            const dx = tail.x - head.x, dy = tail.y - head.y;
+            const t = Math.max(0, Math.min(1, ((p.x - head.x) * dx + (p.y - head.y) * dy) / (dx * dx + dy * dy)));
+            const d = Math.hypot(p.x - head.x - dx * t, p.y - head.y - dy * t);
+            if (d < best) { best = d; index = i; }
+          }
+        }
+        if (index >= 0) {
+          owner = layer;
+          hit = { bone: index, part: 'body', grip: boneGrip(armature, pose, index, p) };
+        }
+      }
+    }
+    if (hit && owner) {
+      e.preventDefault();
+      canvas.focus();
+      if (owner.locked) { error = 'Unlock the armature layer to pose it.'; return true; }
+      if (!stageDispatch.capture(e.pointerId)) return true;
+      if (layerId !== owner.id) layerId = owner.id;
+      selected = [];
+      const armature = owner.armature;
+      selectedBone = armature.bones[hit.bone].id;
+      if (usingBone && hit.part === 'tail') {
+        const tail = solveForward(armature, poseAt(armature, frame))[hit.bone].tail;
+        const pressed = stagePick(p, true, 4 / zoom, false);
+        boneDrag = { kind: 'child', layerId: owner.id, parent: selectedBone, head: tail, current: p,
+          pressed: pressed?.layer.id === owner.id ? pressed.shape.id : undefined };
+        return true;
+      }
+      const start = poseAt(armature, frame);
+      boneDrag = { kind: 'pose', layerId: owner.id, bone: hit.bone,
+        mode: hit.part === 'head' ? 'move' : e.shiftKey ? 'aim' : 'reach', grip: hit.grip, anchor: p,
+        start, pose: start, before: clone(project), moved: false };
+      return true;
+    }
+    if (!usingBone) {
+      // Selection on a pose layer only poses; pressing elsewhere there just clears the bone.
+      if (poseLayer && !stagePick(p, true, 4 / zoom, false)) { selectedBone = undefined; return false; }
+      return false;
+    }
+    e.preventDefault();
+    selectedBone = undefined;
+    const picked = stagePick(p, true, 4 / zoom, false);
+    if (!picked) { status = 'Bone: press on an instance or drawing to start a bone.'; return true; }
+    if (picked.layer.armature) { status = 'Bone: drag from a bone\'s tail joint to add a bone to this armature.'; return true; }
+    canvas.focus();
+    if (!stageDispatch.capture(e.pointerId)) return true;
+    boneDrag = { kind: 'new', head: p, current: p, from: { layerId: picked.layer.id, shapeId: picked.shape.id } };
+    return true;
+  }
+  function moveBoneGesture(e: PointerEvent) {
+    const drag = boneDrag;
+    if (!drag) return;
+    const p = point(e);
+    if (drag.kind !== 'pose') { boneDrag = { ...drag, current: p }; return; }
+    const layer = project.layers.find(item => item.id === drag.layerId);
+    if (!layer?.armature) return;
+    const armature = $state.snapshot(layer.armature) as ArmatureLayer['armature'];
+    let pose: ArmaturePose;
+    try {
+      pose = drag.mode === 'move'
+        ? { ...drag.start, x: drag.start.x + p.x - drag.anchor.x, y: drag.start.y + p.y - drag.anchor.y }
+        : drag.mode === 'aim' ? solveAim(armature, drag.pose, drag.bone, p)
+        : solveReach(armature, drag.pose, drag.bone, p, { grip: drag.grip });
+    } catch (cause) { error = String(cause); return; }
+    // Preview: show the pose on this frame's key only; the release re-bakes the whole span.
+    keyAt(layer, frame).shapes = posedArtwork(armature, pose);
+    boneDrag = { ...drag, pose, moved: true };
+  }
+  function finishBoneGesture(e: PointerEvent) {
+    const drag = boneDrag;
+    boneDrag = undefined;
+    stageDispatch.release();
+    if (!drag) return;
+    const p = point(e);
+    if (drag.kind === 'pose') {
+      if (!drag.moved) return;
+      try {
+        const layers = setPose($state.snapshot(drag.before.layers) as Project['layers'], drag.layerId,
+          { ...drag.pose, frame }, project.duration);
+        project.layers = layers;
+        validateProject(project);
+        changed(drag.before, drag.mode === 'move' ? 'Move armature' : 'Pose armature');
+      } catch (cause) {
+        project = drag.before;
+        error = String(cause);
+      }
+      return;
+    }
+    const before = clone(project);
+    try {
+      const target = stagePick(p, true, 4 / zoom, false);
+      const to = target && !target.layer.armature ? { layerId: target.layer.id, shapeId: target.shape.id }
+        : target && target.layer.id === (drag.kind === 'child' ? drag.layerId : '') ? { layerId: target.layer.id, shapeId: target.shape.id }
+        : undefined;
+      const layers = $state.snapshot(project.layers) as Project['layers'];
+      if (drag.kind === 'new') {
+        const index = project.layers.filter(layer => layer.armature).length + 1;
+        const made = createArmature(layers, { head: drag.head, tail: p, from: drag.from,
+          to: to && to.shapeId !== drag.from.shapeId ? to : undefined, frame, duration: project.duration,
+          ids: { layer: id(), armature: id(), bone: id() }, name: `Armature_${index}` });
+        project.layers = made.layers;
+        layerId = made.layerId;
+        selectedBone = project.layers.find(layer => layer.id === made.layerId)!.armature!.bones[0].id;
+        selected = [];
+        validateProject(project);
+        changed(before, 'Add bone');
+      } else {
+        const boneId = id();
+        project.layers = addChildBone(layers, { layerId: drag.layerId, parent: drag.parent, head: drag.head, tail: p,
+          frame, duration: project.duration, id: boneId, pressed: drag.pressed, to });
+        selectedBone = boneId;
+        validateProject(project);
+        changed(before, 'Add bone');
+      }
+    } catch (cause) {
+      project = before;
+      error = String(cause);
+    }
+  }
+  function cancelBoneGesture() {
+    const drag = boneDrag;
+    boneDrag = undefined;
+    if (drag?.kind === 'pose' && drag.moved) project = drag.before;
+  }
+  /** Armature edits from the properties panel and keyboard, recorded like other edits. */
+  function editArmature(label: string, apply: (layers: Project['layers'], layer: ArmatureLayer) => Project['layers']) {
+    const layer = poseLayer;
+    if (!layer || boneDrag || gesture || busy || playing || preview) return;
+    if (layer.locked) { error = 'Unlock the armature layer to edit it.'; return; }
+    const before = clone(project);
+    try {
+      project.layers = apply($state.snapshot(project.layers) as Project['layers'], $state.snapshot(layer) as ArmatureLayer);
+      validateProject(project);
+      error = '';
+      changed(before, label);
+    } catch (cause) {
+      project = before;
+      error = String(cause);
+    }
+  }
+  function deleteSelectedBone() {
+    const bone = selectedBone;
+    if (!bone) return;
+    editArmature('Delete bone', (layers, layer) => deleteBone(layers, layer.id, bone, project.duration));
+    if (!poseLayer?.armature?.bones.some(item => item.id === bone)) selectedBone = undefined;
   }
   async function rebuildMerge(before: Project, label: string) {
     const key = keyAt(activeLayer, frame);
@@ -8613,7 +8814,7 @@
       cancel:()=>liveCurveHooks?.cancel(),
     },
     authored:{
-      hasGesture:()=>!!gesture||!!liveTweenMove||!!zoomPress,
+      hasGesture:()=>!!gesture||!!liveTweenMove||!!zoomPress||!!boneDrag,
       down:downAuthored,
       move:moveAuthored,
       up:upAuthored,
@@ -8952,6 +9153,12 @@
       preview
     )
       return;
+    if (beginBoneGesture(e, temporarySelect)) return;
+    if (poseLayer && armatureCovers(poseLayer) && !temporarySelect && !['select', 'hand', 'zoom', 'eyedropper', 'bone'].includes(tool) && !eyedrop) {
+      e.preventDefault();
+      error = 'This is an armature (pose) layer. Pose it with the Bone or Selection tool, or draw on another layer.';
+      return;
+    }
     if (drawingInput && tool === 'path' && !stylusErase && !(pencilWidth > 0 && pencilWidth <= 200)) {
       e.preventDefault(); error = 'Choose a positive Pencil width up to 200.'; return;
     }
@@ -9619,6 +9826,7 @@
     };
   }
   function moveAuthored(e:PointerEvent,flushNode:boolean){
+    if (boneDrag) { moveBoneGesture(e); return; }
     if (liveTweenMove) { updateLiveTweenMove(e, false); return; }
     if (zoomPress) { updateZoomPress(e); return; }
     // Every coalesced sample in this delivered event shares the same layout.
@@ -10275,6 +10483,7 @@
       holdPaintDrop({kind:'objects',selected:[...selected]},keyAt(g.before.layers.find(layer=>layer.id===layerId)!,frame).shapes);
   }
   function upAuthored(e:PointerEvent){
+    if (boneDrag) { finishBoneGesture(e); return; }
     if (liveTweenMove) { updateLiveTweenMove(e, true); return; }
     if (zoomPress) { updateZoomPress(e, true); return; }
     if (temporarySelectionPointer === e.pointerId) temporarySelectionPointer = null;
@@ -10614,6 +10823,7 @@
     );
   }
   function cancelGesture() {
+    if (boneDrag) { cancelBoneGesture(); stageDispatch.release(); return; }
     if (zoomPress) { stageDispatch.release(); return; }
     if (liveTweenMove) { cancelLiveTweenMove(); return; }
     if ((draft?.kind === 'brush' || draft?.kind === 'path') &&
@@ -16224,6 +16434,12 @@
       finishPen();
       return;
     }
+    if (tool === 'bone' && selectedBone && poseLayer && (e.key === 'Backspace' || e.key === 'Delete') &&
+        !boneDrag && !gesture && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
+      e.preventDefault();
+      deleteSelectedBone();
+      return;
+    }
     if (penDraft && e.key === 'Escape') {
       e.preventDefault();
       cancelGesture();
@@ -18217,6 +18433,11 @@
       }
       ctx.restore();
     }
+    if (poseLayer && shownPose && poseLayer.visible && (tool === 'bone' || tool === 'select')) {
+      const pose = boneDrag?.kind === 'pose' && boneDrag.layerId === poseLayer.id ? boneDrag.pose : shownPose;
+      drawArmature(ctx, poseLayer.armature, pose, zoom, selectedBone);
+    }
+    if (boneDrag && boneDrag.kind !== 'pose') drawBoneDraft(ctx, boneDrag.head, boneDrag.current, zoom);
     if (tool === 'gradient' && primary && (primary.bitmap || primary.gradient || primary.strokeGradient)) {
       const rect = canvas.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
@@ -18331,6 +18552,9 @@
     void regionDragOffset;void paintRegion;void paintDisplayOperation;
     void regionTransformOperation;
     void paintTransformState;
+    void boneDrag;
+    void selectedBone;
+    void tool;
     void regionDragSource;
     void brushSampleRevision;
     void marquee;
@@ -20496,6 +20720,23 @@
       {#if independentCurveResult}<output aria-label="Updated independent route">Independent route {independentCurveResult.groupId} / {independentCurveResult.role} · {independentCurveResult.members} artwork members</output>{/if}
       {#if liveCurveConfig}<DockPanel id="live" heading="TWEEN CONTROLS">{#key liveCurveConfig.id}{#if liveCurveConfig.mode==='groupWaypointTangent'}<LiveGroupWaypointTangentEditor {...liveCurveConfig} {canvas} view={()=>({origin:{...origin},zoom,width:viewWidth,height:viewHeight})} close={()=>liveCurveConfig=undefined} connect={hooks=>{liveCurveHooks=hooks;liveCurvePaintRevision++;}} invalidate={()=>{liveCurvePaintRevision++;}} />{:else if liveCurveConfig.mode==='waypointTangent'}<LiveWaypointTangentEditor {...liveCurveConfig} {canvas} view={()=>({origin:{...origin},zoom,width:viewWidth,height:viewHeight})} close={()=>liveCurveConfig=undefined} connect={hooks=>{liveCurveHooks=hooks;liveCurvePaintRevision++;}} invalidate={()=>{liveCurvePaintRevision++;}} />{:else if liveCurveConfig.mode==='treeWaypoint'}<LiveMovieTreeWaypointEditor {...liveCurveConfig} {canvas} view={()=>({origin:{...origin},zoom,width:viewWidth,height:viewHeight})} close={()=>liveCurveConfig=undefined} connect={hooks=>{liveCurveHooks=hooks;liveCurvePaintRevision++;}} invalidate={()=>{liveCurvePaintRevision++;}} />{:else if liveCurveConfig.mode==='groupWaypoint'}<LiveGroupWaypointEditor {...liveCurveConfig} {canvas} view={()=>({origin:{...origin},zoom,width:viewWidth,height:viewHeight})} close={()=>liveCurveConfig=undefined} connect={hooks=>{liveCurveHooks=hooks;liveCurvePaintRevision++;}} invalidate={()=>{liveCurvePaintRevision++;}} />{:else if liveCurveConfig.mode==='waypoint'}<LiveWaypointEditor {...liveCurveConfig} {canvas} view={()=>({origin:{...origin},zoom,width:viewWidth,height:viewHeight})} close={()=>liveCurveConfig=undefined} connect={hooks=>{liveCurveHooks=hooks;liveCurvePaintRevision++;}} invalidate={()=>{liveCurvePaintRevision++;}} />{:else if liveCurveConfig.mode==='tree'}<LiveMovieTreeCubicEditor {...liveCurveConfig} {canvas} view={()=>({origin:{...origin},zoom,width:viewWidth,height:viewHeight})} close={()=>liveCurveConfig=undefined} connect={hooks=>{liveCurveHooks=hooks;liveCurvePaintRevision++;}} invalidate={()=>{liveCurvePaintRevision++;}} />{:else if liveCurveConfig.mode==='independentGroup'}<LiveGroupCubicEditor {...liveCurveConfig} independent={true} {canvas} view={()=>({origin:{...origin},zoom,width:viewWidth,height:viewHeight})} close={()=>liveCurveConfig=undefined} connect={hooks=>{liveCurveHooks=hooks;liveCurvePaintRevision++;}} invalidate={()=>{liveCurvePaintRevision++;}} />{:else if liveCurveConfig.mode==='group'}<LiveGroupCubicEditor {...liveCurveConfig} {canvas} view={()=>({origin:{...origin},zoom,width:viewWidth,height:viewHeight})} close={()=>liveCurveConfig=undefined} connect={hooks=>{liveCurveHooks=hooks;liveCurvePaintRevision++;}} invalidate={()=>{liveCurvePaintRevision++;}} />{:else}<LiveCubicEditor {...liveCurveConfig} {canvas} view={()=>({origin:{...origin},zoom,width:viewWidth,height:viewHeight})} close={()=>liveCurveConfig=undefined} connect={hooks=>{liveCurveHooks=hooks;liveCurvePaintRevision++;}} invalidate={()=>{liveCurvePaintRevision++;}} />{/if}{/key}</DockPanel>{/if}
       <div inert={(liveInputBlocked() && !pickedTweenRoots)||!!liveCurveConfig}>
+      {#if poseLayer}
+        <DockPanel id="armature" heading="ARMATURE" blocked={liveInputBlocked()||!!liveCurveConfig}>
+          <ArmatureProperties armature={poseLayer.armature} {frame} duration={project.duration} pose={shownPose}
+            selected={selectedBone} disabled={foregroundBusy || poseLayer.locked || playing || !!boneDrag}
+            select={bone => { selectedBone = bone; }}
+            settings={(bone, value) => editArmature('Edit bone', (layers, layer) => setBoneSettings(layers, layer.id, bone, value, project.duration))}
+            setAngle={(bone, degrees) => editArmature('Pose armature', (layers, layer) => {
+              if (!shownPose) throw Error('Pose the armature inside its frames.');
+              const angles = [...shownPose.angles];
+              angles[boneIndex(layer.armature, bone)] = degrees;
+              return setPose(layers, layer.id, { ...shownPose, frame, angles }, project.duration);
+            })}
+            ease={value => editArmature('Set pose ease', (layers, layer) => setPoseEase(layers, layer.id, frame, value, project.duration))}
+            clear={() => editArmature('Clear pose', (layers, layer) => clearPose(layers, layer.id, frame, project.duration))}
+            remove={bone => { selectedBone = bone; deleteSelectedBone(); }} />
+        </DockPanel>
+      {/if}
       {#if bonePair.length}
         {#key [layerId, frame, ...selected].join(':')}
           <TwoBoneControls pair={bonePair} disabled={foregroundBusy || activeLayer.locked || !activeLayer.visible || playing}

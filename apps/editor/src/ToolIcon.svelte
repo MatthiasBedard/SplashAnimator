@@ -95,5 +95,10 @@
         height="4"
       /></g
     >
+  {:else if tool === 'bone'}
+    <!-- Two linked bones: kite shapes from joint to joint, as the Bone tool draws them. -->
+    <path d="M4.5 19.5 7.8 13.4 12 12.2 9.6 16Z" fill="currentColor" fill-opacity=".25" />
+    <path d="M12 12.2 15.4 6.8 19.5 4.5 17.2 8.4Z" fill="currentColor" fill-opacity=".25" />
+    <circle cx="4.5" cy="19.5" r="1.8" /><circle cx="12" cy="12.2" r="1.8" /><circle cx="19.5" cy="4.5" r="1.8" />
   {/if}
 </svg>

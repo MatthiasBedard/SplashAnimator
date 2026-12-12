@@ -2,6 +2,8 @@ import { MAX_AUDIO_ENVELOPE_POINTS, MAX_AUDIO_FILE_BYTES, MAX_AUDIO_PCM_BYTES } 
 import { appendHistory, HISTORY_BYTE_LIMIT, HistoryCapture, HistoryEntry, historyBytes, moveHistory } from './history-storage';
 import {validateSavedLayerMasks} from './layer-masks';
 import { validateBoneAttachment, validateBoneBinding, type BoneAttachment, type BoneBinding } from './bone-binding';
+import { validateArmature, type Armature } from './armature';
+export type { Armature, ArmatureBone, ArmatureBinding, ArmatureSkin, ArmaturePose } from './armature';
 import { EMBEDDED_FONT_PROJECT_BYTES, validateEmbeddedFont, type EmbeddedFont } from './embedded-font';
 import { MAX_BITMAP_DATA_URL_LENGTH, MAX_BITMAP_FILE_BYTES, MAX_PROJECT_BITMAP_DATA_URL_LENGTH } from './bitmap-limits';
 import { bitmapDataUrlFormat, bitmapFileExtension, bitmapHeaderSize, storedBitmap } from './bitmap-format';
@@ -242,6 +244,8 @@ export type Layer = {
   collisionLayer?: true;
   outline?: boolean;
   outlineColor?: string;
+  /** IK armature (pose layer). Its keys are generated from this record; see armature.ts. */
+  armature?: Armature;
 };
 export type BitmapAsset = { name: string; width: number; height: number; dataUrl?: string };
 export type AudioAsset = {name:string;format:'pcm16-wav';sampleRate:number;channels:1|2;frames:number};
@@ -812,14 +816,21 @@ function validateDocument(input: unknown, references?: Set<string>): void {
     );
     assert(Array.isArray(l.keys) && l.keys.length > 0 && l.keys[0].frame === 0, 'initial keyframe');
     let previous = -1;
-    for (const k of l.keys) {
+    // An armature's rest artwork is checked like a key, after the real keys.
+    let restArtwork: Keyframe | undefined;
+    if (l.armature !== undefined) {
+      validateArmature(l.armature, p.duration);
+      assert(l.drawingMode !== 'merge' && !l.liveMotionSpans?.length, 'armature layers use object drawing without tweens');
+      restArtwork = { frame: -1, shapes: l.armature.artwork };
+    }
+    for (const k of restArtwork ? [...l.keys, restArtwork] : l.keys) {
       validateOpenMotionTween(k);
       assert(!('restrictedArc' in k), 'restricted arc timing belongs to independent group bindings');
-      assert(
+      if (k !== restArtwork) assert(
         Number.isInteger(k.frame) && k.frame > previous && k.frame < p.duration,
         'keyframe ordering',
       );
-      previous = k.frame;
+      if (k !== restArtwork) previous = k.frame;
       assert(Array.isArray(k.shapes) && k.shapes.length <= 100000, 'shapes');
       if (k.endOfLayer !== undefined) assert(k.endOfLayer === true &&
         k.shapes.length === 0 && k.openMotionTween === undefined, 'layer end boundary');

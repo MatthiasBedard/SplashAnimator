@@ -298,6 +298,7 @@ export const TOOL_PROPERTIES = {
   hand: ['fitStage'],
   zoom: ['zoom', 'fitStage'],
   gradient: [],
+  bone: [],
 } as const satisfies Record<Tool, readonly ToolPropertyId[]>;
 
 /** The tool's name, as the tool bar, its property panel and the Quick Menu show it. */
@@ -310,6 +311,7 @@ export const TOOL_PANEL_IDS = {
   select: 'select', subselect: 'anchors', lasso: 'lasso', pen: 'pen', text: 'text', line: 'line',
   rectangle: 'rectangle', rounded: 'rounded', ellipse: 'oval', star: 'star', path: 'pencil', brush: 'brush',
   bucket: 'bucket', ink: 'ink', eyedropper: 'eyedropper', eraser: 'eraser', hand: 'hand', zoom: 'zoom', gradient: 'gradient',
+  bone: 'bone',
 } as const satisfies Record<Tool, string>;
 
 /** Help shown at the top of a tool's property panel. */
@@ -319,6 +321,7 @@ export const TOOL_HELP: Partial<Record<Tool, string>> = {
   hand: 'Drag to move the view. Hold Space with any tool to pan for a moment.',
   zoom: 'Click to zoom in, Alt-click to zoom out, or drag up and down.',
   gradient: 'Select a shape with a gradient or bitmap fill, then drag its handles to move, scale, rotate or skew the paint.',
+  bone: 'Drag from one instance or drawing object to another to join them with a bone; drag inside a drawing to give it shape bones. The artwork moves to a new armature layer. Drag from a bone\'s tail joint to add a child bone. Drag a bone (also with Selection) to pose the chain with IK; Shift-drag turns only that bone; drag the root joint to move the armature. Posing on another frame adds a pose keyframe. Delete removes the selected bone and the bones below it.',
 };
 
 /**

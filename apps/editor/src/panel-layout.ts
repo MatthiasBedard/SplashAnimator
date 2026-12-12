@@ -36,6 +36,8 @@ export const PANEL_CATALOG = [
   ['document', 'Document settings'],
   ['layer', 'Layer'],
   ['library', 'Library'],
+  ['bone', 'Bone'],
+  ['armature', 'Armature'],
 ] as const;
 export type PanelId = (typeof PANEL_CATALOG)[number][0];
 export interface PanelGroup {

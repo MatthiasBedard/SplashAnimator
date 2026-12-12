@@ -17,6 +17,7 @@ export type Tool =
   | 'eyedropper'
   | 'eraser'
   | 'gradient'
+  | 'bone'
   | 'hand'
   | 'zoom';
 export const tools: { id: Tool; label: string; icon: string; key: string }[] = [
@@ -39,6 +40,7 @@ export const tools: { id: Tool; label: string; icon: string; key: string }[] = [
   { id: 'hand', label: 'Hand', icon: '✥', key: 'H' },
   { id: 'zoom', label: 'Zoom', icon: '⌕', key: 'Z' },
   { id: 'gradient', label: 'Gradient transform', icon: '◈', key: 'F' },
+  { id: 'bone', label: 'Bone', icon: '⟋', key: 'M' },
 ];
 export type PointerSample = Pick<
   PointerEvent,

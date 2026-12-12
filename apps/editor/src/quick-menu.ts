@@ -32,6 +32,7 @@ export const QUICK_MENU_DEFAULTS: Record<QuickMenuTool, readonly QuickMenuItem[]
   hand: [],
   zoom: [],
   gradient: [],
+  bone: [],
 };
 
 /** The items a tool can show, by id, with the names its property panel uses. */
