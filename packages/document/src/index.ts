@@ -66,7 +66,7 @@ export type Gradient = {
   focal?: number;
 };
 export type Tint = { color: string; amount: number };
-import { splitSpatial, validateCameraTiming, validateSpatial, type Camera, type Depth, type SpatialKey } from './camera';
+import { splitSpatial, validateCameraTiming, validateCameraTweens, validateSpatial, type CameraTweens, type Camera, type Depth, type SpatialKey } from './camera';
 export type Vector = {
   depth?: Depth;
   id: string;
@@ -368,6 +368,7 @@ export function assertSymbolHasArtwork(layers: readonly Layer[]): void {
 export interface FrameScript { frame: number; source: string; layerId?: string }
 export type Project = {
   camera?: Camera;
+  cameraTweenDefaults?: CameraTweens;
   layerMasks?: {maskLayerId:string;layerIds:string[]}[];
   /** Optional non-rendering organization, independent of timeline layer folders. */
   libraryFolders?: LibraryFolder[];
@@ -797,6 +798,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
     }
   }
   if (p.camera !== undefined) validateSpatial(p.camera,true);
+  if (p.cameraTweenDefaults !== undefined) validateCameraTweens(p.cameraTweenDefaults);
   const layerIds = new Set<string>();
   for (const l of p.layers) {
     assert(l.cameraLayer === undefined || l.cameraLayer === true, 'camera layer');

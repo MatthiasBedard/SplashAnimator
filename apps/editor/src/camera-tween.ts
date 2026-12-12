@@ -1,5 +1,5 @@
 import { insertKey, keyAt, type Layer, type Keyframe } from '../../../packages/document/src';
-import type { CameraChannel, SpatialKey } from '../../../packages/document/src/camera';
+import { cameraTweenFields, type CameraChannel, type SpatialKey } from '../../../packages/document/src/camera';
 import { cloneMotionEase, type MotionEase } from '../../../packages/document/src/motion-ease';
 import type { TimelineTweenInput } from './timeline-tween';
 
@@ -44,6 +44,7 @@ export function cameraSegments(keys: Keyframe[], channel?: CameraChannel) {
     if (
       !timing?.camera ||
       !timing.interpolate ||
+      (channel && !cameraTweenFields(timing).includes(channel)) ||
       key.endOfLayer ||
       !next?.spatial?.camera ||
       next.endOfLayer

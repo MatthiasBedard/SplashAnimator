@@ -34,6 +34,23 @@ export const defaultCamera = {
   duration: 1,
 };
 export type Camera = typeof defaultCamera;
+export type CameraTweens = (keyof Camera)[];
+export const movementTweens: readonly (keyof Camera)[] = ['x', 'y', 'z', 'pitch', 'yaw', 'roll'];
+// Before the checkboxes were added, every numeric value and fog color animated.
+const legacyCameraTweens = (Object.keys(defaultCamera) as CameraTweens).filter(
+  (name) => typeof defaultCamera[name] !== 'boolean',
+);
+export function cameraTweenFields(key?: SpatialKey): readonly (keyof Camera)[] {
+  return key?.cameraTweens ?? (key?.camera ? legacyCameraTweens : movementTweens);
+}
+export function validateCameraTweens(fields: CameraTweens) {
+  if (
+    !Array.isArray(fields) ||
+    new Set(fields).size !== fields.length ||
+    fields.some((field) => typeof field !== 'string' || !Object.hasOwn(defaultCamera, field))
+  )
+    throw Error('Invalid camera tween properties.');
+}
 export const defaultDepth = {
   z: 0,
   resize: false,
@@ -54,11 +71,26 @@ export type SpatialKey = {
   interpolate?: boolean;
   ease?: MotionEase;
   cameraEases?: CameraEases;
+  cameraTweens?: CameraTweens;
+  /** Normalized switch time retained when splitting a camera tween. */
+  cameraSwitchAt?: number;
   rollRotation?: Pick<MotionRotation, 'direction' | 'turns'>;
 };
 
 export function validateCameraTiming(key: SpatialKey) {
-  if (key.ease === undefined && key.cameraEases === undefined && key.rollRotation === undefined)
+  if (key.cameraTweens !== undefined) validateCameraTweens(key.cameraTweens);
+  if (
+    key.cameraSwitchAt !== undefined &&
+    (!Number.isFinite(key.cameraSwitchAt) || key.cameraSwitchAt < 0 || key.cameraSwitchAt > 1)
+  )
+    throw Error('Invalid camera switch timing.');
+  if (
+    key.ease === undefined &&
+    key.cameraEases === undefined &&
+    key.rollRotation === undefined &&
+    key.cameraTweens === undefined &&
+    key.cameraSwitchAt === undefined
+  )
     return;
   if (!key.camera) throw Error('Camera timing requires a camera key.');
   if (key.rollRotation !== undefined) {
@@ -129,7 +161,7 @@ export function sampleSpatial(
 ) {
   return sampleSpatialWithEase(keys, frame, evaluatedMotionProgress, rotationDelta);
 }
-// Self-contained for the embedded player. Discrete choices switch at the destination key.
+// Self-contained for the embedded player. Unchecked properties hold to the next key.
 export function sampleSpatialWithEase(
   keys: Pick<Keyframe, 'frame' | 'spatial' | 'endOfLayer' | 'shapes'>[],
   frame: number,
@@ -157,6 +189,14 @@ export function sampleSpatialWithEase(
     for (const name of Object.keys(first) as (keyof T)[]) {
       const a = first[name],
         b = last[name];
+      if (first === value?.camera) {
+        if (value.cameraTweens && !value.cameraTweens.includes(name as keyof Camera)) continue;
+        if (typeof a === 'boolean') {
+          // Repeated splits can round the same frame fraction in opposite directions.
+          if (value.cameraTweens && amount + 1e-10 >= (value.cameraSwitchAt ?? 0.5)) result[name] = b;
+          continue;
+        }
+      }
       const override =
         first === value?.camera ? value.cameraEases?.[name as CameraChannel] : undefined;
       const t = override ? progress(amount, override) : first === value?.camera ? common : amount;
@@ -194,8 +234,12 @@ export function sampleSpatialWithEase(
     camera.fov = Math.min(175, Math.max(1, camera.fov));
     camera.zoom = Math.min(10000, Math.max(0.1, camera.zoom));
     camera.depthScale = Math.min(1000, camera.depthScale);
-    camera.near = Math.min(1e8 - 0.01, Math.max(0.01, camera.near));
-    camera.far = Math.min(1e8, Math.max(camera.near + 0.01, camera.far));
+    // Respect a held far plane even when the animated near plane crosses it.
+    const limit = value?.cameraTweens && !value.cameraTweens.includes('far') ? camera.far : 1e8;
+    if (!value?.cameraTweens || value.cameraTweens.includes('near'))
+      camera.near = Math.max(0.01, Math.min(limit - 0.01, camera.near));
+    if (!value?.cameraTweens || value.cameraTweens.includes('far'))
+      camera.far = Math.min(1e8, Math.max(camera.near + 0.01, camera.far));
     camera.fogStrength = Math.min(100, Math.max(0, camera.fogStrength));
     camera.blur = Math.min(100, Math.max(0, camera.blur));
     for (const field of ['intensity', 'duration', 'frequency', 'depthScale', 'focusRange'] as const)
@@ -230,14 +274,29 @@ export function splitCameraTiming(start: SpatialKey, fraction: number, end: Came
     ease === 'linear'
       ? (['linear', 'linear'] as const)
       : splitMotionCurve({ kind: 'curve', points: motionEaseCurvePoints(ease) }, fraction);
+  const enabled = cameraTweenFields(start);
+  if (start.cameraTweens) {
+    right.cameraTweens = [...start.cameraTweens];
+    if (enabled.some((name) => typeof defaultCamera[name] === 'boolean')) {
+      const at = start.cameraSwitchAt ?? 0.5;
+      delete left.cameraSwitchAt;
+      delete right.cameraSwitchAt;
+      if (fraction < at) right.cameraSwitchAt = (at - fraction) / (1 - fraction);
+      else left.cameraSwitchAt = at / fraction;
+    }
+  }
   if (start.ease) [left.ease, right.ease] = split(start.ease);
   if (start.cameraEases) {
     left.cameraEases = {};
     right.cameraEases = {};
-    for (const channel of Object.keys(start.cameraEases) as CameraChannel[])
-      [left.cameraEases[channel], right.cameraEases[channel]] = split(start.cameraEases[channel]!);
+    for (const channel of Object.keys(start.cameraEases) as CameraChannel[]) {
+      const ease = start.cameraEases[channel]!;
+      [left.cameraEases[channel], right.cameraEases[channel]] = enabled.includes(channel)
+        ? split(ease)
+        : [ease, ease];
+    }
   }
-  if (start.camera && start.rollRotation) {
+  if (start.camera && start.rollRotation && enabled.includes('roll')) {
     // The inserted key stores the actual unwrapped roll, including turns so
     // far. Only the remaining arc needs a direction and turn count.
     delete left.rollRotation;
@@ -265,7 +324,10 @@ export function splitSpatial(layer: Layer, destination: Keyframe, inserting = fa
       start.spatial?.interpolate &&
       next?.spatial?.camera &&
       !next.endOfLayer &&
-      (start.spatial.ease || start.spatial.cameraEases || start.spatial.rollRotation)
+      (start.spatial.ease ||
+        start.spatial.cameraEases ||
+        start.spatial.rollRotation ||
+        start.spatial.cameraTweens)
     ) {
       [start.spatial, destination.spatial] = splitCameraTiming(
         start.spatial,

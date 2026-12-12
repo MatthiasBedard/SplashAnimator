@@ -135,7 +135,7 @@
     help={original.camera ? 'Camera properties with individual curves keep their own timing.' : original.timingOnly ? "This curve applies when you add an endpoint keyframe." : "Changes apply to this tween when you create it."}
   />
   {#if original.camera}
-    <p>Sets the timing for camera movement, rotation, lens and effects. Expand the camera layer to draw curves for individual properties. Switches change at the next key.</p>
+    <p>Check the properties to animate in Camera. Expand the camera layer to draw individual curves. Checked switches change halfway through the tween.</p>
   {/if}
   {#if !original.timingOnly}
   {#if !original.camera}

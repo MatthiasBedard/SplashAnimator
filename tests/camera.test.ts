@@ -10,6 +10,7 @@ import { saveProject, loadProject, type DirectoryStore } from '../packages/docum
 import {
   defaultCamera,
   defaultDepth,
+  movementTweens,
   hasCamera,
   sceneCamera,
   sampleSpatial,
@@ -43,6 +44,61 @@ function scene() {
   p.layers.push(layer);
   return p;
 }
+it('holds unchecked properties, restores their curves and keeps switches aligned on F6', () => {
+  const p = scene(),
+    layer = p.layers[1],
+    start = layer.keys[0].spatial!,
+    end = layer.keys[1].spatial!.camera!;
+  start.cameraTweens = [...movementTweens];
+  Object.assign(end, {
+    zoom: 200,
+    depthScale: 3,
+    fog: true,
+    fogStrength: 100,
+    dof: true,
+    shake: true,
+  });
+  changeCameraEase(start, 'out', 'focus');
+  expect(sceneCamera(p, 5).camera).toMatchObject({
+    x: 100,
+    yaw: 30,
+    zoom: 100,
+    depthScale: 1,
+    focus: 0,
+    fog: false,
+    fogColor: '#000000',
+    fogStrength: 50,
+    dof: false,
+    shake: false,
+  });
+  expect(sceneCamera(p, 10).camera).toEqual(end);
+  expect(cameraSegments(layer.keys, 'focus')).toHaveLength(0);
+  start.cameraTweens = ['focus', 'fog', 'fogColor', 'zoom', 'depthScale'];
+  expect(cameraSegments(layer.keys, 'focus')[0].ease).toBe('out');
+  expect(sceneCamera(p, 4).camera.fog).toBe(false);
+  expect(sceneCamera(p, 5).camera).toMatchObject({
+    x: 0,
+    yaw: 0,
+    focus: 225,
+    fog: true,
+    fogColor: '#808080',
+    zoom: 150,
+    depthScale: 2,
+  });
+  for (const at of [3, 5, 7]) {
+    const split = prepareTimelineKeyframe(p, layer.id, at);
+    for (let i = 0; i <= 10; i++) {
+      const camera = sceneCamera(split, i).camera;
+      expect(camera.fog).toBe(i >= 5);
+      expect(camera.focus).toBeCloseTo(sceneCamera(p, i).camera.focus);
+      expect(camera.x).toBe(i === 10 ? 200 : 0);
+    }
+  }
+  start.cameraTweens = [];
+  expect(sceneCamera(p, 9).camera).toEqual(start.camera);
+  start.cameraTweens = ['x', 'x'];
+  expect(() => validateProject(p)).toThrow(/camera tween properties/);
+});
 it('uses shared and per-property camera easing across key splits and holds', () => {
   const p = scene(),
     layer = p.layers[1];
@@ -138,6 +194,8 @@ it('uses the top visible camera, blank keys cut through and a hidden camera fall
 it('persists spatial keys and attachment and rejects invalid camera data', async () => {
   const p = scene();
   p.camera = { ...defaultCamera, roll: 20 };
+  p.cameraTweenDefaults = ['x', 'zoom'];
+  p.layers[1].keys[0].spatial!.cameraTweens = ['z', 'focus'];
   changeCameraEase(p.layers[1].keys[0].spatial!, 'in');
   changeCameraEase(p.layers[1].keys[0].spatial!, motionEaseTemplate('back-out'), 'zoom');
   p.layers[0].keys[0].spatial = { depth: { ...defaultDepth, z: 400, resize: true } };

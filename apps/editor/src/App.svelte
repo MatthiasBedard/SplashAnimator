@@ -2844,7 +2844,7 @@
   import {captureMergeNodeSelection,restoreMergeNodeSelection,captureMergeNodeSets,restoreMergeNodeSets} from './merge-node-selection';
   import {subselectionHandlePicker,subselectionNodes,subselectionOutline,selectAnchorBox,prepareAnchorSetEdit,connectedAnchorSets,captureStrokeMoveJunctions,type AnchorSets} from './subselection';
   import {cameraTweenAt,cameraSegments,changeCameraEase} from './camera-tween';
-  import type {CameraChannel} from '../../../packages/document/src/camera';
+  import {cameraTweenFields, movementTweens, type CameraChannel} from '../../../packages/document/src/camera';
   import {prepareTimelineTween,timelineTweenRange,tweenLayerLabel,type TweenKind,type TimelineTweenInput} from './timeline-tween';
   import { prepareAutomaticTimelineTween } from './timeline-tween-automatic';
   import LayerProperties from './LayerProperties.svelte';
@@ -8195,6 +8195,10 @@
   /** Span the template dropdown acts on: the one under the playhead, else the first. */
   function timelineLaneSpan(layer:Project['layers'][number],lane:TimelineLane){
     const spans=laneSpans(layer,lane);
+    if(lane.channel){
+      const current=cameraTweenAt(layer,frame);
+      if(current && current.end>current.start)return spans.find(span=>span.start===current.start);
+    }
     return (lane.camera?spans.find(span=>span.start===frame):undefined)??spans.find(span=>span.start<=frame&&frame<=span.end)??spans[0];
   }
   function chooseTimelineLaneTemplate(layer:Project['layers'][number],lane:TimelineLane,template:string){
@@ -8209,6 +8213,7 @@
   }
   function timelineLaneTemplate(layer:Project['layers'][number],lane:TimelineLane){
     const span=timelineLaneSpan(layer,lane);
+    if(lane.channel&&!span)return 'held';
     return span?.inherited?'inherit':span?motionEaseTemplateOf(laneEase(span,lane)):'linear';
   }
   function commitTimelineLaneEnvelope(clipId:string,field:'volumeEnvelope'|'leftVolumeEnvelope'|'rightVolumeEnvelope',points:AudioGainPoint[]){
@@ -14509,23 +14514,43 @@
   const spatialPose=$derived(sampleSpatial(activeLayer.keys,frame));
   const currentShot=$derived(sceneCamera(project,frame));
   const cameraBusy=$derived.by(()=>!!scopedSymbol||busy||playing||!!gesture||!!timelineDrag||!!penDraft||!!preview||!!liveCurveConfig||liveInputBlocked());
+  function setCameraTweenProperty(field:keyof Camera,enabled:boolean,layer?:Project['layers'][number]){
+    if(cameraBusy || (layer && (!layer.cameraLayer || layer.locked || layer!==activeLayer)))return;
+    const timing=layer?keyAt(layer,frame).spatial:undefined;
+    const fields=timing?.camera?cameraTweenFields(timing):project.cameraTweenDefaults??movementTweens;
+    if(fields.includes(field)===enabled)return;
+    const next=enabled?[...fields,field]:fields.filter(name=>name!==field);
+    if(layer&&!timing?.camera){
+      setSpatial(layer,{cameraTweens:next});
+      return;
+    }
+    edit(layer?'Change camera tween property':'Change camera tween defaults',()=>{
+      if(timing)timing.cameraTweens=next;
+      else project.cameraTweenDefaults=next;
+      validateProject(project);
+    },true);
+  }
   function addCamera(){
     if(!canAddCamera||cameraBusy)return;
     edit('Add camera',()=>{
       const layer=newLayer(cameraLayers.length?'Camera '+(cameraLayers.length+1):'Camera',project.layers);
       layer.cameraLayer=true;
-      layer.keys[0].spatial={camera:{...currentShot.camera},interpolate:true};
+      layer.keys[0].spatial={camera:{...currentShot.camera},interpolate:true,cameraTweens:[...(project.cameraTweenDefaults??movementTweens)]};
       project.layers.push(layer);layerId=layer.id;selected=[];layerStart=0;
     },true);
     revealActiveLayer();
   }
-  function setSpatial(layer:Project['layers'][number],settings:{camera?:Camera;depth?:Depth;interpolate?:boolean}){
+  function setSpatial(layer:Project['layers'][number],settings:{camera?:Camera;depth?:Depth;interpolate?:boolean;cameraTweens?:(keyof Camera)[]}){
     if(cameraBusy||layer.locked||!project.layers.includes(layer))return;
     edit(layer.cameraLayer?'Edit camera':'Edit depth',()=>{
       insertKey(layer,frame);
       const key=keyAt(layer,frame);
+      const existingCamera=key.spatial?.camera;
       key.spatial={interpolate:!!layer.cameraLayer,...key.spatial,...settings};
-      if(layer.cameraLayer&&!key.spatial.camera)key.spatial.camera={...currentShot.camera};
+      if(layer.cameraLayer){
+        key.spatial.camera??={...currentShot.camera};
+        if(!existingCamera)key.spatial.cameraTweens??=[...(project.cameraTweenDefaults??movementTweens)];
+      }
       validateProject(project);
     },true);
   }
@@ -20512,11 +20537,12 @@
               {#each timelineLayout.rows[rowIndex]?.row === layer ? timelineLayout.rows[rowIndex].lanes : [] as laneBox (laneBox.lane.key)}
                 {@const lane = laneBox.lane}
                 {#if isCurveLane(lane)}
+                  {@const template=timelineLaneTemplate(layer,lane)}
                   <TimelineLaneHeader label={lane.label} height={laneBox.height} {depth} choiceLabel="Easing template"
                     channel={lane.channel} chooseChannel={lane.camera ? value=>cameraChannelsByLayer[layer.id]=value : undefined}
-                    choice={timelineLaneTemplate(layer, lane)}
-                    options={[...timelineLaneOptions(lane), ...(timelineLaneTemplate(layer, lane) === 'custom' ? [{value:'custom',label:'Custom',disabled:true}] : [])]}
-                    disabled={layer.locked || !layer.visible}
+                    choice={template}
+                    options={template==='held'?[{value:'held',label:'Held',disabled:true}]:[...timelineLaneOptions(lane), ...(template === 'custom' ? [{value:'custom',label:'Custom',disabled:true}] : [])]}
+                    disabled={layer.locked || !layer.visible || template==='held'}
                     choose={value => chooseTimelineLaneTemplate(layer, lane, value)}
                     resize={height => resizeTimelineLane(layer.id, lane.key, height)} />
                 {:else}
@@ -20636,6 +20662,8 @@
       {#if !scopedSymbol && activeLayer.cameraLayer}
         <DockPanel id="camera" heading="CAMERA">
           <CameraProperties preview={value=>previewCamera(value,activeLayer.id)} camera={spatialPose.camera??currentShot.camera} animated disabled={cameraBusy||activeLayer.locked}
+            fields={spatialPose.key.spatial?.camera?cameraTweenFields(spatialPose.key.spatial):project.cameraTweenDefaults??movementTweens}
+            toggleField={(field,enabled)=>setCameraTweenProperty(field,enabled,activeLayer)}
             advanced={activeLayer.visible&&spatialPose.key.spatial?.camera ? origin=>openTimelineTween('motion',false,undefined,origin) : undefined} tween={spatialPose.key.spatial?.interpolate??true} toggleTween={interpolate=>setSpatial(activeLayer,{interpolate})}
             change={value=>setSceneCamera(value,activeLayer)} add={canAddCamera?addCamera:undefined}/>
         </DockPanel>
@@ -21467,6 +21495,7 @@
           {#if !scopedSymbol && !cameraLayers.length}
             <PropGroup title="Canvas camera" collapsible>
               <CameraProperties preview={value=>previewCamera(value)} camera={project.camera??defaultCamera} animated={false} disabled={cameraBusy}
+                fields={project.cameraTweenDefaults??movementTweens} toggleField={(field,enabled)=>setCameraTweenProperty(field,enabled)}
                 tween={false} toggleTween={()=>{}} change={value=>setSceneCamera(value)} add={addCamera}/>
             </PropGroup>
           {/if}

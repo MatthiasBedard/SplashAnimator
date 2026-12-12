@@ -9,6 +9,8 @@
     animated,
     tween,
     toggleTween,
+    fields,
+    toggleField,
     advanced,
     add,
   }: {
@@ -20,10 +22,29 @@
     tween: boolean;
     advanced?: (origin: HTMLElement) => void;
     toggleTween: (enabled: boolean) => void;
+    fields: readonly (keyof Camera)[];
+    toggleField: (field: keyof Camera, enabled: boolean) => void;
     add?: () => void;
   } = $props();
   type NumberField = { [K in keyof Camera]: Camera[K] extends number ? K : never }[keyof Camera];
 </script>
+
+{#snippet tweenBox(key: keyof Camera, label: string)}
+  {@const enabled = fields.includes(key)}
+  {@const help =
+    typeof camera[key] === 'boolean'
+      ? 'Switch halfway through the tween. Uncheck to switch at the next key.'
+      : 'Animate to the next key. Uncheck to hold this value until then.'}
+  <label class="tween-box" title={'Tween ' + label + '. ' + help}>
+    <input
+      type="checkbox"
+      aria-label={'Tween camera ' + label}
+      checked={enabled}
+      {disabled}
+      onchange={(event) => toggleField(key, event.currentTarget.checked)}
+    />
+  </label>
+{/snippet}
 
 {#snippet field(
   key: NumberField,
@@ -33,37 +54,53 @@
   unit?: string,
   tooltip?: string,
 )}
-  <PropNumber
-    {label}
-    ariaLabel={'Camera ' + label}
-    {unit}
-    {tooltip}
-    {min}
-    {max}
-    {disabled}
-    scrub
-    value={Math.round(camera[key] * 1000) / 1000}
-    default={defaultCamera[key]}
-    oninput={(value) => preview({ ...camera, [key]: value })}
-    onScrubEnd={() => preview()}
-    onchange={(value) => change({ ...camera, [key]: value })}
-  />
+  <div class="camera-value">
+    <PropNumber
+      {label}
+      ariaLabel={'Camera ' + label}
+      {unit}
+      {tooltip}
+      {min}
+      {max}
+      {disabled}
+      scrub
+      value={Math.round(camera[key] * 1000) / 1000}
+      default={defaultCamera[key]}
+      oninput={(value) => preview({ ...camera, [key]: value })}
+      onScrubEnd={() => preview()}
+      onchange={(value) => change({ ...camera, [key]: value })}
+    />
+    {@render tweenBox(key, label)}
+  </div>
 {/snippet}
 {#snippet option(key: 'orthographic' | 'fog' | 'dof' | 'shake', label: string)}
-  <PropBool
-    {label}
-    {disabled}
-    checked={camera[key]}
-    onchange={(v) => change({ ...camera, [key]: v })}
-  />
+  <div class="camera-value">
+    <PropBool
+      {label}
+      {disabled}
+      checked={camera[key]}
+      onchange={(v) => change({ ...camera, [key]: v })}
+    />
+    {@render tweenBox(key, label)}
+  </div>
 {/snippet}
 
 {#if animated}
   <PropBool label="Tween to next keyframe" {disabled} checked={tween} onchange={toggleTween} />
   {#if advanced}
-    <PropButton wide {disabled} onclick={(event) => advanced?.(event.currentTarget)}>Tween settings…</PropButton>
+    <PropButton wide {disabled} onclick={(event) => advanced?.(event.currentTarget)}
+      >Tween settings…</PropButton
+    >
   {/if}
 {/if}
+<div class="camera-heading">
+  <span>{animated ? 'Camera properties' : 'New camera defaults'}</span>
+  <span
+    title={animated
+      ? 'Checked properties animate from this key to the next when tweening is on.'
+      : 'Choose which values will animate when a camera layer is added.'}>Tween</span
+  >
+</div>
 {@render field(
   'x',
   'X',
@@ -125,15 +162,18 @@
 <PropGroup title="Effects">
   {@render option('fog', 'Fog')}
   {#if camera.fog}
-    <PropRow label="Fog color">
-      <input
-        type="color"
-        aria-label="Fog color"
-        {disabled}
-        value={camera.fogColor}
-        onchange={(event) => change({ ...camera, fogColor: event.currentTarget.value })}
-      />
-    </PropRow>
+    <div class="camera-value">
+      <PropRow label="Fog color">
+        <input
+          type="color"
+          aria-label="Fog color"
+          {disabled}
+          value={camera.fogColor}
+          onchange={(event) => change({ ...camera, fogColor: event.currentTarget.value })}
+        />
+      </PropRow>
+      {@render tweenBox('fogColor', 'Fog color')}
+    </div>
     {@render field('fogStrength', 'Fog strength', 0, 100, '%')}
   {/if}
   {@render option('dof', 'Depth of field')}
@@ -152,3 +192,40 @@
 
 <PropButton wide {disabled} onclick={() => change({ ...defaultCamera })}>Reset camera</PropButton>
 {#if add}<PropButton wide {disabled} onclick={add}>Add camera layer</PropButton>{/if}
+
+<style>
+  .camera-heading {
+    display: flex;
+    justify-content: space-between;
+    margin: 9px 0 4px;
+    font-size: 11px;
+    color: var(--text-muted, #aeb4c3);
+  }
+  .camera-value {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 24px;
+    gap: 4px;
+    align-items: center;
+  }
+  .camera-value :global(.prop-row),
+  .camera-value :global(.prop-bool) {
+    margin: 3px 0;
+  }
+  .tween-box {
+    display: grid;
+    place-items: center;
+    min-height: 24px;
+    cursor: pointer;
+  }
+  .tween-box input {
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: inherit;
+  }
+  .tween-box:has(:disabled) {
+    cursor: default;
+    opacity: 0.5;
+  }
+</style>

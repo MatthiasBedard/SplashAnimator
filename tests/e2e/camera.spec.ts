@@ -69,6 +69,7 @@ test('published camera follows the timeline curve and individual overrides', asy
           camera: { ...defaultCamera },
           interpolate: true,
           ease: 'out',
+          cameraTweens: ['x'],
           cameraEases: {
             x: {
               kind: 'curve',
@@ -80,7 +81,7 @@ test('published camera follows the timeline curve and individual overrides', asy
           },
         },
       },
-      { frame: 10, shapes: [], spatial: { camera: { ...defaultCamera, x: 160 } } },
+      { frame: 10, shapes: [], spatial: { camera: { ...defaultCamera, x: 160, y: 120 } } },
     ],
   });
   await page.setContent(exportHTML(p, 5));
@@ -134,6 +135,13 @@ test('camera layer, attach, preview controls and detached observer', async ({ pa
   await expect(splash.or(recover)).toBeVisible({ timeout: 100000 });
   if (await splash.isVisible()) await splash.click();
   await recover.click();
+  await page.getByText('Canvas camera', { exact: true }).click();
+  const projection = page.getByRole('checkbox', {
+    name: 'Tween camera Orthographic projection',
+    exact: true,
+  });
+  await expect(projection).not.toBeChecked();
+  await projection.check();
   await page.getByRole('button', { name: 'Add camera layer', exact: true }).first().click();
   const attach = page.getByRole('button', { name: 'Attach to camera Layer 1' });
   await expect(attach).toHaveAttribute('aria-pressed', 'true');
@@ -150,6 +158,30 @@ test('camera layer, attach, preview controls and detached observer', async ({ pa
   await expect(panel.getByRole('group', { name: 'Rotation', exact: true })).toBeVisible();
   await expect(panel.getByRole('group', { name: 'Lens', exact: true })).toBeVisible();
   await expect(panel.getByRole('group', { name: 'Effects', exact: true })).toBeVisible();
+  const tweenBox = (name: string) =>
+    panel.getByRole('checkbox', { name: 'Tween camera ' + name, exact: true });
+  await expect(tweenBox('Orthographic projection')).toBeChecked();
+  await tweenBox('Orthographic projection').uncheck();
+  for (const field of ['X', 'Y', 'Z', 'Pitch', 'Yaw', 'Roll'])
+    await expect(tweenBox(field)).toBeChecked();
+  for (const field of [
+    'Zoom',
+    'Field of view',
+    'Z distance multiplier',
+    'Fog',
+    'Depth of field',
+    'Camera shake',
+  ])
+    await expect(tweenBox(field)).not.toBeChecked();
+  await panel.getByRole('checkbox', { name: 'Fog', exact: true }).check();
+  await expect(tweenBox('Fog color')).not.toBeChecked();
+  await expect(tweenBox('Fog strength')).not.toBeChecked();
+  expect(
+    await panel
+      .locator('.camera-value')
+      .evaluateAll((rows) => rows.every((row) => row.scrollWidth <= row.clientWidth + 1)),
+  ).toBe(true);
+  await panel.getByRole('checkbox', { name: 'Fog', exact: true }).uncheck();
   await x.fill('80');
   await x.press('Enter');
   const timeline = page.getByLabel('Timeline frames', { exact: true });
@@ -180,6 +212,13 @@ test('camera layer, attach, preview controls and detached observer', async ({ pa
   await expect(template).toHaveValue('inherit');
   await template.selectOption('linear');
   await expect(x).toHaveValue('120');
+  await tweenBox('X').uncheck();
+  await expect(x).toHaveValue('80');
+  await expect(template).toHaveValue('held');
+  await expect(template).toBeDisabled();
+  await tweenBox('X').check();
+  await expect(x).toHaveValue('120');
+  await expect(template).toHaveValue('linear');
   const segment = page.locator('[data-curve-segment="camera-0"] rect.span');
   const box = (await segment.boundingBox())!;
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 4);
