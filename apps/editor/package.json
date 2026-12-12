@@ -8,12 +8,13 @@
     "desktop:build": "tauri build"
   },
   "dependencies": {
-    "@splash/document": "workspace:*",
-    "svelte": "^5.57.2",
-    "@splash/geometry": "workspace:*",
-    "@tauri-apps/api": "^2.8.0",
     "@splash/animation": "workspace:*",
+    "@splash/document": "workspace:*",
     "@splash/export-web": "workspace:*",
-    "@splash/stage": "workspace:*"
+    "@splash/geometry": "workspace:*",
+    "@splash/stage": "workspace:*",
+    "@tauri-apps/api": "^2.8.0",
+    "@tauri-apps/plugin-barcode-scanner": "^2.5.0",
+    "svelte": "^5.57.2"
   }
 }

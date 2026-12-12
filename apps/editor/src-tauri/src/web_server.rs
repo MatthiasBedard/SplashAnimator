@@ -316,6 +316,39 @@ mod tests {
         assert!(svg.contains("<svg"));
     }
 
+    /// An HTTPS server like the one web_server_start runs, reached by the app's client.
+    #[tokio::test]
+    async fn app_connects_over_https_only_with_the_linked_certificate() {
+        use axum::extract::ws::{Message, WebSocketUpgrade};
+        use futures_util::{SinkExt, StreamExt};
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let made = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
+        let fingerprint = super::hex_sha256(made.cert.der());
+        let config = axum_server::tls_rustls::RustlsConfig::from_pem(made.cert.pem().into_bytes(), made.signing_key.serialize_pem().into_bytes()).await.unwrap();
+        let router = axum::Router::new().route("/remote/ws", axum::routing::get(|upgrade: WebSocketUpgrade| async move {
+            upgrade.on_upgrade(|mut socket| async move {
+                while let Some(Ok(Message::Text(text))) = socket.recv().await {
+                    if socket.send(Message::Text(format!("echo {text}").into())).await.is_err() { break; }
+                }
+            })
+        }));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = axum_server::from_tcp_rustls(listener, config).unwrap();
+        tokio::spawn(async move { let _ = server.serve(router.into_make_service()).await; });
+
+        let link = format!("https://127.0.0.1:{port}/?k=key&fp={fingerprint}");
+        let mut socket = crate::remote_client::open(&crate::remote_client::parse_link(&link).unwrap()).await.unwrap();
+        socket.send(tokio_tungstenite::tungstenite::Message::Text("hi".into())).await.unwrap();
+        let answer = socket.next().await.unwrap().unwrap();
+        assert_eq!(answer.into_text().unwrap().as_str(), "echo hi");
+
+        let wrong = format!("https://127.0.0.1:{port}/?k=key&fp={}", "0".repeat(64));
+        let error = crate::remote_client::open(&crate::remote_client::parse_link(&wrong).unwrap()).await.err().unwrap();
+        assert!(error.contains("certificate does not match"), "{error}");
+    }
+
     #[test]
     fn certificate_fingerprint_matches_its_pem() {
         let made = rcgen::generate_simple_self_signed(vec!["192.168.1.20".into()]).unwrap();
