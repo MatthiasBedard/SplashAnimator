@@ -63,7 +63,8 @@ export function renderData(s: Vector): RenderVector {
     cached.epoch = geometryEpoch;
     return cached.vector;
   }
-  const signature = JSON.stringify([
+  // The shape's whole text covers its geometry: no second serialization through the proxy.
+  const signature = text ?? JSON.stringify([
     s.kind,
     s.width,
     s.height,

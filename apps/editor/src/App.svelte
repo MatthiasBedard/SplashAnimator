@@ -2984,6 +2984,7 @@
   import WebServerWindow from './WebServerWindow.svelte';
   import ConnectWebServerWindow from './ConnectWebServerWindow.svelte';
   import { RemoteClient, RemoteHost, remoteAccessKey, type ClientEditor, remoteDocumentOf, remoteFolder, type SharedDocument, type WebServerStatus } from './remote-session';
+  import { perfReadoutRequested, startPerfReadout } from './perf-readout';
   import { applyOps, diffProjects, type RemoteDocument } from './remote-sync';
   import { discardTemporaryAudio, draftAudioAvailable, draftAudioLocation, hasTemporaryAudio,
     isDraftAudioLocation, publishTemporaryAudio } from './draft-audio-storage';
@@ -6713,6 +6714,16 @@
   onMount(() => {
     void remoteHost?.refresh().catch(console.warn);
     remoteClient?.connect();
+  });
+  // `?perf` in the address: timing readout for finding slowdowns on a device (perf-readout.ts).
+  onMount(() => {
+    if (!perfReadoutRequested()) return;
+    return startPerfReadout(() => {
+      const current = scopedSymbol?.source.project ?? project;
+      let shapes = 0;
+      for (const layer of current.layers) for (const key of layer.keys) shapes += key.shapes.length;
+      return { shapes, text: projectRenderSignature.length };
+    });
   });
   const sceneCatalog = $derived(projectScenes(scopedSymbol?.source.project ?? project));
   const sceneName = $derived(sceneCatalog.entries.find(entry => entry.id === sceneCatalog.activeId)?.name ?? 'Scene 1');
