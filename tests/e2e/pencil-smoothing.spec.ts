@@ -86,7 +86,9 @@ test('drawing worker keeps editor chrome steady after Pencil, Brush and Rectangl
   const documentStatus = page.locator('.saved-state');
   const addLayer = page.locator('#timeline-panel button[aria-label="Add layer"]');
   const newSymbol = page.locator('.library-browser button').filter({ hasText: /^New symbol$/ });
-  const readOpacity = () => Promise.all([selection, exportButton, addLayer, newSymbol]
+  const closeDocument = page.locator('.document-close').first();
+  const scenes = page.locator('.scene-breadcrumb');
+  const readOpacity = () => Promise.all([selection, exportButton, addLayer, newSymbol, closeDocument, scenes]
     .map(button => button.evaluate(element => getComputedStyle(element).opacity)));
   const read = () => page.evaluate(() => {
     const recovery = localStorage.getItem('splash-recovery-v1');
@@ -106,6 +108,12 @@ test('drawing worker keeps editor chrome steady after Pencil, Brush and Rectangl
     await expect.poll(() => pendingGeometry(page)).toBe(1);
     expect(await readOpacity()).toEqual(before);
     await expect(documentStatus).toHaveText(previousStatus!.trim());
+    // The finishing work doesn't dim document controls or lock the panels.
+    await expect(closeDocument).toBeEnabled();
+    await expect(scenes).toBeEnabled();
+    await expect(page.locator('#properties-sidebar')).not.toHaveAttribute('inert', '');
+    await expect(page.locator('.stage-toolbar')).not.toHaveAttribute('inert', '');
+    expect(await readOpacity()).toEqual(before);
     await expect(selection).toBeDisabled();
     await expect(exportButton).toBeDisabled();
     await selection.dispatchEvent('click');
@@ -116,6 +124,33 @@ test('drawing worker keeps editor chrome steady after Pencil, Brush and Rectangl
     await expect(selection).toBeEnabled();
     expect(await readOpacity()).toEqual(before);
   }
+});
+
+test('a click on the panels while a stroke finishes happens once the stroke is in the drawing', async ({ page }) => {
+  await holdGeometry(page);
+  await page.goto('/');
+  const canvas = page.getByLabel('Drawing stage', { exact: true });
+  const box = (await canvas.boundingBox())!;
+  const read = () => page.evaluate(() => {
+    const recovery = localStorage.getItem('splash-recovery-v1');
+    return recovery ? JSON.parse(recovery).project as Project : undefined;
+  });
+  await page.getByRole('button', { name: 'Pencil', exact: true }).click();
+  await page.mouse.move(box.x + box.width * .3, box.y + box.height * .4);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * .6, box.y + box.height * .5, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(() => pendingGeometry(page)).toBe(1);
+
+  const before = (await read())?.layers.length ?? 1;
+  // A trusted click: it waits instead of being dropped, and the stroke is kept.
+  await page.locator('#timeline-panel button[aria-label="Add layer"]').click();
+  expect((await read())?.layers.length ?? 1).toBe(before);
+  await releaseGeometry(page);
+  await expect.poll(async () => (await read())?.layers.length).toBe(before + 1);
+  const project = (await read())!;
+  expect(project.layers.flatMap(layer => layer.keys.flatMap(key => key.shapes))).toHaveLength(1);
+
 });
 
 test('rapid queued Pencil, Rectangle, Eraser and Pen process in release order on the same canvas', async ({ page }) => {
