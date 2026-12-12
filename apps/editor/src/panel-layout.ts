@@ -1,4 +1,5 @@
 export const PANEL_CATALOG = [
+  ['camera', 'Camera'],
   ['symbol-instance', 'Symbol instance'],
   ['effects', 'Effects'],
   ['keyframe', 'Keyframe'],

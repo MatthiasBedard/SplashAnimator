@@ -2822,6 +2822,7 @@
   import type { PreviewDraft } from './camera-preview';
   let showCamera=$state(false),showObserver=$state(false);
   import CameraProperties from './CameraProperties.svelte';
+  import CameraIcon from './CameraIcon.svelte';
   import DepthProperties from './DepthProperties.svelte';
   import CameraPreferences from './CameraPreferences.svelte';
   import { readCameraPrefs, saveCameraPrefs } from './camera-controls';
@@ -20532,12 +20533,14 @@
             </PropGroup>
         {/if}
       {/snippet}
-      {#if !scopedSymbol && activeLayer.cameraLayer}
-        <CameraProperties preview={value=>previewCamera(value,activeLayer.id)} camera={spatialPose.camera??currentShot.camera} animated disabled={cameraBusy||activeLayer.locked}
-          tween={spatialPose.key.spatial?.interpolate??true} toggleTween={interpolate=>setSpatial(activeLayer,{interpolate})}
-          change={value=>setSceneCamera(value,activeLayer)} add={canAddCamera?addCamera:undefined}/>
-      {/if}
       <PanelWorkspace tabMenu={openDockTabMenu} layout={panelLayout} change={value=>panelLayout=value}>
+      {#if !scopedSymbol && activeLayer.cameraLayer}
+        <DockPanel id="camera" heading="CAMERA">
+          <CameraProperties preview={value=>previewCamera(value,activeLayer.id)} camera={spatialPose.camera??currentShot.camera} animated disabled={cameraBusy||activeLayer.locked}
+            tween={spatialPose.key.spatial?.interpolate??true} toggleTween={interpolate=>setSpatial(activeLayer,{interpolate})}
+            change={value=>setSceneCamera(value,activeLayer)} add={canAddCamera?addCamera:undefined}/>
+        </DockPanel>
+      {/if}
       {#if selectedKeyframe && !playing && !timelineDrag}
         {@const settings = selectedKeyframe}
         {@const at = settings.key.frame}
@@ -20898,16 +20901,23 @@
         </DockPanel>
       {/if}
       <div class="inspector-title">
-        <span class="object-icon">{inspectorObject ? '◇' : '▣'}</span>
-        <div>
-          <strong
-            >{inspectorObject
+        {#if !scopedSymbol && activeLayer.cameraLayer}
+          <span class="object-icon" style:display="grid" style:place-items="center"><CameraIcon size={20} /></span>
+          <div class="camera-title">
+            <strong title={activeLayer.name}>{activeLayer.name}</strong>
+            <small>Camera layer · Frame {frame + 1}</small>
+          </div>
+        {:else}
+          <span class="object-icon">{inspectorObject ? '◇' : '▣'}</span>
+          <div>
+            <strong>{inspectorObject
               ? inspectorCount > 1
                 ? `${inspectorCount} objects`
                 : inspectorObject.kind
-              : 'Document'}</strong
-          ><small>{inspectorObject ? 'Editable vector · object drawing' : 'Splash Animator project'}</small>
-        </div>
+              : 'Document'}</strong>
+            <small>{inspectorObject ? 'Editable vector · object drawing' : 'Splash Animator project'}</small>
+          </div>
+        {/if}
       </div>
       <!-- The Text tool shares the Text panel: without text selected it sets up new text. -->
       {#key tool}{#if tool === 'text'}{#if !inspectorObject?.text}<DockPanel id="text" heading="TEXT" blocked={liveInputBlocked()||!!liveCurveConfig}>
@@ -21354,8 +21364,10 @@
             {/if}
           {/if}
           {#if !scopedSymbol && !cameraLayers.length}
-            <CameraProperties preview={value=>previewCamera(value)} camera={project.camera??defaultCamera} animated={false} disabled={cameraBusy}
-              tween={false} toggleTween={()=>{}} change={value=>setSceneCamera(value)} add={addCamera}/>
+            <PropGroup title="Canvas camera" collapsible>
+              <CameraProperties preview={value=>previewCamera(value)} camera={project.camera??defaultCamera} animated={false} disabled={cameraBusy}
+                tween={false} toggleTween={()=>{}} change={value=>setSceneCamera(value)} add={addCamera}/>
+            </PropGroup>
           {/if}
           <PropRow tooltip="Color of the stage behind the artwork. Exports use it as the background." label="Stage color">
             <input type="color" aria-label="Stage color" value={project.background}

@@ -970,6 +970,16 @@ kbd {
   font-size: 12px;
   font-weight: 550;
 }
+.inspector-title .camera-title {
+  min-width: 0;
+}
+.inspector-title .camera-title strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: none;
+}
 .inspector-title small {
   display: block;
   font-size: 9px;
