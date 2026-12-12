@@ -2,6 +2,7 @@
   import PopupWindow from './PopupWindow.svelte';
   import { onMount, untrack } from 'svelte';
   import { showFocusedDialog, wrapDialogTab } from './dialog-focus';
+  import QrScanner from './QrScanner.svelte';
 
   type Connection = { link: string; state: 'connecting' | 'connected' | 'offline'; detail?: string } | null;
   let { connection, onconnect, ondisconnect, onclose }: {
@@ -44,25 +45,15 @@
       field?.focus();
     }
   }
-  async function scan() {
-    if (scanning) return;
-    scanning = true;
+  function scan() {
     problem = '';
-    try {
-      const scanner = await import('@tauri-apps/plugin-barcode-scanner');
-      let permission = await scanner.checkPermissions();
-      if (permission !== 'granted') permission = await scanner.requestPermissions();
-      if (permission !== 'granted') { problem = 'Allow camera access to scan the code, or paste the link instead.'; return; }
-      const result = await scanner.scan({ windowed: false, formats: [scanner.Format.QRCode] });
-      const text = result.content.trim();
-      link = text;
-      problem = check(text) ?? '';
-      if (!problem) onconnect(text);
-    } catch (error) {
-      const text = String(error);
-      // Backing out of the camera is not a problem.
-      if (!/cancel/i.test(text)) problem = `Could not scan: ${text}`;
-    } finally { scanning = false; }
+    scanning = true;
+  }
+  function scanned(text: string) {
+    scanning = false;
+    link = text.trim();
+    problem = check(link) ?? '';
+    if (!problem) onconnect(link);
   }
 
   onMount(() => showFocusedDialog(dialog).destroy);
@@ -83,10 +74,14 @@
     <p class="note">The PC's open projects appear as tabs here. Edits on either side show up on the other, and Save saves on the PC.</p>
   {:else}
     <p class="intro">On the PC, open <strong>Window › Web Server…</strong> and deploy it. Then scan its QR code with this device, or paste its link.</p>
-    <button type="button" class="scan" disabled={scanning} onclick={scan}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10" /></svg>
-      {scanning ? 'Opening the camera…' : 'Scan QR code'}
-    </button>
+    {#if scanning}
+      <QrScanner onresult={scanned} oncancel={reason => { scanning = false; problem = reason ?? ''; }} />
+    {:else}
+      <button type="button" class="scan" onclick={scan}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10" /></svg>
+        Scan QR code
+      </button>
+    {/if}
     <label class="link">
       <span class="label">Or paste the link</span>
       <span class="row">

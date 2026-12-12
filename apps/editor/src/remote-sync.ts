@@ -33,7 +33,11 @@ export type HostMessage =
   | { t: 'welcome'; you: string; documents: RemoteDocument[]; active: string }
   | { t: 'documents'; documents: { id: string; name: string }[] }
   | { t: 'snapshot'; doc: RemoteDocument; reason?: string }
-  | { t: 'update'; doc: string; rev: number; ops: SyncOp[]; origin: string; seq?: number }
+  /**
+   * `same`: sent only to the device whose edit this answers, when the result is exactly
+   * that edit. `ops` is then empty: the device applies the edit it sent.
+   */
+  | { t: 'update'; doc: string; rev: number; ops: SyncOp[]; origin: string; seq?: number; same?: 1 }
   | { t: 'saved'; doc: string; error?: string }
   | { t: 'audio'; req: number; data?: string; error?: string }
   /** The host could not rebuild a keyframe of this edit: send it again with whole keyframes. */
@@ -193,7 +197,7 @@ export function resolveOps(ops: readonly SyncOp[], base: Project): SyncOp[] | un
  * shares everything else with `project` and with the operations' values. Neither input
  * is changed, but the result must not be mutated in place.
  */
-function applyShared<T>(project: T, ops: readonly SyncOp[]): T {
+export function applyShared<T>(project: T, ops: readonly SyncOp[]): T {
   const fresh = new WeakSet<object>();
   const own = <C extends Container>(value: C): C => {
     if (fresh.has(value)) return value;
@@ -398,8 +402,9 @@ export class ClientDocument {
     const expected = this.inflight ? applyShared(this.base, this.inflight.ops) : this.base;
     const unsent = diffProjects(expected, local);
     // The host's `x` operations rebuild keyframes from the version this browser last heard.
-    const base = applyShared(this.base, update.ops);
-    const inflight = update.origin === client && update.seq === this.inflight?.seq ? undefined : this.inflight;
+    const answered = update.origin === client && update.seq === this.inflight?.seq;
+    const base = applyShared(this.base, update.same && answered ? this.inflight!.ops : update.ops);
+    const inflight = answered ? undefined : this.inflight;
     const pending = inflight ? applyShared(base, inflight.ops) : base;
     const project = unsent.length ? applyShared(pending, unsent) : pending;
     return { base, inflight, project, changed: !sameJson(project, local) };
