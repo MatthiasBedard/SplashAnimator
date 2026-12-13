@@ -1049,11 +1049,31 @@ test('camera target choices follow named instances and script variables in rende
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   await timeline.click({ position: { x: 9, y: 39 } });
   const field = page.getByLabel('Camera target', { exact: true });
-  await expect(page.locator('datalist option[value="Hero"]')).toHaveCount(1);
-  await field.fill('Hero');
-  await field.press('Enter');
   const saved = () =>
     page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project);
+  await expect(field).toHaveRole('combobox');
+  await field.fill('FutureActor');
+  await field.press('Enter');
+  await expect
+    .poll(async () => (await saved()).layers[1].keys[0].spatial.camera.target?.name)
+    .toBe('FutureActor');
+  await field.fill('Cancel me');
+  await field.press('Escape');
+  await expect(field).toHaveValue('FutureActor');
+  await page.getByRole('button', { name: 'Show Look at options' }).click();
+  const menu = page.getByRole('listbox', { name: 'Look at options' });
+  await expect(menu).toBeVisible();
+  await expect(menu).toHaveClass(/prop-combo-list/);
+  await field.fill('ero');
+  await menu.getByRole('option', { name: 'Hero', exact: true }).click();
+  await expect(menu).toBeHidden();
+  await expect(field).toHaveValue('Hero');
+  await field.fill('');
+  await field.press('Tab');
+  await expect.poll(async () => (await saved()).layers[1].keys[0].spatial.camera.target).toBeUndefined();
+  await field.fill('ero');
+  await field.press('ArrowDown');
+  await field.press('Enter');
   await expect
     .poll(async () => (await saved()).layers[1].keys[0].spatial.camera.target?.name)
     .toBe('Hero');
@@ -1065,6 +1085,7 @@ test('camera target choices follow named instances and script variables in rende
   await expect.poll(() => pixel(shot.locator('canvas'), 200)).toEqual([255, 0, 0, 255]);
   await shot.getByRole('button', { name: 'Close Camera Preview' }).click();
   await page.getByLabel('Camera target variable', { exact: true }).check();
+  await expect(field).toHaveClass(/prop-text/);
   await field.fill('focusActor');
   await field.press('Enter');
   await expect

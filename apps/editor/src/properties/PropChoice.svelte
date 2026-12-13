@@ -15,6 +15,8 @@
     options,
     disabled = false,
     searchable,
+    oncustom,
+    maxLength,
     placeholder = 'Choose…',
     onchange,
   }: {
@@ -26,15 +28,19 @@
     disabled?: boolean;
     /** Force the search box on or off; by default it appears above eight options. */
     searchable?: boolean;
+    /** Allow a typed string outside the suggestions, including an empty value. */
+    oncustom?: (text: string) => void;
+    maxLength?: number;
     placeholder?: string;
     onchange?: (value: V) => void;
   } = $props();
 
   const id = $props.id();
   const listId = `${id}-list`;
-  const search = $derived(searchable ?? isSearchableChoice(options.length));
+  const search = $derived(!!oncustom || (searchable ?? isSearchableChoice(options.length)));
   const selectedIndex = $derived(options.findIndex((option) => Object.is(option.value, value)));
   const selected = $derived(selectedIndex < 0 ? undefined : options[selectedIndex]);
+  const display = $derived(selected?.label ?? (oncustom && typeof value === 'string' ? value : ''));
   // Native option values: the value itself for strings and numbers (so tests
   // and scripts can select by value), the position otherwise.
   const optionKey = (option: ChoiceOption<V>, index: number) =>
@@ -68,6 +74,10 @@
     open = false;
     query = null;
   }
+  function commitText() {
+    if (oncustom && query !== null && query !== display) oncustom(query);
+    hide();
+  }
   function pick(option: ChoiceOption<V>) {
     if (option.disabled) return;
     choose(option);
@@ -78,7 +88,7 @@
   }
   function moveActive(by: number) {
     if (!matches.length) return;
-    let next = active;
+    let next = active < 0 && by < 0 ? 0 : active;
     for (let i = 0; i < matches.length; i++) {
       next = (next + by + matches.length) % matches.length;
       if (!matches[next].disabled) break;
@@ -96,20 +106,23 @@
       event.preventDefault();
       const option = matches[active];
       if (option) pick(option);
+      else if (oncustom) commitText();
     } else if (event.key === 'Escape' && open) {
       event.preventDefault();
       event.stopPropagation();
       hide();
-    } else if (event.key === 'Tab') hide();
+    } else if (event.key === 'Tab') commitText();
   }
   function typed(event: Event & { currentTarget: HTMLInputElement }) {
     query = event.currentTarget.value;
-    active = Math.max(0, matches.findIndex((option) => !option.disabled));
+    active = oncustom
+      ? matches.findIndex((option) => !option.disabled && option.label === query)
+      : Math.max(0, matches.findIndex((option) => !option.disabled));
     open = true;
   }
   function blur(event: FocusEvent) {
     if (list?.contains(event.relatedTarget as Node)) return;
-    hide();
+    commitText();
   }
 </script>
 
@@ -147,8 +160,9 @@
         autocomplete="off"
         spellcheck="false"
         {disabled}
+        maxlength={maxLength}
         placeholder={selected?.label ?? placeholder}
-        value={query ?? selected?.label ?? ''}
+        value={query ?? display}
         onfocus={(e) => {
           e.currentTarget.select();
           void show();

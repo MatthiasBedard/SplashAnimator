@@ -1,5 +1,13 @@
 <script lang="ts">
-  import { PropBool, PropButton, PropGroup, PropNumber, PropRow } from './properties';
+  import {
+    PropBool,
+    PropButton,
+    PropChoice,
+    PropGroup,
+    PropNumber,
+    PropRow,
+    PropText,
+  } from './properties';
   import { defaultCamera, type Camera } from '../../../packages/document/src/camera';
   let {
     camera,
@@ -32,7 +40,12 @@
     [K in keyof typeof defaultCamera]: Camera[K] extends number ? K : never;
   }[keyof typeof defaultCamera];
   import { isDynamicTextBinding } from '../../../packages/document/src/dynamic-text';
-  const targetList = $props.id();
+  const targetOptions = $derived(names.map((name) => ({ value: name, label: name })));
+  const targetHelp =
+    'Aim at a named symbol or movie clip on a visible, camera-attached layer. Clear to use pitch and yaw.';
+  function chooseTarget(name: string) {
+    setTarget(name, false);
+  }
   let variable = $state(false);
   let targetError = $state('');
   const dynamic = $derived(camera.target ? camera.target.kind === 'variable' : variable);
@@ -154,27 +167,31 @@
 </PropGroup>
 
 <PropGroup title="Target">
-  <PropRow
-    label={dynamic ? 'Variable' : 'Look at'}
-    tooltip="Aim at a named symbol or movie clip on a visible, camera-attached layer. Clear to use pitch and yaw."
-  >
-    <input
-      class="target"
-      aria-label="Camera target"
-      list={dynamic ? undefined : targetList}
-      placeholder={dynamic ? 'focusActor' : 'None · manual aim'}
-      maxlength={dynamic ? 64 : 200}
+  {#if dynamic}
+    <PropText
+      label="Variable"
+      ariaLabel="Camera target"
+      tooltip="Enter the variable name used by splashCamera.setTarget."
+      placeholder="focusActor"
+      maxLength={64}
       {disabled}
       value={camera.target?.name ?? ''}
-      onchange={(event) => setTarget(event.currentTarget.value, dynamic)}
-      onkeydown={(event) => {
-        if (event.key === 'Enter') event.currentTarget.blur();
-      }}
+      onchange={(name) => setTarget(name, true)}
     />
-    <datalist id={targetList}
-      >{#each names as name}<option value={name}></option>{/each}</datalist
-    >
-  </PropRow>
+  {:else}
+    <PropChoice
+      label="Look at"
+      ariaLabel="Camera target"
+      tooltip={targetHelp}
+      placeholder="None · manual aim"
+      maxLength={200}
+      {disabled}
+      options={targetOptions}
+      value={camera.target?.name ?? ''}
+      onchange={chooseTarget}
+      oncustom={chooseTarget}
+    />
+  {/if}
   <PropBool
     label="Script variable"
     ariaLabel="Camera target variable"
@@ -285,11 +302,6 @@
 {#if add}<PropButton wide {disabled} onclick={add}>Add camera layer</PropButton>{/if}
 
 <style>
-  .target {
-    width: 100%;
-    min-width: 0;
-    box-sizing: border-box;
-  }
   small,
   code {
     display: block;
