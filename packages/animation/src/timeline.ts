@@ -1,4 +1,4 @@
-import { splitSpatial } from '../../document/src/camera';
+import { hasSpatialTiming, splitSpatial } from '../../document/src/camera';
 import { needsGraphicBoundaryCut } from '../../document/src/graphic-clock';
 import { liveNumericChannels, liveColorChannels } from '../../document/src/live-motion';
 import { copyLayerArtwork } from './layers';
@@ -107,7 +107,7 @@ function reverseLayerFrameRanges(project: Project, ids: string[], start: number,
       const held = keyAt(layer, end + 1);
       const shapes = restoredExposure(held, end + 1, definitions);
       const restored = { frame:end + 1, shapes };
-      if(held.spatial)splitSpatial(layer,restored);
+      if(hasSpatialTiming(held))splitSpatial(layer,restored);
       keys.set(end + 1, restored);
     }
 
@@ -671,7 +671,7 @@ export function retimeLayerFrameRanges(
       if (origins.has(frame)) throw new Error('Compression would collapse keyframes. Choose a longer duration.');
       origins.set(frame, source);
       const pose={frame:source,shapes};
-      if(source<project.duration && keyAt(layer,source).spatial)splitSpatial(layer,pose);
+      if(source<project.duration && hasSpatialTiming(keyAt(layer,source)))splitSpatial(layer,pose);
       keys.push({ ...pose,frame });
     };
     if (!layer.keys.some(key => key.frame === start))
@@ -1321,7 +1321,7 @@ export function keyEveryFrame(layer: Layer, start: number, end: number,
     const held = layer.keys[index];
     if (held.frame !== frame) {
       const key={ frame, shapes: restoredExposure(held, frame, definitions) };
-      if(held.spatial) splitSpatial(layer,key);
+      if(hasSpatialTiming(held)) splitSpatial(layer,key);
       added.push(key);
     }
   }

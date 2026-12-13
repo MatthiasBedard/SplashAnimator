@@ -69,7 +69,29 @@ export const defaultDepth = {
   rx: 0,
   ry: 0,
 };
-export type Depth = typeof defaultDepth;
+export type DepthAxis = 'z' | 'rx' | 'ry';
+export type DepthField = keyof typeof defaultDepth;
+export type Depth = typeof defaultDepth & {
+  /** Missing switches retain the legacy layer timing, or motion for symbol Z. */
+  tweens?: Partial<Record<DepthAxis, boolean>>;
+  tweenValues?: Partial<Record<DepthAxis, number>>;
+};
+
+export function depthTweenEnabled(
+  depth: Depth | undefined,
+  axis: DepthAxis,
+  symbol: boolean,
+  legacy = false,
+) {
+  return depth?.tweens?.[axis] ?? (legacy || (symbol && axis === 'z'));
+}
+
+export function hasSpatialTiming(key: Keyframe) {
+  return (
+    !!key.spatial ||
+    key.shapes.some(({ depth }) => depth?.tweens?.rx || depth?.tweens?.ry || depth?.tweenValues)
+  );
+}
 export type CameraChannel = {
   [K in keyof typeof defaultCamera]: Camera[K] extends boolean ? never : K;
 }[keyof typeof defaultCamera];
@@ -168,6 +190,26 @@ export function validateSpatial(value: Camera | Depth, camera: boolean) {
     )
       throw Error('Invalid camera or depth field ' + name);
   }
+  if (!camera) {
+    const { tweens, tweenValues } = value as Depth;
+    for (const fields of [tweens, tweenValues]) {
+      if (fields === undefined) continue;
+      if (!fields || typeof fields !== 'object' || Array.isArray(fields))
+        throw Error('Invalid depth tween settings.');
+      for (const [name, setting] of Object.entries(fields)) {
+        if (
+          !['z', 'rx', 'ry'].includes(name) ||
+          (fields === tweens
+            ? typeof setting !== 'boolean'
+            : typeof setting !== 'number' ||
+              !Number.isFinite(setting) ||
+              Math.abs(setting) > 1e8 ||
+              tweens?.[name as DepthAxis] !== false)
+        )
+          throw Error('Invalid depth tween property.');
+      }
+    }
+  }
   if ('fov' in value) {
     const c = value;
     if (c.target !== undefined) {
@@ -229,10 +271,32 @@ export function sampleSpatialWithEase(
   const key = keys[lo],
     next = keys[lo + 1],
     value = key.spatial;
-  const amount =
-    next && !next.endOfLayer && value?.interpolate
-      ? Math.max(0, (frame - key.frame) / (next.frame - key.frame))
-      : 0;
+  const fraction =
+    next && !next.endOfLayer ? Math.max(0, (frame - key.frame) / (next.frame - key.frame)) : 0;
+  const amount = value?.interpolate ? fraction : 0;
+  function mixDepth(first: Depth | undefined, last: Depth | undefined, symbol: boolean) {
+    if (!fraction || !first || !last) return first;
+    let result = first;
+    for (const axis of ['z', 'rx', 'ry'] as const) {
+      // Symbol Z is supplied by the motion sampler. Keep the old linear
+      // depth spans for documents authored before individual switches.
+      const enabled =
+        symbol && axis === 'z'
+          ? value?.interpolate && first.tweens?.z !== false
+          : (first.tweens?.[axis] ?? value?.interpolate);
+      if (enabled && first[axis] !== last[axis]) {
+        if (result === first) result = { ...first };
+        result[axis] = first[axis] + (last[axis] - first[axis]) * fraction;
+      }
+      const a = first.tweenValues?.[axis],
+        b = last.tweenValues?.[axis];
+      if (a !== undefined && b !== undefined && a !== b) {
+        if (result === first) result = { ...first };
+        result.tweenValues = { ...result.tweenValues, [axis]: a + (b - a) * fraction };
+      }
+    }
+    return result;
+  }
   const common = amount && value?.ease ? progress(amount, value.ease) : amount;
   function mix<T extends Camera | Depth>(first: T | undefined, last: T | undefined): T | undefined {
     if (!first || !last || !amount) return first;
@@ -337,9 +401,14 @@ export function sampleSpatialWithEase(
             progress: Math.max(0, Math.min(1, common)),
           }
         : undefined,
-    depth: mix(depth, next?.spatial?.depth),
-    instance: (id: string, d: Depth | undefined) =>
-      mix(d, next?.shapes.find((shape) => shape.id === id)?.depth),
+    depth: mixDepth(depth, next?.spatial?.depth, false),
+    instance: (id: string, d: Depth | undefined) => {
+      if (!fraction || !d || (!value?.interpolate && !d.tweens && !d.tweenValues)) return d;
+      const end = next.shapes.find((shape) => shape.id === id);
+      if (end?.symbolId && key.shapes.find((shape) => shape.id === id)?.symbolId !== end.symbolId)
+        return d;
+      return mixDepth(d, end?.depth, true);
+    },
   };
 }
 
@@ -429,9 +498,9 @@ export function splitCameraTiming(start: SpatialKey, fraction: number, end: Came
 // Clipboard sampling must not change the original outgoing curve.
 export function splitSpatial(layer: Layer, destination: Keyframe, inserting = false) {
   const sampled = sampleSpatial(layer.keys, destination.frame);
-  if (!sampled.key.spatial || sampled.key.endOfLayer) return;
-  destination.spatial = { ...sampled.key.spatial };
-  if (sampled.camera) {
+  if (sampled.key.endOfLayer) return;
+  if (sampled.key.spatial) destination.spatial = { ...sampled.key.spatial };
+  if (sampled.camera && destination.spatial) {
     const start = sampled.key,
       next = layer.keys[sampled.index + 1];
     if (
@@ -481,16 +550,20 @@ export function splitSpatial(layer: Layer, destination: Keyframe, inserting = fa
     if (!next?.spatial?.camera || next.endOfLayer) delete destination.spatial.cameraCurve;
     destination.spatial.camera = { ...sampled.camera };
   }
-  if (sampled.depth) destination.spatial.depth = { ...sampled.depth };
-  // Live motion has already eased symbol Z. The separate layer depth tween
-  // still supplies tilt and must not interpolate the sampled position again.
+  if (sampled.depth) (destination.spatial ??= {}).depth = { ...sampled.depth };
+  // Live motion already eased the enabled axes. Legacy tilt remains linear.
   const motion = layer.liveMotionSpans?.some(
     (span) => span.start < destination.frame && destination.frame < span.end,
   );
   for (const shape of destination.shapes) {
     if (!shape.depth) continue;
     const depth = { ...sampled.instance(shape.id, shape.depth)! };
-    if (motion && shape.kind === 'symbol') depth.z = shape.depth.z;
+    if (motion && shape.kind === 'symbol') {
+      depth.z = shape.depth.z;
+      for (const axis of ['rx', 'ry'] as const)
+        if (shape.depth.tweens?.[axis]) depth[axis] = shape.depth[axis];
+      if (shape.depth.tweenValues) depth.tweenValues = { ...shape.depth.tweenValues };
+    }
     shape.depth = depth;
   }
 }

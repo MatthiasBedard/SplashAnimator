@@ -1,9 +1,9 @@
 import { clone, keyAt, type Layer, type Project } from '@splash/document';
 
-import { splitSpatial } from '../../document/src/camera';
+import { hasSpatialTiming, splitSpatial } from '../../document/src/camera';
 function exposure(layer:Layer,frame:number,shapes=clone(keyAt(layer,frame).shapes)){
   const key={frame,shapes};
-  if(keyAt(layer,frame).spatial)splitSpatial(layer,key);
+  if(hasSpatialTiming(keyAt(layer,frame)))splitSpatial(layer,key);
   return key;
 }
 export type FrameClip = { duration: number; keys: Layer['keys'] };

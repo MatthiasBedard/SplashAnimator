@@ -1,4 +1,4 @@
-import { defaultDepth, validateSpatial } from '../../document/src/camera';
+import { defaultDepth, sampleSpatial, validateSpatial } from '../../document/src/camera';
 import { motionPathFromGuide, restrictedGuideRoute } from './motion-path-guide';
 import { validateGuideBinding, resolveGuideArtwork, supportsPlacementChannel, validatePositionTiming, numericKeyAt, validateLiveScaleRange, validateLiveGraphicData, validateGradientColorTracks, validateLiveNumericKeys, liveNumericChannels, validateLiveColorKeys, liveColorChannels, hasKeyableSolidFill, type LiveMotionSpan } from '../../document/src/live-motion';
 import { validateGroupMotionPaths, type GroupMotionPath } from '../../document/src/motion-group-paths';
@@ -792,12 +792,18 @@ function prepare(
       result.x = shape.x * (1 - t) + target.x * t;
       result.y = shape.y * (1 - t) + target.y * t;
       if (shape.kind === 'symbol') {
-        const z0 = shape.depth?.z ?? 0, z1 = target.depth?.z ?? 0;
-        if (z0 !== z1) {
-          result.depth ??= { ...defaultDepth };
-          result.depth.z = z0 * (1 - t) + z1 * t;
-          validateSpatial(result.depth, false);
+        for (const axis of ['z', 'rx', 'ry'] as const) {
+          const enabled = shape.depth?.tweens?.[axis] ?? (axis === 'z');
+          const from = shape.depth?.[axis] ?? 0, to = target.depth?.[axis] ?? 0;
+          if (enabled && from !== to) {
+            result.depth ??= { ...defaultDepth };
+            result.depth[axis] = from * (1 - t) + to * t;
+          }
+          const a = shape.depth?.tweenValues?.[axis], b = target.depth?.tweenValues?.[axis];
+          if (result.depth?.tweenValues && a !== undefined && b !== undefined)
+            result.depth.tweenValues[axis] = a * (1 - t) + b * t;
         }
+        if (result.depth) validateSpatial(result.depth, false);
       }
       const member = rigid?.[i];
       const pathPose = paths?.[member?.leader ?? i]?.(t);
@@ -871,8 +877,19 @@ function prepare(
   if (captureSampler) { captureSampler(sample); return []; }
   if (sampleFrame !== undefined) return [sample(sampleFrame)];
   const added: Layer['keys'] = [];
-  for (let frame = start + 1; frame < end; frame++) added.push(sample(frame));
+  for (let frame = start + 1; frame < end; frame++) {
+    const key = sample(frame);
+    added.push(first.spatial ? motionKey(layer, frame, key.shapes) : key);
+  }
   return [...clone(layer.keys), ...added].sort((a, b) => a.frame - b.frame);
+}
+// Motion sampling owns the artwork. Keep the independently animated layer
+// settings when a sampled pose becomes an editable key.
+export function motionKey(layer: Layer, frame: number, shapes: Vector[]): Layer['keys'][number] {
+  const pose = sampleSpatial(layer.keys, frame);
+  const key = { frame, shapes };
+  if (!pose.depth) return key;
+  return { ...key, spatial: { ...pose.key.spatial, depth: clone(pose.depth) } };
 }
 function range(start: number, end: number, duration: number, ease: MotionEase, adjacent = false) {
   if (

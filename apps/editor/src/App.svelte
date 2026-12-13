@@ -38,6 +38,7 @@
   import LibraryHeader from './LibraryHeader.svelte';
   import {prepareAudioCutKeys,prepareTimelineFrameInsertion,prepareTimelineRowInsertions,type AudioCutAnchor,type TimelineCellCommand} from './timeline-keyframe';
   import { symbolPlacement } from './symbol-placement';
+  import { editLayerDepth, legacyDepthTiming, toggleDepthAxis, updateDepth } from './depth-properties';
   import {openMotionAt,timelineHeldKey,timelineTweenCell,tweenCellKind} from './timeline-tween-cell';
   import {prepareTimelineFrameMove} from './timeline-frame-move';
   import {captureAnimatedFrameClipboard,prepareAnimatedFramePaste,type AnimatedFrameClipboard} from '../../../packages/animation/src/animated-frame-clipboard';
@@ -2042,26 +2043,25 @@
       tweenPick = { ...pick, revision: historyTick, roots: pick.roots.map(s => s === instance ? selected : s) };
     }
   }
-  function changeSymbolDepth(instance: Vector, depth: Depth, field: keyof Depth) {
-    if (field === 'z') {
-      editSymbolInstance(instance, 'Change symbol Z', target => {
-        target.depth = { ...(target.depth ?? defaultDepth), z: depth.z };
-      });
-      return;
-    }
-    const numeric = typeof depth[field] === 'number';
-    const key = timelineHeldKey(inspectorLayer, frame);
-    if (numeric && key.frame !== frame && key.spatial?.interpolate) {
-      const keys = inspectorLayer.keys;
-      const next = keys[keys.indexOf(key) + 1];
-      if (next?.shapes.some(s => s.id === instance.id && s.symbolId === instance.symbolId)) {
-        editSymbolInstance(instance, 'Key symbol depth', target => { target.depth = depth; });
+  function changeSymbolDepth(instance: Vector, depth: Depth, field: DepthField, enabled?: boolean) {
+    if (field === 'z' || field === 'rx' || field === 'ry') {
+      if (enabled !== undefined) {
+        editSymbolPlacement(instance, 'Edit symbol depth', target => {
+          target.depth = toggleDepthAxis(target.depth, field, enabled, depth);
+        });
+        return;
+      }
+      const legacy = legacyDepthTiming(inspectorLayer, inspectorLayer.keys.indexOf(timelineHeldKey(inspectorLayer, frame)));
+      if (depthTweenEnabled(depth, field, true, legacy)) {
+        editSymbolInstance(instance, 'Key symbol depth', target => {
+          target.depth = updateDepth(target.depth, field, depth);
+        });
         return;
       }
     }
     editSymbolPlacement(instance, 'Edit symbol depth', target => {
-      target.depth = { ...(target.depth ?? defaultDepth), [field]: depth[field] };
-    }, numeric);
+      target.depth = updateDepth(target.depth, field, depth);
+    });
   }
   function renameSymbolInstance(instance: Vector, value: string) {
     const name = value.trim();
@@ -2855,7 +2855,7 @@
   import TimelinePanel from './TimelinePanel.svelte';
   import CanvasResizeOverlay, { type CanvasResizeBounds } from './CanvasResizeOverlay.svelte';
   import InlineLayerName from './InlineLayerName.svelte';
-  import { hasCamera, sceneCamera, sampleSpatial, defaultCamera, defaultDepth, type Depth, type Camera } from '../../../packages/document/src/camera';
+  import { hasCamera, sceneCamera, sampleSpatial, defaultCamera, defaultDepth, depthTweenEnabled, type DepthField, type Depth, type Camera } from '../../../packages/document/src/camera';
   import { cameraGPUAvailable } from '../../../packages/stage/src';
   import CameraPreview from './CameraPreview.svelte';
   import { sampledPreviewKeys, type PreviewDraft, type PreviewFrame, type PreviewPlacement } from './camera-preview';
@@ -14644,7 +14644,14 @@
     },true);
     revealActiveLayer();
   }
-  function setSpatial(layer:Project['layers'][number],settings:{depth?:Depth;interpolate?:boolean;cameraTweens?:(keyof Camera)[]}){
+  function changeLayerDepth(depth: Depth, field: DepthField, enabled?: boolean) {
+    if (cameraBusy || activeLayer.locked || activeLayer.cameraLayer) return;
+    edit('Edit depth', () => {
+      editLayerDepth(activeLayer, frame, depth, field, enabled);
+      validateProject(project);
+    }, true);
+  }
+  function setSpatial(layer:Project['layers'][number],settings:{interpolate?:boolean;cameraTweens?:(keyof Camera)[]}){
     if(cameraBusy||layer.locked||!project.layers.includes(layer))return;
     edit(layer.cameraLayer?'Edit camera':'Edit depth',()=>{
       insertKey(layer,frame);
@@ -21217,9 +21224,9 @@
               {@const pose=sampleSpatial(inspectorLayer.keys,frame)}
               {@const depth = pickedTweenRoots ? instance.depth : pose.instance(instance.id, instance.depth)}
               <DepthProperties owner="Symbol" preview={depth=>previewDepth(inspectorLayer.id,depth,instance)}
-                value={depth ?? defaultDepth} disabled={disabled||cameraInteractionBusy} tweenDisabled={cameraBusy}
-                tween={!!pose.key.spatial?.interpolate} toggleTween={interpolate=>setSpatial(inspectorLayer,{interpolate})}
-                change={(depth,field)=>changeSymbolDepth(instance,depth,field)}/>
+                value={depth ?? defaultDepth} disabled={disabled||cameraInteractionBusy}
+                legacy={legacyDepthTiming(inspectorLayer, pose.index)}
+                change={(depth,field,enabled)=>changeSymbolDepth(instance,depth,field,enabled)}/>
             {/if}
             <PropText label="Instance name" ariaLabel="Symbol instance name" tooltip="Name scripts use to find this instance on the stage."
               maxLength={200} value={instance.instanceName ?? ''} {disabled}
@@ -21621,8 +21628,8 @@
           onchange={(name) => edit('Rename layer', () => (activeLayer.name = name.slice(0, 80)))} />
         {#if !scopedSymbol && !activeLayer.cameraLayer}
           <DepthProperties owner="Layer" preview={depth=>previewDepth(activeLayer.id,depth)} value={spatialPose.depth??defaultDepth} disabled={cameraBusy||activeLayer.locked}
-            tween={!!spatialPose.key.spatial?.interpolate} toggleTween={interpolate=>setSpatial(activeLayer,{interpolate,depth:spatialPose.depth??{...defaultDepth}})}
-            change={depth=>setSpatial(activeLayer,{depth})}/>
+            legacy={legacyDepthTiming(activeLayer, spatialPose.index)}
+            change={changeLayerDepth}/>
         {/if}
         <PropNote tone="status">{activeLayer.locked ? 'Locked' : 'Editable'} · {shapes.length} object{shapes.length === 1 ? '' : 's'} at frame {frame + 1}</PropNote>
       </DockPanel>

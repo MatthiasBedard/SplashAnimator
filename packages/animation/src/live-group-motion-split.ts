@@ -4,7 +4,7 @@ import { splitPoseDefinitions } from './split-pose-definitions';
 import { splitIndependentGroupPaths } from './independent-group-path-split';
 import { splitRestrictedGroupPaths, splitRecursiveRestrictedGroupPaths } from './restricted-group-path-split';
 import { validateProject, type Project, type Layer, type LiveMotionSpan, type Vector } from '../../document/src';
-import { colorChannels, createMotionFrameSampler, motionProgress } from './motion-frames';
+import { colorChannels, createMotionFrameSampler, motionProgress, motionKey } from './motion-frames';
 import { keyframeSplitEases } from './motion-keyframe-ease';
 import { splitPreservedMotionPath } from './motion-path';
 import { prepareRigidGroups } from './motion-rigid';
@@ -201,7 +201,7 @@ function splitGroupLayer(
     });
     const draft: Layer = {
       ...layer,
-      keys: [...layer.keys, { frame: at, shapes: middle }].sort((a, b) => a.frame - b.frame),
+      keys: [...layer.keys, motionKey(layer, at, middle)].sort((a, b) => a.frame - b.frame),
       liveMotionSpans: layer.liveMotionSpans!.flatMap((s) => (s.id === span.id ? halves : [s])),
     };
     const view = { ...project, layers: project.layers.map((l) => (l.id === layer.id ? draft : l)) };

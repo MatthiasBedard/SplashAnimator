@@ -66,7 +66,7 @@ export type Gradient = {
   focal?: number;
 };
 export type Tint = { color: string; amount: number };
-import { splitSpatial, validateCameraTiming, validateCameraTweens, validateSpatial, type CameraTweens, type Camera, type Depth, type SpatialKey } from './camera';
+import { hasSpatialTiming, splitSpatial, validateCameraTiming, validateCameraTweens, validateSpatial, type CameraTweens, type Camera, type Depth, type SpatialKey } from './camera';
 export type Vector = {
   depth?: Depth;
   id: string;
@@ -478,7 +478,7 @@ export function insertKey(layer: Layer, frame: number, blank = false): void {
     return;
   }
   const added = { frame, shapes: blank ? [] : clone(keyAt(layer, frame).shapes) };
-  if (!blank && keyAt(layer,frame).spatial) splitSpatial(layer,added,true);
+  if (!blank && hasSpatialTiming(keyAt(layer,frame))) splitSpatial(layer,added,true);
   layer.keys.push(added);
   layer.keys.sort((a, b) => a.frame - b.frame);
 }

@@ -114,9 +114,11 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
       const y = rowTop(row);
       const held = f < duration && !l.folderRowId ? timelineHeldKey(l, f) : undefined;
       const tween = held && timelineTweenCell(l, f, held.frame)?.span;
-      if (held?.spatial?.interpolate && !held.endOfLayer && (f === frameStart || f === held.frame)) {
+      if (held && !held.endOfLayer && (f === frameStart || f === held.frame) &&
+          (held.spatial?.interpolate || Object.values(held.spatial?.depth?.tweens ?? {}).some(Boolean) ||
+            held.shapes.some(shape => shape.depth?.tweens?.rx || shape.depth?.tweens?.ry))) {
         const next = l.keys[l.keys.indexOf(held) + 1];
-        if (next && !next.endOfLayer && (!l.cameraLayer || (held.spatial.camera && next.spatial?.camera))) {
+        if (next && !next.endOfLayer && (!l.cameraLayer || (held.spatial?.camera && next.spatial?.camera))) {
           spatialEnds[row] = next.frame;
           if (tween?.start !== held.frame || tween.end !== next.frame)
             tweenSpans[row].push({ start: held.frame, end: next.frame });

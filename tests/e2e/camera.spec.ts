@@ -475,6 +475,81 @@ test('scrubbing layer and symbol Z updates both previews before release and reus
   }
 });
 
+test('layer and symbol depth switches are independent across the timeline', async ({ page }) => {
+  test.setTimeout(150000);
+  const p = scene(), layer = p.layers[0];
+  const def = { id: 'card', name: 'Card', width: 40, height: 40,
+    shapes: [{ ...layer.keys[0].shapes[0], x: 0, y: 0 }] };
+  p.symbols = [def];
+  const first = symbolInstance(def, 180, 100), second = symbolInstance(def, 40, 100);
+  layer.drawingMode = 'object';
+  layer.keys = [
+    { frame: 0, shapes: [first, second] },
+    { frame: 10, shapes: [{ ...first, depth: { ...defaultDepth, z: 160 } }, second] },
+  ];
+  layer.liveMotionSpans = [
+    { id: 'slide', start: 0, end: 10, ease: 'in', symbolContinuity: 'graphics' },
+  ];
+  validateProject(p);
+  await page.addInitScript(project => {
+    localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }));
+  }, p);
+  await page.goto('/');
+  const splash = page.getByRole('button', { name: 'Open editor', exact: true });
+  const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+  await expect(splash.or(recover)).toBeVisible({ timeout: 100000 });
+  if (await splash.isVisible()) await splash.click();
+  await recover.click();
+  await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  const seek = (frame: number) => timeline.click({ position: { x: frame * 18 + 9, y: 39 } });
+  const stage = page.getByLabel('Drawing stage', { exact: true });
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  const write = async (name: string, value: string) => {
+    await field(name).fill(value);
+    await field(name).press('Enter');
+  };
+  await page.getByText('Layer depth', { exact: true }).click();
+  await expect(field('Tween layer Z')).not.toBeChecked();
+  await write('Layer Z', '35');
+  await field('Layer Enable 3D rotation').check();
+  await field('Tween layer Rotation Y').check();
+  await seek(10);
+  await expect(field('Layer Z')).toHaveValue('35');
+  await write('Layer Rotation Y', '60');
+  await write('Layer Rotation X', '12');
+  const bounds = (await stage.boundingBox())!;
+  const pick = () => page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await pick();
+  await page.getByText('Symbol depth', { exact: true }).click();
+  await expect(field('Tween symbol Z')).toBeChecked();
+  await field('Symbol Enable 3D rotation').check();
+  await expect(field('Tween symbol Rotation X')).not.toBeChecked();
+  await expect(field('Tween symbol Rotation Y')).not.toBeChecked();
+  await field('Tween symbol Rotation X').check();
+  await write('Symbol Rotation X', '80');
+  await write('Symbol Rotation Y', '13');
+  await seek(5);
+  await expect(field('Layer Rotation Y')).toHaveValue('30');
+  await expect(field('Layer Rotation X')).toHaveValue('12');
+  await pick();
+  await expect(field('Symbol Z')).toHaveValue('40');
+  await expect(field('Symbol Rotation X')).toHaveValue('20');
+  await expect(field('Symbol Rotation Y')).toHaveValue('13');
+  await field('Tween symbol Z').uncheck();
+  await write('Symbol Z', '75');
+  await seek(0);
+  await pick();
+  await expect(field('Symbol Z')).toHaveValue('75');
+  await expect(field('Tween symbol Z')).not.toBeChecked();
+  await expect(field('Symbol Rotation X')).toHaveValue('0');
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project.layers[0]);
+  await expect.poll(async () => (await saved()).keys.map((key: typeof layer.keys[number]) =>
+    [key.frame, key.shapes[0].depth?.z, key.shapes[1].depth ?? null, key.spatial?.depth?.z]
+  )).toEqual([[0, 75, null, 35], [10, 75, null, 35]]);
+  expect((await saved()).liveMotionSpans).toEqual(layer.liveMotionSpans);
+});
+
 test('Always face camera on one symbol preserves simultaneous tweens', async ({ page }) => {
   test.setTimeout(150000);
   const p = scene(),

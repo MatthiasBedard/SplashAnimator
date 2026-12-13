@@ -3,7 +3,7 @@ import { splitSymbolPlacementKeys } from './motion-split';
 import { validateLiveGraphicData } from '../../document/src/live-motion';
 import { selectionTrajectoryStamp } from './selection-trajectory';
 import { validateProject, symbolArtworks, type Project, type Layer, type LiveMotionSpan, type Vector } from '../../document/src';
-import { createMotionFrameSampler, motionProgress } from './motion-frames';
+import { createMotionFrameSampler, motionProgress, motionKey } from './motion-frames';
 import { keyframeSplitEases } from './motion-keyframe-ease';
 import { splitPreservedMotionPath } from './motion-path';
 import { sameMotionArtwork } from './motion-ownership';
@@ -123,7 +123,7 @@ function prepareMovieSplit(
     splitSymbolPlacementKeys(span, at-span.start, halves);
     const draft: Layer = {
       ...layer,
-      keys: [...layer.keys, { frame: at, shapes: middle }].sort((a, b) => a.frame - b.frame),
+      keys: [...layer.keys, motionKey(layer, at, middle)].sort((a, b) => a.frame - b.frame),
       liveMotionSpans: layer.liveMotionSpans!.flatMap((s) => (s.id === span.id ? halves : [s])),
     };
     const view = { ...project, layers: project.layers.map((l) => (l.id === layer.id ? draft : l)) };

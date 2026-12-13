@@ -72,6 +72,7 @@ export function cameraRig(project: Project, override?: Camera, at?: number) {
                 transform,
                 pivot,
                 instanceName,
+                symbolId: shape.symbolId,
               } as Vector;
             }),
         })),

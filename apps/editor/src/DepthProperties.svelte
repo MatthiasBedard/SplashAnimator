@@ -1,44 +1,70 @@
 <script lang="ts">
   import { PropBool, PropGroup, PropNumber } from './properties';
-  import type { Depth } from '../../../packages/document/src/camera';
+  import {
+    depthTweenEnabled,
+    type Depth,
+    type DepthAxis,
+    type DepthField,
+  } from '../../../packages/document/src/camera';
   let {
     value,
     owner,
     disabled,
-    tweenDisabled = false,
+    legacy,
     change,
     preview,
-    tween,
-    toggleTween,
   }: {
     value: Depth;
-    owner: string;
+    owner: 'Layer' | 'Symbol';
     disabled: boolean;
-    tweenDisabled?: boolean;
-    change: (value: Depth, field: keyof Depth) => void;
+    legacy: boolean;
+    change: (value: Depth, field: DepthField, enabled?: boolean) => void;
     preview: (value?: Depth) => void;
-    tween: boolean;
-    toggleTween: (enabled: boolean) => void;
   } = $props();
 </script>
 
+{#snippet axis(key: DepthAxis, label: string)}
+  {@const z = key === 'z'}
+  {@const locked = disabled || (!z && value.face)}
+  {@const limit = z ? 10000000 : 36000}
+  <div class="depth-value">
+    <PropNumber
+      {label}
+      ariaLabel={owner + ' ' + label}
+      tooltip={z
+        ? 'Positive values move farther away. Symbol depth adds to layer depth.'
+        : undefined}
+      unit={z ? undefined : '°'}
+      scrub
+      min={-limit}
+      max={limit}
+      default={0}
+      disabled={locked}
+      value={value[key]}
+      oninput={(number) => preview({ ...value, [key]: number })}
+      onScrubEnd={() => preview()}
+      onchange={(number) => change({ ...value, [key]: number }, key)}
+    />
+    <label
+      class="tween-box"
+      title={owner === 'Symbol'
+        ? 'Uncheck to use one value for this instance across its keyframes.'
+        : 'Uncheck to use one value across this layer.'}
+    >
+      <input
+        type="checkbox"
+        aria-label={'Tween ' + owner.toLowerCase() + ' ' + label}
+        disabled={locked}
+        checked={depthTweenEnabled(value, key, owner === 'Symbol', legacy)}
+        onchange={(event) => change(value, key, event.currentTarget.checked)}
+      />
+    </label>
+  </div>
+{/snippet}
+
 <PropGroup title={owner + ' depth'} collapsible>
-  <PropNumber
-    label="Z"
-    ariaLabel={owner + ' Z'}
-    tooltip={owner === 'Symbol'
-      ? 'Z follows the motion tween like X and Y. Positive values move farther away.'
-      : 'Positive values move farther away. Symbol depth adds to layer depth.'}
-    scrub
-    min={-10000000}
-    max={10000000}
-    default={0}
-    {disabled}
-    value={value.z}
-    oninput={(z) => preview({ ...value, z })}
-    onScrubEnd={() => preview()}
-    onchange={(z) => change({ ...value, z }, 'z')}
-  />
+  <div class="heading">Tween</div>
+  {@render axis('z', 'Z')}
   {#each [['resize', 'Resize with distance'], ['sort', 'Use Z axis for draw order'], ['face', 'Always face camera'], ['tilt', 'Enable 3D rotation']] as const as [key, label]}
     <PropBool
       {label}
@@ -49,27 +75,38 @@
     />
   {/each}
   {#if value.tilt}
-    {#each ['rx', 'ry'] as const as key}
-      <PropNumber
-        label={key === 'rx' ? 'Rotation X' : 'Rotation Y'}
-        unit="°"
-        scrub
-        min={-36000}
-        max={36000}
-        default={0}
-        disabled={disabled || value.face}
-        value={value[key]}
-        oninput={(angle) => preview({ ...value, [key]: angle })}
-        onScrubEnd={() => preview()}
-        onchange={(angle) => change({ ...value, [key]: angle }, key)}
-      />
-    {/each}
+    {@render axis('rx', 'Rotation X')}
+    {@render axis('ry', 'Rotation Y')}
   {/if}
-  <PropBool
-    label="Tween depth to next keyframe"
-    tooltip="Tween layer depth and tilt between keys. Symbol Z already follows motion tweens."
-    disabled={disabled || tweenDisabled}
-    checked={tween}
-    onchange={toggleTween}
-  />
 </PropGroup>
+
+<style>
+  .heading {
+    text-align: right;
+    color: var(--text-muted, #aeb4c3);
+    font-size: 11px;
+  }
+  .depth-value {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 24px;
+    gap: 4px;
+    align-items: center;
+  }
+  .tween-box {
+    display: grid;
+    place-items: center;
+    min-height: 24px;
+    cursor: pointer;
+  }
+  .tween-box input {
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: inherit;
+  }
+  .tween-box:has(:disabled) {
+    cursor: default;
+    opacity: 0.5;
+  }
+</style>
