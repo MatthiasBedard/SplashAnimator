@@ -5,6 +5,7 @@ import { copyLayerArtwork } from './layers';
 import { isAudioKeyframe, planAudioFrameAnchors, retimeAudioKeyframes } from './audio-frame-anchors';
 import { mapFrameAnnotations, moveFrameAnnotations, publishFrameAnnotations, retimeFrameAnnotations } from './frame-annotations';
 import { graphicFrameAtAge } from './motion-symbols';
+import { adoptTweenIdentities } from './tween-identity';
 import { clearFrames, copyFrames, placeFrameClip, moveFrames as moveExposures, type FrameClip } from './frame-exposures';
 export { clearFrames, copyFrames, type FrameClip } from './frame-exposures';
 import { createMotionFrameSampler } from './motion-frames';
@@ -1178,6 +1179,10 @@ export function relocateFrameKeys(
     if (!plan.keys.length) continue;
     replaceFrameBlockArtwork(byId.get(plan.targetId)!, at, tail, plan, plan.complete);
   }
+  // A key dropped onto a tween endpoint replaces it, as in Flash: the tween keeps
+  // its instance and continues into the dropped key.
+  for (const plan of plans)
+    if (plan.keys.length) adoptTweenIdentities(next, byId.get(plan.targetId)!, plan.keys.map(key => key.frame));
   const changed = new Set(
     plans.filter((p) => p.keys.length).flatMap((p) => copy ? [p.targetId] : [p.sourceId, p.targetId]),
   );

@@ -2884,6 +2884,7 @@
   import {cameraTweenFields, movementTweens, type CameraChannel} from '../../../packages/document/src/camera';
   import {prepareTimelineTween,timelineTweenRange,tweenLayerLabel,type TweenKind,type TimelineTweenInput} from './timeline-tween';
   import { prepareAutomaticTimelineTween } from './timeline-tween-automatic';
+  import { continueTweensIntoPaste } from './timeline-paste-tween';
   import LayerProperties from './LayerProperties.svelte';
   import {paintRegionBounds,transformPaintRegion,preparePaintRegionTransform} from '../../../packages/geometry/src/paint-region-transform';
   import { transformSelectionVectors } from '../../../packages/geometry/src/stroke-transform';
@@ -13117,7 +13118,9 @@
           throw Error('The clipboard or destination rows changed. Paste the frames again.');
       };
       if ('kind' in clipboard) {
-        if (publishFrameTransaction('Paste animated frame block', source => prepareAnimatedFramePaste(source, at, ids, clipboard), validate)) {
+        const symbolId = scopedSymbol?.session?.id;
+        if (publishFrameTransaction('Paste animated frame block', (source, current) => continueTweensIntoPaste(source,
+          prepareAnimatedFramePaste(source, at, ids, clipboard), at, at + clipboard.duration, ids, current, symbolId), validate)) {
           if (outside || frame !== at) navigateFrame(at);
           selectBatchLayers(ids);
           frameAnchor = at + clipboard.duration - 1;

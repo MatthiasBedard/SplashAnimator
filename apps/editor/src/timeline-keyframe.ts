@@ -1,4 +1,4 @@
-import { id, layerFrameCount, setLayerFrameCount, validateProject, type AudioClip, type Layer, type LiveMotionSpan, type Project } from '../../../packages/document/src';
+import { id, layerFrameCount, setLayerFrameCount, validateProject, type AudioClip, type Keyframe, type Layer, type LiveMotionSpan, type Project } from '../../../packages/document/src';
 import { cameraTweenAt } from './camera-tween';
 import { splitCameraTiming } from '../../../packages/document/src/camera';
 import { isAudioKeyframe } from '../../../packages/animation/src/audio-frame-anchors';
@@ -149,6 +149,31 @@ export function prepareAudioCutKeys(source: Project, clips: readonly AudioClip[]
   }
   return candidate;
 }
+/** The tween that continues from a held tween endpoint into a later key. Paths,
+ * turns, easing and contour alignment describe the preceding segment, so they stop there. */
+export function continuationSpan(previous: LiveMotionSpan, key: Keyframe, start: number, end: number): LiveMotionSpan {
+  const nodes = previous.correspondence?.nodes;
+  return {
+    id: id(),
+    start,
+    end,
+    ease: 'linear',
+    ...(previous.options ? { options: previous.options } : {}),
+    ...(previous.nestedGraphicMovies ? { nestedGraphicMovies: previous.nestedGraphicMovies } : {}),
+    ...(nodes ? { correspondence: { nodes } } : {}),
+    ...(previous.rotation?.rigidGroups
+      ? { rotation: { direction: 'shortest', turns: 0, rigidGroups: true } }
+      : {}),
+    ...(previous.symbolContinuity || key.shapes.some((s) => s.kind === 'symbol')
+      ? {
+          symbolContinuity:
+            previous.symbolContinuity ??
+            (key.shapes.some((s) => s.symbolPlayback?.mode === 'movie') ? 'movies' : 'graphics'),
+        }
+      : {}),
+  };
+}
+
 /** The clicked authoring column owns the target independently of the current
  * playable frame. Duration extension is part of the same detached edit. */
 export function prepareTimelineFrameInsertion(
@@ -352,37 +377,9 @@ export function prepareTimelineFrameInsertion(
           const playback = clock(shape);
           if (playback) shape.symbolPlayback = playback(at - held.frame);
         }
-        const nodes = previous.correspondence?.nodes;
         candidate = prepareCreateLiveMotionSpans(
           candidate,
-          [
-            {
-              layerId,
-              span: {
-                id: id(),
-                start: held.frame,
-                end: at,
-                ease: 'linear',
-                ...(previous.options ? { options: previous.options } : {}),
-                ...(tween.live?.nestedGraphicMovies
-                  ? { nestedGraphicMovies: tween.live.nestedGraphicMovies }
-                  : {}),
-                ...(nodes ? { correspondence: { nodes } } : {}),
-                ...(previous.rotation?.rigidGroups
-                  ? { rotation: { direction: 'shortest', turns: 0, rigidGroups: true } }
-                  : {}),
-                ...(tween.live?.symbolContinuity || key.shapes.some((s) => s.kind === 'symbol')
-                  ? {
-                      symbolContinuity:
-                        tween.live?.symbolContinuity ??
-                        (key.shapes.some((s) => s.symbolPlayback?.mode === 'movie')
-                          ? 'movies'
-                          : 'graphics'),
-                    }
-                  : {}),
-              },
-            },
-          ],
+          [{ layerId, span: continuationSpan(previous, key, held.frame, at) }],
           { validate: current },
         );
       }
