@@ -782,7 +782,7 @@ for (const layers of ['active', 'visible'] as const) {
 }
 
 for (const layers of ['active', 'visible'] as const) {
-  test(`a held symbol in ${layers} layers keeps its exposure until a property changes`, async ({ page }) => {
+  test(`renaming a held symbol in ${layers} layers updates its placement without adding a key`, async ({ page }) => {
     const f = await setup(page, 'symbol');
     await page.getByLabel('Layers to select from', { exact: true }).selectOption(layers);
     await f.seek(4);
@@ -794,9 +794,16 @@ for (const layers of ['active', 'visible'] as const) {
     expect(await f.read()).toEqual(original);
     await name.fill('hero');
     await name.press('Tab');
-    await expect.poll(async () => (await f.read()).layers[0].keys.find(key => key.frame === 4)?.shapes[0].instanceName).toBe('hero');
-    const keyed = await f.read();
-    expect(keyed.layers[0].keys.filter(key => key.frame !== 4)).toEqual(original.layers[0].keys);
+    const renamed = structuredClone(original);
+    for (const key of renamed.layers[0].keys) {
+      if (key.shapes.length) key.shapes[0].instanceName = 'hero';
+    }
+    await expect.poll(f.read).toEqual(renamed);
+    await name.fill('');
+    await name.press('Tab');
+    await expect.poll(f.read).toEqual(original);
+    await f.canvas.press('Control+z');
+    await expect.poll(f.read).toEqual(renamed);
     await f.canvas.press('Control+z');
     await expect.poll(f.read).toEqual(original);
   });

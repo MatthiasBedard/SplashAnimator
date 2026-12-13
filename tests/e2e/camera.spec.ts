@@ -468,7 +468,6 @@ test('Always face camera on one symbol preserves simultaneous tweens', async ({ 
     liveMotionSpans: [{ id: 'other-slide', start: 0, end: 10, ease: 'in' }],
   });
   validateProject(p);
-  page.setDefaultTimeout(8000);
   await page.addInitScript((project) => {
     localStorage.setItem(
       'splash-recovery-v1',
@@ -481,6 +480,7 @@ test('Always face camera on one symbol preserves simultaneous tweens', async ({ 
   await expect(splash.or(recover)).toBeVisible({ timeout: 100000 });
   if (await splash.isVisible()) await splash.click();
   await recover.click();
+  page.setDefaultTimeout(10000);
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   const stage = page.getByLabel('Drawing stage', { exact: true });
   const timeline = page.getByLabel('Timeline frames', { exact: true });
@@ -518,7 +518,39 @@ test('Always face camera on one symbol preserves simultaneous tweens', async ({ 
   const current = await saved();
   expect(current.layers[0]).toEqual(p.layers[0]);
   expect(current.layers[1].liveMotionSpans).toEqual(layer.liveMotionSpans);
-  expect(current.layers[1].keys[1]).toEqual(layer.keys[1]);
+  const expected = structuredClone(layer);
+  for (const key of expected.keys) key.shapes[0].depth = { ...defaultDepth, face: true };
+  expect(current.layers[1]).toEqual(expected);
+
+  // Editing the sampled symbol must preserve the two authored keys and the live span.
+  await page.mouse.click(box.x + box.width / 2 + 60, box.y + box.height / 2);
+  const name = page.getByLabel('Symbol instance name', { exact: true });
+  await name.fill('hero');
+  await name.press('Tab');
+  const resize = page.getByRole('checkbox', { name: 'Symbol Resize with distance' });
+  if (!(await resize.isVisible())) await page.getByText('Symbol depth', { exact: true }).click();
+  await resize.check();
+  for (const key of expected.keys) {
+    key.shapes[0].instanceName = 'hero';
+    key.shapes[0].depth!.resize = true;
+  }
+  await expect.poll(async () => (await saved()).layers[1]).toEqual(expected);
+  await seek(10);
+  await page.mouse.click(box.x + box.width / 2 + 120, box.y + box.height / 2);
+  await expect(name).toHaveValue('hero');
+  if (!(await resize.isVisible())) await page.getByText('Symbol depth', { exact: true }).click();
+  await expect(resize).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Symbol Always face camera' })).toBeChecked();
+  const z = page.getByLabel('Symbol Z', { exact: true });
+  await z.fill('125');
+  await z.press('Enter');
+  await page.getByRole('checkbox', { name: 'Symbol Use Z axis for draw order' }).check();
+  await page.getByRole('checkbox', { name: 'Symbol Enable 3D rotation' }).check();
+  for (const key of expected.keys) {
+    Object.assign(key.shapes[0].depth!, { z: 125, sort: true, tilt: true });
+  }
+  await expect.poll(async () => (await saved()).layers[1]).toEqual(expected);
+  await checkMidpoint();
 });
 
 test('timeline Play keeps the stage in 2D while Camera Preview follows the shot', async ({

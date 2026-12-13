@@ -5,6 +5,7 @@
     value,
     owner,
     disabled,
+    tweenDisabled = false,
     change,
     preview,
     tween,
@@ -13,7 +14,8 @@
     value: Depth;
     owner: string;
     disabled: boolean;
-    change: (value: Depth) => void;
+    tweenDisabled?: boolean;
+    change: (value: Depth, field: keyof Depth) => void;
     preview: (value?: Depth) => void;
     tween: boolean;
     toggleTween: (enabled: boolean) => void;
@@ -33,7 +35,7 @@
     value={value.z}
     oninput={(z) => preview({ ...value, z })}
     onScrubEnd={() => preview()}
-    onchange={(z) => change({ ...value, z })}
+    onchange={(z) => change({ ...value, z }, 'z')}
   />
   {#each [['resize', 'Resize with distance'], ['sort', 'Use Z axis for draw order'], ['face', 'Always face camera'], ['tilt', 'Enable 3D rotation']] as const as [key, label]}
     <PropBool
@@ -41,7 +43,7 @@
       ariaLabel={owner + ' ' + label}
       {disabled}
       checked={value[key]}
-      onchange={(v) => change({ ...value, [key]: v })}
+      onchange={(v) => change({ ...value, [key]: v }, key)}
     />
   {/each}
   {#if value.tilt}
@@ -57,14 +59,14 @@
         value={value[key]}
         oninput={(angle) => preview({ ...value, [key]: angle })}
         onScrubEnd={() => preview()}
-        onchange={(angle) => change({ ...value, [key]: angle })}
+        onchange={(angle) => change({ ...value, [key]: angle }, key)}
       />
     {/each}
   {/if}
   <PropBool
     label="Tween depth to next keyframe"
     tooltip="Interpolates layer and instance depth and tilt together on this track."
-    {disabled}
+    disabled={disabled || tweenDisabled}
     checked={tween}
     onchange={toggleTween}
   />

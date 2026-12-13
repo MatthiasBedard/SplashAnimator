@@ -37,6 +37,7 @@
   import GradientRamp from './GradientRamp.svelte';
   import LibraryHeader from './LibraryHeader.svelte';
   import {prepareAudioCutKeys,prepareTimelineFrameInsertion,prepareTimelineRowInsertions,type AudioCutAnchor,type TimelineCellCommand} from './timeline-keyframe';
+  import { symbolPlacement } from './symbol-placement';
   import {openMotionAt,timelineHeldKey,timelineTweenCell,tweenCellKind} from './timeline-tween-cell';
   import {prepareTimelineFrameMove} from './timeline-frame-move';
   import {captureAnimatedFrameClipboard,prepareAnimatedFramePaste,type AnimatedFrameClipboard} from '../../../packages/animation/src/animated-frame-clipboard';
@@ -2025,10 +2026,40 @@
     }, createKey);
   }
 
+  function editSymbolPlacement(instance: Vector, label: string, update: (target: Vector) => void,
+    respectDepthTweens = false) {
+    if (gesture || !canEditSymbolInstance(instance)) return;
+    const layer = inspectorLayer;
+    const pick = pickedTweenRoots?.includes(instance) ? tweenPick : undefined;
+    const before = editInspected(label, () => {
+      for (const target of symbolPlacement(layer, frame, instance, respectDepthTweens)) update(target);
+    }, true);
+    if (before && pick) {
+      // Keep the sampled selection current without writing the sampled pose into the timeline.
+      const selected = { ...instance };
+      update(selected);
+      tweenPick = { ...pick, revision: historyTick, roots: pick.roots.map(s => s === instance ? selected : s) };
+    }
+  }
+  function changeSymbolDepth(instance: Vector, depth: Depth, field: keyof Depth) {
+    const numeric = typeof depth[field] === 'number';
+    const key = timelineHeldKey(inspectorLayer, frame);
+    if (numeric && key.frame !== frame && key.spatial?.interpolate) {
+      const keys = inspectorLayer.keys;
+      const next = keys[keys.indexOf(key) + 1];
+      if (next?.shapes.some(s => s.id === instance.id && s.symbolId === instance.symbolId)) {
+        editSymbolInstance(instance, 'Key symbol depth', target => { target.depth = depth; });
+        return;
+      }
+    }
+    editSymbolPlacement(instance, 'Edit symbol depth', target => {
+      target.depth = { ...(target.depth ?? defaultDepth), [field]: depth[field] };
+    }, numeric);
+  }
   function renameSymbolInstance(instance: Vector, value: string) {
     const name = value.trim();
     if (name.length > 200 || name === (instance.instanceName ?? '')) return;
-    editSymbolInstance(instance, 'Rename symbol instance', instance => {
+    editSymbolPlacement(instance, 'Rename symbol instance', instance => {
       if (name) instance.instanceName = name;
       else delete instance.instanceName;
     });
@@ -5752,6 +5783,8 @@
     'Toggle layer outline',
     'Edit layer properties',
     'Place library audio on timeline',
+    'Rename symbol instance',
+    'Edit symbol depth',
   ]);
 
   // Retain the before-image until the edit can be published. Merge artwork
@@ -14556,7 +14589,8 @@
   }
   const spatialPose=$derived(sampleSpatial(activeLayer.keys,frame));
   const currentShot=$derived(sceneCamera(project,frame));
-  const cameraBusy=$derived.by(()=>!!scopedSymbol||busy||playing||!!gesture||!!timelineDrag||!!penDraft||!!preview||!!liveCurveConfig||liveInputBlocked());
+  const cameraInteractionBusy=$derived.by(()=>!!scopedSymbol||busy||playing||!!gesture||!!timelineDrag||!!penDraft||!!preview||!!liveCurveConfig);
+  const cameraBusy=$derived(cameraInteractionBusy||liveInputBlocked());
   function setCameraTweenProperty(field:keyof Camera,enabled:boolean,layer?:Project['layers'][number]){
     if(cameraBusy || (layer && (!layer.cameraLayer || layer.locked || layer!==activeLayer)))return;
     const timing=layer?keyAt(layer,frame).spatial:undefined;
@@ -21136,16 +21170,18 @@
         {@const firstFrame = instance.symbolPlayback?.firstFrame ?? 0}
         {@const disabled = !canEditSymbolInstance(instance)}
         <DockPanel id="symbol-instance" heading="SYMBOL INSTANCE" blocked={(liveInputBlocked() && !pickedTweenRoots) || !!liveCurveConfig}>
-          {#key instance}
+          {#key pickedTweenRoots ? multiFrameId(inspectorLayer.id, frame, instance.id) : instance}
             <PropChoice label="Symbol" ariaLabel="Swap symbol" tooltip="Swap this instance for another symbol, keeping its position and transform."
               searchable={false} value={instance.symbolId} {disabled}
               options={(project.symbols ?? []).map(item => ({ value: item.id, label: item.name }))}
               onchange={id => swapSymbolInstance(instance, id)} />
             {#if !scopedSymbol}
               {@const pose=sampleSpatial(inspectorLayer.keys,frame)}
-              <DepthProperties owner="Symbol" preview={depth=>previewDepth(inspectorLayer.id,depth,instance)} value={pose.instance(instance.id,instance.depth)??defaultDepth} disabled={disabled||cameraBusy}
+              {@const depth = pickedTweenRoots ? instance.depth : pose.instance(instance.id, instance.depth)}
+              <DepthProperties owner="Symbol" preview={depth=>previewDepth(inspectorLayer.id,depth,instance)}
+                value={depth ?? defaultDepth} disabled={disabled||cameraInteractionBusy} tweenDisabled={cameraBusy}
                 tween={!!pose.key.spatial?.interpolate} toggleTween={interpolate=>setSpatial(inspectorLayer,{interpolate})}
-                change={depth=>editSymbolInstance(instance,'Edit symbol depth',target=>{target.depth=depth;})}/>
+                change={(depth,field)=>changeSymbolDepth(instance,depth,field)}/>
             {/if}
             <PropText label="Instance name" ariaLabel="Symbol instance name" tooltip="Name scripts use to find this instance on the stage."
               maxLength={200} value={instance.instanceName ?? ''} {disabled}
