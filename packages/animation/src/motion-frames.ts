@@ -1,4 +1,4 @@
-import { validateSpatial } from '../../document/src/camera';
+import { defaultDepth, validateSpatial } from '../../document/src/camera';
 import { motionPathFromGuide, restrictedGuideRoute } from './motion-path-guide';
 import { validateGuideBinding, resolveGuideArtwork, supportsPlacementChannel, validatePositionTiming, numericKeyAt, validateLiveScaleRange, validateLiveGraphicData, validateGradientColorTracks, validateLiveNumericKeys, liveNumericChannels, validateLiveColorKeys, liveColorChannels, hasKeyableSolidFill, type LiveMotionSpan } from '../../document/src/live-motion';
 import { validateGroupMotionPaths, type GroupMotionPath } from '../../document/src/motion-group-paths';
@@ -791,6 +791,14 @@ function prepare(
       }
       result.x = shape.x * (1 - t) + target.x * t;
       result.y = shape.y * (1 - t) + target.y * t;
+      if (shape.kind === 'symbol') {
+        const z0 = shape.depth?.z ?? 0, z1 = target.depth?.z ?? 0;
+        if (z0 !== z1) {
+          result.depth ??= { ...defaultDepth };
+          result.depth.z = z0 * (1 - t) + z1 * t;
+          validateSpatial(result.depth, false);
+        }
+      }
       const member = rigid?.[i];
       const pathPose = paths?.[member?.leader ?? i]?.(t);
       if (pathPose) {

@@ -6,6 +6,9 @@ import {
   type SymbolDefinition,
   type Vector,
 } from '../packages/document/src';
+import { captureLiveMotionTimeline } from '../packages/animation/src/live-motion';
+import { prepareLiveHTMLTimeline } from '../packages/export-web/src/live-timeline';
+import { createLiveGraphics, liveGraphicFixture } from './live-graphics-fixture';
 import { defaultDepth } from '../packages/document/src/camera';
 import { expandSymbols, symbolInstance } from '../packages/geometry/src/symbols';
 import { generateMotionFrames } from '../packages/animation/src/motion-frames';
@@ -56,6 +59,40 @@ function fixture(mode: 'loop' | 'once' | 'single' = 'loop') {
   ];
   return p;
 }
+it('eases symbol Z like X and Y from implicit zero in live playback and HTML export', () => {
+  const { p, span } = liveGraphicFixture();
+  const [, first, last] = p.layers[0].keys;
+  last.shapes[0].depth = { ...defaultDepth, z: 160 };
+  span.ease = 'in';
+  const project = createLiveGraphics(p, span);
+  const before = structuredClone(project);
+  const live = captureLiveMotionTimeline(() => ({ project, revision: 1 }));
+  try {
+    const midway = live.sample(6)[0].key.shapes[0];
+    expect(midway).toMatchObject({ x: 40, y: 40, depth: { z: 40 } });
+    const baked = prepareLiveHTMLTimeline(project);
+    expect(baked.layers[0].keys.find(key => key.frame === 6)!.shapes[0]).toEqual(midway);
+    expect(project).toEqual(before);
+  } finally {
+    live.dispose();
+  }
+  expect(first.shapes[0].depth).toBeUndefined();
+});
+
+it('keeps eased symbol Z separate from linear layer depth and tilt', () => {
+  const { p, span } = liveGraphicFixture();
+  const [, first, last] = p.layers[0].keys;
+  first.shapes[0].depth = { ...defaultDepth, z: 100, tilt: true };
+  last.shapes[0].depth = { ...defaultDepth, z: -100, tilt: true, rx: 30 };
+  first.spatial = { interpolate: true, depth: { ...defaultDepth } };
+  last.spatial = { depth: { ...defaultDepth, z: 80 } };
+  span.ease = 'out';
+  const project = createLiveGraphics(p, span);
+  const mid = prepareLiveHTMLTimeline(project).layers[0].keys.find(key => key.frame === 6)!;
+  expect(mid.spatial?.depth?.z).toBe(40);
+  expect(mid.shapes[0]).toMatchObject({ x: 80, y: 60, depth: { z: -50, rx: 15, tilt: true } });
+});
+
 it('holds symbol facing through a motion tween and preserves both authored keys', () => {
   const project = fixture();
   const layer = project.layers[0];

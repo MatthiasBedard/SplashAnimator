@@ -2042,6 +2042,12 @@
     }
   }
   function changeSymbolDepth(instance: Vector, depth: Depth, field: keyof Depth) {
+    if (field === 'z') {
+      editSymbolInstance(instance, 'Change symbol Z', target => {
+        target.depth = { ...(target.depth ?? defaultDepth), z: depth.z };
+      });
+      return;
+    }
     const numeric = typeof depth[field] === 'number';
     const key = timelineHeldKey(inspectorLayer, frame);
     if (numeric && key.frame !== frame && key.spatial?.interpolate) {
@@ -11591,8 +11597,6 @@
   ] as const;
   const TEXT_DIRECTION_CHOICES = [{ value: 'ltr', label: 'Left to right' }, { value: 'rtl', label: 'Right to left' }] as const;
   let newTextType = $state<TextKind>('static');
-  // The Text panel's Paragraph and Container groups stay as last opened or closed.
-  let textParagraphOpen = $state(true), textContainerOpen = $state(true);
   function newTextBinding(): { dynamicBinding?: string; input?: true } {
     if (newTextType === 'static') return {};
     return { dynamicBinding: unusedTextBinding(project), ...(newTextType === 'input' ? { input: true as const } : {}) };
@@ -19643,7 +19647,7 @@
       value={(mixed ? stageTextStyle.kerning : t.kerning) ?? 'auto'} options={TEXT_KERNING_CHOICES}
       onchange={kerning => changeTextStyle(selectedText, { kerning })} />
   </PropGroup>
-  <PropGroup title="Paragraph" collapsible bind:open={textParagraphOpen}>
+  <PropGroup title="Paragraph" collapsible defaultOpen>
     <PropChoice label="Align" ariaLabel="Text alignment" tooltip="Line alignment within the text box." disabled={locked}
       value={t.align} options={TEXT_ALIGN_CHOICES} onchange={align => changeTextStyle(selectedText, { align })} />
     <PropNumber label="Line spacing" ariaLabel="Text line spacing" tooltip="Space between lines, in percent of the font size." unit="%" min={50} max={500} default={120}
@@ -19661,7 +19665,7 @@
   </PropGroup>
   <!-- The box around the text, for every type of text: no background and no border by default. -->
   {#if selectedText}
-    <PropGroup title="Container" collapsible bind:open={textContainerOpen}>
+    <PropGroup title="Container" collapsible defaultOpen>
       <PropBool label="Background" ariaLabel="Text background" tooltip="Fill the text box with a solid color. Off by default."
         disabled={locked} checked={!!selectedText.background}
         onchange={on => setText({ background: on ? textBoxBackground : undefined })} />
@@ -20855,7 +20859,7 @@
               <PropRow tooltip="Tint for frames after the current frame when Tint onion frames is on." label="Future color"><input type="color" aria-label="Onion future color" bind:value={onionFutureColor} /></PropRow>
             </PropGroup>
   
-            <PropGroup title="Multi-frame editing" collapsible open={multiFrame} tooltip="Edit artwork across every frame of the selected range at once.">
+            <PropGroup title="Multi-frame editing" collapsible open={multiFrame || undefined} tooltip="Edit artwork across every frame of the selected range at once.">
               <PropBool label="Move multiple frames" ariaLabel="Move multiple frames"
                 tooltip="Drag on the canvas to move chosen artwork in the selected range on checked layers, or the active layer if none are checked. Whole holds are edited, including portions outside the range. Shift constrains the axis; Escape cancels."
                 bind:checked={multiFrame}

@@ -26,7 +26,9 @@
   <PropNumber
     label="Z"
     ariaLabel={owner + ' Z'}
-    tooltip="Positive values move farther away. Symbol depth adds to layer depth."
+    tooltip={owner === 'Symbol'
+      ? 'Z follows the motion tween like X and Y. Positive values move farther away.'
+      : 'Positive values move farther away. Symbol depth adds to layer depth.'}
     scrub
     min={-10000000}
     max={10000000}
@@ -65,7 +67,7 @@
   {/if}
   <PropBool
     label="Tween depth to next keyframe"
-    tooltip="Interpolates layer and instance depth and tilt together on this track."
+    tooltip="Tween layer depth and tilt between keys. Symbol Z already follows motion tweens."
     disabled={disabled || tweenDisabled}
     checked={tween}
     onchange={toggleTween}

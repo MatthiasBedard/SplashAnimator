@@ -338,8 +338,17 @@ export function splitSpatial(layer: Layer, destination: Keyframe, inserting = fa
     destination.spatial.camera = { ...sampled.camera };
   }
   if (sampled.depth) destination.spatial.depth = { ...sampled.depth };
-  for (const shape of destination.shapes)
-    if (shape.depth) shape.depth = { ...sampled.instance(shape.id, shape.depth)! };
+  // Live motion has already eased symbol Z. The separate layer depth tween
+  // still supplies tilt and must not interpolate the sampled position again.
+  const motion = layer.liveMotionSpans?.some(
+    span => span.start < destination.frame && destination.frame < span.end,
+  );
+  for (const shape of destination.shapes) {
+    if (!shape.depth) continue;
+    const depth = { ...sampled.instance(shape.id, shape.depth)! };
+    if (motion && shape.kind === 'symbol') depth.z = shape.depth.z;
+    shape.depth = depth;
+  }
 }
 
 export function hasCamera(project: Project, frame?: number) {

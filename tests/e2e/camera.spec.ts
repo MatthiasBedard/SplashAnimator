@@ -529,7 +529,7 @@ test('Always face camera on one symbol preserves simultaneous tweens', async ({ 
   await name.fill('hero');
   await name.press('Tab');
   const resize = page.getByRole('checkbox', { name: 'Symbol Resize with distance' });
-  if (!(await resize.isVisible())) await page.getByText('Symbol depth', { exact: true }).click();
+  await expect(resize).toBeVisible();
   await resize.check();
   for (const key of expected.keys) {
     key.shapes[0].instanceName = 'hero';
@@ -539,7 +539,7 @@ test('Always face camera on one symbol preserves simultaneous tweens', async ({ 
   await seek(10);
   await page.mouse.click(box.x + box.width / 2 + 120, box.y + box.height / 2);
   await expect(name).toHaveValue('hero');
-  if (!(await resize.isVisible())) await page.getByText('Symbol depth', { exact: true }).click();
+  await expect(resize).toBeVisible();
   await expect(resize).toBeChecked();
   await expect(page.getByRole('checkbox', { name: 'Symbol Always face camera' })).toBeChecked();
   const z = page.getByLabel('Symbol Z', { exact: true });
@@ -548,10 +548,46 @@ test('Always face camera on one symbol preserves simultaneous tweens', async ({ 
   await page.getByRole('checkbox', { name: 'Symbol Use Z axis for draw order' }).check();
   await page.getByRole('checkbox', { name: 'Symbol Enable 3D rotation' }).check();
   for (const key of expected.keys) {
-    Object.assign(key.shapes[0].depth!, { z: 125, sort: true, tilt: true });
+    Object.assign(key.shapes[0].depth!, { sort: true, tilt: true });
   }
+  expected.keys[1].shapes[0].depth!.z = 125;
   await expect.poll(async () => (await saved()).layers[1]).toEqual(expected);
   await checkMidpoint();
+  await page.mouse.click(box.x + box.width / 2 + 60, box.y + box.height / 2);
+  await expect(z).toHaveValue('62.5');
+  await z.fill('90');
+  await z.press('Enter');
+  await expect
+    .poll(async () =>
+      (await saved()).layers[1].keys.map((key: (typeof layer.keys)[number]) => [
+        key.frame,
+        key.shapes[0].depth?.z,
+      ]),
+    )
+    .toEqual([
+      [0, 0],
+      [5, 90],
+      [10, 125],
+    ]);
+  await stage.press('Control+z');
+  await expect.poll(async () => (await saved()).layers[1]).toEqual(expected);
+  await checkMidpoint();
+  // The 2D stage stays at x=240..280. With Z=62.5 the shot projects to x=234..268.
+  await page.getByText('Window', { exact: true }).first().click();
+  await page.getByRole('button', { name: 'Camera Preview', exact: true }).click();
+  const shot = page.getByRole('dialog', { name: 'Camera Preview', exact: true });
+  await expect.poll(() => pixel(shot.locator('canvas'), 264)).toEqual([255, 0, 0, 255]);
+  await expect.poll(() => pixel(shot.locator('canvas'), 274)).toEqual([255, 255, 255, 255]);
+  await shot.getByRole('button', { name: 'Close Camera Preview' }).click();
+  await seek(0);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(z).toHaveValue('0');
+  await page.getByText('Symbol depth', { exact: true }).click();
+  await page.mouse.click(box.x + box.width / 2 - 90, box.y + box.height / 2);
+  await expect(name).toHaveCount(0);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(name).toHaveValue('hero');
+  await expect(z).toBeHidden();
 });
 
 test('timeline Play keeps the stage in 2D while Camera Preview follows the shot', async ({
