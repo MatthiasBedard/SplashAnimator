@@ -976,14 +976,16 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
           if (rig) {
             const cameraId = shape.kind==='masked-symbol' ? shape.layers.flatMap(layer=>layer.items).find(item=>item.kind!=='masked-symbol')?.id : shape.id;
             const cameraBounds = !transformTag && textInstance===undefined && shape.kind!=='masked-symbol' && shape.kind!=='symbol' ? selectionSymbolRasterBounds([shape],3) : null;
-            return {...data,...transformTag,cameraId,textInstance,...(cameraBounds?{cameraBounds}:{})};
+            const placed = {...data,...transformTag,cameraId,textInstance,...(cameraBounds?{cameraBounds}:{})};
+            return tweenRecorder ? tweenRecorder.derive(placed, data) : placed;
           }
           if (textInstance === undefined && !transformTag) return data;
-          return {
+          const tagged = {
             ...data,
             ...transformTag,
             ...(textInstance === undefined ? {} : { textInstance }),
           };
+          return tweenRecorder ? tweenRecorder.derive(tagged, data) : tagged;
         }),
       })),
     })),...(spawnLayer?[spawnLayer]:[])],

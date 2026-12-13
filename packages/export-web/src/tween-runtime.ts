@@ -27,6 +27,7 @@ import { placeSymbolChild, symbolChildPlacement, type SymbolChildPlacement, type
 import { graphicPlanEnter, graphicPlanInstance, graphicPlanLeaf, graphicPlanNode, type GraphicPlanContext, type GraphicPlanPlacement } from '../../animation/src/graphic-button-plan';
 import { movieLeafPlacement, placeMovieLeaf, type MovieLeafPlacement } from '../../animation/src/movie-leaf';
 import { renderData } from '../../stage/src/render-data';
+import { selectionSymbolRasterBounds } from '../../stage/src/symbol-mask-painter';
 import { compactAnimationPaint } from './compact-paint';
 import type { LiveMotionSpan, Project, Vector } from '../../document/src';
 
@@ -36,7 +37,10 @@ export type CompactTween = {
   /** The tweened layer with only its two authored keys, plus a linked guide's path. */
   project: Pick<Project, 'layers' | 'duration' | 'symbols'>;
 };
-export type TweenMarker = { $tw: [number, number, number]; $pl?: number };
+/** `$cam`: the shape is drawn through the camera, with its id as `cameraId` and its raster bounds as
+ * `cameraBounds`, as the exporter writes them. Any other fields are page fields the exporter adds to the
+ * compiled shape. */
+export type TweenMarker = { $tw: [number, number, number]; $pl?: number; $in?: [number, number, number][]; $cam?: 1; [field: string]: unknown };
 type Size = { width: number; height: number };
 /**
  * One placement step, in the order the exporter applied them. `s`, `p` and `m` place the
@@ -45,7 +49,9 @@ type Size = { width: number; height: number };
  * - `n`: as `expandSymbols` places the instance's layer `l`;
  * - `G`: enter the instance as the graphic plan does at placement `p`;
  * - `g`: in the entered instance, place leaf `a` at path `path`, or with `w`, enter symbol `a`;
- * - `M`: place a movie clip's local leaf `a` from its layer `l`.
+ * - `M`: place a movie clip's local leaf `a` from its layer `l`;
+ * - `I`: place the current shape, as `expandSymbols` does, into the instance sampled from the
+ *   marker's next `$in` tween frame (a tween inside a symbol whose instance a tween moves).
  */
 export type TweenPlacementStep =
   | { s: SymbolChildPlacement }
@@ -54,7 +60,8 @@ export type TweenPlacementStep =
   | { n: { a: number; w: number; h: number; l: string; o: SymbolPlacementOptions } }
   | { G: { p: GraphicPlanPlacement; w: number; h: number } }
   | { g: { a: number; path: string; w?: number; h?: number } }
-  | { M: { a: number; w: number; h: number; l: string } };
+  | { M: { a: number; w: number; h: number; l: string } }
+  | { I: { w: number; h: number; l: string; o: SymbolPlacementOptions } };
 type PlaceState = { shape: Vector; context?: GraphicPlanContext };
 const size = (step: { w?: number; h?: number }): Size => ({ width: step.w!, height: step.h! });
 function place(art: readonly Vector[]) {
@@ -70,6 +77,7 @@ function place(art: readonly Vector[]) {
     if ('m' in step) return { shape: placeMovieLeaf(shape, step.m) };
     if ('n' in step)
       return { shape: placeSymbolChild(piece(step.n.a), symbolChildPlacement(shape, size(step.n), step.n.l, step.n.o)) };
+    if ('I' in step) throw Error('Compact tween placement has no instance.');
     if ('M' in step) return { shape: placeMovieLeaf(piece(step.M.a), movieLeafPlacement(shape, size(step.M), step.M.l)) };
     if ('G' in step) return { shape, context: graphicPlanEnter(graphicPlanInstance(shape, size(step.G)), step.G.p) };
     if (!context) throw Error('Compact tween placement enters no symbol.');
@@ -116,15 +124,31 @@ export function createTweenPaint(tweens: readonly CompactTween[], placements: re
   }
   return {
     json(marker: TweenMarker): string {
-      const key = marker.$tw.join(':') + ':' + (marker.$pl ?? '');
+      const { $tw, $pl, $in = [], $cam, ...fields } = marker;
+      const extra = Object.keys(fields).length ? fields : undefined;
+      const key = $tw.join(':') + ':' + ($pl ?? '') + ':' + $in.join(';') + ($cam ? ':cam' : '') + (extra ? ':' + JSON.stringify(extra) : '');
       let json = paint.get(key);
       if (json === undefined) {
         const [tween, frame, index] = marker.$tw;
         const source = sample(tween, frame)[index];
         if (!source) throw Error('Compact tween marker has no artwork.');
-        const { shape, context } = (marker.$pl === undefined ? [] : placements[marker.$pl]).reduce(step, { shape: source });
+        let next = 0;
+        const { shape, context } = ($pl === undefined ? [] : placements[$pl]).reduce((state: PlaceState, item) => {
+          if (!('I' in item)) return step(state, item);
+          const ref = $in[next++];
+          const instance = ref && sample(ref[0], ref[1])[ref[2]];
+          if (!instance || instance.kind !== 'symbol') throw Error('Compact tween placement has no instance.');
+          return { shape: placeSymbolChild(state.shape, symbolChildPlacement(instance, size(item.I), item.I.l, item.I.o)) };
+        }, { shape: source });
+        if (next !== $in.length) throw Error('Compact tween marker has unused instances.');
         if (context || shape.kind === 'symbol') throw Error('Compact tween marker has no artwork.');
-        json = JSON.stringify(compactAnimationPaint(renderData(shape), { decimals, shareArtwork: false }));
+        let data: object = renderData(shape);
+        if (extra) data = { ...data, ...extra };
+        if ($cam) {
+          const cameraBounds = selectionSymbolRasterBounds([shape], 3);
+          data = { ...data, cameraId: shape.id, ...(cameraBounds ? { cameraBounds } : {}) };
+        }
+        json = JSON.stringify(compactAnimationPaint(data, { decimals, shareArtwork: false }));
         paint.set(key, json);
       }
       return json;

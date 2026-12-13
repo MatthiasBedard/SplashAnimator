@@ -8,6 +8,7 @@ import { groupDrawingPaint, symbolInstance } from '../packages/geometry/src/symb
 import { renderData } from '../packages/stage/src/render-data';
 import { newLayer, newProject, validateProject, type LiveMotionSpan, type Project, type SymbolDefinition, type Vector } from '../packages/document/src';
 import { rebakeSymbolLiveTweens } from '../packages/animation/src/symbol-live-motion';
+import { defaultCamera } from '../packages/document/src/camera';
 import { prepareTimelineTween } from '../apps/editor/src/timeline-tween';
 import { composeScopedSymbolProject, finishSymbolScene, prepareSymbolScene } from '../apps/editor/src/symbol-scene-scope';
 
@@ -143,10 +144,10 @@ function insideMaskedSymbol() {
   return stage([definition], [placed(definition)]);
 }
 /** A symbol instance moved by a motion tween on the main timeline (its artwork does not change). */
-function movedInstance(symbols: SymbolDefinition[], definition: SymbolDefinition, movie: boolean, frames = 40) {
+function movedInstance(symbols: SymbolDefinition[], definition: SymbolDefinition, movie: boolean, frames = 40, loop = false) {
   const p = stage(symbols, [], frames + 2);
   p.layers[0].drawingMode = 'object';
-  const playback = movie ? { mode: 'movie' as const, firstFrame: 0 } : { mode: 'single' as const, firstFrame: 0 };
+  const playback = movie ? { mode: 'movie' as const, firstFrame: 0 } : { mode: loop ? 'loop' as const : 'single' as const, firstFrame: 0 };
   const instance: Vector = { ...placed(definition), id: 'moved', symbolPlayback: playback };
   p.layers[0].keys = [{ frame: 0, shapes: [instance] },
     { frame: frames, shapes: [{ ...instance, x: 180, y: 110, rotation: -35 }] }];
@@ -177,6 +178,24 @@ const movedClip = () => {
     layers: [{ ...newLayer('Nested'), id: 'nested-layer', keys: [{ frame: 0, shapes: [{ ...symbolInstance(inner, 10, 10), id: 'nested', rotation: 10 }] }] }] } };
   return movedInstance([inner, clip], clip, true);
 };
+/** The same movie seen through a camera layer, as in the editor's 3D camera scenes. */
+function withCamera(make: () => Project) {
+  return () => {
+    const p = make();
+    const camera = { ...newLayer('Camera'), id: 'camera', cameraLayer: true as const };
+    camera.keys[0].spatial = { camera: { ...defaultCamera }, interpolate: true };
+    p.layers.push(camera);
+    return validateProject(p);
+  };
+}
+/** A shape tween that starts on a key placed in depth. */
+function depthShapeTween() {
+  const p = shapeTween();
+  p.layers[0].keys[0].spatial = { interpolate: false, depth: { z: 100, resize: false, sort: false, face: false, tilt: false, rx: 0, ry: 0 } };
+  return validateProject(p);
+}
+/** A graphic symbol with its own tween (looping), moved by a tween on the main timeline. */
+const movedTweeningGraphic = () => { const d = tweenedSymbol('graphic', 8, {}, 30); return movedInstance([d], d, false, 40, true); };
 
 const options: WebDataOptions = { decimals: 3, shareArtwork: true };
 function exported(project: Project, data: WebDataOptions = options) {
@@ -227,6 +246,9 @@ for (const [name, make, layers, where] of [
   ['graphic symbol nested two levels deep moved by a tween, in a movie with a button', withButton(movedNestedGraphic), [LAYER], 'layers'],
   ['movie clip moved by a tween, in a movie with a button', withButton(movedClip), [LAYER], 'movieFrames'],
   ['movie clip moved by a tween, under a layer mask', () => masked(movedClip()), [LAYER], 'movieFrames'],
+  ['main timeline shape tween, seen through a camera', withCamera(() => shapeTween()), ['m'], 'layers'],
+  ['shape tween starting on a depth key, seen through a camera', withCamera(depthShapeTween), ['m'], 'layers'],
+  ['tween inside a graphic symbol that a tween moves, seen through a camera', withCamera(movedTweeningGraphic), ['@base', LAYER], 'layers'],
 ] as const) {
   it(`rebuilds every baked frame of a ${name} on page load`, () => {
     const project = make();
@@ -239,6 +261,12 @@ for (const [name, make, layers, where] of [
     expect(JSON.stringify(compact.data[where])).toContain('"$tw"');
     const page = played(compact.data), reference = played(baked.data);
     expect(page).toEqual(reference);
+    if (project.layers.some((layer) => layer.cameraLayer)) {
+      // Camera fields come from the rebuilt shape, and a moved symbol's own tween samples the moved instance.
+      expect(compact.script).toContain('"$cam":1');
+      if (layers.length > 1) expect(compact.script).toContain('"$in":[[');
+      return;
+    }
     // Main timeline tweens also match the editor's own live sampling.
     for (const source of project.layers.filter((item) => item.liveMotionSpans?.length && compactLayers.includes(item.id as never) &&
       !item.keys[0].shapes.some((shape) => shape.kind === 'symbol'))) {

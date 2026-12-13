@@ -8,7 +8,8 @@ import { compactAnimationPaint } from './compact-paint';
 import { createTweenPaint, type CompactTween, type TweenMarker, type TweenPlacementStep } from './tween-runtime';
 
 type Tag = [tween: number, frame: number, index: number];
-type Source = { tag: Tag; steps: TweenPlacementStep[] };
+/** `base`: the compiled paint a page shape was made from by adding fields. */
+type Source = { tag: Tag; steps: TweenPlacementStep[]; refs?: Tag[]; base?: Record<string, unknown> };
 
 /** A layer without its tween recipes and with only `keys`. */
 function withKeys(layer: Layer, keys: Keyframe[]): Layer {
@@ -56,7 +57,7 @@ export function createCompactTweenRecorder(snapshot: Pick<Project, 'layers' | 'd
   function addTweens(layers: readonly Layer[], layer: Layer, savedKeys: readonly Keyframe[], duration: number) {
     for (const span of layer.liveMotionSpans ?? []) {
       const first = layer.keys.find((key) => key.frame === span.start), last = layer.keys.find((key) => key.frame === span.end);
-      if (!first || !last || first.spatial || last.spatial) continue;
+      if (!first || !last) continue;
       const project = tweenProject(layers, layer, first, last, span, duration, prepared.symbols ?? []);
       if (!project) continue;
       const tween = tweens.length;
@@ -93,7 +94,7 @@ export function createCompactTweenRecorder(snapshot: Pick<Project, 'layers' | 'd
     return index;
   };
   const extend = (shape: Vector, source: Source | undefined, step: TweenPlacementStep) => {
-    if (source) placed.set(shape, { tag: source.tag, steps: [...source.steps, step] });
+    if (source) placed.set(shape, { ...source, steps: [...source.steps, step] });
   };
   // Graphic plan: what a tweened symbol node (or a node inside one) passes to its children, by their parent matrix.
   const contexts = new WeakMap<Matrix, Source>();
@@ -106,12 +107,17 @@ export function createCompactTweenRecorder(snapshot: Pick<Project, 'layers' | 'd
   };
   const follow = (shape: Vector, from: Vector | undefined, step: TweenPlacementStep) => {
     const source = from && sourceOf(from);
-    if (source) placed.set(shape, { tag: source.tag, steps: [...source.steps, step] });
+    if (source) placed.set(shape, { ...source, steps: [...source.steps, step] });
   };
   return {
     /** `expandSymbols` option: follows tween artwork placed inside a symbol. */
     placedChild(child: Vector, original: Vector, placement: SymbolChildPlacement, from: SymbolChildSource) {
-      if (sourceOf(original)) follow(child, original, { s: placement });
+      const own = sourceOf(original), instance = sourceOf(from.source);
+      if (own && instance && !instance.steps.length && !instance.refs) {
+        // Tween artwork inside an instance that a tween moves: the page samples both.
+        placed.set(child, { ...own, steps: [...own.steps, { I: { w: from.definition.width, h: from.definition.height, l: from.layerId, o: from.options } }],
+          refs: [...(own.refs ?? []), instance.tag] });
+      } else if (own) follow(child, original, { s: placement });
       else extend(child, sourceOf(from.source),
         { n: { a: artIndex(original), w: from.definition.width, h: from.definition.height, l: from.layerId, o: from.options } });
     },
@@ -142,6 +148,12 @@ export function createCompactTweenRecorder(snapshot: Pick<Project, 'layers' | 'd
       },
     },
     /** `renderData`, remembering paint compiled from tween artwork. */
+    /** Remember that `shape` is compiled tween paint `base` with page fields added (such as `cameraId`). */
+    derive<T extends object>(shape: T, base: object): T {
+      const source = compiled.get(base);
+      if (source && !source.base) compiled.set(shape, { ...source, base: base as Record<string, unknown> });
+      return shape;
+    },
     render(shape: Vector) {
       const paint = renderData(shape);
       const source = sourceOf(shape);
@@ -173,9 +185,30 @@ export function createCompactTweenRecorder(snapshot: Pick<Project, 'layers' | 'd
               placementIds.set(json, place);
             }
           }
-          const marker: TweenMarker = { $tw: [...source.tag], ...(place === undefined ? {} : { $pl: place }) };
+          const marker: TweenMarker = { $tw: [...source.tag], ...(place === undefined ? {} : { $pl: place }),
+            ...(source.refs ? { $in: source.refs.map((tag): Tag => [...tag]) } : {}) };
+          if (source.base) {
+            const fields = value as Record<string, unknown>, base = source.base;
+            if (Object.keys(base).some((key) => base[key] !== undefined && fields[key] !== base[key])) return value;
+            for (const key in fields)
+              if (fields[key] !== undefined && fields[key] !== base[key]) {
+                if (key === '$tw' || key === '$pl') return value;
+                marker[key] = fields[key];
+              }
+          }
           try {
-            if (paint.json(marker) === JSON.stringify(compactAnimationPaint(value, { decimals, shareArtwork: false }))) {
+            const expected = JSON.stringify(compactAnimationPaint(value, { decimals, shareArtwork: false }));
+            // Camera fields the page can work out from the shape itself.
+            if (marker.cameraId !== undefined) {
+              const camera: TweenMarker = { ...marker, $cam: 1 };
+              delete camera.cameraId;
+              delete camera.cameraBounds;
+              if (paint.json(camera) === expected) {
+                markers.push(camera);
+                return camera;
+              }
+            }
+            if (paint.json(marker) === expected) {
               markers.push(marker);
               return marker;
             }
@@ -199,10 +232,13 @@ export function createCompactTweenRecorder(snapshot: Pick<Project, 'layers' | 'd
       if (!markers.length) return undefined;
       // Keep only the tweens and placements that markers use, numbered in order of use.
       const tweenIds = new Map<number, number>(), placementUse = new Map<number, number>();
+      const renumber = (tag: Tag) => {
+        if (!tweenIds.has(tag[0])) tweenIds.set(tag[0], tweenIds.size);
+        tag[0] = tweenIds.get(tag[0])!;
+      };
       for (const marker of markers) {
-        const tween = marker.$tw[0];
-        if (!tweenIds.has(tween)) tweenIds.set(tween, tweenIds.size);
-        marker.$tw[0] = tweenIds.get(tween)!;
+        renumber(marker.$tw);
+        marker.$in?.forEach(renumber);
         if (marker.$pl !== undefined) {
           if (!placementUse.has(marker.$pl)) placementUse.set(marker.$pl, placementUse.size);
           marker.$pl = placementUse.get(marker.$pl)!;
