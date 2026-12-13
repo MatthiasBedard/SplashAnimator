@@ -78,7 +78,8 @@
     if (observer) local = next;
     else {
       navigate?.(next.finish ? undefined : next.pose);
-      if (next.finish && JSON.stringify(shot.camera) !== JSON.stringify(next.pose)) apply(next.pose);
+      if (next.finish && JSON.stringify(shot.camera) !== JSON.stringify(next.pose))
+        apply(next.pose);
     }
   }
   $effect(() => {
@@ -107,7 +108,13 @@
     );
   }
   const exposure = $derived({ frame, clocks, tracks, revision, sampled, placements });
-  const meta = $derived<PreviewMeta>({ view, observer, shot: draft?.camera ?? shot.camera, draft });
+  const meta = $derived<PreviewMeta>({
+    view,
+    observer,
+    shot: draft?.camera ?? shot.camera,
+    cameraLayerId: shot.layer?.id,
+    draft,
+  });
   // Deliver a coherent pose in one message. Navigation and scrubbing need
   // only metadata. Reuse the detached window's scene and textures until edited.
   let sent: { project: Project; exposure: PreviewFrame } | undefined;

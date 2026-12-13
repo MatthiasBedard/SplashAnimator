@@ -19,6 +19,7 @@ import { cameraRenderer, cameraRig } from '../packages/stage/src/camera-render';
 import { paintBoxBlur } from '../packages/stage/src/box-blur';
 import { prepareTimelineTween, timelineTweenRange } from '../apps/editor/src/timeline-tween';
 import { prepareAutomaticTimelineTween } from '../apps/editor/src/timeline-tween-automatic';
+import { cameraPath } from '../apps/editor/src/camera-path';
 import { cameraSegments, changeCameraEase } from '../apps/editor/src/camera-tween';
 import { motionEaseTemplate } from '../packages/document/src/motion-ease-presets';
 import {
@@ -44,6 +45,46 @@ function scene() {
   p.layers.push(layer);
   return p;
 }
+it('uses real camera key positions and per-axis motion without connecting cuts or blanks', () => {
+  const p = scene(),
+    layer = p.layers[1];
+  const start = layer.keys[0].spatial!;
+  start.cameraEases = { x: 'in', y: 'out' };
+  Object.assign(layer.keys[1].spatial!.camera!, { y: 80, z: 150 });
+  layer.keys[1].spatial!.interpolate = false;
+  layer.keys.push(
+    { frame: 14, shapes: [], spatial: { camera: { ...defaultCamera, x: 40 }, interpolate: true } },
+    { frame: 16, shapes: [] },
+    { frame: 20, shapes: [], spatial: { camera: { ...defaultCamera, y: 10 } } },
+    { frame: 22, shapes: [], endOfLayer: true },
+  );
+  const path = cameraPath(layer);
+  expect(path.dots).toEqual([0, 10, 14, 20].map((frame) => sceneCamera(p, frame).camera));
+  expect(path.lines).toHaveLength(1);
+  expect(path.lines[0][5]).toEqual({ x: 50, y: 60, z: 75 });
+  start.cameraTweens = ['x', 'y'];
+  expect(cameraPath(layer).lines[0].at(-1)).toEqual(sceneCamera(p, 9).camera);
+  start.cameraTweens = ['yaw'];
+  expect(cameraPath(layer).lines).toEqual([]);
+});
+
+it('previews a split camera path without mutating the track and bounds long curves', () => {
+  const layer = scene().layers[1];
+  layer.keys[0].spatial!.ease = 'in';
+  const original = structuredClone(layer);
+  const draft = { ...defaultCamera, x: 80, z: -200 };
+  const path = cameraPath(layer, { frame: 5, camera: draft });
+  expect(path.dots).toHaveLength(3);
+  expect(path.lines[0].at(-1)).toEqual(draft);
+  expect(path.lines[1][0]).toEqual(draft);
+  expect(layer).toEqual(original);
+  layer.keys[1].frame = 99999;
+  layer.keys[0].spatial!.cameraEases = { x: 'out' };
+  const long = cameraPath(layer);
+  expect(long.lines[0].length).toBeLessThanOrEqual(129);
+  expect(long.lines[0].at(-1)).toEqual(layer.keys[1].spatial!.camera);
+});
+
 it('holds unchecked properties, restores their curves and keeps switches aligned on F6', () => {
   const p = scene(),
     layer = p.layers[1],

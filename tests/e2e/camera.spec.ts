@@ -272,6 +272,7 @@ test('camera layer, attach, preview controls and detached observer', async ({ pa
     return page.getByRole('dialog', { name, exact: true });
   };
   const preview = await open('Camera Preview');
+  await expect(preview.getByRole('checkbox', { name: 'Camera path' })).toHaveCount(0);
   await seek(5);
   await expect(x).toHaveValue('100');
   await expect.poll(() => pixel(preview.locator('canvas'), 112)).toEqual([255, 0, 0, 255]);
@@ -623,6 +624,69 @@ test('timeline Play keeps the stage in 2D while Camera Preview follows the shot'
   await expect.poll(() => pixel(preview, 80)).toEqual(red);
   await page.getByRole('button', { name: 'Stop playback', exact: true }).click();
   await expect.poll(() => stagePixel(320)).toEqual(red);
+});
+
+test('3D Preview projects the camera path and key dots, including in its own window', async ({
+  page,
+}) => {
+  test.setTimeout(150000);
+  const p = scene();
+  p.background = '#303040';
+  const camera = p.layers[0];
+  camera.name = 'Camera';
+  camera.cameraLayer = true;
+  camera.keys = [-300, 60].map((x, i) => ({
+    frame: i * 10,
+    shapes: [],
+    spatial: { camera: { ...defaultCamera, x, y: -130 }, interpolate: true },
+  }));
+  await page.addInitScript((project) => {
+    if (!location.hash)
+      localStorage.setItem(
+        'splash-recovery-v1',
+        JSON.stringify({ project, folder: null, manifest: null }),
+      );
+  }, p);
+  await page.goto('/');
+  const splash = page.getByRole('button', { name: 'Open editor', exact: true });
+  const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+  await expect(splash.or(recover)).toBeVisible({ timeout: 100000 });
+  if (await splash.isVisible()) await splash.click();
+  await recover.click();
+  page.setDefaultTimeout(10000);
+  await page.getByText('Window', { exact: true }).first().click();
+  await page.getByRole('button', { name: '3D Preview', exact: true }).click();
+  const observer = page.getByRole('dialog', { name: '3D Preview', exact: true });
+  const canvas = observer.getByLabel('Preview viewport');
+  const toggle = observer.getByRole('checkbox', { name: 'Camera path' });
+  const dot = [255, 255, 255, 255];
+  // The default observer projects the two keys to (134,133) and (298,106).
+  await expect(toggle).toBeChecked();
+  await expect.poll(() => pixel(canvas, 133, 133)).toEqual(dot);
+  await expect.poll(() => pixel(canvas, 298, 106)).toEqual(dot);
+  const mid = (target: Locator) => pixel(target, 226, 117);
+  await expect.poll(async () => (await mid(canvas))[2]).toBeGreaterThan(230);
+  await toggle.uncheck();
+  await expect.poll(async () => (await mid(canvas))[2]).toBeLessThan(150);
+  await expect.poll(() => pixel(canvas, 133, 133)).not.toEqual(dot);
+  const [popup] = await Promise.all([
+    page.waitForEvent('popup'),
+    observer.getByRole('button', { name: 'Open in its own window' }).click(),
+  ]);
+  const remote = popup.getByLabel('Preview viewport');
+  const remoteToggle = popup.getByRole('checkbox', { name: 'Camera path' });
+  await expect(remoteToggle).not.toBeChecked();
+  await remoteToggle.check();
+  await expect.poll(() => pixel(remote, 298, 106)).toEqual(dot);
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  await timeline.click({ position: { x: 5 * 18 + 9, y: 39 } });
+  await page.keyboard.press('F6');
+  await expect.poll(() => mid(remote)).toEqual(dot);
+  await popup.getByRole('button', { name: 'Dock' }).click();
+  await expect(toggle).toBeChecked();
+  await expect.poll(() => mid(canvas)).toEqual(dot);
+  await timeline.press('Control+z');
+  await expect.poll(() => mid(canvas)).not.toEqual(dot);
 });
 
 test('3D preview follows consecutive tween samples, playback and live edits', async ({ page }) => {

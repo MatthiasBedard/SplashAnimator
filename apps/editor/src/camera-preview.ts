@@ -76,6 +76,7 @@ export type PreviewMeta = {
   view: PreviewState;
   observer: boolean;
   shot: Camera;
+  cameraLayerId?: string;
   draft?: PreviewDraft;
 };
 export type PreviewState = {

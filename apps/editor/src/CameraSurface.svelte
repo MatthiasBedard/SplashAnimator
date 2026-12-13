@@ -2,6 +2,7 @@
   import { onDestroy } from 'svelte';
   import { loadProjectFont, projectFontSignature } from './project-fonts';
   import type { EmbeddedFont } from '../../../packages/document/src/embedded-font';
+  import { cameraPath, drawCameraPath } from './camera-path';
   import CameraViewport from './CameraViewport.svelte';
   import {
     drawFrustum,
@@ -72,6 +73,37 @@
 
   const textures = createCameraTextures();
   const revision = $derived(exposure.revision);
+  const pathPreference = 'splash.observer.cameraPath';
+  function readPathPreference() {
+    try {
+      return localStorage.getItem(pathPreference) !== 'off';
+    } catch {
+      return true;
+    }
+  }
+  let showPath = $state(readPathPreference());
+  function togglePath(enabled: boolean) {
+    showPath = enabled;
+    try {
+      localStorage.setItem(pathPreference, enabled ? 'on' : 'off');
+    } catch {
+      // Still allow the toggle in a preview without browser storage.
+    }
+  }
+  // Cache the world path across playback and observer navigation. The projection
+  // changes with each view, but the path only changes with the camera track.
+  const cameraId = $derived(meta.observer && showPath ? meta.cameraLayerId : undefined);
+  const draftCamera = $derived(meta.draft?.camera);
+  const path = $derived.by(() => {
+    if (!cameraId) return;
+    void revision;
+    const layer = project.layers.find((layer) => layer.id === cameraId);
+    if (layer)
+      return cameraPath(
+        layer,
+        draftCamera ? { frame: exposure.frame, camera: draftCamera } : undefined,
+      );
+  });
   $effect(() => {
     void project;
     void revision;
@@ -96,6 +128,7 @@
       source = project,
       at = exposure,
       preview = meta,
+      guide = path,
       pose = view.pose;
     void refresh;
     if (!target) return;
@@ -122,6 +155,7 @@
         );
         const lens = prepared.render(ctx, pose, preview.draft?.depth);
         if (preview.observer) drawFrustum(ctx, lens, preview.shot, source.width, source.height);
+        if (guide) drawCameraPath(ctx, lens, guide, source.width, source.height);
       } catch (cause) {
         failed(String(cause));
       }
@@ -138,4 +172,12 @@
   onDestroy(() => cancelAnimationFrame(request));
 </script>
 
-<CameraViewport {view} observer={meta.observer} bind:canvas {update} {dock} />
+<CameraViewport
+  {view}
+  observer={meta.observer}
+  {showPath}
+  {togglePath}
+  bind:canvas
+  {update}
+  {dock}
+/>

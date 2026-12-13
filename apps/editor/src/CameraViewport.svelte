@@ -9,12 +9,16 @@
     update,
     dock,
     observer = false,
+    showPath,
+    togglePath,
   }: {
     view: PreviewState;
     canvas?: HTMLCanvasElement;
     update: (value: ControlUpdate) => void;
     dock?: () => void;
     observer?: boolean;
+    showPath: boolean;
+    togglePath: (enabled: boolean) => void;
   } = $props();
   let driving = $state(false),
     speed = $state(1),
@@ -130,6 +134,16 @@
     >
     {#if driving}<span>{speed.toFixed(1)}× · Wheel for speed</span>
     {:else}<span>Frame {view.frame + 1}</span>{/if}
+    {#if observer}
+      <label title="Show the active camera’s movement and keyframes">
+        <input
+          type="checkbox"
+          checked={showPath}
+          onchange={(e) => togglePath(e.currentTarget.checked)}
+        />
+        Camera path
+      </label>
+    {/if}
     {#if dock}<button
         onclick={() => {
           stop();
@@ -174,13 +188,26 @@
   }
   .bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     padding: 6px 8px;
     font-size: 11px;
     color: #c3cbd5;
   }
+  .bar label {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .bar input {
+    margin: 0;
+    accent-color: #56dcff;
+  }
   .bar span {
+    min-width: 0;
     flex: 1;
     white-space: nowrap;
     overflow: hidden;
