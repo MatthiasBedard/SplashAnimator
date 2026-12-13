@@ -17,7 +17,9 @@ import {
   compileGraphicButtonLifetimes,
   sampleGraphicButtonPlan,
   graphicButtonLifetimesAt,
+  type GraphicPlanTrace,
 } from './graphic-button-plan';
+import { placeMovieLeaf, type MovieLeafPlacement } from './movie-leaf';
 
 export function movieButtonExportToken(signature:string,span:{identity:string;start:number;end:number}){
   return JSON.stringify(['movie',signature,span.identity,span.start,span.end]);
@@ -41,7 +43,10 @@ export function nestedSceneMovieButtonSignature(layer:string,ancestors:MoviePlac
 /** Definition-shared movie-local views; callers supply clock elapsed frames and scope origins.
  * Movie children remain leaves so recursive routing can retain the clock's exact namespaces.
  */
-export function createMovieButtonViewBank(project: Project) {
+export function createMovieButtonViewBank(project: Project, trace?: GraphicPlanTrace & {
+  /** Called for each movie-local artwork leaf placed on the clip's parent. */
+  movie?: (placed: Vector, local: Vector, placement: MovieLeafPlacement) => void;
+}) {
   const definitions = new Map(project.symbols?.map((d) => [d.id, d]));
   const plans = new Map<
     string,
@@ -66,7 +71,7 @@ export function createMovieButtonViewBank(project: Project) {
           ...project,
           duration: definition.timeline?.duration ?? 1,
           layers: symbolLayers(definition),
-        });
+        }, undefined, undefined, trace);
         compiled = { plan, spans: compileGraphicButtonLifetimes(plan) };
         plans.set(definition.id, compiled);
       }
@@ -90,21 +95,11 @@ export function createMovieButtonViewBank(project: Project) {
         0,
       ]);
       function place(source: Vector, localLayer: string): Vector {
-        const prefix = instance.id + (localLayer === '@base' ? '' : '/' + localLayer);
-        const m = multiply(basis, matrix(source));
-        return {
-          ...source,
-          id: prefix + '/' + source.id,
-          x: m[4],
-          y: m[5],
-          rotation: 0,
-          transform: [m[0], m[1], m[2], m[3]],
-          opacity: (symbolEffectVisible(instance, 'opacity') ? instance.opacity ?? 1 : 1) * (source.opacity ?? 1),
-          groups: [
-            ...(instance.groups ?? []),
-            ...(source.groups ?? []).map((g) => prefix + '/' + g),
-          ],
-        };
+        const placement: MovieLeafPlacement = { basis, prefix: instance.id + (localLayer === '@base' ? '' : '/' + localLayer),
+          opacity: symbolEffectVisible(instance, 'opacity') ? instance.opacity ?? 1 : 1, groups: instance.groups };
+        const placed = placeMovieLeaf(source, placement);
+        trace?.movie?.(placed, source, placement);
+        return placed;
       }
       const lifetimes = new Map<
         string,
@@ -112,7 +107,7 @@ export function createMovieButtonViewBank(project: Project) {
       >();
       const buttons: RootButton[] = [];
       const artwork: { shape: Vector; button?: RootButton }[] = [];
-      for (const pose of sampleGraphicButtonPlan(compiled.plan, frame)) {
+      for (const pose of sampleGraphicButtonPlan(compiled.plan, frame, undefined, undefined, trace)) {
         const shape = place(pose.shape, pose.layerId);
         if (!pose.button) {
           artwork.push({ shape });

@@ -22191,7 +22191,7 @@
               <label><input type="checkbox" disabled={busy} bind:checked={htmlShareArtwork}/>Store repeated artwork once</label>
               <p>Rounding shortens every path coordinate. Storing repeated artwork once keeps tweens small, because a tween repeats its shapes on every frame.</p>
               <label><input type="checkbox" disabled={busy} bind:checked={htmlCompactTweens}/>Store tweens compactly (expanded when the page loads)</label>
-              <p>Writes each tween of plain artwork once instead of every in-between frame. The page adds a player script of about 360 KB to rebuild the frames, so this is kept only when the export comes out smaller, usually with long shape tweens. Tweens of symbols and buttons, masked artwork and camera layers stay frame by frame.</p>
+              <p>Writes each tween once instead of every in-between frame, on the main timeline and inside symbols, movie clips and buttons. The page adds a player script of about 360 KB to rebuild the frames, so this is kept only when the export comes out smaller, usually with long or many shape tweens. Tweens that move a symbol instance, artwork under a camera, and exports with movie clip code stay frame by frame.</p>
               {#if project.assets.some(asset => asset.bitmap)}
                 <label title="Scale exported images down so their longest side is no larger than this. The project keeps its original images.">Image size<select aria-label="HTML image size" disabled={busy} bind:value={htmlImageSize}>
                   <option value="original">Original size</option>

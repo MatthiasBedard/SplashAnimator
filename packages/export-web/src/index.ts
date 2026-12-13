@@ -31,14 +31,14 @@ import { createRichTextRuntime } from '../../geometry/src/rich-text';
 import { createBidiTextRuntime } from '../../geometry/src/bidi-text';
 import { createRichPainter } from '../../stage/src/rich-text';
 import { createFontFamilyResolver } from '../../geometry/src/font-family';
-import { movieLayerView, symbolArtworks, validateProject, type Project, type Vector } from '@splash/document';
+import { movieLayerView, symbolArtworks, symbolHasLiveMotion, validateProject, type Project, type Vector } from '@splash/document';
 import { resolveExportPaintAssets } from './paint-assets';
 import { validateLiveGraphicData, validateLiveMotionData } from '../../document/src/live-motion';
 import { MAX_HTML_COMPILED_SHAPES, prepareLiveHTMLTimeline } from './live-timeline';
 import { createSharedSymbolPaint } from './shared-symbol-paint';
 import { compactAnimationPaint, expandAnimationPaint, type WebDataOptions as BaseWebDataOptions } from './compact-paint';
 export { defaultWebDataOptions } from './compact-paint';
-import { findCompactTweens, withoutCompactFrames } from './compact-tweens';
+import { createCompactTweenRecorder } from './compact-tweens';
 /** Web folder data options. `compactTweens` stores plain artwork tweens once and rebuilds their
  * frames when the page loads with `runtime`, the bundled `virtual:splash-tween-runtime`; it is
  * kept only when the result is smaller than baked frames. */
@@ -357,19 +357,24 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
       maskedGraphicSpans = compileGraphicButtonLifetimes(compileGraphicButtonPlan(valid, undefined, bakedTweens));
   }
   const rig=hasCamera(valid)?cameraRig(valid):undefined;
+  // Compact tweens: remember which compiled paint comes from live tween in-between frames.
+  const tweenRuntime = web?.dataOptions?.compactTweens?.runtime;
+  const tweenRecorder = tweenRuntime && captureFrame === undefined && !trajectory && !movieScripts &&
+    (hasLiveMotion || !!valid.symbols?.some(symbolHasLiveMotion)) ? createCompactTweenRecorder(snapshot, valid) : undefined;
+  const paintData = tweenRecorder ? tweenRecorder.render : renderData;
   const sharedPaint = !rig && !movieScripts && !trajectory && !tagRoot && !hasSymbolMasks && !buttonDefinitions.size
     ? createSharedSymbolPaint(valid, count => {
       compiledShapes += count;
       if (compiledShapes > MAX_HTML_COMPILED_SHAPES)
         throw Error('Animated symbol export exceeds one million compiled shapes.');
-    })
+    }, paintData)
     : undefined;
   type SharedPlacement = NonNullable<ReturnType<ReturnType<typeof createSharedSymbolPaint>['place']>>;
   const sharedPlacements = new WeakMap<Vector, SharedPlacement>();
   const authoredPlacements = new WeakMap<Vector,{shape:Vector; inheritedAlpha:number}>();
   const placementOptions = movieScripts ? {placedSymbol(placed:Vector, authored:Vector, inheritedAlpha:number){
     authoredPlacements.set(placed,{shape:authored,inheritedAlpha});
-  }} : undefined;
+  }} : tweenRecorder ? {placedChild: tweenRecorder.placedChild} : undefined;
   const expandUnbound = (
     shapes: Project['layers'][number]['keys'][number]['shapes'],
     frame = 0,
@@ -454,7 +459,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
       return result;
     });
   }
-  const graphicPlan = buttonDefinitions.size && !hasSymbolMasks ? compileGraphicButtonPlan(valid, undefined, bakedTweens) : null;
+  const graphicPlan = buttonDefinitions.size && !hasSymbolMasks ? compileGraphicButtonPlan(valid, undefined, bakedTweens, tweenRecorder?.trace) : null;
   const advances =
     graphicPlan &&
     [graphicPlan.root, ...graphicPlan.definitions].some((t) =>
@@ -492,7 +497,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
         ]),
       );
       const grouped = new Map<string, Project['layers'][number]['keys'][number]['shapes']>();
-      for (const pose of sampleGraphicButtonPlan(graphicPlan, frame, undefined, tagRoot)) {
+      for (const pose of sampleGraphicButtonPlan(graphicPlan, frame, undefined, tagRoot, tweenRecorder?.trace)) {
         const shape = pose.shape;
         if (pose.button) {
           const span = active.get(JSON.stringify([pose.layerId, shape.id]))!;
@@ -546,7 +551,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
         return { ...l, keys };
       }),
   };
-  const movieViews = createMovieButtonViewBank(valid);
+  const movieViews = createMovieButtonViewBank(valid, tweenRecorder?.trace);
   const childViews = createButtonChildViewBank(valid);
   const childSources = new WeakMap<object, { index: number; frame: number }>();
   const movieSources = new WeakMap<
@@ -606,7 +611,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
     })) };
   }
   function compileHit(item: SymbolPaintItem): ExportHitItem {
-    return item.kind === 'masked-symbol' ? compileGroup(item, compileHit) : renderData(item);
+    return item.kind === 'masked-symbol' ? compileGroup(item, compileHit) : paintData(item);
   }
   function compileItem(item: SymbolPaintItem, layer?: string, owner?: { index: number; frame: number }, movieAncestors?: MoviePlacementRoute): MoviePaint {
     const data: MoviePaint = item.kind !== 'masked-symbol' ? compileShape(item, layer, owner, movieAncestors) :
@@ -715,7 +720,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
       }
       return { button };
     }
-    if (s.symbolPlayback?.mode !== 'movie') return renderData(s);
+    if (s.symbolPlayback?.mode !== 'movie') return paintData(s);
     const definition = movieScripts ? valid.symbols?.find(def=>def.id===s.symbolId && def.defaultPlayback==='movie' && !def.buttonStates) : undefined;
     const original=authoredPlacements.get(s);
     const paint=original?.shape??s;
@@ -985,16 +990,14 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
   };
   // Baked frames share their geometry; the player expands it on load.
   let packed: object = compactAnimationPaint(compiled, web?.dataOptions);
-  // Compact tweens: plain artwork tweens stored once and rebuilt by the page, when that is smaller.
-  const tweenRuntime = web?.dataOptions?.compactTweens?.runtime;
+  // Compact tweens: tween paint written as markers the page rebuilds, when that is smaller.
   let compactTweens = false;
-  if (tweenRuntime && hasLiveMotion && captureFrame === undefined && !rig && !movieScripts && !trajectory && !tagRoot &&
-      !hasSymbolMasks && !buttonDefinitions.size && !routedLayers) {
+  if (tweenRecorder) {
     const decimals = web!.dataOptions!.decimals;
-    const tweens = findCompactTweens(snapshot, compiled.layers, decimals);
-    if (tweens.length) {
-      const compact = { ...compactAnimationPaint({ ...compiled, layers: withoutCompactFrames(compiled.layers, tweens) }, web!.dataOptions),
-        tweens, tweenDecimals: decimals ?? null };
+    const encoded = tweenRecorder.encode(compiled, decimals);
+    if (encoded) {
+      const compact = { ...compactAnimationPaint(encoded.data, web!.dataOptions),
+        tweens: encoded.tweens, tweenPlacements: encoded.tweenPlacements, tweenDecimals: decimals ?? null };
       if (encoder.encode(JSON.stringify(compact)).byteLength + encoder.encode(tweenRuntime + ';SplashTweens.expandCompactTweens(p);').byteLength <
           encoder.encode(JSON.stringify(packed)).byteLength) {
         packed = compact;

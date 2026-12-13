@@ -14,13 +14,53 @@ type Timeline = {
   layers: { id: string; tweens?: { start: number; end: number }[]; keys: { frame: number; nodes: GraphicButtonNode[] }[] }[];
 };
 export type GraphicButtonPlan = { root: Timeline; definitions: Timeline[] };
+/** Where a sampled plan leaf sits: its parents' matrix and opacity, path and groups. */
+export type GraphicPlanPlacement = { parent: Matrix; opacity: number; path: string; groups: string[] };
+/** Optional observer of how plan nodes and sampled leaves come from document artwork. */
+export type GraphicPlanTrace = {
+  node?: (node: Vector, authored: Vector) => void;
+  leaf?: (leaf: Vector, node: Vector, placement: GraphicPlanPlacement) => void;
+};
+
+/** The plan's copy of one authored shape. */
+export function graphicPlanNode(shape: Vector): GraphicButtonNode {
+  return { shape: clone(visibleSymbolEffects(shape)), placement: matrix(shape), button: false };
+}
+function product(a: Matrix, b: Matrix): Matrix {
+  return [
+    a[0] * b[0] + a[2] * b[1],
+    a[1] * b[0] + a[3] * b[1],
+    a[0] * b[2] + a[2] * b[3],
+    a[1] * b[2] + a[3] * b[3],
+    a[0] * b[4] + a[2] * b[5] + a[4],
+    a[1] * b[4] + a[3] * b[5] + a[5],
+  ];
+}
+/** A sampled artwork leaf, as `sampleGraphicButtonPlan` places a non-symbol node. That function
+ * must stay self-contained, so it repeats this placement inline; compact HTML tweens check
+ * every leaf they rebuild with this against the sampled one. */
+export function graphicPlanLeaf(node: GraphicButtonNode, placement: GraphicPlanPlacement): Vector {
+  const source = node.shape, path = placement.path;
+  const transform = product(placement.parent, node.placement);
+  return {
+    ...source,
+    id: path ? path + '/' + source.id : source.id,
+    x: transform[4],
+    y: transform[5],
+    rotation: 0,
+    transform: [transform[0], transform[1], transform[2], transform[3]],
+    opacity: placement.opacity * (source.opacity ?? 1),
+    groups: [...placement.groups, ...(source.groups ?? []).map((g) => (path ? path + '/' + g : g))],
+  };
+}
 
 /** Shared, serializable graphic topology. Movie and button instances remain leaves. */
 export function compileGraphicButtonPlan(project: Pick<Project, 'layers' | 'symbols' | 'duration'>,
   budget?: { remaining: number },
   /** Live tween ranges by root layer. A key sampled inside one keeps the tween's exposure, so a
    * tweened button stays one button for the whole tween, as in Flash. */
-  tweens?: ReadonlyMap<string, readonly { start: number; end: number }[]>): GraphicButtonPlan {
+  tweens?: ReadonlyMap<string, readonly { start: number; end: number }[]>,
+  trace?: GraphicPlanTrace): GraphicButtonPlan {
   const sources = new Map(project.symbols?.map((d) => [d.id, d]));
   const indices = new Map<string, number>(),
     depths = new Map<string, number>();
@@ -38,12 +78,11 @@ export function compileGraphicButtonPlan(project: Pick<Project, 'layers' | 'symb
             nodes: key.shapes.map((shape) => {
               if (++work > 2000000 || (budget && --budget.remaining < 0))
                 throw new Error('Graphic button plan exceeds its compilation budget.');
-              const node: GraphicButtonNode = {
-                shape: clone(visibleSymbolEffects(shape)),
-                placement: matrix(shape),
-                button: false,
-              };
-              if (shape.kind !== 'symbol') return node;
+              const node = graphicPlanNode(shape);
+              if (shape.kind !== 'symbol') {
+                trace?.node?.(node.shape, shape);
+                return node;
+              }
               const source = sources.get(shape.symbolId!);
               if (!source) throw new Error('Missing symbol definition.');
               node.button = !!source.buttonStates;
@@ -97,6 +136,7 @@ export function sampleGraphicButtonPlan(
   frame: number,
   budget?: { remaining: number },
   rootOwner?: (shape:Vector,layerId:string,rootId:string,start:number)=>void,
+  trace?: GraphicPlanTrace,
 ) {
   type Exposure = { path: string; start: number; end: number; duration: number; frame: number };
   const result: { shape: Vector; button: boolean; layerId: string; exposures: Exposure[] }[] = [];
@@ -184,6 +224,7 @@ export function sampleGraphicButtonPlan(
             exposures: chain,
           });
           rootOwner?.(result[result.length-1].shape,rootLayer || layer.id,rootId ?? source.id,chain[0].start);
+          trace?.leaf?.(result[result.length-1].shape, source, { parent, opacity, path, groups });
         }
       }
     }

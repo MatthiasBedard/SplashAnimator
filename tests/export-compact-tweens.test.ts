@@ -6,7 +6,8 @@ import type { CompactTweenData } from '../packages/export-web/src/tween-runtime'
 import { captureLiveMotionTimeline, prepareCreateLiveMotionSpans } from '../packages/animation/src/live-motion';
 import { groupDrawingPaint, symbolInstance } from '../packages/geometry/src/symbols';
 import { renderData } from '../packages/stage/src/render-data';
-import { newLayer, newProject, type LiveMotionSpan, type Project, type SymbolDefinition, type Vector } from '../packages/document/src';
+import { newLayer, newProject, validateProject, type LiveMotionSpan, type Project, type SymbolDefinition, type Vector } from '../packages/document/src';
+import { rebakeSymbolLiveTweens } from '../packages/animation/src/symbol-live-motion';
 import { prepareTimelineTween } from '../apps/editor/src/timeline-tween';
 import { composeScopedSymbolProject, finishSymbolScene, prepareSymbolScene } from '../apps/editor/src/symbol-scene-scope';
 
@@ -28,8 +29,8 @@ function movie(duration: number, layers: { id: string; keys: Project['layers'][n
 }
 const easedMotion = () => movie(25, [{ id: 'a', keys: [{ frame: 0, shapes: [rect] }, { frame: 20, shapes: [{ ...rect, x: 250.5, y: 180.25, rotation: -63.4, opacity: 0.37 }] }] }],
   [{ layerId: 'a', span: { id: 't', start: 0, end: 20, ease: 'in-out', options: { affine: true, paint: true } } }]);
-const pathMotion = () => movie(25, [{ id: 'a', keys: [{ frame: 0, shapes: [rect] }, { frame: 18, shapes: [{ ...rect, x: 300, y: 40 }] }] }],
-  [{ layerId: 'a', span: { id: 't', start: 0, end: 18, ease: 'out', options: { affine: true },
+const pathMotion = () => movie(70, [{ id: 'a', keys: [{ frame: 0, shapes: [rect] }, { frame: 60, shapes: [{ ...rect, x: 300, y: 40 }] }] }],
+  [{ layerId: 'a', span: { id: 't', start: 0, end: 60, ease: 'out', options: { affine: true },
     path: { startX: 40, startY: 160, endX: -60, endY: 120, waypoints: [{ x: 120, y: 200 }, { x: 220, y: -30 }], curvedWaypoints: true, tangent: true } } }]);
 const guideMotion = () => movie(20, [
   { id: 'a', keys: [{ frame: 0, shapes: [{ ...rect, x: 10, y: 20 }] }, { frame: 16, shapes: [{ ...rect, x: 290, y: 60, rotation: 75, fill: '#ff2200', opacity: 0.5 }] }] },
@@ -65,6 +66,72 @@ function nestedSymbol(): Project {
   ]);
 }
 
+const star1 = (id: string, points = 20): Vector => ({ ...base, id, kind: 'polygon', x: 0, y: 0, width: 200, height: 200, fill: '#22aa66', contours: [star(points, 90, 60, 0)] });
+const star2 = (id: string, points = 20): Vector => ({ ...star1(id, points), x: 40, y: 30, fill: '#aa2266', contours: [star(points, 70, 95, 0.3)] });
+/** A symbol whose own timeline holds a shape tween, with its in-between frames saved as the editor saves them. */
+function tweenedSymbol(id: string, frames: number, extra: Partial<SymbolDefinition> = {}, points = 20): SymbolDefinition {
+  const definition: SymbolDefinition = { id, name: id, width: 200, height: 200, shapes: [star1(id + '-art', points)],
+    timeline: { duration: frames + 2, keys: [{ frame: frames, shapes: [star2(id + '-art', points)] }],
+      liveMotionSpans: [{ id: id + '-tween', start: 0, end: frames, ease: 'in-out', options: { affine: true, nodes: true, paint: true } }] }, ...extra };
+  return rebakeSymbolLiveTweens([definition], definition);
+}
+function stage(symbols: SymbolDefinition[], shapes: Vector[], duration = 12): Project {
+  const p = newProject();
+  p.width = 400; p.height = 300; p.duration = duration;
+  p.symbols = symbols;
+  p.layers[0].keys = [{ frame: 0, shapes }];
+  return validateProject(p);
+}
+const placed = (definition: SymbolDefinition, extra: Partial<Vector> = {}): Vector =>
+  ({ ...symbolInstance(definition, 60, 40), width: 150, height: 120, rotation: 20, ...extra });
+const inGraphic = () => { const d = tweenedSymbol('graphic', 8); return stage([d], [placed(d)]); };
+const inMovieClip = () => { const d = tweenedSymbol('clip', 8, { defaultPlayback: 'movie' }); return stage([d], [placed(d, { symbolPlayback: { mode: 'movie', firstFrame: 0 } })]); };
+/** A movie clip holding another symbol is compiled per clip frame instead of as shared artwork. */
+function inMovieClipWithSymbols() {
+  const plain: SymbolDefinition = { id: 'plain', name: 'plain', width: 40, height: 30, shapes: [{ ...rect, id: 'plain-art', x: 0, y: 0 }] };
+  const clip = tweenedSymbol('clip', 8, { defaultPlayback: 'movie' });
+  clip.timeline!.layers = [{ ...newLayer('Nested'), id: 'nested-layer', keys: [{ frame: 0, shapes: [{ ...symbolInstance(plain, 10, 10), id: 'nested' }] }] }];
+  return stage([plain, clip], [placed(clip, { symbolPlayback: { mode: 'movie', firstFrame: 0 } })]);
+}
+function inNestedSymbol() {
+  const inner = tweenedSymbol('inner', 8);
+  const outer: SymbolDefinition = { id: 'outer', name: 'outer', width: 300, height: 300,
+    shapes: [{ ...symbolInstance(inner, 30, 10), rotation: -15, opacity: 0.8 }], timeline: { duration: 12, keys: [] } };
+  return stage([inner, outer], [placed(outer, { opacity: 0.9 })]);
+}
+function inButtonState() {
+  // Over, Down and Hit fall inside the button's own tween, and Over also shows a movie clip that tweens.
+  const rollover = tweenedSymbol('rollover', 20, { defaultPlayback: 'movie' });
+  const button = tweenedSymbol('button', 6, { buttonStates: { up: 0, over: 2, down: 4, hit: 5 } });
+  button.timeline!.layers = [{ ...newLayer('Rollover'), id: 'roll', keys: [{ frame: 0, shapes: [] },
+    { frame: 2, shapes: [{ ...symbolInstance(rollover, 20, 20), id: 'roll-clip', symbolPlayback: { mode: 'movie', firstFrame: 0 } }] }, { frame: 3, shapes: [] }] }];
+  return stage([rollover, button], [placed(button)]);
+}
+/** The same movie with a plain button on its own layer, so playback is compiled button-aware. */
+function withButton(make: () => Project) {
+  return () => {
+    const p = make();
+    const button: SymbolDefinition = { id: 'plain-button', name: 'Button', width: 40, height: 30, shapes: [{ ...rect, id: 'face', x: 0, y: 0 }],
+      timeline: { duration: 4, keys: [1, 2, 3].map((frame) => ({ frame, shapes: [{ ...rect, id: 'face', x: 0, y: 0, fill: '#ff' + frame + '000' }] })) },
+      buttonStates: { up: 0, over: 1, down: 2, hit: 3 } };
+    p.symbols = [...(p.symbols ?? []), button];
+    p.layers.push({ ...newLayer('Buttons'), id: 'buttons', keys: [{ frame: 0, shapes: [{ ...symbolInstance(button, 300, 250), id: 'play' }] }] });
+    return validateProject(p);
+  };
+}
+function underLayerMask() {
+  const p = shapeTween();
+  p.layers.push({ ...newLayer('Mask'), id: 'mask', keys: [{ frame: 0, shapes: [{ ...rect, id: 'window', x: 50, y: 50, width: 200, height: 150 }] }] });
+  p.layerMasks = [{ maskLayerId: 'mask', layerIds: ['m'] }];
+  return validateProject(p);
+}
+function insideMaskedSymbol() {
+  const definition = tweenedSymbol('masked', 8);
+  definition.timeline!.layers = [{ ...newLayer('Mask'), id: 'mask', keys: [{ frame: 0, shapes: [{ ...rect, id: 'window', x: 20, y: 20, width: 120, height: 100 }] }] }];
+  definition.timeline!.layerMasks = [{ maskLayerId: 'mask', layerIds: ['@base'] }];
+  return stage([definition], [placed(definition)]);
+}
+
 const options: WebDataOptions = { decimals: 3, shareArtwork: true };
 function exported(project: Project, data: WebDataOptions = options) {
   const files = exportWebFolder(project, undefined, 'fit', undefined, undefined, data);
@@ -90,26 +157,39 @@ function editorFrame(project: Project, layerId: string, frame: number) {
   }
 }
 
-for (const [name, make, compactLayers] of [
-  ['motion tween with easing', easedMotion, ['a']],
-  ['motion tween on a motion path', pathMotion, ['a']],
-  ['motion tween on a guide layer', guideMotion, ['a']],
-  ['shape tween', () => shapeTween(), ['m']],
-  ['tween of a symbol holding its own tween, beside a plain tween', nestedSymbol, ['plain']],
+for (const [name, make, compactLayers, where] of [
+  ['motion tween with easing', easedMotion, ['a'], 'layers'],
+  ['motion tween on a motion path', pathMotion, ['a'], 'layers'],
+  ['motion tween on a guide layer', guideMotion, ['a'], 'layers'],
+  ['shape tween', () => shapeTween(), ['m'], 'layers'],
+  ['tween of a symbol holding its own tween, beside a plain tween', nestedSymbol, ['@base', 'plain'], 'layers'],
+  ['tween inside a graphic symbol', inGraphic, ['@base'], 'sharedArtwork'],
+  ['tween inside a movie clip', inMovieClip, ['@base'], 'sharedArtwork'],
+  ['tween inside a movie clip that holds other symbols', inMovieClipWithSymbols, ['@base'], 'movieFrames'],
+  ['tween inside a symbol nested two levels deep', inNestedSymbol, ['@base'], 'layers'],
+  ['tween inside button states', inButtonState, ['@base', '@base'], 'buttons'],
+  ['tween inside a movie clip, in a movie with a button', withButton(inMovieClip), ['@base'], 'movieFrames'],
+  ['tween inside a graphic symbol, in a movie with a button', withButton(inGraphic), ['@base'], 'layers'],
+  ['tween inside a symbol nested two levels deep, in a movie with a button', withButton(inNestedSymbol), ['@base'], 'layers'],
+  ['main timeline shape tween, in a movie with a button', withButton(() => shapeTween()), ['m'], 'layers'],
+  ['main timeline shape tween under a layer mask', underLayerMask, ['m'], 'layers'],
+  ['tween inside a symbol with a layer mask', insideMaskedSymbol, ['@base'], 'layers'],
 ] as const) {
   it(`rebuilds every baked frame of a ${name} on page load`, () => {
     const project = make();
     const baked = exported(project);
     // A one-character runtime makes compact storage smaller, so it is kept; the real bundle expands it.
     const compact = exported(project, { ...options, compactTweens: { runtime: 'x' } });
-    expect(compact.data.tweens.map((tween: { layerId: string }) => tween.layerId)).toEqual(compactLayers);
+    expect(compact.data.tweens.map((tween: { layerId: string }) => tween.layerId).sort()).toEqual([...compactLayers].sort());
     expect(compact.player).toContain('x;SplashTweens.expandCompactTweens(p);');
+    expect(JSON.stringify(compact.data[where])).toContain('"$tw"');
     expect(compact.script.length).toBeLessThan(baked.script.length);
     const page = played(compact.data), reference = played(baked.data);
     expect(page).toEqual(reference);
-    for (const layerId of compactLayers) {
-      const layer = page.layers.find((item: { id: string }) => item.id === layerId)!;
-      const span = project.layers.find((item) => item.id === layerId)!.liveMotionSpans![0];
+    // Main timeline tweens also match the editor's own live sampling.
+    for (const source of project.layers.filter((item) => item.liveMotionSpans?.length && compactLayers.includes(item.id as never))) {
+      const layerId = source.id, layer = page.layers.find((item: { id: string }) => item.id === layerId)!;
+      const span = source.liveMotionSpans![0];
       for (let frame = span.start + 1; frame < span.end; frame++)
         expect(layer.keys.find((key: { frame: number }) => key.frame === frame).shapes, `frame ${frame}`).toEqual(editorFrame(project, layerId, frame));
     }

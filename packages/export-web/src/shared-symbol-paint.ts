@@ -32,6 +32,7 @@ function canShareArtwork(definition: SymbolDefinition) {
 function compileSymbolPaint(
   definition: SymbolDefinition,
   countShapes: (count: number) => void,
+  render: (shape: Vector) => ReturnType<typeof renderData>,
 ): SymbolPaint {
   const exposures = new Map<Vector[], number>();
   const poseIds = new Map<string, number>();
@@ -52,7 +53,7 @@ function compileSymbolPaint(
 
     const pose = poses.length;
     countShapes(tracks.reduce((count, shapes) => count + shapes.length, 0));
-    poses.push(tracks.flatMap((shapes) => shapes.map(renderData)));
+    poses.push(tracks.flatMap((shapes) => shapes.map((shape) => render(shape))));
     poseIds.set(key, pose);
     return pose;
   });
@@ -60,7 +61,7 @@ function compileSymbolPaint(
 }
 
 /** Compile artwork in symbol coordinates, leaving transforms and clocks to each instance. */
-export function createSharedSymbolPaint(project: Project, countShapes: (count: number) => void) {
+export function createSharedSymbolPaint(project: Project, countShapes: (count: number) => void, render = renderData) {
   const definitions = new Map(project.symbols?.map((definition) => [definition.id, definition]));
   const shareable = new Set(
     Array.from(definitions.values())
@@ -83,7 +84,7 @@ export function createSharedSymbolPaint(project: Project, countShapes: (count: n
     const duration = definition.timeline?.duration ?? 1;
     if (symbol === undefined) {
       symbol = artwork.length;
-      artwork.push(compileSymbolPaint(definition, countShapes));
+      artwork.push(compileSymbolPaint(definition, countShapes, render));
       compiled.set(definition.id, symbol);
     }
     const movie = shape.symbolPlayback?.mode === 'movie';
