@@ -278,6 +278,15 @@ for (const [name, make, layers, where] of [
   });
 }
 
+it('stores tween recipes with three more decimals than the export', () => {
+  const project = withCamera(movedTweeningGraphic)();
+  const compact = exported(project, { ...options, compactTweens: { runtime: 'x' } });
+  const stored = JSON.stringify([compact.data.tweens, compact.data.tweenPlacements, compact.data.tweenArt ?? []]);
+  expect(stored).toMatch(/\d\.\d{6}/);
+  expect(stored).not.toMatch(/\d\.\d{7}/);
+  expect(played(compact.data)).toEqual(played(exported(project).data));
+});
+
 it('rebuilds frames at full precision and with artwork sharing off', () => {
   const project = shapeTween(12, 10);
   for (const data of [{ decimals: undefined, shareArtwork: true }, { decimals: 2, shareArtwork: false }] as WebDataOptions[]) {

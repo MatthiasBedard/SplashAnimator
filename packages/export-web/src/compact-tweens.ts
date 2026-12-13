@@ -163,11 +163,27 @@ export function createCompactTweenRecorder(snapshot: Pick<Project, 'layers' | 'd
     /**
      * Copy the compiled data with a marker for each piece of tween paint whose marker
      * rebuilds it exactly after rounding. Returns undefined when no marker qualifies.
+     *
+     * The stored recipes, artwork and placements are rounded to three more decimals than
+     * the export (they feed the tween, so they keep more precision than the paint), when
+     * every piece of tween paint still rebuilds exactly; otherwise whichever of that and
+     * full precision rebuilds more of it.
      */
     encode<T>(data: T, decimals: number | undefined) {
+      if (decimals === undefined) return this.encodeAt(data, undefined, undefined).result;
+      const rounded = this.encodeAt(data, decimals, decimals + 3);
+      if (!rounded.missed) return rounded.result;
+      const exact = this.encodeAt(data, decimals, undefined);
+      return exact.markers > rounded.markers ? exact.result : rounded.result;
+    },
+    encodeAt<T>(data: T, decimals: number | undefined, digits: number | undefined) {
       const placements: TweenPlacementStep[][] = [], placementIds = new Map<string, number>();
+      let missed = 0;
+      const store = <V>(value: V): V => JSON.parse(JSON.stringify(value, digits === undefined ? undefined
+        : (_key, item) => (typeof item === 'number' && !Number.isInteger(item) ? Number(item.toFixed(digits)) : item)));
       // Checked as the page reads them, after JSON.
-      const paint = createTweenPaint(JSON.parse(JSON.stringify(tweens)), placements, JSON.parse(JSON.stringify(art)), decimals);
+      const storedTweens = store(tweens), storedArt = store(art);
+      const paint = createTweenPaint(storedTweens, placements, storedArt, decimals);
       const markers: TweenMarker[] = [];
       const visit = (value: unknown): unknown => {
         if (!value || typeof value !== 'object') return value;
@@ -176,7 +192,7 @@ export function createCompactTweenRecorder(snapshot: Pick<Project, 'layers' | 'd
         if (source) {
           let place: number | undefined;
           if (source.steps.length) {
-            const json = JSON.stringify(source.steps);
+            const json = JSON.stringify(store(source.steps));
             place = placementIds.get(json);
             if (place === undefined) {
               place = placements.length;
@@ -215,6 +231,7 @@ export function createCompactTweenRecorder(snapshot: Pick<Project, 'layers' | 'd
           } catch {
             // A tween the page cannot rebuild keeps its baked paint.
           }
+          missed++;
           return value;
         }
         const fields = value as Record<string, unknown>;
@@ -229,7 +246,7 @@ export function createCompactTweenRecorder(snapshot: Pick<Project, 'layers' | 'd
       } finally {
         paint.dispose();
       }
-      if (!markers.length) return undefined;
+      if (!markers.length) return { markers: 0, missed, result: undefined };
       // Keep only the tweens and placements that markers use, numbered in order of use.
       const tweenIds = new Map<number, number>(), placementUse = new Map<number, number>();
       const renumber = (tag: Tag) => {
@@ -253,12 +270,12 @@ export function createCompactTweenRecorder(snapshot: Pick<Project, 'layers' | 'd
         const key = Object.keys(step)[0] as 'n' | 'g' | 'M';
         return { [key]: { ...piece, a: artUse.get(piece.a)! } } as TweenPlacementStep;
       }));
-      return {
+      return { markers: markers.length, missed, result: {
         data: encoded,
-        tweens: [...tweenIds.keys()].map((tween) => tweens[tween]),
+        tweens: [...tweenIds.keys()].map((tween) => storedTweens[tween]),
         tweenPlacements,
-        tweenArt: [...artUse.keys()].map((index) => art[index]),
-      };
+        tweenArt: [...artUse.keys()].map((index) => storedArt[index]),
+      } };
     },
   };
 }
