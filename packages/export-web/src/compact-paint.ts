@@ -47,14 +47,18 @@ type Rounder = (value: unknown) => unknown;
 const isRecord = (value: unknown): value is Fields =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 const keep: Rounder = (value) => value;
-/** Round finite numbers to `decimals` places without writing -0; undefined keeps full precision. */
-function rounder(decimals: number | undefined): Rounder {
+/** Round finite numbers to `decimals` places without writing -0; undefined keeps full precision.
+ * `step` picks the direction: nearest by default, or floor/ceil to widen bounds. */
+function rounder(decimals: number | undefined, step: (value: number) => number = Math.round): Rounder {
   if (decimals === undefined) return keep;
   const scale = 10 ** decimals;
   return (value) =>
-    typeof value === 'number' && Number.isFinite(value) ? Math.round(value * scale) / scale || 0 : value;
+    typeof value === 'number' && Number.isFinite(value) ? step(value * scale) / scale || 0 : value;
 }
 const each = (round: Rounder): Rounder => (value) => (Array.isArray(value) ? value.map(round) : value);
+/** Round every value of a record, such as per-channel eases. */
+const values = (round: Rounder): Rounder => (value) =>
+  isRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, child]) => [key, round(child)])) : value;
 /** Round the named fields an object has and keep the others as they are. */
 function roundFields(spec: Record<string, Rounder>): Rounder {
   return (value) => {
@@ -78,6 +82,43 @@ function roundingSpecs(decimals: number | undefined) {
     stops: each(roundFields({ offset: amount, opacity: amount })),
   });
   const commands = each(each(pixel));
+  // Culling and effect bounds are widened, never narrowed, so nothing visible is cut off.
+  const lower = rounder(decimals, Math.floor), upper = rounder(decimals, Math.ceil);
+  const bounds = roundFields({ left: lower, top: lower, right: upper, bottom: upper });
+  // The browser lays out text, so its measurements keep 3 decimals: line breaks stay where they were.
+  const textSize = fixed(3);
+  const textStyle = roundFields({ size: textSize, letterSpacing: textSize, wordSpacing: textSize });
+  const text = roundFields({
+    size: textSize, wrapWidth: textSize, letterSpacing: textSize, wordSpacing: textSize, lineHeight: amount,
+    scaleX: basis, scaleY: basis, border: roundFields({ width: textSize }),
+    runs: each(roundFields({ style: textStyle })),
+  });
+  const depth = roundFields({
+    z: pixel, rx: angle, ry: angle, tweenValues: roundFields({ z: pixel, rx: angle, ry: angle }),
+  });
+  // Easing curves are unit-square timing curves.
+  const ease = roundFields({
+    x1: basis, y1: basis, x2: basis, y2: basis,
+    points: each(roundFields({ x: basis, y: basis, ix: basis, iy: basis, ox: basis, oy: basis })),
+  });
+  const camera = roundFields({
+    x: pixel, y: pixel, z: pixel, near: pixel, far: pixel, focus: pixel, focusRange: pixel, blur: pixel,
+    intensity: pixel, targetOffsetX: pixel, targetOffsetY: pixel, targetOffsetZ: pixel,
+    pitch: angle, yaw: angle, roll: angle, fov: angle,
+    zoom: amount, fogStrength: amount, frequency: amount, duration: amount, targetEase: amount, depthScale: basis,
+  });
+  const point3 = roundFields({ x: pixel, y: pixel, z: pixel });
+  const spatial = roundFields({
+    camera, cameraTweenValues: camera, depth, ease, cameraEases: values(ease),
+    cameraCurve: roundFields({ in: point3, out: point3 }), cameraSwitchAt: basis,
+  });
+  // Movie clip properties the scripted player draws from and scripts read. Flash itself
+  // keeps clip positions in twentieths of a pixel, so this is finer than scripts expect.
+  const clip = roundFields({
+    x: pixel, y: pixel, width: pixel, height: pixel, pivotX: pixel, pivotY: pixel, registration: point,
+    blurX: pixel, blurY: pixel, rotation: angle, basis: each(basis), scaleX: basis, scaleY: basis,
+    alpha: amount, inheritedAlpha: amount, tintAmount: amount,
+  });
   const shape: Record<string, Rounder> = {
     commands,
     x: pixel, y: pixel, width: pixel, height: pixel, strokeWidth: pixel, cornerRadius: pixel, pivot: point,
@@ -87,15 +128,26 @@ function roundingSpecs(decimals: number | undefined) {
     gradient, strokeGradient: gradient,
     bitmap: roundFields({ x: pixel, y: pixel, width: pixel, height: pixel, transform: each(basis) }),
     pressurePaint: each(roundFields({ commands })),
+    text, depth, clip, cameraBounds: bounds,
   };
   // A shared symbol placement is a full matrix: scale/skew terms, then the pixel translation.
   const placement: Rounder = (value) =>
     Array.isArray(value) ? value.map((term, index) => (index < 4 ? basis : pixel)(term)) : value;
+  // The camera's copy of each layer: keyframe camera settings and placements of depth artwork.
+  const rigShape = roundFields({
+    x: pixel, y: pixel, width: pixel, height: pixel, pivot: point, rotation: angle, transform: each(basis), depth,
+  });
+  const rig = roundFields({
+    camera,
+    layers: each(roundFields({ keys: each(roundFields({ spatial, shapes: each(rigShape) })) })),
+  });
   return {
     enabled: decimals !== undefined,
     shape,
     sharedPlacement: { placement, opacity: amount } as Record<string, Rounder>,
-    maskedGroup: { opacity: amount, blurRadius: blur, tint } as Record<string, Rounder>,
+    maskedGroup: { opacity: amount, blurRadius: blur, tint, worldBounds: bounds } as Record<string, Rounder>,
+    // Fields rounded wherever they appear outside paint.
+    anywhere: { spatial, clip, cameraBounds: bounds, rig } as Record<string, Rounder>,
   };
 }
 
@@ -155,7 +207,9 @@ export function compactAnimationPaint<T>(data: T, options: WebDataOptions = defa
       : undefined;
     const out: Fields = {};
     for (const [key, child] of Object.entries(source))
-      out[key] = spec && Object.hasOwn(spec, key) ? spec[key](child) : visit(child);
+      out[key] = spec && Object.hasOwn(spec, key) ? spec[key](child)
+        : round.enabled && Object.hasOwn(round.anywhere, key) ? round.anywhere[key](child)
+        : visit(child);
     return out;
   }
 
