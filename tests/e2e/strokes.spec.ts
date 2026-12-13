@@ -61,9 +61,14 @@ test('worker conversion and affine stroke erasure preserve paint, hollow interio
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
   await page.mouse.move(b.x + 40, b.y + 40);
   await expect.poll(() => pixel(edge)).toEqual([255, 255, 255, 255]);
-  await expect
-    .poll(() => pixel(worldPoint(source, { x: source.width / 2, y: 0 })))
-    .toEqual([0, 0, 255, 255]);
+  // The stroke stays a curved stroke with the same paint and transform: its path is cut where
+  // the eraser crossed it (across the whole stroke width), and the rest still paints.
+  await expect.poll(async () => (await read()).map(({ kind, stroke, strokeWidth, fillEnabled, transform, closed }) =>
+    ({ kind, stroke, strokeWidth, fillEnabled, transform, closed }))).toEqual([
+    { kind: 'bezier', stroke: '#0000ff', strokeWidth: 50, fillEnabled: false, transform: source.transform, closed: false },
+  ]);
+  for (const x of [source.width / 2 - 60, source.width / 2 + 70])
+    await expect.poll(() => pixel(worldPoint(source, { x, y: 0 }))).toEqual([0, 0, 255, 255]);
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual([source]);
   await expect.poll(() => pixel(edge)).toEqual([0, 0, 255, 255]);
