@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
+  import type { CurveEdit } from './camera-curve-editor';
   import FramePickerSurface from './FramePickerSurface.svelte';
   import CameraSurface from './CameraSurface.svelte';
   import {
@@ -25,6 +26,7 @@
     desktop,
     close,
     apply,
+    applyCurve,
     busy,
     clocks,
     failed,
@@ -45,6 +47,7 @@
     desktop: boolean;
     close: () => void;
     apply: (pose: Camera) => void;
+    applyCurve: (edit: CurveEdit) => void;
     busy: boolean;
     clocks?: Record<string, number>;
     failed: (message: string) => void;
@@ -97,6 +100,7 @@
       (event) => {
         if (event.data.type === 'ready') ready = true;
         if (event.data.type === 'move') update(event.data.value);
+        if (event.data.type === 'curve' && observer) applyCurve(event.data.value);
         if (event.data.type === 'error') failed(event.data.message);
       },
       (dock) => {
@@ -113,6 +117,7 @@
     observer,
     shot: draft?.camera ?? shot.camera,
     cameraLayerId: shot.layer?.id,
+    pathLocked: busy || !!shot.layer?.locked,
     draft,
   });
   // Deliver a coherent pose in one message. Navigation and scrubbing need
@@ -137,6 +142,6 @@
 
 {#if !remote}
   <FramePickerSurface title={observer ? '3D Preview' : 'Camera Preview'} {close} {detach}>
-    <CameraSurface {project} {meta} {exposure} finish={update} {failed} />
+    <CameraSurface {project} {meta} {exposure} finish={update} {applyCurve} {failed} />
   </FramePickerSurface>
 {/if}

@@ -2,6 +2,15 @@
   import { onDestroy } from 'svelte';
   import { loadProjectFont, projectFontSignature } from './project-fonts';
   import type { EmbeddedFont } from '../../../packages/document/src/embedded-font';
+  import { sampleSpatial, type CameraCurve } from '../../../packages/document/src/camera';
+  import {
+    beginCurveDrag,
+    canvasPoint,
+    curveSegments,
+    drawHandles,
+    previewCurve,
+    type CurveEdit,
+  } from './camera-curve-editor';
   import { cameraPath, drawCameraPath } from './camera-path';
   import CameraViewport from './CameraViewport.svelte';
   import {
@@ -19,6 +28,7 @@
     exposure,
     meta,
     finish,
+    applyCurve,
     failed,
     dock,
   }: {
@@ -26,6 +36,7 @@
     exposure: PreviewFrame;
     meta: PreviewMeta;
     finish: (value: ControlUpdate) => void;
+    applyCurve: (value: CurveEdit) => void;
     failed: (message: string) => void;
     dock?: () => void;
   } = $props();
@@ -84,6 +95,10 @@
   let showPath = $state(readPathPreference());
   function togglePath(enabled: boolean) {
     showPath = enabled;
+    if (!enabled) {
+      editing = false;
+      cancelPath();
+    }
     try {
       localStorage.setItem(pathPreference, enabled ? 'on' : 'off');
     } catch {
@@ -94,13 +109,98 @@
   // changes with each view, but the path only changes with the camera track.
   const cameraId = $derived(meta.observer && showPath ? meta.cameraLayerId : undefined);
   const draftCamera = $derived(meta.draft?.camera);
-  const path = $derived.by(() => {
-    if (!cameraId) return;
+  const pathLayer = $derived(
+    cameraId ? project.layers.find((layer) => layer.id === cameraId) : undefined,
+  );
+  let editing = $state(false);
+  let chosen = $state.raw<{ frame: number; start: number; layer: string }>();
+  let drag: ReturnType<typeof beginCurveDrag>;
+  let drawing: ReturnType<typeof drawHandles> | undefined;
+  let bend = $state.raw<CameraCurve>();
+  const segments = $derived.by(() => {
     void revision;
-    const layer = project.layers.find((layer) => layer.id === cameraId);
-    if (layer)
+    return editing && pathLayer ? curveSegments(pathLayer) : [];
+  });
+  const index = $derived.by(() => {
+    if (chosen?.layer === cameraId && chosen?.frame === exposure.frame) {
+      const n = segments.findIndex((s) => s.start === chosen?.start);
+      if (n >= 0) return n;
+    }
+    for (let i = segments.length - 1; i >= 0; i--)
+      if (segments[i].start <= exposure.frame) return i;
+    return 0;
+  });
+  const segment = $derived(segments[index]);
+  function step(delta: number) {
+    cancelPath();
+    chosen = { frame: exposure.frame, layer: cameraId!, start: segments[index + delta].start };
+  }
+  function cancelPath() {
+    drag = undefined;
+    bend = undefined;
+  }
+  $effect(() => {
+    void segment;
+    void exposure.frame;
+    void meta.pathLocked;
+    void revision;
+    return cancelPath;
+  });
+  function commitCurve(curve?: CameraCurve) {
+    if (!pathLayer || !segment || meta.pathLocked) return;
+    applyCurve({
+      layerId: pathLayer.id,
+      projectId: project.id,
+      frame: exposure.frame,
+      revision,
+      start: segment.start,
+      end: segment.end,
+      curve,
+    });
+  }
+  function pathDown(event: PointerEvent) {
+    if (!editing || !segment || !drawing || !canvas || meta.pathLocked || event.button !== 0)
+      return;
+    drag = beginCurveDrag(
+      drawing,
+      canvasPoint(canvas, event, project.width, project.height),
+      segment,
+      event.pointerId,
+    );
+    if (drag) {
+      event.preventDefault();
+      canvas.setPointerCapture(event.pointerId);
+      canvas.focus();
+    }
+  }
+  function pathMove(event: PointerEvent) {
+    if (drag && event.pointerId === drag.pointer && canvas)
+      bend = drag.move(canvasPoint(canvas, event, project.width, project.height), event.shiftKey);
+  }
+  function pathUp(event: PointerEvent) {
+    if (!drag || drag.pointer !== event.pointerId) return;
+    if (bend) commitCurve(bend);
+    cancelPath();
+  }
+  function exitEdit(event: KeyboardEvent) {
+    if (
+      event.key !== 'Escape' ||
+      !editing ||
+      !canvas?.closest('.camera-viewport')?.contains(document.activeElement)
+    )
+      return;
+    event.stopPropagation();
+    if (!drag) editing = false;
+    cancelPath();
+  }
+  const displayLayer = $derived(
+    bend && segment && pathLayer ? previewCurve(pathLayer, segment, bend) : pathLayer,
+  );
+  const path = $derived.by(() => {
+    void revision;
+    if (displayLayer)
       return cameraPath(
-        layer,
+        displayLayer,
         draftCamera ? { frame: exposure.frame, camera: draftCamera } : undefined,
       );
   });
@@ -129,6 +229,14 @@
       at = exposure,
       preview = meta,
       guide = path,
+      handles =
+        editing && !preview.pathLocked && segment
+          ? { ...segment, curve: bend ?? segment.curve }
+          : undefined,
+      shot =
+        bend && displayLayer
+          ? (sampleSpatial(displayLayer.keys, at.frame).camera ?? preview.shot)
+          : preview.shot,
       pose = view.pose;
     void refresh;
     if (!target) return;
@@ -153,9 +261,12 @@
           (dest, s) => drawShape(dest, s, source.assets, bitmapReady),
           textures,
         );
-        const lens = prepared.render(ctx, pose, preview.draft?.depth);
-        if (preview.observer) drawFrustum(ctx, lens, preview.shot, source.width, source.height);
+        const lens = prepared.render(ctx, pose, preview.draft?.depth, preview.observer);
+        if (preview.observer) drawFrustum(ctx, lens, lens.aim(shot), source.width, source.height);
         if (guide) drawCameraPath(ctx, lens, guide, source.width, source.height);
+        drawing = handles
+          ? drawHandles(ctx, lens, handles, source.width, source.height)
+          : undefined;
       } catch (cause) {
         failed(String(cause));
       }
@@ -172,7 +283,65 @@
   onDestroy(() => cancelAnimationFrame(request));
 </script>
 
+<svelte:window onkeydown={exitEdit} onblur={cancelPath} />
+{#snippet curveTools()}
+  <div class="curve-tools">
+    <button
+      class:active={editing}
+      aria-pressed={editing}
+      aria-label="Edit camera path"
+      disabled={!meta.cameraLayerId || meta.pathLocked}
+      title="Edit camera path · Drag orange handles to bend. Shift-drag for Z. Esc cancels."
+      onclick={() => {
+        cancelPath();
+        editing = !editing;
+        if (editing) togglePath(true);
+      }}
+    >
+      <svg viewBox="0 0 24 24"
+        ><path d="M4 18C4 3 20 21 20 6M4 18V5m16 1v13" /><circle cx="4" cy="5" r="2" /><circle
+          cx="20"
+          cy="19"
+          r="2"
+        /></svg
+      >
+    </button>
+    {#if editing}
+      <button
+        disabled={!index}
+        title="Previous segment"
+        aria-label="Previous camera segment"
+        onclick={() => step(-1)}><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg></button
+      >
+      <button
+        disabled={index + 1 >= segments.length}
+        title="Next segment"
+        aria-label="Next camera segment"
+        onclick={() => step(1)}><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" /></svg></button
+      >
+      <button
+        disabled={!segment?.curved || meta.pathLocked}
+        title="Straighten segment"
+        aria-label="Straighten camera segment"
+        onclick={() => commitCurve()}
+        ><svg viewBox="0 0 24 24"
+          ><path d="M5 17L19 7" /><circle cx="4" cy="18" r="2" /><circle
+            cx="20"
+            cy="6"
+            r="2"
+          /></svg
+        ></button
+      >
+    {/if}
+  </div>
+{/snippet}
 <CameraViewport
+  {curveTools}
+  bind:editing
+  {pathDown}
+  {pathMove}
+  {pathUp}
+  {cancelPath}
   {view}
   observer={meta.observer}
   {showPath}
@@ -181,3 +350,68 @@
   {update}
   {dock}
 />
+{#if editing}
+  <div class="curve-hint">
+    {meta.pathLocked
+      ? 'Camera editing unavailable'
+      : segment
+        ? 'Frames ' +
+          (segment.start + 1) +
+          '–' +
+          (segment.end + 1) +
+          ' · Drag handles · Shift for Z · Esc to cancel'
+        : 'Add two camera keys and enable tweening'}
+  </div>
+{/if}
+
+<style>
+  .curve-tools {
+    display: flex;
+    gap: 2px;
+  }
+  .curve-tools button {
+    background: transparent;
+    color: #c3cbd5;
+    display: grid;
+    place-items: center;
+    padding: 3px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .curve-tools button:hover {
+    background: #38455b;
+  }
+  .curve-tools button.active {
+    color: #ffbf52;
+    background: #433826;
+    border-color: #88642b;
+  }
+  .curve-tools button:disabled {
+    opacity: 0.42;
+    cursor: default;
+  }
+  svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .curve-hint {
+    position: absolute;
+    bottom: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 95%;
+    padding: 4px 7px;
+    border-radius: 4px;
+    background: #102637ed;
+    color: #ffce78;
+    font-size: 11px;
+    pointer-events: none;
+  }
+</style>

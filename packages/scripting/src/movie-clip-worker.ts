@@ -5,6 +5,7 @@ import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core';
 import { createMovieStage, movieClipEvents, movieEffectDefaults } from './movie-clip';
 import { createScriptTimelineRuntime } from './timeline';
 import { readFrameLabels, validateFrameLabels } from '../../document/src/frame-labels';
+import { isDynamicTextBinding, isDynamicTextInstanceName } from '../../document/src/dynamic-text';
 import { scriptFrameFactoryStart, scriptFrameFactoryEnd } from './script-execution-host';
 import type { CompiledScriptProgram } from './compile-program';
 
@@ -57,14 +58,20 @@ self.onmessage = async ({
       const host=(${createScriptTimelineRuntime})(${JSON.stringify(data.config)},${readFrameLabels},${validateFrameLabels});
       const movie=(${createMovieStage})(${JSON.stringify(movieClipEvents)},${JSON.stringify(blendModes.map(([name]) => name))},${JSON.stringify(movieEffectDefaults)},(${createCollisionQueries})(${JSON.stringify(data.collisions??[])}));
       const frames=new Map([${frames.join(',')}]), state={}, input=Object.freeze({});
+      const cameraBindings=Object.create(null);
+      const camera=Object.freeze({setTarget(variable,name){
+        if(!(${isDynamicTextBinding})(variable) || (name!=='' && !(${isDynamicTextInstanceName})(name)))
+          throw Error('Invalid camera target binding.');
+        cameraBindings[variable]=name;
+      }});
       return step=>{
         let budget=100000;
         const before=host.api.currentFrame;
         const changes=movie.step(step,()=>{
-          if(step.enter)frames.get(before)?.(movie.stage,host.runtime)(host.api,state,input,undefined,()=>{if(--budget<0)throw Error('Movie Clip work limit exceeded.');});
+          if(step.enter)frames.get(before)?.(movie.stage,host.runtime,camera)(host.api,state,input,undefined,()=>{if(--budget<0)throw Error('Movie Clip work limit exceeded.');});
         });
         if(step.tick&&host.api.currentFrame===before)host.advance();
-        return JSON.stringify({frame:host.api.currentFrame,playing:host.api.playing,changes});
+        return JSON.stringify({frame:host.api.currentFrame,playing:host.api.playing,changes,cameraBindings});
       };
     })();`);
     self.onmessage = ({ data }) => {

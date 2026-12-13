@@ -23,6 +23,10 @@ export const cameraChannels: Record<CameraChannel, string> = {
   intensity: 'Shake intensity',
   frequency: 'Shake frequency',
   duration: 'Shake duration',
+  targetOffsetX: 'Target offset X',
+  targetOffsetY: 'Target offset Y',
+  targetOffsetZ: 'Target offset Z',
+  targetEase: 'Target easing',
 };
 
 export function cameraTweenAt(layer: Layer, frame: number) {

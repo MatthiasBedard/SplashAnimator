@@ -4,8 +4,30 @@ import type { createCameraGPU } from './camera-gpu';
 import type { Bounds } from '../../geometry/src/layout';
 import type { paintBoxBlur } from './box-blur';
 
+export function cameraTargetNames(project: Project) {
+  const buttons = new Set(project.symbols?.filter((s) => s.buttonStates).map((s) => s.id));
+  const names = new Set<string>();
+  for (const layer of project.layers) {
+    if (layer.cameraLayer || layer.detached || !layer.visible) continue;
+    for (const key of layer.keys)
+      for (const shape of key.shapes)
+        if (shape.kind === 'symbol' && shape.instanceName && !buttons.has(shape.symbolId!))
+          names.add(shape.instanceName);
+  }
+  return Array.from(names).sort();
+}
+
 // The web player only needs depth tracks and anchors, never a second copy of the artwork.
 export function cameraRig(project: Project, override?: Camera, at?: number) {
+  const tracking =
+    override?.target ||
+    project.camera?.target ||
+    project.layers.some(
+      (l) => l.cameraLayer && l.visible && exposure(l.keys).some((k) => k.spatial?.camera?.target),
+    );
+  const buttons = tracking
+    ? new Set(project.symbols?.filter((s) => s.buttonStates).map((s) => s.id))
+    : undefined;
   function exposure(keys: Project['layers'][number]['keys']) {
     if (at === undefined) return keys;
     const { index } = sampleSpatial(keys, at);
@@ -30,10 +52,27 @@ export function cameraRig(project: Project, override?: Camera, at?: number) {
           spatial,
           endOfLayer,
           shapes: shapes
-            .filter((shape) => shape.depth)
+            .filter(
+              (shape) => shape.depth || (tracking && shape.kind === 'symbol' && shape.instanceName),
+            )
             .map((shape) => {
               const { id, x, y, width, height, depth, rotation, transform, pivot } = shape;
-              return { id, x, y, width, height, depth, rotation, transform, pivot } as Vector;
+              const instanceName =
+                tracking && shape.kind === 'symbol' && !buttons?.has(shape.symbolId!)
+                  ? shape.instanceName
+                  : undefined;
+              return {
+                id,
+                x,
+                y,
+                width,
+                height,
+                depth,
+                rotation,
+                transform,
+                pivot,
+                instanceName,
+              } as Vector;
             }),
         })),
       })),
@@ -63,6 +102,8 @@ export function cameraRenderer(
   effect: typeof paintBoxBlur,
   override?: Camera,
   draft?: DepthDraft,
+  bindings?: Record<string, string> | null,
+  observer = false,
 ) {
   const cx = rig.width / 2,
     cy = rig.height / 2,
@@ -71,7 +112,61 @@ export function cameraRenderer(
   const tracks = rig.layers.map((l) => ({ ...l, ...sample(l.keys, frame) }));
   const byLayer = new Map(tracks.map((track) => [track.id, track]));
   const shot = tracks.filter((l) => l.cameraLayer && l.camera && !l.key.endOfLayer).at(-1);
-  const c = override ?? shot?.camera ?? rig.camera;
+  function aim(camera: Camera): Camera {
+    const transition = shot?.targetTransition;
+    if (!camera.target && !transition?.to) return camera;
+    function resolve(target: Camera['target']): Point3 | undefined {
+      if (!target) return;
+      const name =
+        target.kind === 'instance'
+          ? target.name
+          : bindings && Object.hasOwn(bindings, target.name)
+            ? bindings[target.name]
+            : undefined;
+      if (!name) return;
+      let point: Point3 | undefined;
+      for (const track of tracks) {
+        if (track.cameraLayer || track.detached) continue;
+        for (const shape of track.key.shapes) {
+          if (shape.instanceName !== name) continue;
+          if (point) return; // Ambiguous instance name.
+          const [a, b, c, d] = shape.transform ?? [1, 0, 0, 1];
+          const u = shape.width / 2,
+            v = shape.height / 2;
+          const [x, y] = turn(a * u + c * v, b * u + d * v, shape.rotation);
+          const edit = draft?.layer === track.id ? draft : undefined;
+          const layerZ = edit && !edit.instance ? edit.depth.z : (track.depth?.z ?? 0);
+          const depth =
+            edit?.instance?.id === shape.id ? edit.depth : track.instance(shape.id, shape.depth);
+          point = [
+            shape.x + x - cx,
+            shape.y + y - cy,
+            (layerZ + (depth?.z ?? 0)) * camera.depthScale,
+          ];
+        }
+      }
+      return point;
+    }
+    const from = resolve(camera.target);
+    const to = transition ? resolve(transition.to) : from;
+    if (!from && !to) return camera;
+    const p = transition?.progress ?? 0;
+    const t = p + ((camera.targetEase ?? 0) / 100) * p * (1 - p);
+    const target = from ?? to!;
+    const coordinate = (i: 0 | 1 | 2) => (from && to ? from[i] + (to[i] - from[i]) * t : target[i]);
+    const dx = coordinate(0) + (camera.targetOffsetX ?? 0) - camera.x;
+    const dy = coordinate(1) + (camera.targetOffsetY ?? 0) - camera.y;
+    const dz = coordinate(2) + (camera.targetOffsetZ ?? 0) + home - camera.z;
+    if (!dx && !dy && !dz) return camera;
+    const weight = from && to ? 1 : from ? 1 - t : t;
+    const angle = (a: number, b: number) =>
+      a + (((((b - a + 180) % 360) + 360) % 360) - 180) * weight;
+    const yaw = Math.atan2(dx, dz) / rad;
+    const pitch = Math.atan2(dy, Math.hypot(dx, dz)) / rad;
+    return { ...camera, yaw: angle(camera.yaw, yaw), pitch: angle(camera.pitch, pitch) };
+  }
+  const authored = override ?? shot?.camera ?? rig.camera;
+  const c = observer ? authored : aim(authored);
   const t = (frame - (shot?.key.frame ?? 0)) / rig.fps;
   const shake = c.shake && t < c.duration ? c.intensity * (1 - t / c.duration) : 0;
   const phase = t * c.frequency * Math.PI * 2;
@@ -162,7 +257,7 @@ export function cameraRenderer(
       const edit = draft?.layer === pose.id ? draft : undefined;
       const depth = edit && !edit.instance ? edit.depth : l?.depth;
       const root = plane(depth);
-      const instances = new Map(l?.key.shapes.map((s) => [s.id, s]));
+      const instances = new Map(l?.key.shapes.filter((s) => s.depth).map((s) => [s.id, s]));
       if (edit?.instance) instances.set(edit.instance.id, edit.instance);
       let last: Vector | undefined;
       for (const item of pose.shapes) {
@@ -406,6 +501,7 @@ export function cameraRenderer(
     flush();
   }
   const lens = {
+    aim,
     batches,
     layerOrder,
     paint,

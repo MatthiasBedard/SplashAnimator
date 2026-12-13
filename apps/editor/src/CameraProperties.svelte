@@ -3,6 +3,7 @@
   import { defaultCamera, type Camera } from '../../../packages/document/src/camera';
   let {
     camera,
+    names,
     disabled,
     change,
     preview,
@@ -15,6 +16,7 @@
     add,
   }: {
     camera: Camera;
+    names: string[];
     disabled: boolean;
     change: (value: Camera) => void;
     preview: (value?: Camera) => void;
@@ -26,7 +28,26 @@
     toggleField: (field: keyof Camera, enabled: boolean) => void;
     add?: () => void;
   } = $props();
-  type NumberField = { [K in keyof Camera]: Camera[K] extends number ? K : never }[keyof Camera];
+  type NumberField = {
+    [K in keyof typeof defaultCamera]: Camera[K] extends number ? K : never;
+  }[keyof typeof defaultCamera];
+  import { isDynamicTextBinding } from '../../../packages/document/src/dynamic-text';
+  const targetList = $props.id();
+  let variable = $state(false);
+  let targetError = $state('');
+  const dynamic = $derived(camera.target ? camera.target.kind === 'variable' : variable);
+  function setTarget(value: string, asVariable: boolean) {
+    const name = value.trim();
+    if (asVariable && name && !isDynamicTextBinding(name)) {
+      targetError = 'Use a variable name such as focusActor.';
+      return;
+    }
+    targetError = '';
+    const next = { ...camera };
+    if (name) next.target = { kind: asVariable ? 'variable' : 'instance', name };
+    else delete next.target;
+    change(next);
+  }
 </script>
 
 {#snippet tweenBox(key: keyof Camera, label: string)}
@@ -64,7 +85,7 @@
       {max}
       {disabled}
       scrub
-      value={Math.round(camera[key] * 1000) / 1000}
+      value={Math.round((camera[key] ?? 0) * 1000) / 1000}
       default={defaultCamera[key]}
       oninput={(value) => preview({ ...camera, [key]: value })}
       onScrubEnd={() => preview()}
@@ -132,6 +153,76 @@
   {@render field('roll', 'Roll', -36000, 36000, '°', 'Rotate the framing around the viewing axis.')}
 </PropGroup>
 
+<PropGroup title="Target">
+  <PropRow
+    label={dynamic ? 'Variable' : 'Look at'}
+    tooltip="Aim at a named symbol or movie clip on a visible, camera-attached layer. Clear to use pitch and yaw."
+  >
+    <input
+      class="target"
+      aria-label="Camera target"
+      list={dynamic ? undefined : targetList}
+      placeholder={dynamic ? 'focusActor' : 'None · manual aim'}
+      maxlength={dynamic ? 64 : 200}
+      {disabled}
+      value={camera.target?.name ?? ''}
+      onchange={(event) => setTarget(event.currentTarget.value, dynamic)}
+      onkeydown={(event) => {
+        if (event.key === 'Enter') event.currentTarget.blur();
+      }}
+    />
+    <datalist id={targetList}
+      >{#each names as name}<option value={name}></option>{/each}</datalist
+    >
+  </PropRow>
+  <PropBool
+    label="Script variable"
+    ariaLabel="Camera target variable"
+    checked={dynamic}
+    {disabled}
+    onchange={(v) => {
+      variable = v;
+      setTarget(
+        v && !isDynamicTextBinding(camera.target?.name) ? '' : (camera.target?.name ?? ''),
+        v,
+      );
+    }}
+  />
+  {#if targetError}<small role="alert">{targetError}</small>
+  {:else if dynamic}
+    <small>Frame script</small>
+    <code
+      >splashCamera.setTarget({JSON.stringify(camera.target?.name || 'focusActor')}, {JSON.stringify(
+        names[0] || 'hero',
+      )});</code
+    >
+  {:else if camera.target && !names.includes(camera.target.name)}
+    <small>Waiting for a named symbol or movie clip.</small>
+  {/if}
+  {#if camera.target}
+    {@render field('targetOffsetX', 'Target offset X', -1e7, 1e7, 'px')}
+    {@render field('targetOffsetY', 'Target offset Y', -1e7, 1e7, 'px')}
+    {@render field('targetOffsetZ', 'Target offset Z')}
+    {@render field(
+      'targetEase',
+      'Target easing',
+      -100,
+      100,
+      '%',
+      'Negative values ease in. Positive values ease out. Zero follows the camera tween.',
+    )}
+    <small>−100 ease in · 0 neutral · 100 ease out</small>
+    <PropButton
+      wide
+      {disabled}
+      onclick={() => {
+        variable = false;
+        setTarget('', false);
+      }}>Clear target</PropButton
+    >
+  {/if}
+</PropGroup>
+
 <PropGroup title="Lens">
   {@render field('zoom', 'Zoom', 0.1, 10000, '%')}
   {@render option('orthographic', 'Orthographic projection')}
@@ -194,6 +285,18 @@
 {#if add}<PropButton wide {disabled} onclick={add}>Add camera layer</PropButton>{/if}
 
 <style>
+  .target {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+  small,
+  code {
+    display: block;
+    overflow-wrap: anywhere;
+    font-size: 11px;
+    color: var(--text-muted, #aeb4c3);
+  }
   .camera-heading {
     display: flex;
     justify-content: space-between;

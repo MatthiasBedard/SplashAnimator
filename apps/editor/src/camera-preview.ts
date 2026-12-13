@@ -77,6 +77,7 @@ export type PreviewMeta = {
   observer: boolean;
   shot: Camera;
   cameraLayerId?: string;
+  pathLocked: boolean;
   draft?: PreviewDraft;
 };
 export type PreviewState = {

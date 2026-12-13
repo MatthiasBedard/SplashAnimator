@@ -211,4 +211,6 @@ interface SplashStage {
   readonly width: number; readonly height: number; readonly layerCount: number }
 declare const stage: SplashStage | undefined;
 declare const splashText: SplashDynamicText;
+/** Set a camera target variable to a named stage instance. An empty name restores manual aim. */
+declare const splashCamera: { setTarget(variable: string, instanceName: string): void };
 `;

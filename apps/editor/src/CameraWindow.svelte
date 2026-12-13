@@ -29,6 +29,7 @@
       {exposure}
       {meta}
       finish={(value) => channel.postMessage({ type: 'move', value })}
+      applyCurve={(value) => channel.postMessage({ type: 'curve', value })}
       failed={(message) => channel.postMessage({ type: 'error', message })}
       dock={() => channel.postMessage({ type: 'dock' })}
     />

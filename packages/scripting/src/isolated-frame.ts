@@ -119,8 +119,12 @@ export function executeIsolatedFrameWithState(source:string,checkpoint:ScriptTim
           assertWorkBudget();
         });
         const factory=typeof preparedFrame==='function'?preparedFrame:new Function('return '+${JSON.stringify(scriptFrameFactoryStart)}+data.source+${JSON.stringify(scriptFrameFactoryEnd)}+'\\n//# sourceURL=splash-frame.js')();
-        const run=factory(stage,host.runtime);
-        let result=run(host.api,state,input,createText(state,${JSON.stringify(scriptTextStateKey)},validBinding,validInstanceName),workStep);
+        const bindings=createText(state,${JSON.stringify(scriptTextStateKey)},validBinding,validInstanceName);
+        const run=factory(stage,host.runtime,Object.freeze({setTarget(variable,name){
+          if(name!=='' && !validInstanceName(name))throw Error('Choose an instance name or an empty string.');
+          bindings.set(variable,name);
+        }}));
+        let result=run(host.api,state,input,bindings,workStep);
         if(debug){
           const advance=result.next.bind(result);
           let current=advance(),rootIndex=-1,childIndex=-1,childScope=0,action='step',inside=false;

@@ -1,3 +1,4 @@
+import { isDynamicTextBinding } from './dynamic-text';
 import {
   evaluatedMotionProgress,
   splitMotionCurve,
@@ -32,13 +33,21 @@ export const defaultCamera = {
   intensity: 8,
   frequency: 6,
   duration: 1,
+  targetOffsetX: 0,
+  targetOffsetY: 0,
+  targetOffsetZ: 0,
+  targetEase: 0,
 };
-export type Camera = typeof defaultCamera;
+export type CameraTarget = { kind: 'instance' | 'variable'; name: string };
+export type Camera = typeof defaultCamera & { target?: CameraTarget };
+export type CameraPoint = Pick<Camera, 'x' | 'y' | 'z'>;
+// Control vectors relative to the start and end. Moving a key carries its handle.
+export type CameraCurve = { out: CameraPoint; in: CameraPoint };
 export type CameraTweens = (keyof Camera)[];
 export const movementTweens: readonly (keyof Camera)[] = ['x', 'y', 'z', 'pitch', 'yaw', 'roll'];
 // Before the checkboxes were added, every numeric value and fog color animated.
-const legacyCameraTweens = (Object.keys(defaultCamera) as CameraTweens).filter(
-  (name) => typeof defaultCamera[name] !== 'boolean',
+const legacyCameraTweens = (Object.keys(defaultCamera) as (keyof typeof defaultCamera)[]).filter(
+  (name) => typeof defaultCamera[name] !== 'boolean' && !name.startsWith('target'),
 );
 export function cameraTweenFields(key?: SpatialKey): readonly (keyof Camera)[] {
   return key?.cameraTweens ?? (key?.camera ? legacyCameraTweens : movementTweens);
@@ -62,8 +71,8 @@ export const defaultDepth = {
 };
 export type Depth = typeof defaultDepth;
 export type CameraChannel = {
-  [K in keyof Camera]: Camera[K] extends boolean ? never : K;
-}[keyof Camera];
+  [K in keyof typeof defaultCamera]: Camera[K] extends boolean ? never : K;
+}[keyof typeof defaultCamera];
 export type CameraEases = Partial<Record<CameraChannel, MotionEase>>;
 export type SpatialKey = {
   camera?: Camera;
@@ -71,6 +80,7 @@ export type SpatialKey = {
   interpolate?: boolean;
   ease?: MotionEase;
   cameraEases?: CameraEases;
+  cameraCurve?: CameraCurve;
   cameraTweens?: CameraTweens;
   /** Normalized switch time retained when splitting a camera tween. */
   cameraSwitchAt?: number;
@@ -78,6 +88,19 @@ export type SpatialKey = {
 };
 
 export function validateCameraTiming(key: SpatialKey) {
+  if (key.cameraCurve !== undefined) {
+    const curve = key.cameraCurve;
+    if (
+      !key.camera ||
+      !curve ||
+      [curve.out, curve.in].some(
+        (point) =>
+          !point ||
+          ![point.x, point.y, point.z].every((v) => Number.isFinite(v) && Math.abs(v) <= 1e8),
+      )
+    )
+      throw Error('Invalid camera curve handles.');
+  }
   if (key.cameraTweens !== undefined) validateCameraTweens(key.cameraTweens);
   if (
     key.cameraSwitchAt !== undefined &&
@@ -111,7 +134,7 @@ export function validateCameraTiming(key: SpatialKey) {
   for (const [name, ease] of Object.entries(overrides)) {
     if (
       !Object.hasOwn(defaultCamera, name) ||
-      typeof defaultCamera[name as keyof Camera] === 'boolean'
+      typeof defaultCamera[name as keyof typeof defaultCamera] === 'boolean'
     )
       throw Error('Invalid camera easing channel.');
     validateMotionEase(ease);
@@ -124,6 +147,7 @@ export function validateSpatial(value: Camera | Depth, camera: boolean) {
     throw Error('Invalid spatial properties');
   for (const [name, initial] of Object.entries(defaults)) {
     const field = value[name as keyof typeof value];
+    if (camera && name.startsWith('target') && field === undefined) continue;
     if (
       typeof field !== typeof initial ||
       (typeof field === 'number' && (!Number.isFinite(field) || Math.abs(field) > 1e8))
@@ -132,6 +156,19 @@ export function validateSpatial(value: Camera | Depth, camera: boolean) {
   }
   if ('fov' in value) {
     const c = value;
+    if (c.target !== undefined) {
+      const target = c.target;
+      if (
+        !target ||
+        !['instance', 'variable'].includes(target.kind) ||
+        typeof target.name !== 'string' ||
+        !target.name.trim() ||
+        target.name.length > 200 ||
+        (target.kind === 'variable' && !isDynamicTextBinding(target.name))
+      )
+        throw Error('Choose a named camera target or a valid script variable.');
+    }
+    if (Math.abs(c.targetEase ?? 0) > 100) throw Error('Invalid target easing.');
     if (
       c.fov < 1 ||
       c.fov > 175 ||
@@ -186,20 +223,48 @@ export function sampleSpatialWithEase(
   function mix<T extends Camera | Depth>(first: T | undefined, last: T | undefined): T | undefined {
     if (!first || !last || !amount) return first;
     const result = { ...first };
-    for (const name of Object.keys(first) as (keyof T)[]) {
-      const a = first[name],
-        b = last[name];
+    const targetFields = ['targetOffsetX', 'targetOffsetY', 'targetOffsetZ', 'targetEase'];
+    const names = Object.keys(first);
+    if (first === value?.camera) {
+      for (const field of targetFields)
+        if (value.cameraTweens?.includes(field as keyof Camera) && !Object.hasOwn(first, field))
+          names.push(field);
+    }
+    for (const name of names as (keyof T)[]) {
+      const a = first[name] ?? 0,
+        b = last[name] ?? 0;
       if (first === value?.camera) {
-        if (value.cameraTweens && !value.cameraTweens.includes(name as keyof Camera)) continue;
+        if (
+          value.cameraTweens
+            ? !value.cameraTweens.includes(name as keyof Camera)
+            : targetFields.includes(String(name))
+        )
+          continue;
         if (typeof a === 'boolean') {
           // Repeated splits can round the same frame fraction in opposite directions.
-          if (value.cameraTweens && amount + 1e-10 >= (value.cameraSwitchAt ?? 0.5)) result[name] = b;
+          if (value.cameraTweens && amount + 1e-10 >= (value.cameraSwitchAt ?? 0.5))
+            result[name] = last[name];
           continue;
         }
       }
       const override =
         first === value?.camera ? value.cameraEases?.[name as CameraChannel] : undefined;
       const t = override ? progress(amount, override) : first === value?.camera ? common : amount;
+      if (
+        first === value?.camera &&
+        value.cameraCurve &&
+        (name === 'x' || name === 'y' || name === 'z') &&
+        typeof a === 'number' &&
+        typeof b === 'number'
+      ) {
+        const axis = name as keyof CameraPoint,
+          u = 1 - t;
+        result[name] = (u * u * u * a +
+          3 * u * u * t * (a + value.cameraCurve.out[axis]) +
+          3 * u * t * t * (b + value.cameraCurve.in[axis]) +
+          t * t * t * b) as T[keyof T];
+        continue;
+      }
       if (typeof a === 'number' && typeof b === 'number')
         result[name] = (a +
           (name === 'roll' && value?.rollRotation ? turn(a, b, value.rollRotation) : b - a) *
@@ -240,6 +305,8 @@ export function sampleSpatialWithEase(
       camera.near = Math.max(0.01, Math.min(limit - 0.01, camera.near));
     if (!value?.cameraTweens || value.cameraTweens.includes('far'))
       camera.far = Math.min(1e8, Math.max(camera.near + 0.01, camera.far));
+    if (camera.targetEase !== undefined)
+      camera.targetEase = Math.max(-100, Math.min(100, camera.targetEase));
     camera.fogStrength = Math.min(100, Math.max(0, camera.fogStrength));
     camera.blur = Math.min(100, Math.max(0, camera.blur));
     for (const field of ['intensity', 'duration', 'frequency', 'depthScale', 'focusRange'] as const)
@@ -249,6 +316,13 @@ export function sampleSpatialWithEase(
     key,
     index: lo,
     camera,
+    targetTransition:
+      camera && next?.spatial?.camera && amount
+        ? {
+            to: next.spatial.camera.target,
+            progress: Math.max(0, Math.min(1, common)),
+          }
+        : undefined,
     depth: mix(depth, next?.spatial?.depth),
     instance: (id: string, d: Depth | undefined) =>
       mix(d, next?.shapes.find((shape) => shape.id === id)?.depth),
@@ -277,7 +351,7 @@ export function splitCameraTiming(start: SpatialKey, fraction: number, end: Came
   const enabled = cameraTweenFields(start);
   if (start.cameraTweens) {
     right.cameraTweens = [...start.cameraTweens];
-    if (enabled.some((name) => typeof defaultCamera[name] === 'boolean')) {
+    if (enabled.some((name) => name !== 'target' && typeof defaultCamera[name] === 'boolean')) {
       const at = start.cameraSwitchAt ?? 0.5;
       delete left.cameraSwitchAt;
       delete right.cameraSwitchAt;
@@ -294,6 +368,33 @@ export function splitCameraTiming(start: SpatialKey, fraction: number, end: Came
       [left.cameraEases[channel], right.cameraEases[channel]] = enabled.includes(channel)
         ? split(ease)
         : [ease, ease];
+    }
+  }
+  if (start.camera && start.cameraCurve) {
+    const curve = start.cameraCurve;
+    const l = (left.cameraCurve = { out: { ...curve.out }, in: { ...curve.in } });
+    const r = (right.cameraCurve = { out: { ...curve.out }, in: { ...curve.in } });
+    for (const axis of ['x', 'y', 'z'] as const) {
+      if (!enabled.includes(axis)) continue;
+      const t = evaluatedMotionProgress(
+        fraction,
+        start.cameraEases?.[axis] ?? start.ease ?? 'linear',
+      );
+      const mix = (a: number, b: number) => a + (b - a) * t;
+      const a = start.camera[axis],
+        d = end[axis],
+        b = a + curve.out[axis],
+        c = d + curve.in[axis];
+      const ab = mix(a, b),
+        bc = mix(b, c),
+        cd = mix(c, d);
+      const abc = mix(ab, bc),
+        bcd = mix(bc, cd),
+        cut = mix(abc, bcd);
+      l.out[axis] = ab - a;
+      l.in[axis] = abc - cut;
+      r.out[axis] = bcd - cut;
+      r.in[axis] = cd - d;
     }
   }
   if (start.camera && start.rollRotation && enabled.includes('roll')) {
@@ -324,7 +425,8 @@ export function splitSpatial(layer: Layer, destination: Keyframe, inserting = fa
       start.spatial?.interpolate &&
       next?.spatial?.camera &&
       !next.endOfLayer &&
-      (start.spatial.ease ||
+      (start.spatial.cameraCurve ||
+        start.spatial.ease ||
         start.spatial.cameraEases ||
         start.spatial.rollRotation ||
         start.spatial.cameraTweens)
@@ -335,13 +437,14 @@ export function splitSpatial(layer: Layer, destination: Keyframe, inserting = fa
         next.spatial.camera,
       );
     }
+    if (!next?.spatial?.camera || next.endOfLayer) delete destination.spatial.cameraCurve;
     destination.spatial.camera = { ...sampled.camera };
   }
   if (sampled.depth) destination.spatial.depth = { ...sampled.depth };
   // Live motion has already eased symbol Z. The separate layer depth tween
   // still supplies tilt and must not interpolate the sampled position again.
   const motion = layer.liveMotionSpans?.some(
-    span => span.start < destination.frame && destination.frame < span.end,
+    (span) => span.start < destination.frame && destination.frame < span.end,
   );
   for (const shape of destination.shapes) {
     if (!shape.depth) continue;

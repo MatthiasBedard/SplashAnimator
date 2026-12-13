@@ -15,7 +15,8 @@ import {
   sceneCamera,
   sampleSpatial,
 } from '../packages/document/src/camera';
-import { cameraRenderer, cameraRig } from '../packages/stage/src/camera-render';
+import { symbolInstance } from '../packages/geometry/src/symbols';
+import { cameraRenderer, cameraRig, cameraTargetNames } from '../packages/stage/src/camera-render';
 import { paintBoxBlur } from '../packages/stage/src/box-blur';
 import { prepareTimelineTween, timelineTweenRange } from '../apps/editor/src/timeline-tween';
 import { prepareAutomaticTimelineTween } from '../apps/editor/src/timeline-tween-automatic';
@@ -45,6 +46,77 @@ function scene() {
   p.layers.push(layer);
   return p;
 }
+it('samples a cubic camera path and preserves the shot when F6 splits eased axes', () => {
+  const p = scene(),
+    layer = p.layers[1],
+    timing = layer.keys[0].spatial!;
+  timing.cameraCurve = { out: { x: 30, y: -160, z: 40 }, in: { x: -75, y: -80, z: 80 } };
+  timing.ease = 'in';
+  timing.cameraEases = { y: 'out' };
+  const before = Array.from({ length: 11 }, (_, at) => sceneCamera(p, at).camera);
+  expect(before[5].y).toBeCloseTo(-56.25);
+  expect(before[5].z).toBeGreaterThan(20);
+  expect(cameraPath(layer).lines[0][5]).toMatchObject({ y: before[5].y, z: before[5].z });
+  insertKey(layer, 4);
+  validateProject(p);
+  before.forEach((pose, at) => {
+    for (const axis of ['x', 'y', 'z'] as const)
+      expect(sceneCamera(p, at).camera[axis]).toBeCloseTo(pose[axis], 5);
+  });
+  timing.cameraCurve.out.x = NaN;
+  layer.keys[0].spatial!.cameraCurve = timing.cameraCurve;
+  expect(() => validateProject(p)).toThrow(/curve handles/);
+});
+
+it('tracks named placements, script bindings, offsets and switches smoothly back to manual aim', () => {
+  const p = scene(),
+    layer = p.layers[1];
+  p.width = 400;
+  p.height = 240;
+  const def = { id: 'actor', name: 'Actor', width: 40, height: 40, shapes: [] };
+  p.symbols = [def];
+  const hero = { ...symbolInstance(def, 80, 100), instanceName: 'Hero' };
+  const friend = {
+    ...symbolInstance(def, 280, 100),
+    instanceName: 'Friend',
+    symbolPlayback: { mode: 'movie' as const, firstFrame: 0 },
+  };
+  p.layers[0].keys[0].shapes = [hero, friend];
+  expect(cameraTargetNames(p)).toEqual(['Friend', 'Hero']);
+  const a = layer.keys[0].spatial!,
+    b = layer.keys[1].spatial!;
+  a.camera = { ...defaultCamera, target: { kind: 'instance', name: 'Hero' } };
+  b.camera = {
+    ...defaultCamera,
+    target: { kind: 'instance', name: 'Friend' },
+    targetOffsetX: 40,
+    targetEase: 100,
+  };
+  const lens = (frame: number, values?: Record<string, string>) =>
+    cameraRenderer(cameraRig(p), frame, sampleSpatial, paintBoxBlur, undefined, undefined, values);
+  expect(lens(0).screen(lens(0).view(100, 120, 0))[0]).toBeCloseTo(200);
+  expect(lens(5).c.yaw).toBeCloseTo(0);
+  expect(lens(5).c.targetOffsetX).toBe(0);
+  a.cameraTweens = ['targetOffsetX', 'targetEase'];
+  expect(lens(5).c.targetOffsetX).toBe(20);
+  expect(lens(5).c.targetEase).toBe(50);
+  expect(lens(5).screen(lens(5).view(245, 120, 0))[0]).toBeCloseTo(200);
+  a.camera.target = { kind: 'variable', name: 'focusActor' };
+  a.camera.yaw = 7;
+  expect(lens(0).c.yaw).toBe(7);
+  expect(lens(0, { focusActor: 'Hero' }).c.yaw).toBeLessThan(0);
+  expect(lens(0, { focusActor: 'Friend' }).c.yaw).toBeGreaterThan(0);
+  delete b.camera.target;
+  expect(lens(5, { focusActor: 'Hero' }).c.yaw).toBeGreaterThan(
+    lens(0, { focusActor: 'Hero' }).c.yaw,
+  );
+  expect(lens(10).c.yaw).toBe(0);
+  insertKey(layer, 3);
+  expect(layer.keys[1].spatial!.camera!.target).toEqual(a.camera.target);
+  p.layers[0].detached = true;
+  expect(lens(0, { focusActor: 'Friend' }).c.yaw).toBe(7);
+});
+
 it('uses real camera key positions and per-axis motion without connecting cuts or blanks', () => {
   const p = scene(),
     layer = p.layers[1];
