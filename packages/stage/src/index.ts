@@ -160,8 +160,8 @@ export function prepareCameraFrame(
   );
   const masked = !!project.layerMasks?.length;
   return {
-    render(ctx: CanvasRenderingContext2D, override?: Camera, draft?: DepthDraft) {
-      const renderer = cameraRenderer(rig, frame, sampleSpatial, paintBoxBlur, override, draft);
+    render(ctx: CanvasRenderingContext2D, override?: Camera, draft?: DepthDraft, observer = false) {
+      const renderer = cameraRenderer(rig, frame, sampleSpatial, paintBoxBlur, override, draft, undefined, observer);
       const reserved = decoded + (masked ? 3 * ctx.canvas.width * ctx.canvas.height : 0);
       const batches = renderer.batches(poses, masked);
       cameraGPUAvailable();

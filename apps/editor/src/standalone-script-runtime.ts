@@ -1,9 +1,10 @@
+import { scriptTextStateKey } from '../../../packages/scripting/src/dynamic-text';
 import { createScriptSession, type ScriptFrameSource } from '../../../packages/scripting/src/session';
 import { cloneScriptState, type ScriptState, type ScriptTimelineConfig } from '../../../packages/scripting/src/timeline';
 import {captureStagePlacements} from '../../../packages/scripting/src/stage-placements';
 import {createStandaloneScriptSound,type PackedScriptSound} from './standalone-script-sound';
 
-type ScriptArtwork = HTMLCanvasElement & { splashPresentScriptFrame?: (frame: number, tick: number) => void };
+type ScriptArtwork = HTMLCanvasElement & { splashPresentScriptFrame?: (frame: number, tick: number, bindings?:unknown) => void };
 const canvas = document.querySelector<ScriptArtwork>('canvas')!;
 const status = document.querySelector<HTMLElement>('#script-status')!;
 const play = document.querySelector<HTMLButtonElement>('#script-play')!;
@@ -66,7 +67,7 @@ void (async()=>{try {
       job.signal.throwIfAborted();publish?.();
       soundNeedsSync=false;
       if (playing && next.playing) playbackOrigin ??= { tick: next.tick, time: playbackTime() };
-      canvas.splashPresentScriptFrame!(next.frame, next.tick);
+      canvas.splashPresentScriptFrame!(next.frame, next.tick, result.checkpoint.state[scriptTextStateKey]);
       status.textContent = label(next.frame, next.tick);
       if (!next.playing) stop();
       if (playbackOrigin) {

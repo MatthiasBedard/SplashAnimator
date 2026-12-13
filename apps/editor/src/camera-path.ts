@@ -33,7 +33,12 @@ export function cameraPath(layer: Layer, draft?: { frame: number; camera: Camera
     if (!timing.interpolate || !end || next.endOfLayer) continue;
 
     const enabled = cameraTweenFields(timing);
-    const moving = axes.filter((axis) => enabled.includes(axis) && start[axis] !== end[axis]);
+    const curve = timing.cameraCurve;
+    const moving = axes.filter(
+      (axis) =>
+        enabled.includes(axis) &&
+        (start[axis] !== end[axis] || curve?.out[axis] || curve?.in[axis]),
+    );
     if (!moving.length) continue;
     // End a held channel at the last actual frame before its jump.
     const jump = axes.some((axis) => !enabled.includes(axis) && start[axis] !== end[axis]);
@@ -43,7 +48,11 @@ export function cameraPath(layer: Layer, draft?: { frame: number; camera: Camera
     const points: Position[] = [start];
     // Common monotone easing stays on the straight segment. Only curved or
     // overshooting motion needs extra samples, bounded for long timelines.
-    if (typeof timing.ease === 'object' || moving.some((axis) => timing.cameraEases?.[axis])) {
+    if (
+      curve ||
+      typeof timing.ease === 'object' ||
+      moving.some((axis) => timing.cameraEases?.[axis])
+    ) {
       const steps = Math.min(duration, 128);
       for (let j = 1; j < steps; j++) {
         const frame = key.frame + Math.round((j * duration) / steps);

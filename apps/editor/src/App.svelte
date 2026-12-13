@@ -2861,7 +2861,9 @@
   import { sampledPreviewKeys, type PreviewDraft, type PreviewFrame, type PreviewPlacement } from './camera-preview';
   import type { LiveStageFrame } from '../../../packages/animation/src/live-motion-stage';
   let showCamera=$state(false),showObserver=$state(false);
+  import type { CurveEdit } from './camera-curve-editor';
   import CameraProperties from './CameraProperties.svelte';
+  import { cameraTargetNames } from '../../../packages/stage/src/camera-render';
   import CameraIcon from './CameraIcon.svelte';
   import DepthProperties from './DepthProperties.svelte';
   import CameraPreferences from './CameraPreferences.svelte';
@@ -14555,6 +14557,7 @@
   }
   let cameraPrefs=$state(readCameraPrefs());
   $effect(()=>saveCameraPrefs(cameraPrefs));
+  const cameraNames=$derived(cameraTargetNames(project));
   const cameraLayers=$derived(project.layers.filter(l=>l.cameraLayer));
   const canAddCamera=$derived(!scopedSymbol && (cameraPrefs.multiple||!cameraLayers.length));
   let cameraDraft=$state.raw<PreviewDraft>();
@@ -14614,6 +14617,19 @@
       else project.cameraTweenDefaults=next;
       validateProject(project);
     },true);
+  }
+  function editCameraCurve(change: CurveEdit) {
+    const layer = currentShot.layer;
+    if (!layer || layer.locked || cameraBusy || modal || layer.id !== change.layerId ||
+        project.id !== change.projectId || frame !== change.frame || historyTick !== change.revision) return;
+    const index = layer.keys.findIndex(key => key.frame === change.start);
+    const spatial = layer.keys[index]?.spatial, next = layer.keys[index + 1];
+    if (!spatial?.camera || !spatial.interpolate || !next?.spatial?.camera || next.frame !== change.end || next.endOfLayer) return;
+    edit(change.curve ? 'Curve camera path' : 'Straighten camera path', () => {
+      if (change.curve) spatial.cameraCurve = clone(change.curve);
+      else delete spatial.cameraCurve;
+      validateProject(project);
+    }, true);
   }
   function addCamera(){
     if(!canAddCamera||cameraBusy)return;
@@ -20288,7 +20304,7 @@
         <CameraPreview {...previewExposure} {observer} {desktop} prefs={cameraPrefs}
           draft={observer&&navigatingCamera?{camera:navigatingCamera}:cameraDraft}
           navigate={observer?undefined:pose=>navigatingCamera=pose}
-          apply={pose=>setSceneCamera(pose,currentShot.layer)} busy={cameraBusy||!!modal}
+          applyCurve={editCameraCurve} apply={pose=>setSceneCamera(pose,currentShot.layer)} busy={cameraBusy||!!modal}
           close={()=>{if(observer)showObserver=false;else showCamera=false;}} failed={message=>error=message}/>
       {/if}
     {/each}
@@ -20746,7 +20762,7 @@
       <PanelWorkspace tabMenu={openDockTabMenu} layout={panelLayout} change={value=>panelLayout=value}>
       {#if !scopedSymbol && activeLayer.cameraLayer}
         <DockPanel id="camera" heading="CAMERA">
-          <CameraProperties preview={value=>previewCamera(value,activeLayer.id)} camera={spatialPose.camera??currentShot.camera} animated disabled={cameraBusy||activeLayer.locked}
+          <CameraProperties names={cameraNames} preview={value=>previewCamera(value,activeLayer.id)} camera={spatialPose.camera??currentShot.camera} animated disabled={cameraBusy||activeLayer.locked}
             fields={spatialPose.key.spatial?.camera?cameraTweenFields(spatialPose.key.spatial):project.cameraTweenDefaults??movementTweens}
             toggleField={(field,enabled)=>setCameraTweenProperty(field,enabled,activeLayer)}
             advanced={activeLayer.visible&&spatialPose.key.spatial?.camera ? origin=>openTimelineTween('motion',false,undefined,origin) : undefined} tween={spatialPose.key.spatial?.interpolate??true} toggleTween={interpolate=>setSpatial(activeLayer,{interpolate})}
@@ -21581,7 +21597,7 @@
           {/if}
           {#if !scopedSymbol && !cameraLayers.length}
             <PropGroup title="Canvas camera" collapsible>
-              <CameraProperties preview={value=>previewCamera(value)} camera={project.camera??defaultCamera} animated={false} disabled={cameraBusy}
+              <CameraProperties names={cameraNames} preview={value=>previewCamera(value)} camera={project.camera??defaultCamera} animated={false} disabled={cameraBusy}
                 fields={project.cameraTweenDefaults??movementTweens} toggleField={(field,enabled)=>setCameraTweenProperty(field,enabled)}
                 tween={false} toggleTween={()=>{}} change={value=>setSceneCamera(value)} add={addCamera}/>
             </PropGroup>

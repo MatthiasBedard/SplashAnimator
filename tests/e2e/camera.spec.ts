@@ -1,10 +1,11 @@
+import { pathToFileURL } from 'node:url';
 import { exportHtmlFromShortcut } from './export-settings';
 import { openWebExport, readWebDownload } from './web-export-files';
 import { test, expect, type Locator } from '@playwright/test';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { newProject, validateProject } from '../../packages/document/src';
 import { defaultCamera, defaultDepth } from '../../packages/document/src/camera';
-import { exportHTML, exportWebFolder } from '../../packages/export-web/src';
+import { exportHTML, exportInteractiveArtworkHTML, exportWebFolder } from '../../packages/export-web/src';
 
 function scene() {
   const p = newProject();
@@ -714,6 +715,41 @@ test('3D Preview projects the camera path and key dots, including in its own win
   await expect(remoteToggle).not.toBeChecked();
   await remoteToggle.check();
   await expect.poll(() => pixel(remote, 298, 106)).toEqual(dot);
+  await popup.getByRole('button', { name: 'Edit camera path' }).click();
+  const handle = () =>
+    remote.evaluate((canvas: HTMLCanvasElement) => {
+      const box = canvas.getBoundingClientRect(),
+        scale = Math.min(box.width / 400, box.height / 240);
+      const data = canvas.getContext('2d')!.getImageData(0, 0, 400, 240).data;
+      for (let y = 117; y < 135; y++)
+        for (let x = 180; x < 196; x++) {
+          const i = (y * 400 + x) * 4;
+          if (data[i] === 255 && data[i + 1] === 191 && data[i + 2] === 82)
+            return {
+              x: box.x + box.width / 2 + (x - 200) * scale,
+              y: box.y + box.height / 2 + (y - 120) * scale,
+            };
+        }
+      return null;
+    });
+  await expect.poll(handle).toBeTruthy();
+  const pos = (await handle())!;
+  await popup.mouse.move(pos.x, pos.y);
+  await popup.mouse.down();
+  await popup.mouse.move(pos.x, pos.y - 54, { steps: 5 });
+  await popup.mouse.up();
+  const savedCurve = () =>
+    page.evaluate(
+      () =>
+        JSON.parse(localStorage.getItem('splash-recovery-v1')!).project.layers[0].keys[0].spatial
+          .cameraCurve,
+    );
+  await expect.poll(savedCurve).toBeTruthy();
+  await expect.poll(async () => (await mid(remote))[2]).toBeLessThan(150);
+  await popup.getByRole('button', { name: 'Straighten camera segment' }).click();
+  await expect.poll(savedCurve).toBeUndefined();
+  await popup.getByRole('button', { name: 'Edit camera path' }).click();
+  await expect.poll(async () => (await mid(remote))[2]).toBeGreaterThan(230);
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   await timeline.click({ position: { x: 5 * 18 + 9, y: 39 } });
   await page.keyboard.press('F6');
@@ -723,6 +759,197 @@ test('3D Preview projects the camera path and key dots, including in its own win
   await expect.poll(() => mid(canvas)).toEqual(dot);
   await timeline.press('Control+z');
   await expect.poll(() => mid(canvas)).not.toEqual(dot);
+});
+
+function targetScene() {
+  const p = scene();
+  const def = {
+    id: 'actor',
+    name: 'Actor',
+    width: 40,
+    height: 40,
+    shapes: [{ ...p.layers[0].keys[0].shapes[0], x: 0, y: 0 }],
+  };
+  p.symbols = [def];
+  p.layers[0].keys[0].shapes = [{ ...symbolInstance(def, 280, 100), instanceName: 'Hero' }];
+  return p;
+}
+
+test('Test Movie can select a named Movie Clip through a camera variable', async ({ page }) => {
+  test.setTimeout(150000);
+  const p = targetScene();
+  p.symbols![0].defaultPlayback = 'movie';
+  p.layers[0].keys[0].shapes[0].symbolPlayback = { mode: 'movie', firstFrame: 0 };
+  p.camera = { ...defaultCamera, target: { kind: 'variable', name: 'focusActor' } };
+  p.frameScripts = [{
+    frame: 0,
+    source: 'if (stage?.getMovieClip("Hero")) splashCamera.setTarget("focusActor","Hero"); timeline.stop();',
+  }];
+  validateProject(p);
+  await page.addInitScript((project) => {
+    if (window === window.top)
+      localStorage.setItem(
+        'splash-recovery-v1',
+        JSON.stringify({ project, folder: null, manifest: null }),
+      );
+  }, p);
+  await page.goto('/');
+  const splash = page.getByRole('button', { name: 'Open editor', exact: true });
+  const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+  await expect(splash.or(recover)).toBeVisible({ timeout: 100000 });
+  if (await splash.isVisible()) await splash.click();
+  await recover.click();
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Test movie' }).first().click();
+  const canvas = page.frameLocator('iframe[title="Interactive Movie Clip playback"]').locator('canvas');
+  await expect(canvas).toHaveAttribute('data-script-artwork', 'ready', { timeout: 15000 });
+  await expect.poll(() => pixel(canvas, 200), { timeout: 10000 }).toEqual([255, 0, 0, 255]);
+});
+
+test('interactive artwork can retarget its camera and return to manual aim', async ({ page }) => {
+  const p = targetScene();
+  p.camera = { ...defaultCamera, target: { kind: 'variable', name: 'focusActor' } };
+  await page.setContent(exportInteractiveArtworkHTML(p));
+  const canvas = page.locator('canvas').first();
+  await expect(canvas).toHaveAttribute('data-script-artwork', 'ready');
+  const present = (name: string) =>
+    canvas.evaluate((c: HTMLCanvasElement & {
+      splashPresentScriptFrame: (f: number, t: number, b: Record<string, string>) => void;
+    }, focusActor) => c.splashPresentScriptFrame(0, 1, { focusActor }), name);
+  await present('Hero');
+  expect(await pixel(canvas, 200)).toEqual([255, 0, 0, 255]);
+  await present('');
+  expect(await pixel(canvas, 300)).toEqual([255, 0, 0, 255]);
+});
+
+test('published camera follows a cubic arc between matching endpoints', async ({ page }) => {
+  const p = scene();
+  p.layers.push({
+    ...p.layers[0],
+    id: 'shot',
+    name: 'Camera',
+    cameraLayer: true,
+    keys: [
+      {
+        frame: 0,
+        shapes: [],
+        spatial: {
+          camera: { ...defaultCamera },
+          interpolate: true,
+          cameraCurve: { out: { x: 0, y: 80, z: 0 }, in: { x: 0, y: 80, z: 0 } },
+        },
+      },
+      { frame: 10, shapes: [], spatial: { camera: { ...defaultCamera } } },
+    ],
+  });
+  await page.setContent(exportHTML(p, 5));
+  const surface = page.locator('canvas').first();
+  await expect.poll(() => pixel(surface, 200, 60)).toEqual([255, 0, 0, 255]);
+  expect(await pixel(surface, 200)).toEqual([255, 255, 255, 255]);
+});
+
+test('camera target choices follow named instances and script variables in rendered frames', async ({
+  page,
+}, testInfo) => {
+  const fixture = process.env.SPLASH_TEST_LICENSE;
+  if (fixture)
+    await page.addInitScript((token) => localStorage.setItem('splash-license-v1', token), fixture);
+  test.setTimeout(150000);
+  const p = targetScene();
+  p.layers.push({
+    id: 'camera',
+    name: 'Camera',
+    cameraLayer: true,
+    locked: false,
+    visible: true,
+    drawingMode: 'object',
+    keys: [{ frame: 0, shapes: [], spatial: { camera: { ...defaultCamera }, interpolate: true } }],
+  });
+  p.frameScripts = [
+    { frame: 0, source: 'splashCamera.setTarget("focusActor","Hero"); timeline.stop();' },
+  ];
+  validateProject(p);
+  await page.addInitScript((project) => {
+    if (!location.hash)
+      localStorage.setItem(
+        'splash-recovery-v1',
+        JSON.stringify({ project, folder: null, manifest: null }),
+      );
+  }, p);
+  await page.goto('/');
+  const splash = page.getByRole('button', { name: 'Open editor', exact: true });
+  const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+  await expect(splash.or(recover)).toBeVisible({ timeout: 100000 });
+  if (await splash.isVisible()) await splash.click();
+  await recover.click();
+  page.setDefaultTimeout(10000);
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  await timeline.click({ position: { x: 9, y: 39 } });
+  const field = page.getByLabel('Camera target', { exact: true });
+  await expect(page.locator('datalist option[value="Hero"]')).toHaveCount(1);
+  await field.fill('Hero');
+  await field.press('Enter');
+  const saved = () =>
+    page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project);
+  await expect
+    .poll(async () => (await saved()).layers[1].keys[0].spatial.camera.target?.name)
+    .toBe('Hero');
+  for (const label of ['Target offset X', 'Target offset Y', 'Target offset Z', 'Target easing'])
+    await expect(page.getByLabel('Tween camera ' + label, { exact: true })).not.toBeChecked();
+  await page.getByText('Window', { exact: true }).first().click();
+  await page.getByRole('button', { name: 'Camera Preview', exact: true }).click();
+  const shot = page.getByRole('dialog', { name: 'Camera Preview', exact: true });
+  await expect.poll(() => pixel(shot.locator('canvas'), 200)).toEqual([255, 0, 0, 255]);
+  await shot.getByRole('button', { name: 'Close Camera Preview' }).click();
+  await page.getByLabel('Camera target variable', { exact: true }).check();
+  await field.fill('focusActor');
+  await field.press('Enter');
+  await expect
+    .poll(async () => (await saved()).layers[1].keys[0].spatial.camera.target)
+    .toEqual({ kind: 'variable', name: 'focusActor' });
+  await page.getByRole('button', { name: 'Control', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview saved scripts…', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Preview saved scripts', exact: true });
+  await preview.getByRole('checkbox', { name: 'Render detached artwork' }).check();
+  await preview.getByRole('button', { name: 'Prepare script preview' }).click();
+  const image = preview.getByRole('img', { name: 'Script preview artwork' });
+  await expect(image).toBeVisible({ timeout: 15000 });
+  const center = () =>
+    image.evaluate(async (img: HTMLImageElement) => {
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = 400;
+      c.height = 240;
+      const ctx = c.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      return [...ctx.getImageData(200, 120, 1, 1).data];
+    });
+  expect(await center()).toEqual([255, 255, 255, 255]);
+  await preview.getByRole('button', { name: 'Step script tick' }).click();
+  await expect.poll(center, { timeout: 10000 }).toEqual([255, 0, 0, 255]);
+
+  const interactive = preview.getByRole('button', { name: 'Download interactive script HTML' });
+  if (fixture && (await interactive.getAttribute('title')) !== 'Requires a built editor') {
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      interactive.click(),
+    ]);
+    const output = testInfo.outputPath('camera.html');
+    await download.saveAs(output);
+    const offline = await page.context().browser()!.newContext({ offline: true });
+    try {
+      const player = await offline.newPage();
+      await player.goto(pathToFileURL(output).href);
+      const canvas = player.locator('canvas');
+      await expect(canvas).toHaveAttribute('data-tick', '0');
+      expect(await pixel(canvas, 200)).toEqual([255, 255, 255, 255]);
+      await player.getByRole('button', { name: 'Step script', exact: true }).click();
+      await expect(canvas).toHaveAttribute('data-tick', '1');
+      expect(await pixel(canvas, 200)).toEqual([255, 0, 0, 255]);
+    } finally {
+      await offline.close();
+    }
+  }
 });
 
 test('3D preview follows consecutive tween samples, playback and live edits', async ({ page }) => {

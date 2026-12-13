@@ -7,7 +7,7 @@ import type {
 
 export function startMovieClipPlayer() {
   const canvas = document.querySelector('canvas') as HTMLCanvasElement & {
-    splashPresentScriptFrame?: (frame: number, tick: number) => void;
+    splashPresentScriptFrame?: (frame: number, tick: number, bindings?:Record<string,string>) => void;
     splashPresentAudio?: (frame: number, playing: boolean) => void;
     splashMovieArtwork: {
       apply(changes: MovieChange[]): void;
@@ -224,7 +224,7 @@ export function startMovieClipPlayer() {
     }
     try {
       canvas.splashMovieArtwork.apply(changes);
-      canvas.splashPresentScriptFrame!(frame, tick);
+      canvas.splashPresentScriptFrame!(frame, tick, data.cameraBindings);
       syncSound(frame, data.playing);
       canvas.splashPresentAudio?.(frame, data.playing);
     } catch (error) {

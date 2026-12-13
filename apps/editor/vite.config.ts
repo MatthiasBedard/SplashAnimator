@@ -9,7 +9,9 @@ function movieClipDevelopmentWorker():Plugin {
     server.watcher.on('change',file=>{if(file.includes('packages'))bundled=undefined;});
     server.middlewares.use('/__splash/movie-clip-worker.js',async(_req,res,next)=>{
       try{
-        bundled??=build({configFile:false,logLevel:'error',build:{write:false,
+        // QuickJS runs in a blob worker. IIFE builds otherwise resolve import.meta.url
+        // through document.baseURI, which doesn't exist in a worker.
+        bundled??=build({configFile:false,logLevel:'error',define:{'import.meta.url':'self.location.href'},build:{write:false,
           lib:{entry:'packages/scripting/src/movie-clip-worker.ts',name:'SplashMovieClipWorker',formats:['iife']},
           rollupOptions:{output:{inlineDynamicImports:true}}}}).then(output=>{
           const result=Array.isArray(output)?output[0]:output;

@@ -11,6 +11,12 @@
     observer = false,
     showPath,
     togglePath,
+    curveTools,
+    editing = $bindable(false),
+    pathDown,
+    pathMove,
+    pathUp,
+    cancelPath,
   }: {
     view: PreviewState;
     canvas?: HTMLCanvasElement;
@@ -19,6 +25,12 @@
     observer?: boolean;
     showPath: boolean;
     togglePath: (enabled: boolean) => void;
+    curveTools: import('svelte').Snippet;
+    editing?: boolean;
+    pathDown: (event: PointerEvent) => void;
+    pathMove: (event: PointerEvent) => void;
+    pathUp: (event: PointerEvent) => void;
+    cancelPath: () => void;
   } = $props();
   let driving = $state(false),
     speed = $state(1),
@@ -63,6 +75,8 @@
       stop();
       return;
     }
+    editing = false;
+    cancelPath();
     driving = true;
     pose = { ...view.pose };
     version = view.version;
@@ -135,6 +149,7 @@
     {#if driving}<span>{speed.toFixed(1)}× · Wheel for speed</span>
     {:else}<span>Frame {view.frame + 1}</span>{/if}
     {#if observer}
+      {#if !driving}{@render curveTools()}{/if}
       <label title="Show the active camera’s movement and keyframes">
         <input
           type="checkbox"
@@ -155,6 +170,12 @@
     <canvas
       bind:this={canvas}
       aria-label="Preview viewport"
+      class:editing
+      onpointerdown={pathDown}
+      onpointermove={pathMove}
+      onpointerup={pathUp}
+      onpointercancel={cancelPath}
+      onlostpointercapture={cancelPath}
       tabindex="0"
       onkeydown={key}
       onkeyup={key}
@@ -185,6 +206,10 @@
     min-height: 0;
     object-fit: contain;
     outline: none;
+  }
+  canvas.editing {
+    cursor: crosshair;
+    touch-action: none;
   }
   .bar {
     display: flex;
