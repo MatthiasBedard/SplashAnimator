@@ -9,10 +9,19 @@
  *
  * Exported shapes also drop the editor's source geometry (`contours`, `nodes`,
  * `points`): the player paints and hit-tests from `commands` only.
+ *
+ * With a coordinate precision, every pixel-space value (path commands, position,
+ * size, stroke width, corner radius, pivot, blur radii, gradient points, bitmap
+ * placement and the translation of shared symbol placements) is rounded to it.
+ * Values that are not pixels keep a fixed precision: 5 decimals for matrix
+ * scale/skew terms and the radial focal point, 3 for rotation in degrees and for
+ * opacity, brightness, tint amounts and gradient stops. Text layout, script-facing
+ * movie clip properties and camera culling bounds stay exact. Full precision
+ * rounds nothing.
  */
 
 export type WebDataOptions = {
-  /** Decimal places kept for path coordinates and x/y; undefined keeps full precision. */
+  /** Decimal places kept for pixel-space values; undefined keeps every value at full precision. */
   decimals?: number;
   /** Write repeated geometry once and later shapes as references. */
   shareArtwork: boolean;
@@ -33,32 +42,75 @@ function isPaint(value: object): value is Fields & { commands: unknown[]; kind: 
   return Array.isArray(fields.commands) && typeof fields.kind === 'string';
 }
 
+type Rounder = (value: unknown) => unknown;
+
+const isRecord = (value: unknown): value is Fields =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+const keep: Rounder = (value) => value;
+/** Round finite numbers to `decimals` places without writing -0; undefined keeps full precision. */
+function rounder(decimals: number | undefined): Rounder {
+  if (decimals === undefined) return keep;
+  const scale = 10 ** decimals;
+  return (value) =>
+    typeof value === 'number' && Number.isFinite(value) ? Math.round(value * scale) / scale || 0 : value;
+}
+const each = (round: Rounder): Rounder => (value) => (Array.isArray(value) ? value.map(round) : value);
+/** Round the named fields an object has and keep the others as they are. */
+function roundFields(spec: Record<string, Rounder>): Rounder {
+  return (value) => {
+    if (!isRecord(value)) return value;
+    const out: Fields = {};
+    for (const [key, child] of Object.entries(value)) out[key] = Object.hasOwn(spec, key) ? spec[key](child) : child;
+    return out;
+  };
+}
+
+function roundingSpecs(decimals: number | undefined) {
+  const pixel = rounder(decimals);
+  // Values that are not pixels keep their own precision, or the coordinate precision when finer.
+  const fixed = (places: number) => rounder(decimals === undefined ? undefined : Math.max(places, decimals));
+  const basis = fixed(5), angle = fixed(3), amount = fixed(3);
+  const point = roundFields({ x: pixel, y: pixel });
+  const blur: Rounder = (value) => (typeof value === 'number' ? pixel(value) : point(value));
+  const tint = roundFields({ amount });
+  const gradient = roundFields({
+    from: point, to: point, transform: each(basis), focal: basis,
+    stops: each(roundFields({ offset: amount, opacity: amount })),
+  });
+  const commands = each(each(pixel));
+  const shape: Record<string, Rounder> = {
+    commands,
+    x: pixel, y: pixel, width: pixel, height: pixel, strokeWidth: pixel, cornerRadius: pixel, pivot: point,
+    rotation: angle, transform: each(basis),
+    opacity: amount, paintBrightness: amount, tint, instanceTint: tint,
+    blurRadius: blur, instanceBlur: blur, groupBlur: roundFields({ radius: blur, tint }),
+    gradient, strokeGradient: gradient,
+    bitmap: roundFields({ x: pixel, y: pixel, width: pixel, height: pixel, transform: each(basis) }),
+    pressurePaint: each(roundFields({ commands })),
+  };
+  // A shared symbol placement is a full matrix: scale/skew terms, then the pixel translation.
+  const placement: Rounder = (value) =>
+    Array.isArray(value) ? value.map((term, index) => (index < 4 ? basis : pixel)(term)) : value;
+  return {
+    enabled: decimals !== undefined,
+    shape,
+    sharedPlacement: { placement, opacity: amount } as Record<string, Rounder>,
+    maskedGroup: { opacity: amount, blurRadius: blur, tint } as Record<string, Rounder>,
+  };
+}
+
 export function compactAnimationPaint<T>(data: T, options: WebDataOptions = defaultWebDataOptions): T {
   const templates = new Map<string, Template>();
   const { decimals, shareArtwork } = options;
   if (decimals !== undefined && !(Number.isInteger(decimals) && decimals >= 0 && decimals <= 10))
     throw Error('Web export coordinate precision must be 0 to 10 decimal places.');
-  const scale = decimals === undefined ? 0 : 10 ** decimals;
-  const roundCoordinate = (value: unknown) =>
-    scale && typeof value === 'number' && Number.isFinite(value) ? Math.round(value * scale) / scale || 0 : value;
-  const roundCommands = (commands: unknown) =>
-    scale && Array.isArray(commands)
-      ? commands.map((command) => (Array.isArray(command) ? command.map(roundCoordinate) : command))
-      : commands;
+  const round = roundingSpecs(decimals);
 
   function compactShape(source: Fields): Fields {
     const shape: Fields = {};
     for (const [key, value] of Object.entries(source)) {
       if (value === undefined || SOURCE_GEOMETRY.has(key)) continue;
-      if (key === 'commands') shape.commands = roundCommands(value);
-      else if (key === 'x' || key === 'y') shape[key] = roundCoordinate(value);
-      else if (key === 'pressurePaint' && Array.isArray(value))
-        shape.pressurePaint = value.map((part) =>
-          part && typeof part === 'object' && !Array.isArray(part)
-            ? { ...part, commands: roundCommands((part as Fields).commands) }
-            : part,
-        );
-      else shape[key] = value;
+      shape[key] = round.enabled && Object.hasOwn(round.shape, key) ? round.shape[key](value) : value;
     }
     if (!shareArtwork) return shape;
     const fields = new Map<string, string>();
@@ -95,8 +147,15 @@ export function compactAnimationPaint<T>(data: T, options: WebDataOptions = defa
     if (Array.isArray(value)) return value.map(visit);
     if (!value || typeof value !== 'object') return value;
     if (isPaint(value)) return compactShape(value);
+    const source = value as Fields;
+    // Shared symbol placements and masked groups are not paint but carry placement and effects.
+    const spec = !round.enabled ? undefined
+      : typeof source.sharedSymbol === 'number' && Array.isArray(source.placement) ? round.sharedPlacement
+      : Array.isArray(source.maskLayers) ? round.maskedGroup
+      : undefined;
     const out: Fields = {};
-    for (const [key, child] of Object.entries(value)) out[key] = visit(child);
+    for (const [key, child] of Object.entries(source))
+      out[key] = spec && Object.hasOwn(spec, key) ? spec[key](child) : visit(child);
     return out;
   }
 
