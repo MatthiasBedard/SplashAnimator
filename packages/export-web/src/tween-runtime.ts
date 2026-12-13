@@ -11,7 +11,9 @@
  * `index` is the shape's position in the tween's frame, and `placement` (an index into
  * `tweenPlacements`) lists the steps that placed it into the stage when the tween is inside
  * a symbol: `expandSymbols` (`placeSymbolChild`), the button-aware graphic plan
- * (`graphicPlanLeaf`) or a movie clip view (`placeMovieLeaf`). On load the page samples
+ * (`graphicPlanLeaf`) or a movie clip view (`placeMovieLeaf`). When the tween moves a
+ * symbol instance, the steps continue from the sampled instance with the static artwork
+ * it shows (`tweenArt`), placed the same way. On load the page samples
  * the tween with the editor's own sampler (`createLiveMotionSpanSampler`), applies the same
  * placement functions, compiles the shape with `renderData` and rounds it with
  * `compactAnimationPaint`, so each marker becomes exactly the paint a baked export holds.
@@ -21,9 +23,9 @@
  * writes one.
  */
 import { createLiveMotionSpanSampler } from '../../animation/src/live-motion';
-import { placeSymbolChild, type SymbolChildPlacement } from '../../geometry/src/symbols';
-import { graphicPlanLeaf, graphicPlanNode, type GraphicPlanPlacement } from '../../animation/src/graphic-button-plan';
-import { placeMovieLeaf, type MovieLeafPlacement } from '../../animation/src/movie-leaf';
+import { placeSymbolChild, symbolChildPlacement, type SymbolChildPlacement, type SymbolPlacementOptions } from '../../geometry/src/symbols';
+import { graphicPlanEnter, graphicPlanInstance, graphicPlanLeaf, graphicPlanNode, type GraphicPlanContext, type GraphicPlanPlacement } from '../../animation/src/graphic-button-plan';
+import { movieLeafPlacement, placeMovieLeaf, type MovieLeafPlacement } from '../../animation/src/movie-leaf';
 import { renderData } from '../../stage/src/render-data';
 import { compactAnimationPaint } from './compact-paint';
 import type { LiveMotionSpan, Project, Vector } from '../../document/src';
@@ -35,16 +37,54 @@ export type CompactTween = {
   project: Pick<Project, 'layers' | 'duration' | 'symbols'>;
 };
 export type TweenMarker = { $tw: [number, number, number]; $pl?: number };
-/** One placement step, in the order the exporter applied them. */
-export type TweenPlacementStep = { s: SymbolChildPlacement } | { p: GraphicPlanPlacement } | { m: MovieLeafPlacement };
-function place(shape: Vector, step: TweenPlacementStep): Vector {
-  if ('s' in step) return placeSymbolChild(shape, step.s);
-  if ('p' in step) return graphicPlanLeaf(graphicPlanNode(shape), step.p);
-  return placeMovieLeaf(shape, step.m);
+type Size = { width: number; height: number };
+/**
+ * One placement step, in the order the exporter applied them. `s`, `p` and `m` place the
+ * current shape with a fixed placement. The others continue from a symbol instance with
+ * the artwork `a` (an index into `tweenArt`) of its definition (size `w` by `h`):
+ * - `n`: as `expandSymbols` places the instance's layer `l`;
+ * - `G`: enter the instance as the graphic plan does at placement `p`;
+ * - `g`: in the entered instance, place leaf `a` at path `path`, or with `w`, enter symbol `a`;
+ * - `M`: place a movie clip's local leaf `a` from its layer `l`.
+ */
+export type TweenPlacementStep =
+  | { s: SymbolChildPlacement }
+  | { p: GraphicPlanPlacement }
+  | { m: MovieLeafPlacement }
+  | { n: { a: number; w: number; h: number; l: string; o: SymbolPlacementOptions } }
+  | { G: { p: GraphicPlanPlacement; w: number; h: number } }
+  | { g: { a: number; path: string; w?: number; h?: number } }
+  | { M: { a: number; w: number; h: number; l: string } };
+type PlaceState = { shape: Vector; context?: GraphicPlanContext };
+const size = (step: { w?: number; h?: number }): Size => ({ width: step.w!, height: step.h! });
+function place(art: readonly Vector[]) {
+  const piece = (index: number) => {
+    const shape = art[index];
+    if (!shape) throw Error('Compact tween placement has no artwork.');
+    return shape;
+  };
+  return (state: PlaceState, step: TweenPlacementStep): PlaceState => {
+    const { shape, context } = state;
+    if ('s' in step) return { shape: placeSymbolChild(shape, step.s) };
+    if ('p' in step) return { shape: graphicPlanLeaf(graphicPlanNode(shape), step.p) };
+    if ('m' in step) return { shape: placeMovieLeaf(shape, step.m) };
+    if ('n' in step)
+      return { shape: placeSymbolChild(piece(step.n.a), symbolChildPlacement(shape, size(step.n), step.n.l, step.n.o)) };
+    if ('M' in step) return { shape: placeMovieLeaf(piece(step.M.a), movieLeafPlacement(shape, size(step.M), step.M.l)) };
+    if ('G' in step) return { shape, context: graphicPlanEnter(graphicPlanInstance(shape, size(step.G)), step.G.p) };
+    if (!context) throw Error('Compact tween placement enters no symbol.');
+    const at: GraphicPlanPlacement = { parent: context.parent, opacity: context.opacity, path: step.g.path, groups: context.groups };
+    const next = piece(step.g.a);
+    return step.g.w === undefined
+      ? { shape: graphicPlanLeaf(graphicPlanNode(next), at) }
+      : { shape: next, context: graphicPlanEnter(graphicPlanInstance(next, size(step.g)), at) };
+  };
 }
 export type CompactTweenData = {
   tweens?: CompactTween[];
   tweenPlacements?: TweenPlacementStep[][];
+  /** Static symbol artwork that tweened instances show. */
+  tweenArt?: Vector[];
   /** Coordinate precision of the export; null keeps full precision. */
   tweenDecimals?: number | null;
 };
@@ -53,7 +93,9 @@ export const isTweenMarker = (value: unknown): value is TweenMarker =>
   !!value && typeof value === 'object' && Array.isArray((value as TweenMarker).$tw);
 
 /** Compile tween shapes as the exporter does; `json` gives a marker's paint as written in a baked page. */
-export function createTweenPaint(tweens: readonly CompactTween[], placements: readonly (readonly TweenPlacementStep[])[], decimals: number | undefined) {
+export function createTweenPaint(tweens: readonly CompactTween[], placements: readonly (readonly TweenPlacementStep[])[],
+  art: readonly Vector[], decimals: number | undefined) {
+  const step = place(art);
   const samplers = new Map<number, ReturnType<typeof createLiveMotionSpanSampler>>();
   const frames = new Map<string, Vector[]>();
   const paint = new Map<string, string>();
@@ -79,8 +121,9 @@ export function createTweenPaint(tweens: readonly CompactTween[], placements: re
       if (json === undefined) {
         const [tween, frame, index] = marker.$tw;
         const source = sample(tween, frame)[index];
-        if (!source || source.kind === 'symbol') throw Error('Compact tween marker has no artwork.');
-        const shape = (marker.$pl === undefined ? [] : placements[marker.$pl]).reduce(place, source);
+        if (!source) throw Error('Compact tween marker has no artwork.');
+        const { shape, context } = (marker.$pl === undefined ? [] : placements[marker.$pl]).reduce(step, { shape: source });
+        if (context || shape.kind === 'symbol') throw Error('Compact tween marker has no artwork.');
         json = JSON.stringify(compactAnimationPaint(renderData(shape), { decimals, shareArtwork: false }));
         paint.set(key, json);
       }
@@ -95,12 +138,13 @@ export function createTweenPaint(tweens: readonly CompactTween[], placements: re
 
 /** Replace every tween marker in the page data with its paint, then drop the recipes. */
 export function expandCompactTweens(data: CompactTweenData): void {
-  const { tweens, tweenPlacements = [], tweenDecimals } = data;
+  const { tweens, tweenPlacements = [], tweenArt = [], tweenDecimals } = data;
   delete data.tweens;
   delete data.tweenPlacements;
+  delete data.tweenArt;
   delete data.tweenDecimals;
   if (!tweens) return;
-  const paint = createTweenPaint(tweens, tweenPlacements, tweenDecimals ?? undefined);
+  const paint = createTweenPaint(tweens, tweenPlacements, tweenArt, tweenDecimals ?? undefined);
   // Repeated geometry shares one array, as expanded baked frames do, so painted paths stay cached.
   const shared = new Map<string, unknown>();
   const build = (marker: TweenMarker) => {

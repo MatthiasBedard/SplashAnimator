@@ -8,8 +8,6 @@ import { selectionTrajectoryStamp } from './selection-trajectory';
 import { createButtonChildViewBank } from './button-child-view';
 import { movieButtonEntrySeconds } from './button-exposure';
 import { validateProject, symbolLayers, type Project, type Vector } from '../../document/src';
-import { symbolEffectVisible } from '../../document/src/symbol-effects';
-import { matrix, multiply } from '../../geometry/src/affine';
 import { expandSymbols } from '../../geometry/src/symbols';
 import { createGraphicButtonView, type RootButton } from './button-preview';
 import {
@@ -19,7 +17,7 @@ import {
   graphicButtonLifetimesAt,
   type GraphicPlanTrace,
 } from './graphic-button-plan';
-import { placeMovieLeaf, type MovieLeafPlacement } from './movie-leaf';
+import { movieLeafPlacement, placeMovieLeaf, type MovieLeafPlacement } from './movie-leaf';
 
 export function movieButtonExportToken(signature:string,span:{identity:string;start:number;end:number}){
   return JSON.stringify(['movie',signature,span.identity,span.start,span.end]);
@@ -45,7 +43,7 @@ export function nestedSceneMovieButtonSignature(layer:string,ancestors:MoviePlac
  */
 export function createMovieButtonViewBank(project: Project, trace?: GraphicPlanTrace & {
   /** Called for each movie-local artwork leaf placed on the clip's parent. */
-  movie?: (placed: Vector, local: Vector, placement: MovieLeafPlacement) => void;
+  movie?: (placed: Vector, local: Vector, placement: MovieLeafPlacement, instance: Vector, localLayer: string) => void;
 }) {
   const definitions = new Map(project.symbols?.map((d) => [d.id, d]));
   const plans = new Map<
@@ -86,19 +84,10 @@ export function createMovieButtonViewBank(project: Project, trace?: GraphicPlanT
           s,
         ]),
       );
-      const basis = multiply(matrix(instance), [
-        definition.width ? instance.width / definition.width : 1,
-        0,
-        0,
-        definition.height ? instance.height / definition.height : 1,
-        0,
-        0,
-      ]);
       function place(source: Vector, localLayer: string): Vector {
-        const placement: MovieLeafPlacement = { basis, prefix: instance.id + (localLayer === '@base' ? '' : '/' + localLayer),
-          opacity: symbolEffectVisible(instance, 'opacity') ? instance.opacity ?? 1 : 1, groups: instance.groups };
+        const placement = movieLeafPlacement(instance, definition!, localLayer);
         const placed = placeMovieLeaf(source, placement);
-        trace?.movie?.(placed, source, placement);
+        trace?.movie?.(placed, source, placement, instance, localLayer);
         return placed;
       }
       const lifetimes = new Map<

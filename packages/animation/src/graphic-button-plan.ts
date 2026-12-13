@@ -20,7 +20,11 @@ export type GraphicPlanPlacement = { parent: Matrix; opacity: number; path: stri
 export type GraphicPlanTrace = {
   node?: (node: Vector, authored: Vector) => void;
   leaf?: (leaf: Vector, node: Vector, placement: GraphicPlanPlacement) => void;
+  /** A graphic symbol node entered while sampling: its placement and the matrix its children get. */
+  enter?: (node: Vector, placement: GraphicPlanPlacement, inner: Matrix) => void;
 };
+/** What a sampled graphic symbol node passes to its children. */
+export type GraphicPlanContext = { parent: Matrix; opacity: number; groups: string[] };
 
 /** The plan's copy of one authored shape. */
 export function graphicPlanNode(shape: Vector): GraphicButtonNode {
@@ -35,6 +39,30 @@ function product(a: Matrix, b: Matrix): Matrix {
     a[0] * b[4] + a[2] * b[5] + a[4],
     a[1] * b[4] + a[3] * b[5] + a[5],
   ];
+}
+/** The plan's node for a graphic symbol instance: its matrix scaled from the definition's size. */
+export function graphicPlanInstance(shape: Vector, definition: { width: number; height: number }): GraphicButtonNode {
+  const node = graphicPlanNode(shape);
+  const sx = definition.width ? shape.width / definition.width : 1,
+    sy = definition.height ? shape.height / definition.height : 1;
+  node.placement = [
+    node.placement[0] * sx,
+    node.placement[1] * sx,
+    node.placement[2] * sy,
+    node.placement[3] * sy,
+    node.placement[4],
+    node.placement[5],
+  ];
+  return node;
+}
+/** What `sampleGraphicButtonPlan` passes to the children of a graphic symbol node (repeated inline there). */
+export function graphicPlanEnter(node: GraphicButtonNode, placement: GraphicPlanPlacement): GraphicPlanContext {
+  const source = node.shape, path = placement.path;
+  return {
+    parent: product(placement.parent, node.placement),
+    opacity: placement.opacity * (source.opacity ?? 1),
+    groups: [...placement.groups, ...(source.groups ?? []).map((g) => (path ? path + '/' + g : g))],
+  };
 }
 /** A sampled artwork leaf, as `sampleGraphicButtonPlan` places a non-symbol node. That function
  * must stay self-contained, so it repeats this placement inline; compact HTML tweens check
@@ -79,10 +107,8 @@ export function compileGraphicButtonPlan(project: Pick<Project, 'layers' | 'symb
               if (++work > 2000000 || (budget && --budget.remaining < 0))
                 throw new Error('Graphic button plan exceeds its compilation budget.');
               const node = graphicPlanNode(shape);
-              if (shape.kind !== 'symbol') {
-                trace?.node?.(node.shape, shape);
-                return node;
-              }
+              trace?.node?.(node.shape, shape);
+              if (shape.kind !== 'symbol') return node;
               const source = sources.get(shape.symbolId!);
               if (!source) throw new Error('Missing symbol definition.');
               node.button = !!source.buttonStates;
@@ -109,16 +135,7 @@ export function compileGraphicButtonPlan(project: Pick<Project, 'layers' | 'symb
               if (ancestry.length + depths.get(source.id)! > 8)
                 throw new Error('Nested graphic cycle or depth limit.');
               node.definition = indices.get(source.id)!;
-              const sx = source.width ? shape.width / source.width : 1,
-                sy = source.height ? shape.height / source.height : 1;
-              node.placement = [
-                node.placement[0] * sx,
-                node.placement[1] * sx,
-                node.placement[2] * sy,
-                node.placement[3] * sy,
-                node.placement[4],
-                node.placement[5],
-              ];
+              node.placement = graphicPlanInstance(shape, source).placement;
               return node;
             }),
           })),
@@ -206,6 +223,7 @@ export function sampleGraphicButtonPlan(
               : source.symbolPlayback?.mode === 'once'
                 ? Math.min(first + age, next.duration - 1)
                 : (first + age) % next.duration;
+          trace?.enter?.(source, { parent, opacity, path, groups }, transform);
           visit(next, nextFrame, id, transform, alpha, nestedGroups, chain, rootLayer || layer.id,rootId ?? source.id);
         } else {
           result.push({

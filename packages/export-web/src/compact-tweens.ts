@@ -1,5 +1,6 @@
-import { symbolAuthoredLayers, symbolHasLiveMotion, symbolLayers, type Keyframe, type Layer, type Project, type Vector } from '../../document/src';
-import type { SymbolChildPlacement } from '../../geometry/src/symbols';
+import { symbolAuthoredLayers, symbolHasLiveMotion, symbolLayers, type Keyframe, type Layer, type Project, type SymbolDefinition, type Vector } from '../../document/src';
+import type { SymbolChildPlacement, SymbolChildSource } from '../../geometry/src/symbols';
+import type { Matrix } from '../../geometry/src/affine';
 import type { GraphicPlanPlacement } from '../../animation/src/graphic-button-plan';
 import type { MovieLeafPlacement } from '../../animation/src/movie-leaf';
 import { renderData } from '../../stage/src/render-data';
@@ -15,8 +16,21 @@ function withKeys(layer: Layer, keys: Keyframe[]): Layer {
   delete copy.liveMotionSpans;
   return copy;
 }
+/**
+ * The definitions a tween of symbol instances checks, without their artwork: the tween
+ * moves each instance by its definition's size and clock, and the page draws the artwork
+ * it shows from `tweenArt`.
+ */
+function outlines(keys: readonly Keyframe[], symbols: readonly SymbolDefinition[]): SymbolDefinition[] {
+  const ids = new Set(keys.flatMap((key) => key.shapes.filter((shape) => shape.kind === 'symbol').map((shape) => shape.symbolId!)));
+  return symbols.filter((definition) => ids.has(definition.id)).map(({ id, name, width, height, buttonStates, timeline }) => ({
+    id, name, width, height, shapes: [], ...(buttonStates ? { buttonStates } : {}),
+    ...(timeline ? { timeline: { duration: timeline.duration, keys: [] } } : {}),
+  }));
+}
 /** The tweened layer with only its endpoint keys, plus a linked guide's path. */
-function tweenProject(layers: readonly Layer[], layer: Layer, first: Keyframe, last: Keyframe, span: CompactTween['span'], duration: number) {
+function tweenProject(layers: readonly Layer[], layer: Layer, first: Keyframe, last: Keyframe, span: CompactTween['span'], duration: number,
+  symbols: readonly SymbolDefinition[]) {
   const own: Layer[] = [withKeys(layer, [first, last])];
   if (span.guide) {
     const guide = layers.find((item) => item.id === span.guide!.layerId);
@@ -25,7 +39,7 @@ function tweenProject(layers: readonly Layer[], layer: Layer, first: Keyframe, l
     if (!guide || !key || !shape) return undefined;
     own.push(withKeys(guide, [{ frame: key.frame, shapes: [shape] }]));
   }
-  return { duration, symbols: [], layers: own };
+  return { duration, symbols: outlines([first, last], symbols), layers: own };
 }
 
 /**
@@ -43,7 +57,7 @@ export function createCompactTweenRecorder(snapshot: Pick<Project, 'layers' | 'd
     for (const span of layer.liveMotionSpans ?? []) {
       const first = layer.keys.find((key) => key.frame === span.start), last = layer.keys.find((key) => key.frame === span.end);
       if (!first || !last || first.spatial || last.spatial) continue;
-      const project = tweenProject(layers, layer, first, last, span, duration);
+      const project = tweenProject(layers, layer, first, last, span, duration, prepared.symbols ?? []);
       if (!project) continue;
       const tween = tweens.length;
       tweens.push({ layerId: layer.id, span, project });
@@ -61,6 +75,28 @@ export function createCompactTweenRecorder(snapshot: Pick<Project, 'layers' | 'd
     authored.forEach((layer, index) => addTweens(authored, layer, saved[index].keys, definition.timeline!.duration));
   }
 
+  const definitions = new Map(prepared.symbols?.map((definition) => [definition.id, definition]));
+  // Static artwork that tweened instances show, stored once each.
+  const art: Vector[] = [], artIds = new Map<string, number>(), artOf = new WeakMap<Vector, number>();
+  const artIndex = (shape: Vector) => {
+    let index = artOf.get(shape);
+    if (index === undefined) {
+      const json = JSON.stringify(shape);
+      index = artIds.get(json);
+      if (index === undefined) {
+        index = art.length;
+        art.push(shape);
+        artIds.set(json, index);
+      }
+      artOf.set(shape, index);
+    }
+    return index;
+  };
+  const extend = (shape: Vector, source: Source | undefined, step: TweenPlacementStep) => {
+    if (source) placed.set(shape, { tag: source.tag, steps: [...source.steps, step] });
+  };
+  // Graphic plan: what a tweened symbol node (or a node inside one) passes to its children, by their parent matrix.
+  const contexts = new WeakMap<Matrix, Source>();
   const placed = new WeakMap<Vector, Source>();
   const planNodes = new WeakMap<Vector, Vector>();
   const compiled = new WeakMap<object, Source>();
@@ -74,19 +110,35 @@ export function createCompactTweenRecorder(snapshot: Pick<Project, 'layers' | 'd
   };
   return {
     /** `expandSymbols` option: follows tween artwork placed inside a symbol. */
-    placedChild(child: Vector, original: Vector, placement: SymbolChildPlacement) {
-      follow(child, original, { s: placement });
+    placedChild(child: Vector, original: Vector, placement: SymbolChildPlacement, from: SymbolChildSource) {
+      if (sourceOf(original)) follow(child, original, { s: placement });
+      else extend(child, sourceOf(from.source),
+        { n: { a: artIndex(original), w: from.definition.width, h: from.definition.height, l: from.layerId, o: from.options } });
     },
     /** Graphic plan and movie clip view trace: follows tween artwork through button-aware playback. */
     trace: {
       node(node: Vector, authored: Vector) {
         planNodes.set(node, authored);
       },
-      leaf(leaf: Vector, node: Vector, placement: GraphicPlanPlacement) {
-        follow(leaf, planNodes.get(node), { p: placement });
+      enter(node: Vector, placement: GraphicPlanPlacement, inner: Matrix) {
+        const authored = planNodes.get(node), definition = definitions.get(node.symbolId!);
+        if (!authored || !definition) return;
+        const own = sourceOf(authored), outer = contexts.get(placement.parent);
+        const size = { w: definition.width, h: definition.height };
+        if (own) contexts.set(inner, { tag: own.tag, steps: [...own.steps, { G: { p: placement, ...size } }] });
+        else if (outer) contexts.set(inner, { tag: outer.tag, steps: [...outer.steps, { g: { a: artIndex(authored), path: placement.path, ...size } }] });
       },
-      movie(shape: Vector, local: Vector, placement: MovieLeafPlacement) {
-        follow(shape, local, { m: placement });
+      leaf(leaf: Vector, node: Vector, placement: GraphicPlanPlacement) {
+        const authored = planNodes.get(node);
+        if (!authored) return;
+        if (sourceOf(authored)) follow(leaf, authored, { p: placement });
+        else extend(leaf, contexts.get(placement.parent), { g: { a: artIndex(authored), path: placement.path } });
+      },
+      movie(shape: Vector, local: Vector, placement: MovieLeafPlacement, instance: Vector, localLayer: string) {
+        const definition = definitions.get(instance.symbolId!);
+        if (sourceOf(local)) follow(shape, local, { m: placement });
+        else if (definition)
+          extend(shape, sourceOf(instance), { M: { a: artIndex(local), w: definition.width, h: definition.height, l: localLayer } });
       },
     },
     /** `renderData`, remembering paint compiled from tween artwork. */
@@ -103,7 +155,7 @@ export function createCompactTweenRecorder(snapshot: Pick<Project, 'layers' | 'd
     encode<T>(data: T, decimals: number | undefined) {
       const placements: TweenPlacementStep[][] = [], placementIds = new Map<string, number>();
       // Checked as the page reads them, after JSON.
-      const paint = createTweenPaint(JSON.parse(JSON.stringify(tweens)), placements, decimals);
+      const paint = createTweenPaint(JSON.parse(JSON.stringify(tweens)), placements, JSON.parse(JSON.stringify(art)), decimals);
       const markers: TweenMarker[] = [];
       const visit = (value: unknown): unknown => {
         if (!value || typeof value !== 'object') return value;
@@ -156,10 +208,20 @@ export function createCompactTweenRecorder(snapshot: Pick<Project, 'layers' | 'd
           marker.$pl = placementUse.get(marker.$pl)!;
         }
       }
+      // Likewise the artwork those placements use.
+      const artUse = new Map<number, number>();
+      const tweenPlacements = [...placementUse.keys()].map((place) => placements[place].map((step) => {
+        const piece = 'n' in step ? step.n : 'g' in step ? step.g : 'M' in step ? step.M : undefined;
+        if (!piece) return step;
+        if (!artUse.has(piece.a)) artUse.set(piece.a, artUse.size);
+        const key = Object.keys(step)[0] as 'n' | 'g' | 'M';
+        return { [key]: { ...piece, a: artUse.get(piece.a)! } } as TweenPlacementStep;
+      }));
       return {
         data: encoded,
         tweens: [...tweenIds.keys()].map((tween) => tweens[tween]),
-        tweenPlacements: [...placementUse.keys()].map((place) => placements[place]),
+        tweenPlacements,
+        tweenArt: [...artUse.keys()].map((index) => art[index]),
       };
     },
   };

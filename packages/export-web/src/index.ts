@@ -552,7 +552,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
       }),
   };
   const movieViews = createMovieButtonViewBank(valid, tweenRecorder?.trace);
-  const childViews = createButtonChildViewBank(valid);
+  const childViews = createButtonChildViewBank(valid, tweenRecorder?.trace);
   const childSources = new WeakMap<object, { index: number; frame: number }>();
   const movieSources = new WeakMap<
     object,
@@ -997,7 +997,8 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
     const encoded = tweenRecorder.encode(compiled, decimals);
     if (encoded) {
       const compact = { ...compactAnimationPaint(encoded.data, web!.dataOptions),
-        tweens: encoded.tweens, tweenPlacements: encoded.tweenPlacements, tweenDecimals: decimals ?? null };
+        tweens: encoded.tweens, tweenPlacements: encoded.tweenPlacements, ...(encoded.tweenArt.length ? { tweenArt: encoded.tweenArt } : {}),
+        tweenDecimals: decimals ?? null };
       if (encoder.encode(JSON.stringify(compact)).byteLength + encoder.encode(tweenRuntime + ';SplashTweens.expandCompactTweens(p);').byteLength <
           encoder.encode(JSON.stringify(packed)).byteLength) {
         packed = compact;

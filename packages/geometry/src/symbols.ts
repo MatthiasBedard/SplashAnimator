@@ -160,6 +160,8 @@ export function groupDrawingPaint(items: SymbolPaintItem[]): SymbolPaintItem[] {
   return output;
 }
 
+/** The instance, definition size, layer and options a child was placed from. */
+export type SymbolChildSource = { source: Vector; definition: Pick<SymbolDefinition, 'width' | 'height'>; layerId: string; options: SymbolPlacementOptions };
 /** How `expandSymbols` placed one artwork shape of a symbol into its parent. */
 export type SymbolChildPlacement = {
   /** The parent instance's matrix, scaled from the definition's size to the instance's. */
@@ -170,6 +172,29 @@ export type SymbolChildPlacement = {
   preserveAuthoredEffects?: boolean;
   omitDefaultOpacity?: boolean;
 };
+/** How `expandSymbols` treats an instance's opacity and effects. */
+export type SymbolPlacementOptions = { painted?: boolean; ignoreSymbolOpacity?: boolean; preserveAuthoredEffects?: boolean; omitDefaultOpacity?: boolean };
+/** Where `expandSymbols` places the artwork of one layer of an instance. `painted`: the instance
+ * paints through a group (masks or effects) that applies its opacity instead. */
+export function symbolChildPlacement(source: Vector, definition: Pick<SymbolDefinition, 'width' | 'height'>, layerId: string,
+  options: SymbolPlacementOptions = {}): SymbolChildPlacement {
+  const paint = options.preserveAuthoredEffects ? source : visibleSymbolEffects(source);
+  return {
+    parent: multiply(matrix(source), [
+      definition.width ? source.width / definition.width : 1,
+      0,
+      0,
+      definition.height ? source.height / definition.height : 1,
+      0,
+      0,
+    ]),
+    prefix: source.id + (layerId === '@base' ? '' : '/' + layerId),
+    opacity: options.painted || options.ignoreSymbolOpacity ? 1 : paint.opacity ?? 1,
+    groups: source.groups,
+    preserveAuthoredEffects: options.preserveAuthoredEffects,
+    omitDefaultOpacity: options.omitDefaultOpacity,
+  };
+}
 /** Place one artwork shape of a symbol into its parent, as `expandSymbols` does. */
 export function placeSymbolChild(original: Vector, placement: SymbolChildPlacement): Vector {
   const child = clone(placement.preserveAuthoredEffects ? original : visibleSymbolEffects(original)),
@@ -198,8 +223,8 @@ export function expandSymbols(
   paintItems?: SymbolPaintItem[],
   buttonFrame?: (shape: Vector, container?: SymbolPaintItem[]) => number | undefined,
   options?: { omitDefaultOpacity?: boolean; ignoreSymbolOpacity?: boolean; preserveAuthoredEffects?: boolean; placedSymbol?: (placed:Vector, authored:Vector, inheritedAlpha:number)=>void;
-    /** Called for each placed artwork shape that is not a symbol. */
-    placedChild?: (placed:Vector, authored:Vector, placement:SymbolChildPlacement)=>void },
+    /** Called for each placed child, with the instance it was placed from. */
+    placedChild?: (placed:Vector, authored:Vector, placement:SymbolChildPlacement, from:SymbolChildSource)=>void },
 ): Vector[] {
   const definitions = new Map((project.symbols ?? []).map((s) => [s.id, s]));
   const result: Vector[] = [];
@@ -245,31 +270,23 @@ export function expandSymbols(
       if (paintedLayers) items!.push({ kind: 'masked-symbol', opacity: instanceOpacity, masks:masks??[], ...(blurRadius?{blurRadius}:{}), ...(blendMode?{blendMode}:{}), ...(tint?{tint}:{}), layers: paintedLayers });
       // Mask sources still use their authored alpha when clipping selectable artwork.
       const maskSources = ignoreSymbolOpacity && masks?.length ? new Set(masks.map(mask => mask.maskLayerId)) : undefined;
-      const parent = multiply(matrix(source), [
-        definition.width ? source.width / definition.width : 1,
-        0,
-        0,
-        definition.height ? source.height / definition.height : 1,
-        0,
-        0,
-      ]);
+      const placementOptions: SymbolPlacementOptions = { painted: !!paintedLayers, ignoreSymbolOpacity,
+        preserveAuthoredEffects: options?.preserveAuthoredEffects, omitDefaultOpacity: options?.omitDefaultOpacity };
       for (const exposure of exposures) {
         const layerItems = paintedLayers?.find(l => l.id === exposure.layerId)?.items ?? items;
-        const prefix = source.id + (exposure.layerId === '@base' ? '' : '/' + exposure.layerId);
         const artwork = exposure.shapes;
         if (result.length + artwork.length > 100000)
           throw new Error('Expanded symbol artwork exceeds the frame limit.');
-        const opacity = paintedLayers ? 1 : instanceOpacity;
-        const placement: SymbolChildPlacement = { parent, prefix, opacity, groups: source.groups,
-          preserveAuthoredEffects: options?.preserveAuthoredEffects, omitDefaultOpacity: options?.omitDefaultOpacity };
+        const placement = symbolChildPlacement(source, definition, exposure.layerId, placementOptions);
+        const from: SymbolChildSource | undefined = options?.placedChild && { source, definition, layerId: exposure.layerId, options: placementOptions };
         for (const original of artwork) {
           const child = placeSymbolChild(original, placement);
+          options?.placedChild?.(child, original, placement, from!);
           if (child.kind === 'symbol') {
-            options?.placedSymbol?.(child,original,opacity);
+            options?.placedSymbol?.(child,original,placement.opacity);
             expand([child], exposure.age, [...ancestry, definition.id], layerItems, mapped === undefined ? buttonOwner : source.id,
               ignoreSymbolOpacity && !maskSources?.has(exposure.layerId));
           } else {
-            options?.placedChild?.(child, original, placement);
             result.push(child);
             layerItems?.push(child);
           }

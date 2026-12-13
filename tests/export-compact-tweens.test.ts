@@ -107,6 +107,17 @@ function inButtonState() {
     { frame: 2, shapes: [{ ...symbolInstance(rollover, 20, 20), id: 'roll-clip', symbolPlayback: { mode: 'movie', firstFrame: 0 } }] }, { frame: 3, shapes: [] }] }];
   return stage([rollover, button], [placed(button)]);
 }
+/** Button states holding their own tween and another button, which plays through the button-child view. */
+function inButtonWithNestedButton() {
+  const kid: SymbolDefinition = { id: 'kid', name: 'kid', width: 40, height: 30, shapes: [{ ...rect, id: 'kid-face', x: 0, y: 0 }],
+    timeline: { duration: 4, keys: [] }, buttonStates: { up: 0, over: 1, down: 2, hit: 3 } };
+  const rollover = tweenedSymbol('rollover', 20, { defaultPlayback: 'movie' });
+  const button = tweenedSymbol('button', 6, { buttonStates: { up: 0, over: 2, down: 4, hit: 5 } });
+  button.timeline!.layers = [{ ...newLayer('Kid'), id: 'kid-layer', keys: [{ frame: 0, shapes: [{ ...symbolInstance(kid, 120, 20), id: 'kid-use' }] }] },
+    { ...newLayer('Rollover'), id: 'roll', keys: [{ frame: 0, shapes: [] },
+      { frame: 2, shapes: [{ ...symbolInstance(rollover, 20, 20), id: 'roll-clip', symbolPlayback: { mode: 'movie', firstFrame: 0 } }] }, { frame: 3, shapes: [] }] }];
+  return stage([kid, rollover, button], [placed(button)]);
+}
 /** The same movie with a plain button on its own layer, so playback is compiled button-aware. */
 function withButton(make: () => Project) {
   return () => {
@@ -131,6 +142,41 @@ function insideMaskedSymbol() {
   definition.timeline!.layerMasks = [{ maskLayerId: 'mask', layerIds: ['@base'] }];
   return stage([definition], [placed(definition)]);
 }
+/** A symbol instance moved by a motion tween on the main timeline (its artwork does not change). */
+function movedInstance(symbols: SymbolDefinition[], definition: SymbolDefinition, movie: boolean, frames = 40) {
+  const p = stage(symbols, [], frames + 2);
+  p.layers[0].drawingMode = 'object';
+  const playback = movie ? { mode: 'movie' as const, firstFrame: 0 } : { mode: 'single' as const, firstFrame: 0 };
+  const instance: Vector = { ...placed(definition), id: 'moved', symbolPlayback: playback };
+  p.layers[0].keys = [{ frame: 0, shapes: [instance] },
+    { frame: frames, shapes: [{ ...instance, x: 180, y: 110, rotation: -35 }] }];
+  return prepareCreateLiveMotionSpans(p, [{ layerId: p.layers[0].id,
+    span: { id: 'move', start: 0, end: frames, ease: 'in-out', symbolContinuity: movie ? 'movies' : 'graphics', options: { affine: true } } }]);
+}
+/** Static symbol artwork of many small parts: each moved pose costs a few fields per part when baked. */
+const heavyArt = (id: string): SymbolDefinition => ({ id, name: id, width: 200, height: 200,
+  shapes: Array.from({ length: 10 }, (_, k) => ({ ...star1(id + '-part' + k, 4), x: (k % 5) * 30, y: Math.floor(k / 5) * 40, width: 40, height: 40 })) });
+/** Main timeline masks keep symbol artwork expanded per frame instead of shared. */
+function masked(p: Project) {
+  p.layers.push({ ...newLayer('Mask'), id: 'mask', keys: [{ frame: 0, shapes: [{ ...rect, id: 'window', x: 0, y: 0, width: 400, height: 300 }] }] });
+  p.layerMasks = [{ maskLayerId: 'mask', layerIds: [p.layers[0].id] }];
+  return validateProject(p);
+}
+const movedGraphic = () => { const d = heavyArt('graphic'); return movedInstance([d], d, false); };
+/** A graphic symbol holding another symbol (two levels), moved by a tween. */
+const movedNestedGraphic = () => {
+  const inner = heavyArt('inner');
+  const outer: SymbolDefinition = { id: 'outer', name: 'outer', width: 300, height: 300,
+    shapes: [{ ...symbolInstance(inner, 30, 10), id: 'inner-use', rotation: -15, opacity: 0.8 }, star1('outer-art', 30)] };
+  return movedInstance([inner, outer], outer, false);
+};
+/** A movie clip holding its own artwork and another symbol, moved by a tween. */
+const movedClip = () => {
+  const inner = heavyArt('inner');
+  const clip: SymbolDefinition = { ...heavyArt('clip'), defaultPlayback: 'movie', timeline: { duration: 3, keys: [],
+    layers: [{ ...newLayer('Nested'), id: 'nested-layer', keys: [{ frame: 0, shapes: [{ ...symbolInstance(inner, 10, 10), id: 'nested', rotation: 10 }] }] }] } };
+  return movedInstance([inner, clip], clip, true);
+};
 
 const options: WebDataOptions = { decimals: 3, shareArtwork: true };
 function exported(project: Project, data: WebDataOptions = options) {
@@ -157,7 +203,8 @@ function editorFrame(project: Project, layerId: string, frame: number) {
   }
 }
 
-for (const [name, make, compactLayers, where] of [
+const LAYER = 'first layer';
+for (const [name, make, layers, where] of [
   ['motion tween with easing', easedMotion, ['a'], 'layers'],
   ['motion tween on a motion path', pathMotion, ['a'], 'layers'],
   ['motion tween on a guide layer', guideMotion, ['a'], 'layers'],
@@ -168,15 +215,22 @@ for (const [name, make, compactLayers, where] of [
   ['tween inside a movie clip that holds other symbols', inMovieClipWithSymbols, ['@base'], 'movieFrames'],
   ['tween inside a symbol nested two levels deep', inNestedSymbol, ['@base'], 'layers'],
   ['tween inside button states', inButtonState, ['@base', '@base'], 'buttons'],
+  ['tween inside the states of a button that holds another button', inButtonWithNestedButton, ['@base', '@base'], 'buttons'],
   ['tween inside a movie clip, in a movie with a button', withButton(inMovieClip), ['@base'], 'movieFrames'],
   ['tween inside a graphic symbol, in a movie with a button', withButton(inGraphic), ['@base'], 'layers'],
   ['tween inside a symbol nested two levels deep, in a movie with a button', withButton(inNestedSymbol), ['@base'], 'layers'],
   ['main timeline shape tween, in a movie with a button', withButton(() => shapeTween()), ['m'], 'layers'],
   ['main timeline shape tween under a layer mask', underLayerMask, ['m'], 'layers'],
   ['tween inside a symbol with a layer mask', insideMaskedSymbol, ['@base'], 'layers'],
+  ['graphic symbol nested two levels deep moved by a tween, under a layer mask', () => masked(movedNestedGraphic()), [LAYER], 'layers'],
+  ['graphic symbol moved by a tween, in a movie with a button', withButton(movedGraphic), [LAYER], 'layers'],
+  ['graphic symbol nested two levels deep moved by a tween, in a movie with a button', withButton(movedNestedGraphic), [LAYER], 'layers'],
+  ['movie clip moved by a tween, in a movie with a button', withButton(movedClip), [LAYER], 'movieFrames'],
+  ['movie clip moved by a tween, under a layer mask', () => masked(movedClip()), [LAYER], 'movieFrames'],
 ] as const) {
   it(`rebuilds every baked frame of a ${name} on page load`, () => {
     const project = make();
+    const compactLayers = layers.map((id) => (id === LAYER ? project.layers[0].id : id));
     const baked = exported(project);
     // A one-character runtime makes compact storage smaller, so it is kept; the real bundle expands it.
     const compact = exported(project, { ...options, compactTweens: { runtime: 'x' } });
@@ -187,7 +241,8 @@ for (const [name, make, compactLayers, where] of [
     const page = played(compact.data), reference = played(baked.data);
     expect(page).toEqual(reference);
     // Main timeline tweens also match the editor's own live sampling.
-    for (const source of project.layers.filter((item) => item.liveMotionSpans?.length && compactLayers.includes(item.id as never))) {
+    for (const source of project.layers.filter((item) => item.liveMotionSpans?.length && compactLayers.includes(item.id as never) &&
+      !item.keys[0].shapes.some((shape) => shape.kind === 'symbol'))) {
       const layerId = source.id, layer = page.layers.find((item: { id: string }) => item.id === layerId)!;
       const span = source.liveMotionSpans![0];
       for (let frame = span.start + 1; frame < span.end; frame++)
