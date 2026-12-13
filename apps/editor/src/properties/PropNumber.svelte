@@ -14,6 +14,7 @@
     min,
     max,
     step,
+    pixelsPerStep,
     int = false,
     default: fallback,
     unit,
@@ -34,6 +35,8 @@
     min?: number;
     max?: number;
     step?: number;
+    /** Override range-based drag sensitivity for precise scrubbing. */
+    pixelsPerStep?: number;
     int?: boolean;
     default?: number;
     unit?: string;
@@ -109,7 +112,9 @@
   }
   function move(event: PointerEvent) {
     if (!drag || event.pointerId !== drag.pointer) return;
-    const ticks = Math.trunc((event.clientX - drag.x) / scrubPixelsPerStep(limits));
+    const ticks = Math.trunc(
+      (event.clientX - drag.x) / (pixelsPerStep ?? scrubPixelsPerStep(limits)),
+    );
     if (!ticks && !drag.moved) return;
     drag.moved = true;
     const next = scrubValue(drag.start, ticks, limits, modifier(event));

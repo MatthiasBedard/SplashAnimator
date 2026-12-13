@@ -82,6 +82,8 @@ export type SpatialKey = {
   cameraEases?: CameraEases;
   cameraCurve?: CameraCurve;
   cameraTweens?: CameraTweens;
+  /** Original keys while animation is disabled, until the shared value is edited. */
+  cameraTweenValues?: Partial<typeof defaultCamera>;
   /** Normalized switch time retained when splitting a camera tween. */
   cameraSwitchAt?: number;
   rollRotation?: Pick<MotionRotation, 'direction' | 'turns'>;
@@ -102,6 +104,18 @@ export function validateCameraTiming(key: SpatialKey) {
       throw Error('Invalid camera curve handles.');
   }
   if (key.cameraTweens !== undefined) validateCameraTweens(key.cameraTweens);
+  const saved = key.cameraTweenValues;
+  if (saved !== undefined) {
+    if (!key.camera || !saved || typeof saved !== 'object' || Array.isArray(saved))
+      throw Error('Invalid saved camera tween values.');
+    const fields = Object.keys(saved) as CameraTweens;
+    validateCameraTweens(fields);
+    if (fields.some((field) => cameraTweenFields(key).includes(field)))
+      throw Error('Only disabled camera properties can have saved values.');
+    // The two clipping planes may have been disabled at different times.
+    validateSpatial({ ...defaultCamera, ...saved, near: 0.01 }, true);
+    validateSpatial({ ...defaultCamera, ...saved, far: 1e8 }, true);
+  }
   if (
     key.cameraSwitchAt !== undefined &&
     (!Number.isFinite(key.cameraSwitchAt) || key.cameraSwitchAt < 0 || key.cameraSwitchAt > 1)
@@ -198,7 +212,7 @@ export function sampleSpatial(
 ) {
   return sampleSpatialWithEase(keys, frame, evaluatedMotionProgress, rotationDelta);
 }
-// Self-contained for the embedded player. Unchecked properties hold to the next key.
+// Self-contained for the embedded player. The editor writes shared values to every camera key.
 export function sampleSpatialWithEase(
   keys: Pick<Keyframe, 'frame' | 'spatial' | 'endOfLayer' | 'shapes'>[],
   frame: number,
@@ -431,11 +445,38 @@ export function splitSpatial(layer: Layer, destination: Keyframe, inserting = fa
         start.spatial.rollRotation ||
         start.spatial.cameraTweens)
     ) {
-      [start.spatial, destination.spatial] = splitCameraTiming(
-        start.spatial,
-        (destination.frame - start.frame) / (next.frame - start.frame),
-        next.spatial.camera,
-      );
+      const fraction = (destination.frame - start.frame) / (next.frame - start.frame);
+      const saved = start.spatial.cameraTweenValues;
+      if (saved && start.spatial.camera) {
+        // Split muted channels along their original curves too, so F6 while
+        // editing a different channel doesn't change the motion when re-enabled.
+        const fields = Object.keys(saved) as (keyof typeof defaultCamera)[];
+        const original = {
+          ...start.spatial,
+          camera: { ...start.spatial.camera, ...saved },
+          cameraTweens: [...cameraTweenFields(start.spatial), ...fields],
+        };
+        const end = { ...next.spatial.camera, ...next.spatial.cameraTweenValues };
+        const middle = sampleSpatial(
+          [
+            { frame: 0, shapes: [], spatial: original },
+            { frame: 1, shapes: [], spatial: { camera: end } },
+          ],
+          fraction,
+        ).camera!;
+        const [left, right] = splitCameraTiming(original, fraction, end);
+        left.camera = start.spatial.camera;
+        left.cameraTweens = right.cameraTweens = start.spatial.cameraTweens;
+        right.cameraTweenValues = Object.fromEntries(fields.map((field) => [field, middle[field]]));
+        start.spatial = left;
+        destination.spatial = right;
+      } else {
+        [start.spatial, destination.spatial] = splitCameraTiming(
+          start.spatial,
+          fraction,
+          next.spatial.camera,
+        );
+      }
     }
     if (!next?.spatial?.camera || next.endOfLayer) delete destination.spatial.cameraCurve;
     destination.spatial.camera = { ...sampled.camera };

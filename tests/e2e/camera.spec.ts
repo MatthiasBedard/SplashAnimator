@@ -193,6 +193,37 @@ test('camera layer, attach, preview controls and detached observer', async ({ pa
   await x.press('Enter');
   await seek(5);
   await expect(x).toHaveValue('120');
+  const zoom = panel.getByLabel('Camera Zoom', { exact: true });
+  await zoom.fill('135');
+  await zoom.press('Enter');
+  await seek(0);
+  await expect(zoom).toHaveValue('135');
+  await seek(10);
+  await expect(zoom).toHaveValue('135');
+  await seek(5);
+  await timeline.press('Control+z');
+  await expect(zoom).toHaveValue('100');
+  const multiplier = panel.getByLabel('Camera Z distance multiplier', { exact: true });
+  const scrub = panel.locator('[data-scrub-for="Camera Z distance multiplier"]');
+  await scrub.dispatchEvent('wheel', { deltaY: -100 });
+  await expect(multiplier).toHaveValue('1.05');
+  await expect.poll(() => page.evaluate(() => {
+    const project = JSON.parse(localStorage.getItem('splash-recovery-v1')!).project;
+    return project.layers.find((layer: { cameraLayer?: boolean }) => layer.cameraLayer)
+      ?.keys.map((key: { frame: number; spatial: { camera: { depthScale: number } } }) =>
+        [key.frame, key.spatial.camera.depthScale]);
+  })).toEqual([[0, 1.05], [10, 1.05]]);
+  await scrub.scrollIntoViewIfNeeded();
+  const handle = (await scrub.boundingBox())!;
+  await page.mouse.move(handle.x + 4, handle.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + 5, handle.y + 4);
+  await page.mouse.up();
+  await expect(multiplier).toHaveValue('1.1');
+  await timeline.press('Control+z');
+  await expect(multiplier).toHaveValue('1.05');
+  await timeline.press('Control+z');
+  await expect(multiplier).toHaveValue('1');
   const arrowLine = () => pixel(timeline, 3 * 18 + 9, 42);
   const arrowHead = () => pixel(timeline, 10 * 18 - 2, 41);
   const cameraYellow = [246, 206, 83, 255],
@@ -202,7 +233,9 @@ test('camera layer, attach, preview controls and detached observer', async ({ pa
   // The held-frame dash belongs after the last key, never under the tween arrow.
   expect(await pixel(timeline, 3 * 18 + 9, 44)).toEqual(cameraYellow);
   expect(await pixel(timeline, 11 * 18 + 9, 44)).toEqual(black);
-  await panel.getByRole('button', { name: 'Tween settings…' }).click();
+  await expect(panel.getByRole('button', { name: 'Tween settings…' })).toHaveCount(0);
+  await timeline.click({ button: 'right', position: { x: 99, y: 39 } });
+  await page.getByRole('menuitem', { name: 'Advanced motion tween settings…', exact: true }).click();
   const tween = page.getByRole('dialog', { name: 'Convert to motion tween' });
   await expect(tween.getByLabel('Tween start frame')).toHaveValue('1');
   await expect(tween.getByLabel('Tween end frame')).toHaveValue('11');
@@ -223,7 +256,7 @@ test('camera layer, attach, preview controls and detached observer', async ({ pa
   await template.selectOption('linear');
   await expect(x).toHaveValue('120');
   await tweenBox('X').uncheck();
-  await expect(x).toHaveValue('80');
+  await expect(x).toHaveValue('120');
   await expect(template).toHaveValue('held');
   await expect(template).toBeDisabled();
   await tweenBox('X').check();

@@ -29,6 +29,7 @@ import {
   pickCurve,
   previewCurve,
 } from '../apps/editor/src/camera-curve-editor';
+import { editCameraValues, setCameraFieldMode } from '../apps/editor/src/camera-properties';
 import { cameraSegments, changeCameraEase } from '../apps/editor/src/camera-tween';
 import { motionEaseTemplate } from '../packages/document/src/motion-ease-presets';
 import {
@@ -268,7 +269,99 @@ it('previews a split camera path without mutating the track and bounds long curv
   expect(long.lines[0].at(-1)).toEqual(layer.keys[1].spatial!.camera);
 });
 
-it('holds unchecked properties, restores their curves and keeps switches aligned on F6', () => {
+it('shares unchecked camera edits across cuts without adding keys or changing other channels', () => {
+  const p = scene(),
+    layer = p.layers[1];
+  layer.keys[0].spatial!.cameraTweens = ['x', 'yaw'];
+  insertKey(layer, 14, true);
+  layer.keys.push({ frame: 17, shapes: [], spatial: { camera: { ...defaultCamera, x: 700 } } });
+  layer.keys.push({ frame: 19, shapes: [], endOfLayer: true });
+  const shared = {
+    zoom: 145,
+    depthScale: 1.05,
+    fog: true,
+    fogColor: '#442211',
+    dof: true,
+    targetOffsetX: 33,
+    targetEase: 50,
+    shake: true,
+    orthographic: true,
+  };
+  const edit = (frame: number, patch: Partial<typeof defaultCamera>) =>
+    editCameraValues(
+      layer,
+      frame,
+      { ...sceneCamera(p, frame).camera, ...patch },
+      defaultCamera,
+      movementTweens,
+    );
+  edit(5, shared);
+  expect(layer.keys.map((key) => key.frame)).toEqual([0, 10, 14, 17, 19]);
+  for (const frame of [0, 5, 10, 13, 17, 18])
+    expect(sceneCamera(p, frame).camera).toMatchObject(shared);
+  expect(sceneCamera(p, 5).camera.x).toBe(100);
+  expect(sceneCamera(p, 17).camera.x).toBe(700);
+  for (const frame of [14, 19]) expect(sceneCamera(p, frame).layer).toBeUndefined();
+  editCameraValues(
+    layer,
+    15,
+    { ...sceneCamera(p, 0).camera, blur: 24 },
+    defaultCamera,
+    movementTweens,
+  );
+  expect(sceneCamera(p, 17).camera.blur).toBe(24);
+  expect(sceneCamera(p, 15).layer).toBeUndefined();
+  edit(4, { x: 42, zoom: 135 });
+  expect(layer.keys.map((key) => key.frame)).toEqual([0, 4, 10, 14, 17, 19]);
+  expect(sceneCamera(p, 4).camera).toMatchObject({ x: 42, yaw: 24 });
+  for (const frame of [0, 4, 10, 17]) expect(sceneCamera(p, frame).camera.zoom).toBe(135);
+  validateProject(p);
+});
+
+it('freezes the displayed value, preserves muted curves across F6 and replaces them on a shared edit', () => {
+  const p = scene(),
+    layer = p.layers[1],
+    start = layer.keys[0].spatial!;
+  start.cameraCurve = { out: { x: 300, y: 20, z: 10 }, in: { x: -25, y: 30, z: 0 } };
+  start.cameraEases = { x: 'in' };
+  layer.keys[1].spatial!.camera!.zoom = 200;
+  const poses = Array.from({ length: 11 }, (_, frame) => sceneCamera(p, frame).camera);
+  setCameraFieldMode(layer, 'x', false, poses[5]);
+  setCameraFieldMode(layer, 'zoom', false, poses[5]);
+  insertKey(layer, 4);
+  validateProject(p);
+  for (let frame = 0; frame <= 10; frame++) {
+    const camera = sceneCamera(p, frame).camera;
+    expect(camera.x).toBe(poses[5].x);
+    expect(camera.zoom).toBe(150);
+    expect(camera.y).toBeCloseTo(poses[frame].y);
+  }
+  editCameraValues(
+    layer,
+    6,
+    { ...sceneCamera(p, 6).camera, zoom: 75 },
+    defaultCamera,
+    movementTweens,
+  );
+  setCameraFieldMode(layer, 'x', true, poses[5]);
+  setCameraFieldMode(layer, 'zoom', true, poses[5]);
+  expect(layer.keys.every((key) => !key.spatial?.cameraTweenValues)).toBe(true);
+  for (let frame = 0; frame <= 10; frame++) {
+    expect(sceneCamera(p, frame).camera.x).toBeCloseTo(poses[frame].x);
+    expect(sceneCamera(p, frame).camera.zoom).toBe(75);
+  }
+  editCameraValues(
+    layer,
+    10,
+    { ...sceneCamera(p, 10).camera, zoom: 135 },
+    defaultCamera,
+    movementTweens,
+  );
+  expect(sceneCamera(p, 7).camera.zoom).toBeCloseTo(105);
+  validateProject(p);
+});
+
+it('reads legacy per-key settings and keeps switches aligned on F6', () => {
   const p = scene(),
     layer = p.layers[1],
     start = layer.keys[0].spatial!,
@@ -420,6 +513,7 @@ it('persists spatial keys and attachment and rejects invalid camera data', async
   p.camera = { ...defaultCamera, roll: 20 };
   p.cameraTweenDefaults = ['x', 'zoom'];
   p.layers[1].keys[0].spatial!.cameraTweens = ['z', 'focus'];
+  setCameraFieldMode(p.layers[1], 'focus', false, sceneCamera(p, 5).camera);
   changeCameraEase(p.layers[1].keys[0].spatial!, 'in');
   changeCameraEase(p.layers[1].keys[0].spatial!, motionEaseTemplate('back-out'), 'zoom');
   p.layers[0].keys[0].spatial = { depth: { ...defaultDepth, z: 400, resize: true } };
@@ -436,7 +530,12 @@ it('persists spatial keys and attachment and rejects invalid camera data', async
     },
   };
   await saveProject(store, p, null);
-  expect((await loadProject(store)).project).toEqual(p);
+  const loaded = (await loadProject(store)).project;
+  expect(loaded).toEqual(p);
+  setCameraFieldMode(loaded.layers[1], 'focus', true, sceneCamera(loaded, 5).camera);
+  expect(sceneCamera(loaded, 10).camera.focus).toBe(300);
+  loaded.layers[1].keys[0].spatial!.cameraTweenValues = { zoom: -5 };
+  expect(() => validateProject(loaded)).toThrow(/Invalid camera lens/);
   p.layers[1].keys[0].spatial!.camera!.near = NaN;
   expect(() => validateProject(p)).toThrow();
 });

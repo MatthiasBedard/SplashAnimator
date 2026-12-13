@@ -20,7 +20,6 @@
     toggleTween,
     fields,
     toggleField,
-    advanced,
     add,
   }: {
     camera: Camera;
@@ -30,7 +29,6 @@
     preview: (value?: Camera) => void;
     animated: boolean;
     tween: boolean;
-    advanced?: (origin: HTMLElement) => void;
     toggleTween: (enabled: boolean) => void;
     fields: readonly (keyof Camera)[];
     toggleField: (field: keyof Camera, enabled: boolean) => void;
@@ -67,8 +65,8 @@
   {@const enabled = fields.includes(key)}
   {@const help =
     typeof camera[key] === 'boolean'
-      ? 'Switch halfway through the tween. Uncheck to switch at the next key.'
-      : 'Animate to the next key. Uncheck to hold this value until then.'}
+      ? 'Switch halfway through the tween. Uncheck to use one value across the camera layer.'
+      : 'Animate between keys. Uncheck to use one value across the camera layer.'}
   <label class="tween-box" title={'Tween ' + label + '. ' + help}>
     <input
       type="checkbox"
@@ -98,6 +96,8 @@
       {max}
       {disabled}
       scrub
+      step={key === 'depthScale' ? 0.05 : undefined}
+      pixelsPerStep={key === 'depthScale' ? 1 : undefined}
       value={Math.round((camera[key] ?? 0) * 1000) / 1000}
       default={defaultCamera[key]}
       oninput={(value) => preview({ ...camera, [key]: value })}
@@ -121,17 +121,12 @@
 
 {#if animated}
   <PropBool label="Tween to next keyframe" {disabled} checked={tween} onchange={toggleTween} />
-  {#if advanced}
-    <PropButton wide {disabled} onclick={(event) => advanced?.(event.currentTarget)}
-      >Tween settings…</PropButton
-    >
-  {/if}
 {/if}
 <div class="camera-heading">
   <span>{animated ? 'Camera properties' : 'New camera defaults'}</span>
   <span
     title={animated
-      ? 'Checked properties animate from this key to the next when tweening is on.'
+      ? 'Checked properties can animate between keys. Unchecked properties apply to the entire camera layer.'
       : 'Choose which values will animate when a camera layer is added.'}>Tween</span
   >
 </div>
