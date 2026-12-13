@@ -8,9 +8,20 @@
   let project = $state.raw<Project>(),
     exposure = $state.raw<PreviewFrame>(),
     meta = $state.raw<PreviewMeta>();
+  let curveDone: (() => void) | undefined;
+  function applyCurve(value: import('./camera-curve-editor').CurveEdit) {
+    return new Promise<void>((resolve) => {
+      curveDone = resolve;
+      channel.postMessage({ type: 'curve', value });
+    });
+  }
   onMount(() => {
     channel.onmessage = ({ data }) => {
       if (data.type === 'shutdown') window.close();
+      if (data.type === 'curveDone') {
+        curveDone?.();
+        curveDone = undefined;
+      }
       if (data.type === 'preview') {
         if (data.project) project = data.project;
         if (data.exposure) exposure = data.exposure;
@@ -29,7 +40,7 @@
       {exposure}
       {meta}
       finish={(value) => channel.postMessage({ type: 'move', value })}
-      applyCurve={(value) => channel.postMessage({ type: 'curve', value })}
+      {applyCurve}
       failed={(message) => channel.postMessage({ type: 'error', message })}
       dock={() => channel.postMessage({ type: 'dock' })}
     />

@@ -1,5 +1,11 @@
 import type { Layer } from '../../../packages/document/src';
-import type { CameraCurve, CameraPoint } from '../../../packages/document/src/camera';
+import {
+  cameraTweenFields,
+  type CameraCurve,
+  type CameraPoint,
+} from '../../../packages/document/src/camera';
+import { evaluatedMotionProgress } from '../../../packages/document/src/motion-ease';
+import type { PathEdge } from './camera-path';
 import type { cameraRenderer } from '../../../packages/stage/src/camera-render';
 
 type Lens = ReturnType<typeof cameraRenderer>;
@@ -27,6 +33,7 @@ export function curveSegments(layer: Layer) {
     return [
       {
         index,
+        timing: key.spatial,
         start: key.frame,
         end: next.frame,
         from,
@@ -99,40 +106,83 @@ export function drawHandles(
     ctx.stroke();
   }
   ctx.restore();
-  return { lens, handles, unit };
+  return { lens, handles, unit, start: segment.start };
+}
+
+export function pickCurve(edges: PathEdge[], point: XY, radius: number, orthographic: boolean) {
+  let best: { start: number; time: number; depth: number } | undefined;
+  for (const { start, a, b, z0, z1, t0, t1 } of edges) {
+    const dx = b[0] - a[0],
+      dy = b[1] - a[1];
+    const length2 = dx * dx + dy * dy;
+    if (!length2) continue;
+    const x = point[0] - a[0],
+      y = point[1] - a[1];
+    const s = Math.max(0, Math.min(1, (x * dx + y * dy) / length2));
+    const distance = Math.hypot(x - s * dx, y - s * dy);
+    if (distance >= radius) continue;
+    // Undo the perspective divide before interpolating time and observer depth.
+    const t = orthographic ? s : (s * z0) / ((1 - s) * z1 + s * z0);
+    best = { start, time: t0 + t * (t1 - t0), depth: z0 + t * (z1 - z0) };
+    radius = distance;
+  }
+  return best;
 }
 
 export function beginCurveDrag(
-  drawing: ReturnType<typeof drawHandles>,
+  drawing: ReturnType<typeof drawHandles> & { edges: PathEdge[] },
   start: XY,
-  segment: Segment,
+  segments: Segment[],
   pointer: number,
+  pixel: number,
 ) {
-  const { lens, handles, unit } = drawing;
+  const { lens, handles, unit, edges } = drawing;
   const handle = handles.find(
-    (h) => Math.hypot(h.at[0] - start[0], h.at[1] - start[1]) < 13 * unit,
+    (h) => Math.hypot(h.at[0] - start[0], h.at[1] - start[1]) < 6 * unit + 3 * pixel,
   );
-  if (!handle) return;
-  const { side, depth } = handle;
+  const hit = handle ? undefined : pickCurve(edges, start, 7 * pixel, lens.c.orthographic);
+  if (!handle && !hit) return;
+  const segment = segments.find((s) => s.start === (hit?.start ?? drawing.start));
+  if (!segment) return;
+  const depth = hit?.depth ?? handle!.depth;
   const scale = lens.c.orthographic ? 100 / lens.c.zoom : depth / lens.focal;
   const origin = lens.view(0, 0, 0);
   const basis = [lens.view(1, 0, 0), lens.view(0, 1, 0), lens.view(0, 0, 1)];
-  // The inverse of the view rotation is its transpose. Keep the handle's
-  // distance to the observer fixed unless the user explicitly drags in Z.
+  const enabled = cameraTweenFields(segment.timing);
+  const weights = (['x', 'y', 'z'] as const).map((axis) => {
+    if (!enabled.includes(axis)) return { axis, out: 0, in: 0 };
+    if (handle)
+      return { axis, out: Number(handle.side === 'out'), in: Number(handle.side === 'in') };
+    const ease = segment.timing.cameraEases?.[axis] ?? segment.timing.ease ?? 'linear';
+    const t = evaluatedMotionProgress(hit!.time, ease);
+    // Distribute the requested displacement between the two Bézier controls
+    // with the smallest total change. Limit leverage close to the fixed keys.
+    const out = 3 * t * (1 - t) ** 2,
+      incoming = 3 * t * t * (1 - t);
+    const norm = Math.max(0.04, out * out + incoming * incoming);
+    return { axis, out: out / norm, in: incoming / norm };
+  });
   return {
     pointer,
+    segment,
     move(point: XY, zOnly: boolean) {
       const dx = (point[0] - start[0]) * scale,
         dy = (point[1] - start[1]) * scale;
-      const vector = { ...segment.curve[side] };
-      (['x', 'y', 'z'] as const).forEach((axis, i) => {
-        vector[axis] += zOnly
+      if (Math.hypot(dx, dy) < 2 * pixel * scale) return;
+      const curve = { out: { ...segment.curve.out }, in: { ...segment.curve.in } };
+      let changed = false;
+      // Use the inverse view rotation to stay in the observer plane.
+      weights.forEach(({ axis, out, in: incoming }, i) => {
+        const delta = zOnly
           ? i === 2
             ? -dy
             : 0
           : dx * (basis[i][0] - origin[0]) + dy * (basis[i][1] - origin[1]);
+        curve.out[axis] += delta * out;
+        curve.in[axis] += delta * incoming;
+        if (delta && (out || incoming)) changed = true;
       });
-      return { ...segment.curve, [side]: vector };
+      return changed ? curve : undefined;
     },
   };
 }

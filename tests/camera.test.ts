@@ -20,7 +20,13 @@ import { cameraRenderer, cameraRig, cameraTargetNames } from '../packages/stage/
 import { paintBoxBlur } from '../packages/stage/src/box-blur';
 import { prepareTimelineTween, timelineTweenRange } from '../apps/editor/src/timeline-tween';
 import { prepareAutomaticTimelineTween } from '../apps/editor/src/timeline-tween-automatic';
-import { cameraPath } from '../apps/editor/src/camera-path';
+import { cameraPath, type PathEdge } from '../apps/editor/src/camera-path';
+import {
+  beginCurveDrag,
+  curveSegments,
+  pickCurve,
+  previewCurve,
+} from '../apps/editor/src/camera-curve-editor';
 import { cameraSegments, changeCameraEase } from '../apps/editor/src/camera-tween';
 import { motionEaseTemplate } from '../packages/document/src/motion-ease-presets';
 import {
@@ -66,6 +72,48 @@ it('samples a cubic camera path and preserves the shot when F6 splits eased axes
   timing.cameraCurve.out.x = NaN;
   layer.keys[0].spatial!.cameraCurve = timing.cameraCurve;
   expect(() => validateProject(p)).toThrow(/curve handles/);
+});
+
+it('picks the nearest projected path span with perspective-correct time and depth', () => {
+  const edge: PathEdge = { start: 10, a: [0, 0], b: [100, 0], z0: 100, z1: 300, t0: 0, t1: 1 };
+  const edges: PathEdge[] = [{ ...edge, start: 0, a: [0, 5], b: [100, 5] }, edge];
+  expect(pickCurve(edges, [50, 1], 7, false)).toEqual({ start: 10, time: 0.25, depth: 150 });
+  expect(pickCurve(edges, [50, 1], 7, true)).toEqual({ start: 10, time: 0.5, depth: 200 });
+  expect(pickCurve(edges, [50, 14], 7, false)).toBeUndefined();
+  expect(pickCurve([{ ...edge, b: edge.a }], [0, 0], 7, false)).toBeUndefined();
+});
+
+it('pulls an eased camera segment through the grabbed point without moving its keys', () => {
+  const project = scene(),
+    layer = project.layers[1];
+  const timing = layer.keys[0].spatial!;
+  timing.cameraEases = { x: 'in', y: 'out' };
+  timing.cameraCurve = { out: { x: 25, y: -80, z: 0 }, in: { x: -55, y: -50, z: 0 } };
+  const before = structuredClone(layer);
+  const lens = cameraRenderer(cameraRig(project), 0, sampleSpatial, paintBoxBlur, {
+    ...defaultCamera,
+    orthographic: true,
+  });
+  const edges: PathEdge[] = [{ start: 0, a: [0, 0], b: [100, 0], z0: 500, z1: 500, t0: 0, t1: 1 }];
+  const drawing = { lens, edges, handles: [], start: 0, unit: 1 };
+  const segments = curveSegments(layer);
+  const drag = beginCurveDrag(drawing, [50, 0], segments, 1, 1)!;
+  expect(drag.move([51, 0], false)).toBeUndefined();
+  const original = sampleSpatial(layer.keys, 5).camera!;
+  const moved = previewCurve(layer, drag.segment, drag.move([57, -21], false)!);
+  const pose = sampleSpatial(moved.keys, 5).camera!;
+  expect(pose.x).toBeCloseTo(original.x + 7);
+  expect(pose.y).toBeCloseTo(original.y - 21);
+  expect(pose.z).toBeCloseTo(original.z);
+  const shifted = previewCurve(layer, drag.segment, drag.move([57, -21], true)!);
+  const deep = sampleSpatial(shifted.keys, 5).camera!;
+  expect(deep.z).toBeCloseTo(original.z + 21);
+  expect(deep.x).toBeCloseTo(original.x);
+  expect(deep.y).toBeCloseTo(original.y);
+  expect(moved.keys.map((k) => k.spatial!.camera)).toEqual(
+    before.keys.map((k) => k.spatial!.camera),
+  );
+  expect(layer).toEqual(before);
 });
 
 it('tracks named placements, script bindings, offsets and switches smoothly back to manual aim', () => {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import type { CurveEdit } from './camera-curve-editor';
   import FramePickerSurface from './FramePickerSurface.svelte';
   import CameraSurface from './CameraSurface.svelte';
@@ -100,7 +100,12 @@
       (event) => {
         if (event.data.type === 'ready') ready = true;
         if (event.data.type === 'move') update(event.data.value);
-        if (event.data.type === 'curve' && observer) applyCurve(event.data.value);
+        if (event.data.type === 'curve' && observer) {
+          const sender = remote;
+          applyCurve(event.data.value);
+          // Publish the scene update first. A rejected edit also needs a reply.
+          void tick().then(() => sender?.send({ type: 'curveDone' }));
+        }
         if (event.data.type === 'error') failed(event.data.message);
       },
       (dock) => {

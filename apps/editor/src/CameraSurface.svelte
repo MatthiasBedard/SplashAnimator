@@ -36,7 +36,7 @@
     exposure: PreviewFrame;
     meta: PreviewMeta;
     finish: (value: ControlUpdate) => void;
-    applyCurve: (value: CurveEdit) => void;
+    applyCurve: (value: CurveEdit) => void | Promise<void>;
     failed: (message: string) => void;
     dock?: () => void;
   } = $props();
@@ -115,8 +115,9 @@
   let editing = $state(false);
   let chosen = $state.raw<{ frame: number; start: number; layer: string }>();
   let drag: ReturnType<typeof beginCurveDrag>;
-  let drawing: ReturnType<typeof drawHandles> | undefined;
-  let bend = $state.raw<CameraCurve>();
+  let drawing: Parameters<typeof beginCurveDrag>[0] | undefined;
+  let pending = false;
+  let draft = $state.raw<{ start: number; revision: number; curve: CameraCurve }>();
   const segments = $derived.by(() => {
     void revision;
     return editing && pathLayer ? curveSegments(pathLayer) : [];
@@ -131,56 +132,85 @@
     return 0;
   });
   const segment = $derived(segments[index]);
+  const bend = $derived(
+    draft && draft.revision === revision && draft.start === segment?.start
+      ? draft.curve
+      : undefined,
+  );
   function step(delta: number) {
     cancelPath();
     chosen = { frame: exposure.frame, layer: cameraId!, start: segments[index + delta].start };
   }
   function cancelPath() {
+    if (!drag) return;
     drag = undefined;
-    bend = undefined;
+    draft = undefined;
   }
   $effect(() => {
-    void segment;
+    void segments;
     void exposure.frame;
     void meta.pathLocked;
     void revision;
     return cancelPath;
   });
-  function commitCurve(curve?: CameraCurve) {
-    if (!pathLayer || !segment || meta.pathLocked) return;
-    applyCurve({
-      layerId: pathLayer.id,
-      projectId: project.id,
-      frame: exposure.frame,
-      revision,
-      start: segment.start,
-      end: segment.end,
-      curve,
-    });
+  async function commitCurve(curve?: CameraCurve) {
+    if (!pathLayer || !segment || meta.pathLocked || pending) return;
+    pending = true;
+    try {
+      await applyCurve({
+        layerId: pathLayer.id,
+        projectId: project.id,
+        frame: exposure.frame,
+        revision,
+        start: segment.start,
+        end: segment.end,
+        curve,
+      });
+    } catch (cause) {
+      failed(String(cause));
+    } finally {
+      // Keep the draft through lostpointercapture and the detached window round trip.
+      pending = false;
+      draft = undefined;
+    }
   }
   function pathDown(event: PointerEvent) {
-    if (!editing || !segment || !drawing || !canvas || meta.pathLocked || event.button !== 0)
+    if (!editing || !segment || !canvas || meta.pathLocked || event.button !== 0 || drag || pending)
       return;
+    // A toolbar change can precede the scheduled paint by one event.
+    if (request) {
+      cancelAnimationFrame(request);
+      request = 0;
+      draw?.();
+    }
+    if (!drawing) return;
+    const box = canvas.getBoundingClientRect();
     drag = beginCurveDrag(
       drawing,
       canvasPoint(canvas, event, project.width, project.height),
-      segment,
+      segments,
       event.pointerId,
+      Math.max(project.width / box.width, project.height / box.height),
     );
     if (drag) {
+      chosen = { frame: exposure.frame, layer: cameraId!, start: drag.segment.start };
       event.preventDefault();
       canvas.setPointerCapture(event.pointerId);
       canvas.focus();
     }
   }
   function pathMove(event: PointerEvent) {
-    if (drag && event.pointerId === drag.pointer && canvas)
-      bend = drag.move(canvasPoint(canvas, event, project.width, project.height), event.shiftKey);
+    if (!drag || event.pointerId !== drag.pointer || !canvas) return;
+    const curve = drag.move(
+      canvasPoint(canvas, event, project.width, project.height),
+      event.shiftKey,
+    );
+    draft = curve ? { start: drag.segment.start, revision, curve } : undefined;
   }
   function pathUp(event: PointerEvent) {
     if (!drag || drag.pointer !== event.pointerId) return;
-    if (bend) commitCurve(bend);
-    cancelPath();
+    drag = undefined;
+    if (bend) void commitCurve(bend);
   }
   function exitEdit(event: KeyboardEvent) {
     if (
@@ -202,6 +232,7 @@
       return cameraPath(
         displayLayer,
         draftCamera ? { frame: exposure.frame, camera: draftCamera } : undefined,
+        editing,
       );
   });
   $effect(() => {
@@ -263,10 +294,12 @@
         );
         const lens = prepared.render(ctx, pose, preview.draft?.depth, preview.observer);
         if (preview.observer) drawFrustum(ctx, lens, lens.aim(shot), source.width, source.height);
-        if (guide) drawCameraPath(ctx, lens, guide, source.width, source.height);
-        drawing = handles
-          ? drawHandles(ctx, lens, handles, source.width, source.height)
-          : undefined;
+        const edges =
+          guide && drawCameraPath(ctx, lens, guide, source.width, source.height, handles?.start);
+        drawing =
+          handles && edges
+            ? { ...drawHandles(ctx, lens, handles, source.width, source.height), edges }
+            : undefined;
       } catch (cause) {
         failed(String(cause));
       }
@@ -291,7 +324,7 @@
       aria-pressed={editing}
       aria-label="Edit camera path"
       disabled={!meta.cameraLayerId || meta.pathLocked}
-      title="Edit camera path · Drag orange handles to bend. Shift-drag for Z. Esc cancels."
+      title="Edit camera path · Click a segment to select it. Drag the path or handles to bend. Shift-drag for Z. Esc cancels."
       onclick={() => {
         cancelPath();
         editing = !editing;
@@ -359,7 +392,7 @@
           (segment.start + 1) +
           '–' +
           (segment.end + 1) +
-          ' · Drag handles · Shift for Z · Esc to cancel'
+          ' · Drag path or handles · Shift for Z · Esc to cancel'
         : 'Add two camera keys and enable tweening'}
   </div>
 {/if}

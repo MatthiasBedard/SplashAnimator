@@ -737,7 +737,27 @@ test('3D Preview projects the camera path and key dots, including in its own win
   await popup.mouse.move(pos.x, pos.y);
   await popup.mouse.down();
   await popup.mouse.move(pos.x, pos.y - 54, { steps: 5 });
+  const pathImage = () => remote.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+  await expect.poll(() => mid(remote)).toEqual([48, 48, 64, 255]);
+  const dragged = await pathImage();
+  // Keep the editor's reply in flight across multiple paints, as on a large project.
+  await popup.evaluate(() => {
+    const post = BroadcastChannel.prototype.postMessage;
+    BroadcastChannel.prototype.postMessage = function (data) {
+      if (data.type !== 'curve') return post.call(this, data);
+      BroadcastChannel.prototype.postMessage = post;
+      window.addEventListener('send-curve', () => post.call(this, data), { once: true });
+    };
+  });
   await popup.mouse.up();
+  await popup.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  expect((await pathImage()) === dragged).toBe(true);
+  await popup.evaluate(() => window.dispatchEvent(new Event('send-curve')));
   const savedCurve = () =>
     page.evaluate(
       () =>
@@ -745,7 +765,7 @@ test('3D Preview projects the camera path and key dots, including in its own win
           .cameraCurve,
     );
   await expect.poll(savedCurve).toBeTruthy();
-  await expect.poll(async () => (await mid(remote))[2]).toBeLessThan(150);
+  await expect.poll(async () => (await pathImage()) === dragged).toBe(true);
   await popup.getByRole('button', { name: 'Straighten camera segment' }).click();
   await expect.poll(savedCurve).toBeUndefined();
   await popup.getByRole('button', { name: 'Edit camera path' }).click();
@@ -754,8 +774,53 @@ test('3D Preview projects the camera path and key dots, including in its own win
   await timeline.click({ position: { x: 5 * 18 + 9, y: 39 } });
   await page.keyboard.press('F6');
   await expect.poll(() => mid(remote)).toEqual(dot);
+  const firstSegment = (target: Locator) =>
+    target.evaluate((canvas: HTMLCanvasElement) => {
+      const box = canvas.getBoundingClientRect();
+      const scale = Math.min(box.width / 400, box.height / 240);
+      return { x: box.x + box.width / 2 - 20 * scale, y: box.y + box.height / 2 + 5 * scale };
+    });
+  await popup.getByRole('button', { name: 'Edit camera path' }).click();
+  const previous = popup.getByRole('button', { name: 'Previous camera segment' });
+  const next = popup.getByRole('button', { name: 'Next camera segment' });
+  await expect(previous).toBeEnabled();
+  const first = await firstSegment(remote);
+  await popup.mouse.click(first.x, first.y);
+  await expect(previous).toBeDisabled();
+  await expect(next).toBeEnabled();
+  await next.click();
+  await expect(previous).toBeEnabled();
+  await expect(next).toBeDisabled();
+  await previous.click();
+  await expect(next).toBeEnabled();
+  expect(await savedCurve()).toBeUndefined();
   await popup.getByRole('button', { name: 'Dock' }).click();
   await expect(toggle).toBeChecked();
+  await expect.poll(() => mid(canvas)).toEqual(dot);
+  await observer.getByRole('button', { name: 'Edit camera path' }).click();
+  const prev = observer.getByRole('button', { name: 'Previous camera segment' });
+  await expect(prev).toBeEnabled();
+  const grab = await firstSegment(canvas);
+  const pull = async () => {
+    await page.mouse.move(grab.x, grab.y);
+    await page.mouse.down();
+    await page.mouse.move(grab.x, grab.y - 36, { steps: 5 });
+    await expect(prev).toBeDisabled();
+    await expect.poll(() => pixel(canvas, 180, 125)).toEqual([48, 48, 64, 255]);
+  };
+  await pull();
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect.poll(async () => (await pixel(canvas, 180, 125))[0]).toBeGreaterThan(220);
+  expect(await savedCurve()).toBeUndefined();
+  await observer.getByRole('button', { name: 'Next camera segment' }).click();
+  await pull();
+  await page.mouse.up();
+  await expect.poll(async () => (await savedCurve())?.out.y).toBeLessThan(0);
+  expect((await savedCurve()).in.y).toBeLessThan(0);
+  await expect.poll(() => pixel(canvas, 180, 125)).toEqual([48, 48, 64, 255]);
+  await timeline.press('Control+z');
+  await expect.poll(savedCurve).toBeUndefined();
   await expect.poll(() => mid(canvas)).toEqual(dot);
   await timeline.press('Control+z');
   await expect.poll(() => mid(canvas)).not.toEqual(dot);
