@@ -2818,7 +2818,7 @@
   import CanvasResizeOverlay, { type CanvasResizeBounds } from './CanvasResizeOverlay.svelte';
   import InlineLayerName from './InlineLayerName.svelte';
   import { hasCamera, sceneCamera, sampleSpatial, defaultCamera, defaultDepth, type Depth, type Camera } from '../../../packages/document/src/camera';
-  import { cameraGPUAvailable, createCameraTextures, paintCameraFrame } from '../../../packages/stage/src';
+  import { cameraGPUAvailable } from '../../../packages/stage/src';
   import CameraPreview from './CameraPreview.svelte';
   import { sampledPreviewKeys, type PreviewDraft, type PreviewFrame, type PreviewPlacement } from './camera-preview';
   import type { LiveStageFrame } from '../../../packages/animation/src/live-motion-stage';
@@ -17738,12 +17738,6 @@
     try { paintStageSceneArtwork(ctx, alphaOnly); }
     finally { setGeometryEpoch(undefined); setGeometryText(undefined); }
   }
-  const playbackTextures=createCameraTextures();
-  $effect(()=>{
-    if(!playing)return;
-    void geometryEpoch;
-    return playbackTextures.dispose;
-  });
   function paintStageSceneArtwork(ctx: CanvasRenderingContext2D, alphaOnly: boolean) {
     ctx.shadowColor = '#0005';
     ctx.shadowBlur = 16;
@@ -17752,16 +17746,17 @@
     ctx.shadowBlur = 0;
     if(liveCurveHooks?.scene(ctx,1/zoom))return;
     if (!alphaOnly) paintStageDecorations(ctx);
-    if(liveVisibleInterior){if(liveStageReady&&liveStagePainter){try{
-      if(playing && !scopedSymbol && hasCamera(project,frame)) paintCameraFrame(ctx,liveStagePainter.cameraSource(frame),frame,authoringMovieFrames);
-      else liveStagePainter.paint(ctx,frame,1/zoom,liveStagePlacements());}catch(cause){liveStageSample=undefined;liveStageMessage=String(cause);}}return;}
-    if(playing && !scopedSymbol && hasCamera(project,frame)){
-      ctx.save();
-      try{
-        ctx.beginPath();ctx.rect(0,0,project.width,project.height);ctx.clip();
-        paintCameraFrame(ctx,authoringButtonPose?.project??project,frame,authoringMovieFrames,authoringButtonPose?.masked?.tracks,
-          undefined,undefined,authoringButtonPose||project.assets.some(asset=>asset.bitmap)?undefined:playbackTextures);
-      }finally{ctx.restore();}
+    // Timeline playback advances the artwork in the same 2D view used for scrubbing.
+    // Camera Preview and Test Movie render the shot separately.
+    if (liveVisibleInterior) {
+      if (liveStageReady && liveStagePainter) {
+        try {
+          liveStagePainter.paint(ctx, frame, 1 / zoom, liveStagePlacements());
+        } catch (cause) {
+          liveStageSample = undefined;
+          liveStageMessage = String(cause);
+        }
+      }
       return;
     }
     if(paintSelectionRaster(ctx,alphaOnly))return;

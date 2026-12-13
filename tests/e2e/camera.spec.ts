@@ -428,6 +428,78 @@ test('scrubbing layer and symbol Z updates both previews before release and reus
   }
 });
 
+test('timeline Play keeps the stage in 2D while Camera Preview follows the shot', async ({
+  page,
+}) => {
+  test.setTimeout(150000);
+  const p = scene(),
+    artwork = p.layers[0];
+  p.fps = 8;
+  p.duration = 32;
+  artwork.drawingMode = 'object';
+  artwork.keys.push({ frame: 12, shapes: [{ ...artwork.keys[0].shapes[0], x: 300 }] });
+  artwork.liveMotionSpans = [{ id: 'move', start: 0, end: 12, ease: 'linear' }];
+  // Track the moving rectangle so it stays centered at x=80 in the shot.
+  p.layers.push({
+    ...artwork,
+    id: 'shot',
+    name: 'Camera',
+    cameraLayer: true,
+    liveMotionSpans: [],
+    keys: [0, 12].map((frame) => ({
+      frame,
+      shapes: [],
+      spatial: { camera: { ...defaultCamera, x: 120 + frame * 10 }, interpolate: true },
+    })),
+  });
+  await page.addInitScript((project) => {
+    localStorage.setItem(
+      'splash-recovery-v1',
+      JSON.stringify({ project, folder: null, manifest: null }),
+    );
+  }, p);
+  await page.goto('/');
+  const splash = page.getByRole('button', { name: 'Open editor', exact: true });
+  const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+  await expect(splash.or(recover)).toBeVisible({ timeout: 100000 });
+  if (await splash.isVisible()) await splash.click();
+  await recover.click();
+  await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
+  await page.getByText('Window', { exact: true }).first().click();
+  await page.getByRole('button', { name: 'Camera Preview', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Camera Preview' }).locator('canvas');
+  const stage = page.getByLabel('Drawing stage', { exact: true });
+  const stagePixel = (x: number) =>
+    stage.evaluate(
+      (c: HTMLCanvasElement, x) =>
+        Array.from(
+          c
+            .getContext('2d')!
+            .getImageData(
+              Math.round(c.width / 2 + (x - 200) * devicePixelRatio),
+              Math.round(c.height / 2),
+              1,
+              1,
+            ).data,
+        ),
+      x,
+    );
+  const red = [255, 0, 0, 255];
+  await expect.poll(() => stagePixel(200)).toEqual(red);
+  await expect.poll(() => pixel(preview, 80)).toEqual(red);
+  await page.getByRole('button', { name: 'Play animation', exact: true }).click();
+  // The artwork crosses x=260 during the tween, then holds at x=320.
+  await expect.poll(() => stagePixel(260), { intervals: [40] }).toEqual(red);
+  await expect.poll(() => pixel(preview, 80)).toEqual(red);
+  await expect(page.getByLabel('Timeline frames', { exact: true })).toHaveAccessibleDescription(
+    /^Frame (1[3-9]|2\d) of 32\./,
+  );
+  await expect.poll(() => stagePixel(320), { intervals: [40] }).toEqual(red);
+  await expect.poll(() => pixel(preview, 80)).toEqual(red);
+  await page.getByRole('button', { name: 'Stop playback', exact: true }).click();
+  await expect.poll(() => stagePixel(320)).toEqual(red);
+});
+
 test('3D preview follows consecutive tween samples, playback and live edits', async ({ page }) => {
   test.setTimeout(150000);
   const p = scene(),

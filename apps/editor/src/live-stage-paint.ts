@@ -193,10 +193,6 @@ export function createLiveStagePainter(
       ready.lease.check();
       session.assertFrame(ready.frame, at);
     },
-    cameraSource(at:number){
-      this.check(at);
-      return ready!.frame.project;
-    },
     authored(at: number, ids: readonly string[]) {
       this.check(at);
       session.assertAuthored(ready!.frame, at, ids);
