@@ -3142,7 +3142,7 @@ test('Frame Picker opens in its own window, gets the screenshots and changes the
   await expect.poll(f.read).toEqual(expected);
   await expect(frames.getByRole('option', { name: '4' })).toHaveAttribute('aria-selected', 'true');
   // A setting changed in the window is the app's setting too.
-  await popup.getByRole('button', { name: 'Return to app' }).click();
+  await popup.getByRole('button', { name: 'Dock', exact: true }).click();
   await expect(panel.getByLabel('Frame click action')).toHaveValue('loop');
   await expect(panel.getByRole('listbox', { name: 'Frames of My graphic' })).toBeVisible();
 });

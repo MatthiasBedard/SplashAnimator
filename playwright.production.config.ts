@@ -39,6 +39,7 @@ export default defineConfig({
     'touch-preferences.spec.ts',
     'web-themes.spec.ts',
     'desktop-plugins.spec.ts',
+    'desktop-tool-windows.spec.ts',
     'desktop-update.spec.ts',
     'layer-outlines.spec.ts',
     'pencil-smoothing.spec.ts',

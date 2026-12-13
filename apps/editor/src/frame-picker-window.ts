@@ -21,6 +21,16 @@ export type FramePickerWindowRequest =
   | { type: 'pin' }
   | { type: 'refresh' };
 
+/** Initial desktop placement in logical screen pixels, keeping the previews on opposite sides. */
+export function toolWindowPlace(tool: 'frame-picker' | 'observer' | 'camera') {
+  const picker = tool === 'frame-picker';
+  const width = Math.max(240, Math.min(picker ? 420 : 500, window.innerWidth - 32));
+  const height = Math.max(200, Math.min(picker ? 520 : 360, window.innerHeight - 96));
+  const left = tool === 'observer' ? 16 : Math.max(16, window.innerWidth - width - (picker ? 56 : 16));
+  const top = Math.max(40, Math.round((window.innerHeight - height) / 2));
+  return { x: window.screenX + left, y: window.screenY + top, width, height };
+}
+
 export const framePickerChannel = (session: string) => 'splash-frame-picker-' + session;
 
 /**
@@ -100,6 +110,7 @@ export function openFramePickerWindow(
       x: Math.round(place.x), y: Math.round(place.y),
       width: Math.round(place.width), height: Math.round(place.height),
     });
+    if (closed) await invoke('close');
   })().catch((error) => {
     if (!closed) {
       failed(String(error));

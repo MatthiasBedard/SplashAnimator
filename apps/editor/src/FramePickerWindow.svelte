@@ -75,7 +75,7 @@
     refresh={() => { channel.postMessage({ type: 'refresh' }); clear(); tick++; if (view) view = { ...view, cells: [...view.cells] }; }}
   >
     {#snippet extraActions()}
-      <button type="button" class="dock" title="Put the Frame Picker back inside the app" onclick={() => channel.postMessage({ type: 'dock' })}>Return to app</button>
+      <button type="button" class="dock" title="Put the Frame Picker back inside the app" onclick={() => channel.postMessage({ type: 'dock' })}>Dock</button>
     {/snippet}
   </FramePicker>
 {/if}

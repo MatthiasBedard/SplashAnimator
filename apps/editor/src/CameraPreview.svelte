@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onDestroy, tick, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
+  import { toolWindowPlace } from './frame-picker-window';
   import type { CurveEdit } from './camera-curve-editor';
   import FramePickerSurface from './FramePickerSurface.svelte';
   import CameraSurface from './CameraSurface.svelte';
@@ -55,6 +56,12 @@
     draft?: PreviewDraft;
   } = $props();
   let remote = $state.raw<ReturnType<typeof detachPreview>>();
+  let opening = $state(true);
+  // Only detach on a fresh open. Dock and native window failures stay in the editor.
+  onMount(() => {
+    if (desktop) detach(toolWindowPlace(observer ? 'observer' : 'camera'));
+    opening = false;
+  });
   let ready = $state(false),
     local = $state.raw<ControlUpdate>();
 
@@ -145,7 +152,7 @@
   onDestroy(() => untrack(() => remote?.shutdown()));
 </script>
 
-{#if !remote}
+{#if !opening && !remote}
   <FramePickerSurface title={observer ? '3D Preview' : 'Camera Preview'} {close} {detach}>
     <CameraSurface {project} {meta} {exposure} finish={update} {applyCurve} {failed} />
   </FramePickerSurface>

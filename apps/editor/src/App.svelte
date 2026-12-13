@@ -1037,7 +1037,7 @@
   import { loadFramePickerSettings, type FramePickerSettings } from './frame-picker-settings';
   import FramePickerSurface from './FramePickerSurface.svelte';
   import { FramePickerController } from './frame-picker-controller';
-  import { openFramePickerWindow, type FramePickerWindowState } from './frame-picker-window';
+  import { openFramePickerWindow, toolWindowPlace, type FramePickerWindowState } from './frame-picker-window';
 
   let scriptDraft=$state("const count = state.count;\nstate.count = typeof count === \"number\" ? count + 1 : 1;\ntimeline.stop();");
   import MotionNodeHints from './MotionNodeHints.svelte';
@@ -4031,10 +4031,15 @@
       framePickerSettings.createKeyframe, framePickerPinned, framePickerCanPick, framePickerCurrent, framePickerMessage];
     untrack(() => framePickerWindow?.update());
   });
+  function showFramePicker() {
+    if (framePickerOpen) return framePickerWindow?.focus();
+    framePickerOpen = true;
+    if (desktop) detachFramePicker(toolWindowPlace('frame-picker'));
+  }
   function toggleFramePicker() {
     menu = '';
     if (framePickerOpen) closeFramePicker();
-    else framePickerOpen = true;
+    else showFramePicker();
   }
   function closeFramePicker() {
     framePickerWindow?.close();
@@ -21243,7 +21248,7 @@
                   value={mode} {disabled} options={SYMBOL_PLAYBACK_CHOICES}
                   onchange={next => setSymbolPlayback(instance, next, firstFrame)} />
                 <PropButton wide tooltip="Pick the first frame from thumbnails of the symbol's frames."
-                  onclick={() => { if (framePickerOpen) framePickerWindow?.focus(); else framePickerOpen = true; }}>Frame Picker…</PropButton>
+                  onclick={showFramePicker}>Frame Picker…</PropButton>
               {/if}
               <PropNumber label="First frame" ariaLabel="Symbol first frame" tooltip="Symbol frame this instance starts on."
                 int min={1} max={10000} default={1} value={firstFrame + 1} {disabled}
