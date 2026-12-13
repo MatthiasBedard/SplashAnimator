@@ -794,6 +794,17 @@ test('3D Preview projects the camera path and key dots, including in its own win
   await previous.click();
   await expect(next).toBeEnabled();
   expect(await savedCurve()).toBeUndefined();
+  // Orbit around the selected first segment while the playhead is on the second.
+  await expect.poll(async () => (await pixel(remote, 180, 125))[0]).toBeGreaterThan(220);
+  const initialView = await pathImage();
+  await popup.mouse.move(first.x, first.y);
+  await popup.mouse.down({ button: 'middle' });
+  await popup.mouse.move(first.x + 170, first.y + 65, { steps: 6 });
+  await expect.poll(() => pixel(remote, 298, 106)).not.toEqual(dot);
+  await expect(previous).toBeDisabled();
+  await popup.keyboard.press('Escape');
+  await popup.mouse.up({ button: 'middle' });
+  await expect.poll(async () => (await pathImage()) === initialView).toBe(true);
   await popup.getByRole('button', { name: 'Dock' }).click();
   await expect(toggle).toBeChecked();
   await expect.poll(() => mid(canvas)).toEqual(dot);
@@ -824,6 +835,20 @@ test('3D Preview projects the camera path and key dots, including in its own win
   await expect.poll(() => mid(canvas)).toEqual(dot);
   await timeline.press('Control+z');
   await expect.poll(() => mid(canvas)).not.toEqual(dot);
+  const savedKeys = () =>
+    page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project.layers[0].keys);
+  await expect.poll(async () => (await savedKeys()).length).toBe(2);
+  const keys = await savedKeys();
+  await expect.poll(async () => (await mid(canvas))[0]).toBeGreaterThan(220);
+  const endpoint = await pixel(canvas, 133, 133);
+  await page.mouse.move(grab.x, grab.y);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(grab.x + 180, grab.y - 90, { steps: 8 });
+  await page.mouse.up({ button: 'middle' });
+  await expect.poll(() => pixel(canvas, 133, 133)).not.toEqual(endpoint);
+  // The segment midpoint stays under the same pixel even when off-center.
+  await expect.poll(async () => (await mid(canvas))[0]).toBeGreaterThan(220);
+  expect(await savedKeys()).toEqual(keys);
 });
 
 function targetScene() {

@@ -13,6 +13,7 @@
     togglePath,
     curveTools,
     editing = $bindable(false),
+    orbiting,
     pathDown,
     pathMove,
     pathUp,
@@ -27,6 +28,7 @@
     togglePath: (enabled: boolean) => void;
     curveTools: import('svelte').Snippet;
     editing?: boolean;
+    orbiting: boolean;
     pathDown: (event: PointerEvent) => void;
     pathMove: (event: PointerEvent) => void;
     pathUp: (event: PointerEvent) => void;
@@ -171,6 +173,10 @@
       bind:this={canvas}
       aria-label="Preview viewport"
       class:editing
+      class:orbiting
+      onauxclick={(event) => {
+        if (editing && event.button === 1) event.preventDefault();
+      }}
       onpointerdown={pathDown}
       onpointermove={pathMove}
       onpointerup={pathUp}
@@ -210,6 +216,9 @@
   canvas.editing {
     cursor: crosshair;
     touch-action: none;
+  }
+  canvas.orbiting {
+    cursor: grabbing;
   }
   .bar {
     display: flex;

@@ -2,6 +2,7 @@
   import { onDestroy } from 'svelte';
   import { loadProjectFont, projectFontSignature } from './project-fonts';
   import type { EmbeddedFont } from '../../../packages/document/src/embedded-font';
+  import { orbitView } from './camera-controls';
   import { sampleSpatial, type CameraCurve } from '../../../packages/document/src/camera';
   import {
     beginCurveDrag,
@@ -115,6 +116,13 @@
   let editing = $state(false);
   let chosen = $state.raw<{ frame: number; start: number; layer: string }>();
   let drag: ReturnType<typeof beginCurveDrag>;
+  let orbit = $state.raw<{
+    pointer: number;
+    initial: PreviewMeta['view'];
+    pivot: PreviewMeta['shot'];
+    x: number;
+    y: number;
+  }>();
   let drawing: Parameters<typeof beginCurveDrag>[0] | undefined;
   let pending = false;
   let draft = $state.raw<{ start: number; revision: number; curve: CameraCurve }>();
@@ -142,6 +150,11 @@
     chosen = { frame: exposure.frame, layer: cameraId!, start: segments[index + delta].start };
   }
   function cancelPath() {
+    if (orbit) {
+      const { pose, version } = orbit.initial;
+      orbit = undefined;
+      update({ pose, version, finish: false });
+    }
     if (!drag) return;
     drag = undefined;
     draft = undefined;
@@ -175,8 +188,23 @@
     }
   }
   function pathDown(event: PointerEvent) {
-    if (!editing || !segment || !canvas || meta.pathLocked || event.button !== 0 || drag || pending)
+    if (!editing || !segment || !canvas || meta.pathLocked || drag || orbit || pending) return;
+    if (event.button === 1 && meta.observer && pathLayer) {
+      event.preventDefault();
+      const pivot = sampleSpatial(pathLayer.keys, (segment.start + segment.end) / 2).camera;
+      if (!pivot) return;
+      orbit = {
+        pointer: event.pointerId,
+        initial: view,
+        pivot,
+        x: event.clientX,
+        y: event.clientY,
+      };
+      canvas.setPointerCapture(event.pointerId);
+      canvas.focus({ preventScroll: true });
       return;
+    }
+    if (event.button !== 0) return;
     // A toolbar change can precede the scheduled paint by one event.
     if (request) {
       cancelAnimationFrame(request);
@@ -200,6 +228,18 @@
     }
   }
   function pathMove(event: PointerEvent) {
+    if (orbit && orbit.pointer === event.pointerId) {
+      const { initial, pivot, x, y } = orbit;
+      const pose = orbitView(
+        initial.pose,
+        pivot,
+        event.clientX - x,
+        event.clientY - y,
+        initial.prefs,
+      );
+      update({ pose, version: initial.version, finish: false });
+      return;
+    }
     if (!drag || event.pointerId !== drag.pointer || !canvas) return;
     const curve = drag.move(
       canvasPoint(canvas, event, project.width, project.height),
@@ -208,6 +248,12 @@
     draft = curve ? { start: drag.segment.start, revision, curve } : undefined;
   }
   function pathUp(event: PointerEvent) {
+    if (orbit && orbit.pointer === event.pointerId) {
+      const { version } = orbit.initial;
+      orbit = undefined;
+      update({ pose: view.pose, version, finish: true });
+      return;
+    }
     if (!drag || drag.pointer !== event.pointerId) return;
     drag = undefined;
     if (bend) void commitCurve(bend);
@@ -220,7 +266,7 @@
     )
       return;
     event.stopPropagation();
-    if (!drag) editing = false;
+    if (!drag && !orbit) editing = false;
     cancelPath();
   }
   const displayLayer = $derived(
@@ -324,7 +370,7 @@
       aria-pressed={editing}
       aria-label="Edit camera path"
       disabled={!meta.cameraLayerId || meta.pathLocked}
-      title="Edit camera path · Click a segment to select it. Drag the path or handles to bend. Shift-drag for Z. Esc cancels."
+      title="Edit camera path · Click a segment to select it. Drag the path or handles to bend. Middle-drag to orbit. Shift-drag for Z. Esc cancels."
       onclick={() => {
         cancelPath();
         editing = !editing;
@@ -371,6 +417,7 @@
 <CameraViewport
   {curveTools}
   bind:editing
+  orbiting={!!orbit}
   {pathDown}
   {pathMove}
   {pathUp}
@@ -392,7 +439,7 @@
           (segment.start + 1) +
           '–' +
           (segment.end + 1) +
-          ' · Drag path or handles · Shift for Z · Esc to cancel'
+          ' · Drag path or handles · Shift for Z · Middle-drag to orbit · Esc to cancel'
         : 'Add two camera keys and enable tweening'}
   </div>
 {/if}

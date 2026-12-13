@@ -20,6 +20,8 @@ import { cameraRenderer, cameraRig, cameraTargetNames } from '../packages/stage/
 import { paintBoxBlur } from '../packages/stage/src/box-blur';
 import { prepareTimelineTween, timelineTweenRange } from '../apps/editor/src/timeline-tween';
 import { prepareAutomaticTimelineTween } from '../apps/editor/src/timeline-tween-automatic';
+import { orbitView } from '../apps/editor/src/camera-controls';
+import { observerPose } from '../apps/editor/src/camera-preview';
 import { cameraPath, type PathEdge } from '../apps/editor/src/camera-path';
 import {
   beginCurveDrag,
@@ -72,6 +74,30 @@ it('samples a cubic camera path and preserves the shot when F6 splits eased axes
   timing.cameraCurve.out.x = NaN;
   layer.keys[0].spatial!.cameraCurve = timing.cameraCurve;
   expect(() => validateProject(p)).toThrow(/curve handles/);
+});
+
+it('orbits around the sampled 3D curve while preserving the pivot projection and distance', () => {
+  const p = scene();
+  const key = p.layers[1].keys[0].spatial!;
+  key.cameraCurve = { out: { x: 20, y: -180, z: 120 }, in: { x: -20, y: -20, z: 60 } };
+  const pivot = sceneCamera(p, 5).camera;
+  const start = { ...observerPose(p.width), roll: 15 };
+  const prefs = { sensitivity: 0.25, invert: false };
+  const moved = orbitView(start, pivot, 180, -60, prefs);
+  expect(moved.yaw).toBeCloseTo(start.yaw - 45);
+  expect(moved.pitch).toBeCloseTo(start.pitch + 15);
+  const rig = cameraRig(p);
+  const view = (pose: typeof start) => {
+    const lens = cameraRenderer(rig, 5, sampleSpatial, paintBoxBlur, pose);
+    return lens.view(p.width / 2 + pivot.x, p.height / 2 + pivot.y, pivot.z - lens.home);
+  };
+  const original = view(start);
+  view(moved).forEach((coordinate, i) => expect(coordinate).toBeCloseTo(original[i], 8));
+  const back = orbitView(moved, pivot, -180, 60, prefs);
+  for (const axis of ['x', 'y', 'z'] as const) expect(back[axis]).toBeCloseTo(start[axis], 8);
+  expect(orbitView(start, pivot, 0, 900, prefs).pitch).toBe(-89.9);
+  expect(orbitView(start, pivot, 0, 900, { ...prefs, invert: true }).pitch).toBe(89.9);
+  expect(orbitView(start, pivot, 0, 0, prefs)).toBe(start);
 });
 
 it('picks the nearest projected path span with perspective-correct time and depth', () => {
