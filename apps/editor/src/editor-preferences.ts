@@ -105,6 +105,8 @@ export function preferenceDefaults(mobile: boolean) { return {
   webImageQuality: 'original' as WebImageQuality,
   // HTML export writes data/local-media.js so index.html also plays when opened from disk.
   webPlayFromDisk: true,
+  // HTML export stores plain artwork tweens once and the page rebuilds their frames on load.
+  webCompactTweens: false,
   // Saved preferences without this marker were written while the default was off for a while;
   // they drop that value once.
   paintCoversLines: true as const,
@@ -166,6 +168,7 @@ export function normalizeEditorPreferences(value: unknown, defaults: EditorPrefe
     webImageSize: (['original', '4096', '2048', '1024'] as unknown[]).includes(data.webImageSize) ? data.webImageSize! : defaults.webImageSize,
     webImageQuality: (['original', 'high', 'medium', 'low'] as unknown[]).includes(data.webImageQuality) ? data.webImageQuality! : defaults.webImageQuality,
     webPlayFromDisk: enabled('webPlayFromDisk'),
+    webCompactTweens: enabled('webCompactTweens'),
     quickMenu: normalizeQuickMenu(data.quickMenu),
     quickMenuShortcuts: normalizeQuickMenuShortcuts(data.quickMenuShortcuts),
     quickMenuWrap: enabled('quickMenuWrap'),

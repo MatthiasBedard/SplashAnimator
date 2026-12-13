@@ -100,6 +100,7 @@
   let htmlImageSize = $state<WebImageSize>(initialPreferences.webImageSize);
   let htmlImageQuality = $state<WebImageQuality>(initialPreferences.webImageQuality);
   let htmlPlayFromDisk = $state(initialPreferences.webPlayFromDisk);
+  let htmlCompactTweens = $state(initialPreferences.webCompactTweens);
   // The HTML export folder's name; empty uses the project's name.
   let htmlFolderName = $state('');
   let collapsedEffects = $state<SymbolEffectId[]>([]);
@@ -113,7 +114,7 @@
       selectionLayers, selectionGesture, heldFrameMove, autosaveSeconds,
       viewCache, viewSettleDelay, viewCacheMargin, selectionOutlineCacheFrom, brushSizeCursor, pencilSizeCursor,
       importImageSide, importImageFileMiB, undoHistoryMiB, webImageSize: htmlImageSize, webImageQuality: htmlImageQuality,
-      webPlayFromDisk: htmlPlayFromDisk, quickMenu: quickMenuLayout, quickMenuShortcuts, quickMenuWrap, toolbar: toolbarLayout,
+      webPlayFromDisk: htmlPlayFromDisk, webCompactTweens: htmlCompactTweens, quickMenu: quickMenuLayout, quickMenuShortcuts, quickMenuWrap, toolbar: toolbarLayout,
     });
   }
   setContext(EDITOR_PREFERENCES_CONTEXT, currentEditorPreferences);
@@ -16060,7 +16061,7 @@
   // and the final publication check.
   async function downloadConfiguredHTML() {
     const format = htmlAudioFormat, sizing = htmlCanvasSizing;
-    const precision = htmlCoordinatePrecision, shareArtwork = htmlShareArtwork;
+    const precision = htmlCoordinatePrecision, shareArtwork = htmlShareArtwork, compactTweens = htmlCompactTweens;
     const images = { size: htmlImageSize, quality: htmlImageQuality };
     const playFromDisk = htmlPlayFromDisk, folderName = webFolderName(htmlFolderName, project.name);
     const includeButtonSounds = htmlIncludeButtonSounds && htmlButtonAssets.length > 0;
@@ -16081,7 +16082,7 @@
       if (htmlAudioExport !== job || modal !== 'export' || project !== original ||
           projectFolder !== folder || manifest !== savedManifest || historyTick !== revision ||
           projectRenderSignature !== signature || htmlAudioFormat !== format || htmlUseMovieAudio !== includeMovieAudio || htmlAudioFiles !== files || htmlCanvasSizing !== sizing ||
-          htmlCoordinatePrecision !== precision || htmlShareArtwork !== shareArtwork ||
+          htmlCoordinatePrecision !== precision || htmlShareArtwork !== shareArtwork || htmlCompactTweens !== compactTweens ||
           htmlImageSize !== images.size || htmlImageQuality !== images.quality || htmlPlayFromDisk !== playFromDisk ||
           (htmlIncludeButtonSounds && htmlButtonAssets.length > 0) !== includeButtonSounds ||
           (format !== 'none' && (htmlRejectClipping !== rejectClipping || htmlAudioChannels !== channels)) ||
@@ -16115,8 +16116,13 @@
       if (images.size !== 'original' || images.quality !== 'original') status = 'Preparing images…';
       const webImages = await prepareWebImages(snapshot, images, job.signal);
       active();
+      // The bundled tween runtime loads only for exports that may use it.
+      const tweenRuntime = compactTweens && snapshot.layers.some(layer => layer.liveMotionSpans?.length)
+        ? (await import('virtual:splash-tween-runtime')).default : undefined;
+      active();
       const webFiles = exportWebFolder(webImages, soundtrack, sizing, buttonSounds, moviePlayer,
-        { decimals: precision === 'exact' ? undefined : Number(precision), shareArtwork, playFromDisk });
+        { decimals: precision === 'exact' ? undefined : Number(precision), shareArtwork, playFromDisk,
+          ...(tweenRuntime ? { compactTweens: { runtime: tweenRuntime } } : {}) });
       const published = await publishWebFolder(folderName, webFiles, () => {
         active();
         if (desktop) htmlAudioExport = null;
@@ -22184,6 +22190,8 @@
               </select></label>
               <label><input type="checkbox" disabled={busy} bind:checked={htmlShareArtwork}/>Store repeated artwork once</label>
               <p>Rounding shortens every path coordinate. Storing repeated artwork once keeps tweens small, because a tween repeats its shapes on every frame.</p>
+              <label><input type="checkbox" disabled={busy} bind:checked={htmlCompactTweens}/>Store tweens compactly (expanded when the page loads)</label>
+              <p>Writes each tween of plain artwork once instead of every in-between frame. The page adds a player script of about 360 KB to rebuild the frames, so this is kept only when the export comes out smaller, usually with long shape tweens. Tweens of symbols and buttons, masked artwork and camera layers stay frame by frame.</p>
               {#if project.assets.some(asset => asset.bitmap)}
                 <label title="Scale exported images down so their longest side is no larger than this. The project keeps its original images.">Image size<select aria-label="HTML image size" disabled={busy} bind:value={htmlImageSize}>
                   <option value="original">Original size</option>

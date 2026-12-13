@@ -1,6 +1,7 @@
 import { build, defineConfig, type Plugin } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { projectServer } from './server';
+import { tweenRuntime } from '../../packages/export-web/tween-runtime-plugin';
 // Serve the same self-contained worker to opaque-origin development previews.
 function movieClipDevelopmentWorker():Plugin {
   let bundled:Promise<string>|undefined;
@@ -26,7 +27,7 @@ export default defineConfig(({ command }) => ({
   envPrefix: ['VITE_', 'TAURI_ENV_PLATFORM'],
   // Keep development styles in the compiled component so a stale virtual CSS
   // request cannot fall back to serving raw, unscoped component source.
-  plugins: [svelte({ emitCss: command === 'build' }), projectServer(), movieClipDevelopmentWorker()],
+  plugins: [svelte({ emitCss: command === 'build' }), projectServer(), movieClipDevelopmentWorker(), tweenRuntime()],
   optimizeDeps: {
     include: [
       '@splash/geometry > polygon-clipping',

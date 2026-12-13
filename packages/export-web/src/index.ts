@@ -36,8 +36,13 @@ import { resolveExportPaintAssets } from './paint-assets';
 import { validateLiveGraphicData, validateLiveMotionData } from '../../document/src/live-motion';
 import { MAX_HTML_COMPILED_SHAPES, prepareLiveHTMLTimeline } from './live-timeline';
 import { createSharedSymbolPaint } from './shared-symbol-paint';
-import { compactAnimationPaint, expandAnimationPaint, type WebDataOptions } from './compact-paint';
-export { defaultWebDataOptions, type WebDataOptions } from './compact-paint';
+import { compactAnimationPaint, expandAnimationPaint, type WebDataOptions as BaseWebDataOptions } from './compact-paint';
+export { defaultWebDataOptions } from './compact-paint';
+import { findCompactTweens, withoutCompactFrames } from './compact-tweens';
+/** Web folder data options. `compactTweens` stores plain artwork tweens once and rebuilds their
+ * frames when the page loads with `runtime`, the bundled `virtual:splash-tween-runtime`; it is
+ * kept only when the result is smaller than baked frames. */
+export type WebDataOptions = BaseWebDataOptions & { compactTweens?: { runtime: string } };
 import { addWebMedia, createWindowResolutionPainter, webCanvasLayout, webDataScript, webPlayerScript, type WebCanvasSizing, type WebFolderFiles } from './web-folder';
 import { matrix, multiply } from '../../geometry/src/affine';
 import { paintBoxBlur } from '../../stage/src/box-blur';
@@ -979,7 +984,24 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
     })),...(spawnLayer?[spawnLayer]:[])],
   };
   // Baked frames share their geometry; the player expands it on load.
-  const packed = compactAnimationPaint(compiled, web?.dataOptions);
+  let packed: object = compactAnimationPaint(compiled, web?.dataOptions);
+  // Compact tweens: plain artwork tweens stored once and rebuilt by the page, when that is smaller.
+  const tweenRuntime = web?.dataOptions?.compactTweens?.runtime;
+  let compactTweens = false;
+  if (tweenRuntime && hasLiveMotion && captureFrame === undefined && !rig && !movieScripts && !trajectory && !tagRoot &&
+      !hasSymbolMasks && !buttonDefinitions.size && !routedLayers) {
+    const decimals = web!.dataOptions!.decimals;
+    const tweens = findCompactTweens(snapshot, compiled.layers, decimals);
+    if (tweens.length) {
+      const compact = { ...compactAnimationPaint({ ...compiled, layers: withoutCompactFrames(compiled.layers, tweens) }, web!.dataOptions),
+        tweens, tweenDecimals: decimals ?? null };
+      if (encoder.encode(JSON.stringify(compact)).byteLength + encoder.encode(tweenRuntime + ';SplashTweens.expandCompactTweens(p);').byteLength <
+          encoder.encode(JSON.stringify(packed)).byteLength) {
+        packed = compact;
+        compactTweens = true;
+      }
+    }
+  }
   const data = webFiles ? 'animation' : JSON.stringify(packed).replace(/</g, '\\u003c');
   if (webFiles) webFiles.set('data/animation.js', webDataScript('animation', packed));
   const textData = textValues && JSON.stringify(textValues).replace(/</g, '\\u003c');
@@ -1100,7 +1122,7 @@ function paint(ctx,shape,layout,image,richPaint,textOwner){
 }` : ''}
 const layout=${wrapText.toString()};
 ${movieArtwork.some((s) => s.text?.runs?.length) || p.layers.some((l) => l.keys.some((k) => k.shapes.some((s) => s.text?.runs?.length))) ? `const richRuntime=(${createRichTextRuntime.toString()})();const richResolve=(${createBidiTextRuntime.toString()})((${bidiFactory.toString()})(),richRuntime.canonicalTextRuns);const richPaint=(${createRichPainter.toString()})(richRuntime,richResolve,fontFamilies);` : 'const richPaint=undefined;'}
-const p=${data},c=document.querySelector('canvas'),x=c.getContext('2d');(${expandAnimationPaint.toString()})(p);x.scale(${output.width/p.width},${output.height/p.height});let start;const images=Object.create(null);
+const p=${data},c=document.querySelector('canvas'),x=c.getContext('2d');(${expandAnimationPaint.toString()})(p);${compactTweens ? tweenRuntime + ';SplashTweens.expandCompactTweens(p);' : ''}x.scale(${output.width/p.width},${output.height/p.height});let start;const images=Object.create(null);
 ${stops.length ? `const frameStops=(${createFrameStopCursor.toString()})(p.stopFrames,p.duration);` : ''}
 const makeButtonExposures=(${createButtonExposureRuntime.toString()});
 const crossedEntry=(${crossedButtonEntry.toString()});
