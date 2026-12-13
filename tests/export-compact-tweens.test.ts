@@ -232,12 +232,11 @@ for (const [name, make, layers, where] of [
     const project = make();
     const compactLayers = layers.map((id) => (id === LAYER ? project.layers[0].id : id));
     const baked = exported(project);
-    // A one-character runtime makes compact storage smaller, so it is kept; the real bundle expands it.
+    // A one-character runtime stands in for the bundle in the player; the real bundle expands the data.
     const compact = exported(project, { ...options, compactTweens: { runtime: 'x' } });
     expect(compact.data.tweens.map((tween: { layerId: string }) => tween.layerId).sort()).toEqual([...compactLayers].sort());
     expect(compact.player).toContain('x;SplashTweens.expandCompactTweens(p);');
     expect(JSON.stringify(compact.data[where])).toContain('"$tw"');
-    expect(compact.script.length).toBeLessThan(baked.script.length);
     const page = played(compact.data), reference = played(baked.data);
     expect(page).toEqual(reference);
     // Main timeline tweens also match the editor's own live sampling.
@@ -260,17 +259,28 @@ it('rebuilds frames at full precision and with artwork sharing off', () => {
   }
 });
 
-it('keeps baked frames when compact storage is not smaller, and without the option', () => {
+it('stores a short tween compactly when asked, even though the export gets larger', () => {
   const project = easedMotion();
   const baked = exported(project);
-  // The real runtime outweighs one short tween.
-  const fallback = exported(project, { ...options, compactTweens: { runtime } });
-  expect(fallback.script).toBe(baked.script);
-  expect(fallback.player).toBe(baked.player);
   expect(baked.player).not.toContain('SplashTweens');
+  // The real runtime outweighs one short tween; the option still stores it compactly.
+  const compact = exported(project, { ...options, compactTweens: { runtime } });
+  expect(compact.data.tweens).toHaveLength(1);
+  expect(compact.player).toContain(runtime + ';SplashTweens.expandCompactTweens(p);');
+  expect(compact.script.length + compact.player.length).toBeGreaterThan(baked.script.length + baked.player.length);
+  expect(played(compact.data)).toEqual(played(baked.data));
 });
 
-it('stores a long shape tween compactly when that makes the export smaller', () => {
+it('leaves the export unchanged, without the runtime, when no tween can be stored compactly', () => {
+  for (const project of [stage([], [rect]), withButton(() => stage([], [rect]))()]) {
+    const baked = exported(project), compact = exported(project, { ...options, compactTweens: { runtime } });
+    expect(compact.script).toBe(baked.script);
+    expect(compact.player).toBe(baked.player);
+    expect(compact.player).not.toContain('SplashTweens');
+  }
+});
+
+it('stores a long shape tween compactly, which makes the export smaller', () => {
   const project = shapeTween(60, 240);
   const baked = exported(project), compact = exported(project, { ...options, compactTweens: { runtime } });
   expect(compact.data.tweens).toHaveLength(1);

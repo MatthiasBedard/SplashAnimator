@@ -39,9 +39,9 @@ import { createSharedSymbolPaint } from './shared-symbol-paint';
 import { compactAnimationPaint, expandAnimationPaint, type WebDataOptions as BaseWebDataOptions } from './compact-paint';
 export { defaultWebDataOptions } from './compact-paint';
 import { createCompactTweenRecorder } from './compact-tweens';
-/** Web folder data options. `compactTweens` stores plain artwork tweens once and rebuilds their
- * frames when the page loads with `runtime`, the bundled `virtual:splash-tween-runtime`; it is
- * kept only when the result is smaller than baked frames. */
+/** Web folder data options. `compactTweens` stores every tween it can once and rebuilds their
+ * frames when the page loads with `runtime`, the bundled `virtual:splash-tween-runtime`, which
+ * the page includes whenever at least one tween is stored that way, even when the export ends up larger. */
 export type WebDataOptions = BaseWebDataOptions & { compactTweens?: { runtime: string } };
 import { addWebMedia, createWindowResolutionPainter, webCanvasLayout, webDataScript, webPlayerScript, type WebCanvasSizing, type WebFolderFiles } from './web-folder';
 import { matrix, multiply } from '../../geometry/src/affine';
@@ -990,20 +990,16 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
   };
   // Baked frames share their geometry; the player expands it on load.
   let packed: object = compactAnimationPaint(compiled, web?.dataOptions);
-  // Compact tweens: tween paint written as markers the page rebuilds, when that is smaller.
+  // Compact tweens: tween paint written as markers the page rebuilds.
   let compactTweens = false;
   if (tweenRecorder) {
     const decimals = web!.dataOptions!.decimals;
     const encoded = tweenRecorder.encode(compiled, decimals);
     if (encoded) {
-      const compact = { ...compactAnimationPaint(encoded.data, web!.dataOptions),
+      packed = { ...compactAnimationPaint(encoded.data, web!.dataOptions),
         tweens: encoded.tweens, tweenPlacements: encoded.tweenPlacements, ...(encoded.tweenArt.length ? { tweenArt: encoded.tweenArt } : {}),
         tweenDecimals: decimals ?? null };
-      if (encoder.encode(JSON.stringify(compact)).byteLength + encoder.encode(tweenRuntime + ';SplashTweens.expandCompactTweens(p);').byteLength <
-          encoder.encode(JSON.stringify(packed)).byteLength) {
-        packed = compact;
-        compactTweens = true;
-      }
+      compactTweens = true;
     }
   }
   const data = webFiles ? 'animation' : JSON.stringify(packed).replace(/</g, '\\u003c');
