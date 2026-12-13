@@ -20,7 +20,7 @@ import { cameraRenderer, cameraRig, cameraTargetNames } from '../packages/stage/
 import { paintBoxBlur } from '../packages/stage/src/box-blur';
 import { prepareTimelineTween, timelineTweenRange } from '../apps/editor/src/timeline-tween';
 import { prepareAutomaticTimelineTween } from '../apps/editor/src/timeline-tween-automatic';
-import { orbitView } from '../apps/editor/src/camera-controls';
+import { centerView, dollyView, orbitView } from '../apps/editor/src/camera-controls';
 import { observerPose } from '../apps/editor/src/camera-preview';
 import { cameraPath, type PathEdge } from '../apps/editor/src/camera-path';
 import {
@@ -98,6 +98,43 @@ it('orbits around the sampled 3D curve while preserving the pivot projection and
   expect(orbitView(start, pivot, 0, 900, prefs).pitch).toBe(-89.9);
   expect(orbitView(start, pivot, 0, 900, { ...prefs, invert: true }).pitch).toBe(89.9);
   expect(orbitView(start, pivot, 0, 0, prefs)).toBe(start);
+});
+
+it('centers the orbit point and preserves framing when zooming or changing segments', () => {
+  const p = scene();
+  const rig = cameraRig(p);
+  const start = { ...observerPose(p.width), roll: -15 };
+  const pivot = { x: -180, y: 65, z: -90 };
+  const next = { x: 420, y: -100, z: 460 };
+  const position = (pose: typeof start, point = pivot) => {
+    const lens = cameraRenderer(rig, 0, sampleSpatial, paintBoxBlur, pose);
+    const view = lens.view(p.width / 2 + point.x, p.height / 2 + point.y, point.z - lens.home);
+    return [...lens.screen(view), Math.hypot(...view)];
+  };
+  const original = position(start);
+  const closer = dollyView(start, pivot, -120);
+  const zoomed = position(closer);
+  expect(zoomed[0]).toBeCloseTo(original[0]);
+  expect(zoomed[1]).toBeCloseTo(original[1]);
+  expect(zoomed[2]).toBeLessThan(original[2]);
+  const back = dollyView(closer, pivot, 120);
+  for (const axis of ['x', 'y', 'z'] as const) expect(back[axis]).toBeCloseTo(start[axis]);
+  const centered = centerView(closer, pivot);
+  const stepped = centerView(centered, next, pivot);
+  for (const result of [position(centered), position(stepped, next)]) {
+    expect(result[0]).toBeCloseTo(p.width / 2);
+    expect(result[1]).toBeCloseTo(p.height / 2);
+    expect(result[2]).toBeCloseTo(zoomed[2]);
+  }
+  let pose = stepped;
+  for (let i = 0; i < 30; i++) pose = dollyView(pose, next, -1000);
+  expect(position(pose, next)[2]).toBeCloseTo(start.near * 2);
+  expect(pose).toMatchObject({
+    yaw: start.yaw,
+    pitch: start.pitch,
+    roll: start.roll,
+    zoom: start.zoom,
+  });
 });
 
 it('picks the nearest projected path span with perspective-correct time and depth', () => {

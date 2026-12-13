@@ -1,7 +1,7 @@
 import { pathToFileURL } from 'node:url';
 import { exportHtmlFromShortcut } from './export-settings';
 import { openWebExport, readWebDownload } from './web-export-files';
-import { test, expect, type Locator } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { newProject, validateProject } from '../../packages/document/src';
 import { defaultCamera, defaultDepth } from '../../packages/document/src/camera';
@@ -663,16 +663,13 @@ test('timeline Play keeps the stage in 2D while Camera Preview follows the shot'
   await expect.poll(() => stagePixel(320)).toEqual(red);
 });
 
-test('3D Preview projects the camera path and key dots, including in its own window', async ({
-  page,
-}) => {
-  test.setTimeout(150000);
+async function openCameraPath(page: Page, positions: number[]) {
   const p = scene();
   p.background = '#303040';
   const camera = p.layers[0];
   camera.name = 'Camera';
   camera.cameraLayer = true;
-  camera.keys = [-300, 60].map((x, i) => ({
+  camera.keys = positions.map((x, i) => ({
     frame: i * 10,
     shapes: [],
     spatial: { camera: { ...defaultCamera, x, y: -130 }, interpolate: true },
@@ -695,6 +692,82 @@ test('3D Preview projects the camera path and key dots, including in its own win
   await page.getByRole('button', { name: '3D Preview', exact: true }).click();
   const observer = page.getByRole('dialog', { name: '3D Preview', exact: true });
   const canvas = observer.getByLabel('Preview viewport');
+  return { observer, canvas };
+}
+
+test('3D Preview centers selected segments and zooms about their orbit point', async ({ page }) => {
+  test.setTimeout(150000);
+  const { observer, canvas } = await openCameraPath(page, [-300, -120, 60]);
+  const center = observer.getByRole('checkbox', { name: 'Center selection' });
+  await expect(center).not.toBeChecked();
+  await observer.getByRole('button', { name: 'Edit camera path' }).click();
+  const markers = (target: Locator) =>
+    target.evaluate((surface: HTMLCanvasElement) => {
+      const { width, height } = surface;
+      const data = surface.getContext('2d')!.getImageData(0, 0, width, height).data;
+      let left = width, right = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] !== 255 || data[i + 1] !== 255 || data[i + 2] !== 255) continue;
+        const x = (i / 4) % width;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+      }
+      return { left, right };
+    });
+  const centered = (target: Locator) =>
+    expect.poll(() => pixel(target, 200, 120)).toEqual([255, 225, 138, 255]);
+  await expect.poll(async () => (await markers(canvas)).right).toBeGreaterThan(290);
+  await canvas.hover();
+  await page.mouse.wheel(0, -180);
+  await expect.poll(async () => (await markers(canvas)).right).toBeGreaterThan(320);
+  await expect.poll(async () => (await pixel(canvas, 180, 125))[0]).toBeGreaterThan(220);
+  await center.check();
+  await centered(canvas);
+  const first = await markers(canvas);
+  await observer.getByRole('button', { name: 'Next camera segment' }).click();
+  // The leftmost key leaves the viewport at this magnification. Track the rightmost one.
+  await expect.poll(async () => (await markers(canvas)).right).toBeLessThan(first.right - 50);
+  await centered(canvas);
+  // Pick a point on the unselected cyan segment.
+  const click = await canvas.evaluate((surface: HTMLCanvasElement) => {
+    const box = surface.getBoundingClientRect();
+    const scale = Math.min(box.width / 400, box.height / 240);
+    const data = surface.getContext('2d')!.getImageData(0, 0, 400, 240).data;
+    for (let x = 95; x < 140; x++)
+      for (let y = 0; y < 240; y++) {
+        const i = (y * 400 + x) * 4;
+        if (data[i] < 110 && data[i + 1] > 190 && data[i + 2] > 230)
+          return { x: box.x + box.width / 2 + (x - 200) * scale,
+            y: box.y + box.height / 2 + (y - 120) * scale };
+      }
+    throw Error('Expected an unselected segment');
+  });
+  await page.mouse.click(click.x, click.y);
+  await expect.poll(() => markers(canvas)).toEqual(first);
+  await centered(canvas);
+  const [popup] = await Promise.all([
+    page.waitForEvent('popup'),
+    observer.getByRole('button', { name: 'Open in its own window' }).click(),
+  ]);
+  await expect(popup.getByRole('checkbox', { name: 'Center selection' })).toBeChecked();
+  await popup.getByRole('button', { name: 'Edit camera path' }).click();
+  const remote = popup.getByLabel('Preview viewport');
+  await centered(remote);
+  await remote.hover();
+  await popup.mouse.wheel(0, 180);
+  await expect.poll(async () => (await markers(remote)).left).toBeGreaterThan(first.left + 8);
+  await centered(remote);
+  await popup.getByRole('button', { name: 'Control view' }).click();
+  await remote.dispatchEvent('wheel', { deltaY: -120 });
+  await expect(popup.getByText('1.2× · Wheel for speed')).toBeVisible();
+  await popup.keyboard.press('Escape');
+});
+
+test('3D Preview projects the camera path and key dots, including in its own window', async ({
+  page,
+}) => {
+  test.setTimeout(150000);
+  const { observer, canvas } = await openCameraPath(page, [-300, 60]);
   const toggle = observer.getByRole('checkbox', { name: 'Camera path' });
   const dot = [255, 255, 255, 255];
   // The default observer projects the two keys to (134,133) and (298,106).

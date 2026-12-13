@@ -11,6 +11,9 @@
     observer = false,
     showPath,
     togglePath,
+    centerSelection,
+    toggleCenter,
+    pathWheel,
     curveTools,
     editing = $bindable(false),
     orbiting,
@@ -26,6 +29,9 @@
     observer?: boolean;
     showPath: boolean;
     togglePath: (enabled: boolean) => void;
+    centerSelection: boolean;
+    toggleCenter: (enabled: boolean) => void;
+    pathWheel: (event: WheelEvent) => void;
     curveTools: import('svelte').Snippet;
     editing?: boolean;
     orbiting: boolean;
@@ -124,6 +130,7 @@
     publish();
   }
   function wheel(event: WheelEvent) {
+    if (observer && editing) return pathWheel(event);
     if (!driving) return;
     event.preventDefault();
     speed = Math.max(0.05, Math.min(20, speed * (event.deltaY < 0 ? 1.2 : 1 / 1.2)));
@@ -159,6 +166,14 @@
           onchange={(e) => togglePath(e.currentTarget.checked)}
         />
         Camera path
+      </label>
+      <label title="Center the selected segment’s orbit point while editing the camera path">
+        <input
+          type="checkbox"
+          checked={centerSelection}
+          onchange={(e) => toggleCenter(e.currentTarget.checked)}
+        />
+        Center selection
       </label>
     {/if}
     {#if dock}<button

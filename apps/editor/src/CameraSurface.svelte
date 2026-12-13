@@ -1,9 +1,13 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { loadProjectFont, projectFontSignature } from './project-fonts';
   import type { EmbeddedFont } from '../../../packages/document/src/embedded-font';
-  import { orbitView } from './camera-controls';
-  import { sampleSpatial, type CameraCurve } from '../../../packages/document/src/camera';
+  import { centerView, dollyView, orbitView } from './camera-controls';
+  import {
+    sampleSpatial,
+    type CameraCurve,
+    type CameraPoint,
+  } from '../../../packages/document/src/camera';
   import {
     beginCurveDrag,
     canvasPoint,
@@ -86,25 +90,35 @@
   const textures = createCameraTextures();
   const revision = $derived(exposure.revision);
   const pathPreference = 'splash.observer.cameraPath';
-  function readPathPreference() {
+  const centerPreference = 'splash.observer.centerSelection';
+  function readPreference(key: string, fallback: boolean) {
     try {
-      return localStorage.getItem(pathPreference) !== 'off';
+      const value = localStorage.getItem(key);
+      return value === null ? fallback : value === 'on';
     } catch {
-      return true;
+      return fallback;
     }
   }
-  let showPath = $state(readPathPreference());
+  function savePreference(key: string, enabled: boolean) {
+    try {
+      localStorage.setItem(key, enabled ? 'on' : 'off');
+    } catch {
+      // Still allow the toggle in a preview without browser storage.
+    }
+  }
+  let showPath = $state(readPreference(pathPreference, true));
+  let centerSelection = $state(readPreference(centerPreference, false));
+  function toggleCenter(enabled: boolean) {
+    centerSelection = enabled;
+    savePreference(centerPreference, enabled);
+  }
   function togglePath(enabled: boolean) {
     showPath = enabled;
     if (!enabled) {
       editing = false;
       cancelPath();
     }
-    try {
-      localStorage.setItem(pathPreference, enabled ? 'on' : 'off');
-    } catch {
-      // Still allow the toggle in a preview without browser storage.
-    }
+    savePreference(pathPreference, enabled);
   }
   // Cache the world path across playback and observer navigation. The projection
   // changes with each view, but the path only changes with the camera track.
@@ -115,16 +129,17 @@
   );
   let editing = $state(false);
   let chosen = $state.raw<{ frame: number; start: number; layer: string }>();
-  let drag: ReturnType<typeof beginCurveDrag>;
+  let drag = $state.raw<ReturnType<typeof beginCurveDrag>>();
   let orbit = $state.raw<{
     pointer: number;
     initial: PreviewMeta['view'];
-    pivot: PreviewMeta['shot'];
+    pivot: CameraPoint;
+    base: PreviewMeta['view']['pose'];
     x: number;
     y: number;
   }>();
   let drawing: Parameters<typeof beginCurveDrag>[0] | undefined;
-  let pending = false;
+  let pending = $state(false);
   let draft = $state.raw<{ start: number; revision: number; curve: CameraCurve }>();
   const segments = $derived.by(() => {
     void revision;
@@ -140,6 +155,26 @@
     return 0;
   });
   const segment = $derived(segments[index]);
+  const pivot = $derived(
+    segment && pathLayer
+      ? sampleSpatial(pathLayer.keys, (segment.start + segment.end) / 2).camera
+      : undefined,
+  );
+  let centered: CameraPoint | undefined;
+  $effect(() => {
+    if (!centerSelection || !pivot || !meta.observer) {
+      centered = undefined;
+      return;
+    }
+    // Keep the path under the pointer until the edit has been applied.
+    if (drag || pending || centered === pivot) return;
+    const point = pivot;
+    untrack(() => {
+      const pose = centerView(view.pose, point, centered);
+      centered = point;
+      update({ pose, version: view.version, finish: true });
+    });
+  });
   const bend = $derived(
     draft && draft.revision === revision && draft.start === segment?.start
       ? draft.curve
@@ -187,15 +222,30 @@
       draft = undefined;
     }
   }
+  function pathWheel(event: WheelEvent) {
+    if (!pivot || !meta.observer) return;
+    event.preventDefault();
+    if (drag || pending || !event.deltaY) return;
+    const unit =
+      event.deltaMode === WheelEvent.DOM_DELTA_LINE
+        ? 16
+        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+          ? (canvas?.clientHeight ?? 400)
+          : 1;
+    const pixels = event.deltaY * unit;
+    const pose = dollyView(view.pose, pivot, pixels);
+    // Continue an active orbit at the new radius. Esc still restores the original pose.
+    if (orbit) orbit = { ...orbit, base: dollyView(orbit.base, pivot, pixels) };
+    update({ pose, version: view.version, finish: !orbit });
+  }
   function pathDown(event: PointerEvent) {
     if (!editing || !segment || !canvas || meta.pathLocked || drag || orbit || pending) return;
-    if (event.button === 1 && meta.observer && pathLayer) {
+    if (event.button === 1 && meta.observer && pivot) {
       event.preventDefault();
-      const pivot = sampleSpatial(pathLayer.keys, (segment.start + segment.end) / 2).camera;
-      if (!pivot) return;
       orbit = {
         pointer: event.pointerId,
         initial: view,
+        base: view.pose,
         pivot,
         x: event.clientX,
         y: event.clientY,
@@ -229,14 +279,8 @@
   }
   function pathMove(event: PointerEvent) {
     if (orbit && orbit.pointer === event.pointerId) {
-      const { initial, pivot, x, y } = orbit;
-      const pose = orbitView(
-        initial.pose,
-        pivot,
-        event.clientX - x,
-        event.clientY - y,
-        initial.prefs,
-      );
+      const { initial, pivot, x, y, base } = orbit;
+      const pose = orbitView(base, pivot, event.clientX - x, event.clientY - y, initial.prefs);
       update({ pose, version: initial.version, finish: false });
       return;
     }
@@ -370,7 +414,7 @@
       aria-pressed={editing}
       aria-label="Edit camera path"
       disabled={!meta.cameraLayerId || meta.pathLocked}
-      title="Edit camera path · Click a segment to select it. Drag the path or handles to bend. Middle-drag to orbit. Shift-drag for Z. Esc cancels."
+      title="Edit camera path · Click a segment to select it. Drag the path or handles to bend. Middle-drag to orbit. Scroll to zoom. Shift-drag for Z. Esc cancels."
       onclick={() => {
         cancelPath();
         editing = !editing;
@@ -426,6 +470,9 @@
   observer={meta.observer}
   {showPath}
   {togglePath}
+  {centerSelection}
+  {toggleCenter}
+  {pathWheel}
   bind:canvas
   {update}
   {dock}
@@ -439,7 +486,7 @@
           (segment.start + 1) +
           '–' +
           (segment.end + 1) +
-          ' · Drag path or handles · Shift for Z · Middle-drag to orbit · Esc to cancel'
+          ' · Drag path or handles · Shift for Z · Middle-drag to orbit · Wheel to zoom · Esc to cancel'
         : 'Add two camera keys and enable tweening'}
   </div>
 {/if}
