@@ -2,7 +2,7 @@ import { exportHtmlFromShortcut } from './export-settings';
 import { openWebExport, readWebDownload } from './web-export-files';
 import { test, expect, type Locator } from '@playwright/test';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
-import { newProject } from '../../packages/document/src';
+import { newProject, validateProject } from '../../packages/document/src';
 import { defaultCamera, defaultDepth } from '../../packages/document/src/camera';
 import { exportHTML, exportWebFolder } from '../../packages/export-web/src';
 
@@ -192,6 +192,15 @@ test('camera layer, attach, preview controls and detached observer', async ({ pa
   await x.press('Enter');
   await seek(5);
   await expect(x).toHaveValue('120');
+  const arrowLine = () => pixel(timeline, 3 * 18 + 9, 42);
+  const arrowHead = () => pixel(timeline, 10 * 18 - 2, 41);
+  const cameraYellow = [246, 206, 83, 255],
+    black = [0, 0, 0, 255];
+  await expect.poll(arrowLine).toEqual(black);
+  await expect.poll(arrowHead).toEqual(black);
+  // The held-frame dash belongs after the last key, never under the tween arrow.
+  expect(await pixel(timeline, 3 * 18 + 9, 44)).toEqual(cameraYellow);
+  expect(await pixel(timeline, 11 * 18 + 9, 44)).toEqual(black);
   await panel.getByRole('button', { name: 'Tween settings…' }).click();
   const tween = page.getByRole('dialog', { name: 'Convert to motion tween' });
   await expect(tween.getByLabel('Tween start frame')).toHaveValue('1');
@@ -236,9 +245,12 @@ test('camera layer, attach, preview controls and detached observer', async ({ pa
   await context();
   await page.getByRole('menuitem', { name: 'Remove motion tween', exact: true }).click();
   await expect(x).toHaveValue('80');
+  await expect.poll(arrowLine).toEqual(cameraYellow);
+  await expect.poll(arrowHead).toEqual(cameraYellow);
   await context();
   await page.getByRole('menuitem', { name: 'Convert to motion tween', exact: true }).click();
   await expect(x).toHaveValue('120');
+  await expect.poll(arrowHead).toEqual(black);
   await seek(0);
   await expect(x).toHaveValue('80');
   const direction = page.getByLabel('Tween rotation direction', { exact: true });
@@ -426,6 +438,87 @@ test('scrubbing layer and symbol Z updates both previews before release and reus
       await expect.poll(() => pixel(camera, 120)).toEqual([255, 0, 0, 255]);
     }
   }
+});
+
+test('Always face camera on one symbol preserves simultaneous tweens', async ({ page }) => {
+  test.setTimeout(150000);
+  const p = scene(),
+    layer = p.layers[0],
+    red = layer.keys[0].shapes[0];
+  const def = { id: 'card', name: 'Card', width: 40, height: 40, shapes: [{ ...red, x: 0, y: 0 }] };
+  p.symbols = [def];
+  const card = symbolInstance(def, 180, 100);
+  layer.drawingMode = 'object';
+  layer.keys = [
+    { frame: 0, shapes: [card] },
+    { frame: 10, shapes: [{ ...card, x: 300 }] },
+  ];
+  layer.liveMotionSpans = [
+    { id: 'slide', start: 0, end: 10, ease: 'linear', symbolContinuity: 'graphics' },
+  ];
+  const blue = { ...red, id: 'box', x: 20, y: 20, fill: '#0000ff' };
+  p.layers.unshift({
+    ...layer,
+    id: 'other',
+    name: 'Other',
+    keys: [
+      { frame: 0, shapes: [blue] },
+      { frame: 10, shapes: [{ ...blue, x: 180 }] },
+    ],
+    liveMotionSpans: [{ id: 'other-slide', start: 0, end: 10, ease: 'in' }],
+  });
+  validateProject(p);
+  page.setDefaultTimeout(8000);
+  await page.addInitScript((project) => {
+    localStorage.setItem(
+      'splash-recovery-v1',
+      JSON.stringify({ project, folder: null, manifest: null }),
+    );
+  }, p);
+  await page.goto('/');
+  const splash = page.getByRole('button', { name: 'Open editor', exact: true });
+  const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+  await expect(splash.or(recover)).toBeVisible({ timeout: 100000 });
+  if (await splash.isVisible()) await splash.click();
+  await recover.click();
+  await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
+  const stage = page.getByLabel('Drawing stage', { exact: true });
+  const timeline = page.getByLabel('Timeline frames', { exact: true });
+  const seek = (at: number) => timeline.click({ position: { x: 18 * at + 9, y: 39 } });
+  const stagePixel = (x: number, y: number) =>
+    stage.evaluate(
+      (c: HTMLCanvasElement, [x, y]) =>
+        Array.from(
+          c
+            .getContext('2d')!
+            .getImageData(
+              c.width / 2 + (x - 200) * devicePixelRatio,
+              c.height / 2 + (y - 120) * devicePixelRatio,
+              1,
+              1,
+            ).data,
+        ),
+      [x, y],
+    );
+  const checkMidpoint = async () => {
+    await seek(5);
+    await expect.poll(() => stagePixel(260, 120)).toEqual([255, 0, 0, 255]);
+    await expect.poll(() => stagePixel(80, 40)).toEqual([0, 0, 255, 255]);
+  };
+  await checkMidpoint();
+  await seek(0);
+  const box = (await stage.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.getByText('Symbol depth', { exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Symbol Always face camera' }).check();
+  const saved = () =>
+    page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project);
+  await expect.poll(async () => (await saved()).layers[1].keys[0].shapes[0].depth?.face).toBe(true);
+  await checkMidpoint();
+  const current = await saved();
+  expect(current.layers[0]).toEqual(p.layers[0]);
+  expect(current.layers[1].liveMotionSpans).toEqual(layer.liveMotionSpans);
+  expect(current.layers[1].keys[1]).toEqual(layer.keys[1]);
 });
 
 test('timeline Play keeps the stage in 2D while Camera Preview follows the shot', async ({

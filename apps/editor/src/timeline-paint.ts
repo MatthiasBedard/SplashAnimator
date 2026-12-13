@@ -87,6 +87,8 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
     layers.findIndex(layer => layer.id === entry.layerId && hasAnnotationKey(layer, entry.frame));
   const rowTop = (row: number) => rowTops?.[row] ?? 25 + row * 28;
   const inset = (value: number) => value * cellWidth / DEFAULT_FRAME_WIDTH;
+  // Spatial tweens live on keys. Track the visible span so its cells and arrow agree.
+  const spatialEnds = layers.map(() => -1);
   const tweenSpans = layers.map((layer) => {
     const spans: { start: number; end: number }[] = layer.folderRowId ? [] : [...(layer.liveMotionSpans ?? [])];
     // A pending key in tween cells will close a tween to it when it is written, so
@@ -112,11 +114,15 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
       const y = rowTop(row);
       const held = f < duration && !l.folderRowId ? timelineHeldKey(l, f) : undefined;
       const tween = held && timelineTweenCell(l, f, held.frame)?.span;
-      if (held?.spatial?.interpolate && (f===frameStart || f===held.frame)) {
-        const next=l.keys[l.keys.indexOf(held)+1];
-        if (next && !next.endOfLayer && (next.spatial || !l.cameraLayer))
-          tweenSpans[row].push({start:held.frame,end:next.frame});
+      if (held?.spatial?.interpolate && !held.endOfLayer && (f === frameStart || f === held.frame)) {
+        const next = l.keys[l.keys.indexOf(held) + 1];
+        if (next && !next.endOfLayer && (!l.cameraLayer || (held.spatial.camera && next.spatial?.camera))) {
+          spatialEnds[row] = next.frame;
+          if (tween?.start !== held.frame || tween.end !== next.frame)
+            tweenSpans[row].push({ start: held.frame, end: next.frame });
+        }
       }
+      const spatialTween = f < spatialEnds[row];
       const openMotion = held?.shapes.length && held.openMotionTween;
       // Pose layers (IK armatures) draw their span in one color with markers on pose keyframes only;
       // the keys between them are generated from the rig.
@@ -149,7 +155,7 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
         f >= start &&
         f <= end
       ) {
-        if (tween || openMotion) {
+        if (tween || spatialTween || openMotion) {
           ctx.strokeStyle = colors.timelineOutline;
           ctx.strokeRect(x + 0.5, y + 0.5, cellWidth - 2, 26);
         } else {
@@ -198,7 +204,7 @@ export function paintTimeline(canvas: HTMLCanvasElement, model: TimelinePaint) {
           ctx.lineTo(x + inset(8) - 4, y + 17);
           ctx.closePath();
           ctx.fill();
-        } else if (!tween && !posed && (held?.shapes.length || held?.spatial?.camera)) {
+        } else if (!tween && !spatialTween && !posed && (held?.shapes.length || held?.spatial?.camera)) {
           ctx.fillRect(x + inset(4), y + 19, inset(10), 1);
         }
       }

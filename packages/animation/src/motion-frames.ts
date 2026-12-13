@@ -1,3 +1,4 @@
+import { validateSpatial } from '../../document/src/camera';
 import { motionPathFromGuide, restrictedGuideRoute } from './motion-path-guide';
 import { validateGuideBinding, resolveGuideArtwork, supportsPlacementChannel, validatePositionTiming, numericKeyAt, validateLiveScaleRange, validateLiveGraphicData, validateGradientColorTracks, validateLiveNumericKeys, liveNumericChannels, validateLiveColorKeys, liveColorChannels, hasKeyableSolidFill, type LiveMotionSpan } from '../../document/src/live-motion';
 import { validateGroupMotionPaths, type GroupMotionPath } from '../../document/src/motion-group-paths';
@@ -368,6 +369,8 @@ function fixedArtwork(
   fixed.x = fixed.y = fixed.rotation = 0;
   delete fixed.opacity;
   if (fixed.kind === 'symbol') {
+    // Depth and facing belong to the placement, not the underlying artwork.
+    delete fixed.depth;
     delete fixed.symbolPlayback;
     delete fixed.instanceName;
     delete fixed.instanceEffectOrder;
@@ -484,6 +487,7 @@ function prepare(
   if (layer.keys.some((k) => k.frame > start && k.frame < end))
     throw new Error('Motion would overwrite intermediate keys. Clear or move those keys first.');
   for (const key of [first, last]) for (const shape of key.shapes) {
+    if (shape.kind === 'symbol' && shape.depth !== undefined) validateSpatial(shape.depth, false);
     validateSymbolMotionEffects(shape);
     validateMotionPose(shape);
   }

@@ -6,6 +6,7 @@ import {
   type SymbolDefinition,
   type Vector,
 } from '../packages/document/src';
+import { defaultDepth } from '../packages/document/src/camera';
 import { expandSymbols, symbolInstance } from '../packages/geometry/src/symbols';
 import { generateMotionFrames } from '../packages/animation/src/motion-frames';
 function fixture(mode: 'loop' | 'once' | 'single' = 'loop') {
@@ -55,6 +56,25 @@ function fixture(mode: 'loop' | 'once' | 'single' = 'loop') {
   ];
   return p;
 }
+it('holds symbol facing through a motion tween and preserves both authored keys', () => {
+  const project = fixture();
+  const layer = project.layers[0];
+  layer.keys[0].shapes[0].depth = { ...defaultDepth, face: true };
+  const [first, last] = clone(layer.keys);
+  generateMotionFrames(project, [layer.id], 0, 6, 'linear');
+  expect(layer.keys[3].shapes[0]).toMatchObject({ x: 130, depth: { face: true } });
+  expect(layer.keys[0]).toEqual(first);
+  expect(layer.keys[6]).toEqual(last);
+});
+
+it('rejects invalid depth before generating symbol motion', () => {
+  const project = fixture();
+  const layer = project.layers[0];
+  layer.keys[1].shapes[0].depth = { ...defaultDepth, z: NaN };
+  expect(() => generateMotionFrames(project, [layer.id], 0, 6, 'linear')).toThrow(/depth field z/);
+  expect(layer.keys).toHaveLength(2);
+});
+
 it('keeps an instance name over its tween exposure without overwriting the end key name', () => {
   const project = fixture();
   const layer = project.layers[0];
