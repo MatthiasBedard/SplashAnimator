@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { id, clone, paintDifference, shadePaint, type Vector } from '../packages/document/src';
 import { brushPaint } from '../packages/geometry/src/brush-paint';
 import { recolorPaint, recolorPlacements } from '../packages/geometry/src/brush-recolor';
-import { commitBrushPaint } from '../packages/geometry/src/brush-commit';
+import { commitBrushPaint, prepareBrushPaint } from '../packages/geometry/src/brush-commit';
 import { hit } from '../packages/geometry/src';
 
 const box = (x: number, fill: string, extra: Partial<Vector> = {}): Vector => ({
@@ -171,6 +171,62 @@ describe('recoloring brush commit', () => {
     const shapes = [box(0, '#ff0000'), box(110, '#ff0000')];
     const placements = recolorPlacements(shapes, new Set([shapes[1].id]), brush(), [brush()], {}, false);
     expect(placements.map((placement) => placement.above)).toEqual([1]);
+  });
+  it('hands back the shapes a stroke leaves alone by reference, so only changed ones are copied', () => {
+    const shapes = [merged('#ff0000', 0), merged('#0000ff', 300), merged('#ff0000', 600)];
+    const request = {
+      brush: { ...brush(), x: -20, points: [{ x: 0, y: 0, pressure: 1 }, { x: 200, y: 0, pressure: 1 }] },
+      amount: 0, merge: true, mode: 'recolor' as const, recolor: { target: '#ff0000' }, selected: [], at: shapes.length,
+    };
+    const out = prepareBrushPaint(shapes, request, undefined, undefined, true);
+    // The first band is rebuilt around the new paint; the other two come back as they are.
+    expect(out.unchangedRoots!.map((root) => root.input)).toEqual([1, 2]);
+    for (const { input, output } of out.unchangedRoots!) expect(out.shapes[output]).toEqual(shapes[input]);
+    expect(prepareBrushPaint(shapes, request).unchangedRoots).toBeUndefined();
+    // Nothing to change: every shape comes back by reference.
+    const none = prepareBrushPaint(shapes, { ...request, recolor: { target: '#123456' } }, undefined, undefined, true);
+    expect(none.unchangedRoots).toEqual([0, 1, 2].map((i) => ({ input: i, output: i })));
+    // Separate objects all stay; the new paint sits between them.
+    const objects = prepareBrushPaint(shapes, { ...request, merge: false }, undefined, undefined, true);
+    expect(objects.shapes.map((s) => s.fill)).toEqual(['#ff0000', '#00ff00', '#0000ff', '#ff0000']);
+    expect(objects.unchangedRoots).toEqual([{ input: 0, output: 0 }, { input: 1, output: 2 }, { input: 2, output: 3 }]);
+  });
+  it('shades touching curved fills without leaving slivers between them', () => {
+    const colors = ['#ff8000', '#3b82f6', '#16a34a', '#e11d48', '#a855f7'];
+    const dabs = (fill: string, x: number, y: number, width: number, points: { x: number; y: number }[]): Vector => ({
+      ...brush(fill), x, y, strokeWidth: width, points: points.map((point) => ({ ...point, pressure: 1 })),
+    });
+    // A grid of overlapping round blobs, 40 apart.
+    let shapes: Vector[] = [];
+    for (let i = 0; i < 24; i++)
+      shapes = commitBrushPaint(shapes, {
+        brush: dabs(colors[(i * 7 + Math.floor(i / 8)) % 5], 12 + (i % 8) * 40, 20 + Math.floor(i / 8) * 40, 42,
+          Array.from({ length: 6 }, (_, k) => ({ x: 16 * k / 5, y: Math.sin(k + i) * 2 }))),
+        amount: 0.5, optimize: true, merge: true, mode: 'normal', selected: [], at: shapes.length, viewScale: 1,
+      });
+    const out = commitBrushPaint(shapes, {
+      brush: dabs('#00000033', 10, 60, 30, Array.from({ length: 13 }, (_, k) => ({ x: 300 * k / 12, y: 10 * Math.sin(k / 2) }))),
+      amount: 0.5, optimize: true, merge: true, mode: 'recolor', recolor: { shade: -0.2 }, selected: [], at: shapes.length,
+      viewScale: 1,
+    });
+    const shaded = out.filter((s) => !colors.includes(s.fill));
+    expect(shaded.length).toBeGreaterThanOrEqual(8);
+    expect(out.filter((s) => s.width * s.height < 4)).toEqual([]);
+    // Simplify and Optimize still hold: the new paint and the fills it cut keep their curves.
+    expect(out.filter((s) => !s.contours!.some((ring) => ring.some((node) => node.in || node.out)))).toEqual([]);
+    const anchors = (list: Vector[]) => list.reduce((n, s) => n + s.contours!.reduce((m, ring) => m + ring.length, 0), 0);
+    expect(anchors(out)).toBeLessThan(anchors(shapes) + 12 * shaded.length);
+    // Each blob the stroke crosses is at most its shaded part and what is left above and below.
+    expect(out.length).toBeLessThanOrEqual(shapes.length + 3 * shaded.length);
+  });
+  it('keeps new paint above its fill, unmerged, when the merge cannot take it', () => {
+    // A blurred fill is not paint the planar map merges.
+    const shapes = [{ ...merged('#ff0000', 0), blurRadius: 2 }];
+    const out = prepareBrushPaint(shapes, {
+      brush: brush(), amount: 0, merge: true, mode: 'recolor', recolor: { target: '#ff0000' }, selected: [], at: 1,
+    }, undefined, undefined, true);
+    expect(out.shapes.map((s) => s.fill)).toEqual(['#ff0000', '#00ff00']);
+    expect(out.shapes[0]).toEqual(shapes[0]);
   });
   it('leaves the drawing as it was when nothing matches', () => {
     const shapes = [merged('#ff0000', 0)];
