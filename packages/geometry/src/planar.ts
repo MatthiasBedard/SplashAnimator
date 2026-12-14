@@ -67,6 +67,10 @@ export type Item = {
   /** The fill lets what is under it show (translucent, gradient or bitmap paint), so it hides no
    * lines. Fills under it are still covered. */
   seeThrough?: boolean;
+  /** A seed with no paint of its own, such as a recoloring stroke. Where it is the topmost fill
+   * of a face, the face is paint of the fill item right under it, in the style this returns for
+   * that item (`undefined`: the item's own style). With no fill under it, the face stays empty. */
+  recolor?: (under: number) => number | undefined;
 };
 
 /** A shape coming out: one region of paint or one run of line. */
@@ -942,8 +946,16 @@ class PlanarMap {
     const over = covers.list;
     const fillOf = (f: number): [number, number] | undefined => {
       const list = over[f];
-      const top = list[list.length - 1];
+      let k = list.length - 1;
+      const top = list[k];
       if (top === undefined) return;
+      const recolor = items[top].recolor;
+      if (recolor) {
+        while (k >= 0 && items[list[k]].recolor) k--;
+        const under = list[k];
+        const own = under === undefined ? undefined : items[under].fill;
+        return own === undefined ? undefined : [recolor(under) ?? own, under];
+      }
       const style = items[top].fill;
       return style === undefined ? undefined : [style, top];
     };

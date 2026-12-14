@@ -107,7 +107,7 @@ const polygonArea = (polygons: MultiPolygon) => polygons.reduce((sum, polygon) =
   }, 0), 0);
 
 /** Geometry only, as plain Merge Drawing paint the planar map takes. */
-function outlineOnly(s: Vector, fill: string): Vector {
+export function outlineOnly(s: Vector, fill: string): Vector {
   const copy: Vector = { ...s, id: id(), fill, strokeWidth: 0, drawingMode: 'merge' };
   for (const key of ['opacity', 'groups', 'blendMode', 'tint', 'blurRadius', 'groupBlur', 'bone', 'boneAttachment',
     'gradient', 'bitmap', 'paintBrightness', 'strokeGradient', 'instanceBlur', 'instanceTint'] as const)
@@ -141,6 +141,59 @@ function exactOverlap(footprint: Vector[], shape: Vector, expected: Bounds | und
   }
 }
 
+/** The paint a fill takes under a recoloring stroke of `brush`; `undefined` when it stays as it is. */
+export function recolorRule(brush: Vector, recolor: BrushRecolor) {
+  validateBrushRecolor(recolor);
+  const { tolerance = 0, shade } = recolor;
+  const target = recolor.target === undefined ? undefined : canonicalPaint(recolor.target);
+  const flat = shade === undefined ? canonicalPaint(brush.fill) : undefined;
+  return (s: Vector): { fill: string; opacity?: number } | undefined => {
+    if (!hasVectorFill(s)) return;
+    const color = solidFillColor(s);
+    if (color === undefined || (target !== undefined && paintDifference(color, target) > tolerance)) return;
+    const fill = flat ?? shadePaint(color, shade!);
+    // A flat color takes the brush's own opacity; a shade keeps the fill's.
+    const opacity = flat === undefined ? s.opacity : brush.opacity;
+    if (fill === color && (opacity ?? 1) === (s.opacity ?? 1)) return;
+    return { fill, opacity };
+  };
+}
+
+const indexPaint = (i: number) => '#' + i.toString(16).padStart(6, '0');
+
+/** For each shape of `usable` that takes new paint, the part of the footprint over where it
+ * shows, cut in one planar map along the shapes' own curves. `undefined` when the map declines. */
+function visibleOverlaps(shapes: Vector[], usable: boolean[], changes: (s: Vector) => boolean,
+  footprint: Vector[]): Map<number, Vector[]> | undefined {
+  // An unfinished stroke has no outline of its own to cut along.
+  if (footprint.some((s) => s.kind === 'brush')) return;
+  try {
+    const list: Vector[] = [], changing = new Set<Vector>();
+    shapes.forEach((s, i) => {
+      if (!usable[i]) return;
+      const copy = outlineOnly(s, indexPaint(i));
+      if (changes(s)) changing.add(copy);
+      list.push(copy);
+    });
+    if (!changing.size || shapes.length > 0xffffff) return new Map();
+    const seeds = new Set(footprint.map((_, k) => list.length + k));
+    list.push(...footprint.map((s) => outlineOnly(s, '#000000')));
+    const merged = planarMergeLayer(list, seeds, {
+      recolor: (s) => (changing.has(s) ? { fill: s.fill, opacity: 0.5 } : undefined),
+    });
+    if (!merged) return;
+    const found = new Map<number, Vector[]>();
+    for (const piece of merged.recolored ?? []) {
+      const i = parseInt(piece.fill.slice(1), 16), pieces = found.get(i);
+      if (pieces) pieces.push(piece);
+      else found.set(i, [piece]);
+    }
+    return found;
+  } catch {
+    return;
+  }
+}
+
 /**
  * A recoloring brush stroke as new paint over each fill it changes, cut along that fill's own
  * curves so the two meet edge to edge. Fills the planar map cannot take (brush objects, outlined
@@ -153,8 +206,7 @@ export function recolorPlacements(
   recolor: BrushRecolor, merge: boolean,
 ): RecolorPlacement[] {
   validateBrushRecolor(recolor);
-  const { tolerance = 0, shade } = recolor;
-  const target = recolor.target === undefined ? undefined : canonicalPaint(recolor.target);
+  const rule = recolorRule(brush, recolor);
   const flattened = <T>(build: () => T): T | undefined => {
     try {
       return build();
@@ -170,26 +222,32 @@ export function recolorPlacements(
     return { left: Math.min(bounds.left, box.left), right: Math.max(bounds.right, box.right),
       top: Math.min(bounds.top, box.top), bottom: Math.max(bounds.bottom, box.bottom) };
   }, { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity });
-  const flat = shade === undefined ? canonicalPaint(brush.fill) : undefined;
   const placements: RecolorPlacement[] = [];
   let named = false;
+  const near = (s: Vector) => {
+    const box = mergeControlBounds(s);
+    return !Number.isFinite(box.left + box.right + box.top + box.bottom) || overlaps(box, bounds, 1);
+  };
+  const outlined = (s: Vector) => s.kind !== 'brush' && s.strokeWidth > 0;
+  // Objects the planar map can take are cut together, each where it shows under the stroke.
+  const usable = shapes.map((s) => !merge && hasVectorFill(s) && (!eligible || eligible.has(s.id)) &&
+    s.kind !== 'brush' && !outlined(s) && near(s));
+  const together = merge ? undefined : visibleOverlaps(shapes, usable, (s) => !!rule(s), footprint);
   shapes.forEach((s, above) => {
     if (!hasVectorFill(s) || (eligible && !eligible.has(s.id))) return;
-    const color = solidFillColor(s);
-    if (color === undefined || (target !== undefined && paintDifference(color, target) > tolerance)) return;
-    const fill = flat ?? shadePaint(color, shade!);
-    const opacity = flat === undefined ? s.opacity : brush.opacity;
-    if (fill === color && (opacity ?? 1) === (s.opacity ?? 1)) return;
-    const box = mergeControlBounds(s);
-    if (Number.isFinite(box.left + box.right + box.top + box.bottom) && !overlaps(box, bounds, 1)) return;
-    const under = paint && flattened(() => clipping.intersection(vectorPolygons(s, FINE), paint));
+    const to = rule(s);
+    if (!to) return;
+    const { fill, opacity } = to;
+    if (!near(s)) return;
+    let pieces = together && usable[above] ? together.get(above) ?? [] : undefined;
+    if (pieces && !pieces.length) return;
+    const under = pieces ? undefined : paint && flattened(() => clipping.intersection(vectorPolygons(s, FINE), paint));
     if (under && polygonArea(under) < 0.01) return;
-    const outlined = s.kind !== 'brush' && s.strokeWidth > 0;
-    let pieces = s.kind === 'brush' || (outlined && !merge) ? undefined
-      : exactOverlap(footprint, s, under && polygonBounds(under));
+    if (!pieces && s.kind !== 'brush' && !(outlined(s) && !merge))
+      pieces = exactOverlap(footprint, s, under && polygonBounds(under));
     if (!pieces) {
       const inside = under && flattened(() => {
-        const outline = outlined ? worldStrokePolygons(s) : [];
+        const outline = outlined(s) ? worldStrokePolygons(s) : [];
         return outline.length ? clipping.difference(under, outline) : under;
       });
       if (!inside?.length) return;

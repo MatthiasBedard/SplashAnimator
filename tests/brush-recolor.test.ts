@@ -146,18 +146,21 @@ describe('recoloring brush commit', () => {
     expect(stripe.width).toBeGreaterThan(99);
     expect(stripe.width).toBeLessThan(101);
   });
-  it('puts new paint right above the object it changes, under whatever covers that object', () => {
+  it('puts new paint right above the object it changes, only where that object shows', () => {
     const shapes = [box(0, '#ff0000', { width: 300 }), box(110, '#0000ff')];
     const stroke = { ...brush(), id: 'stroke' };
     const out = commitBrushPaint(shapes, {
       brush: stroke, amount: 0, merge: false, mode: 'recolor', recolor: { target: '#ff0000' }, selected: [], at: 2,
     });
-    expect(out.map((s) => s.fill)).toEqual(['#ff0000', '#00ff00', '#0000ff']);
+    // Only where the red shows: a piece on each side of the blue object, none hidden under it.
+    expect(out.map((s) => s.fill)).toEqual(['#ff0000', '#00ff00', '#00ff00', '#0000ff']);
     expect(out[0]).toEqual(shapes[0]);
-    expect(out[2]).toEqual(shapes[1]);
+    expect(out[3]).toEqual(shapes[1]);
     expect(out[1].drawingMode).toBeUndefined();
     expect(out[1].id).toBe('stroke');
     expect(at(out, 50).map((s) => s.fill)).toEqual(['#ff0000', '#00ff00']);
+    expect(at(out, 160).map((s) => s.fill)).toEqual(['#ff0000', '#0000ff']);
+    expect(at(out, 250).map((s) => s.fill)).toEqual(['#ff0000', '#00ff00']);
     expect(at(out, 50, 10).map((s) => s.fill)).toEqual(['#ff0000']);
   });
   it('keeps the outline of an outlined object over the new paint', () => {

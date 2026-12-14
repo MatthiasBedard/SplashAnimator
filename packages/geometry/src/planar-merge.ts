@@ -26,6 +26,10 @@ export type PlanarLayerOptions = {
   copy?: boolean;
   /** Decline when a seed's own outline crosses itself (a finished Brush footprint never does). */
   simpleSeeds?: boolean;
+  /** The seeds are no paint of their own: where one lies over a fill, that fill takes the paint
+   * this returns for its shape (`undefined`: it stays as it is). Nothing is added over empty
+   * space, and the seeds do not come out. */
+  recolor?: (shape: Vector) => { fill: string; opacity?: number } | undefined;
 };
 
 export type PlanarLayerMerge = {
@@ -43,6 +47,8 @@ export type PlanarLayerMerge = {
   contributors: number[][];
   /** For each output shape, its input index when it is an input shape left as it was. */
   origins: (number | undefined)[];
+  /** With `recolor`: the pieces that took new paint. */
+  recolored?: Set<Vector>;
 };
 
 /** A raw shape the planar merge can take. Everything else stays whole, as an object. */
@@ -145,8 +151,29 @@ export function planarMergeLayer(
     if (n === undefined) table.set(key, (n = table.size));
     return n;
   };
+  // Recoloring: the paint each fill item takes under a seed, by the style number it comes out in.
+  const repaint = options.recolor;
+  const repainted = new Map<number, { fill: string; opacity?: number }>();
+  const repaintOf = new Map<number, number | undefined>();
+  const recolor = (under: number) => {
+    if (repaintOf.has(under)) return repaintOf.get(under);
+    const s = shapes[order[under]], to = repaint!(s);
+    let n: number | undefined;
+    if (to) {
+      const painted = { ...s, fill: to.fill };
+      if (to.opacity === undefined) delete painted.opacity;
+      else painted.opacity = to.opacity;
+      n = style(fillStyles, fillKey(painted));
+      repainted.set(n, to);
+    }
+    repaintOf.set(under, n);
+    return n;
+  };
   const items: Item[] = entries.map(({ source: i, fill, stroke, over }) => {
     const s = shapes[i];
+    if (repaint && seeds.has(i))
+      return { path: worldPath(s), fill: style(fillStyles, '\0recolor'), fillRule: fillRule(s), seed: true,
+        seeThrough: true, recolor };
     return {
       path: worldPath(s),
       fill: fill ? style(fillStyles, fillKey(s)) : undefined,
@@ -167,8 +194,9 @@ export function planarMergeLayer(
   // A new shape nothing else meets goes in exactly as it was drawn, not through the map.
   // A filled and outlined shape still separates into its fill and its line, so each can be
   // selected on its own, as when its outline is lifted over the paint.
-  const alone = new Set(order.filter((i, k) => seeds.has(i) && merged.isolated[k] &&
+  const alone = new Set(repaint ? [] : order.filter((i, k) => seeds.has(i) && merged.isolated[k] &&
     !(hasVectorFill(shapes[i]) && strokes(shapes[i]))));
+  const recolored = new Set<Vector>();
   const named = new Set<number>();
   const pieces: Vector[] = [], sources: number[] = [], contributors: number[][] = [];
   const emit = (piece: Piece, fill: boolean, direct = false) => {
@@ -179,6 +207,13 @@ export function planarMergeLayer(
     const vector = direct ? { ...clone(shapes[source]), drawingMode: 'merge' as const }
       : fill ? fillVector(shapes[source], piece.path) : strokeVector(shapes[source], piece.path);
     if (!vector) return;
+    const to = fill && repaint ? repainted.get(piece.style) : undefined;
+    if (to && fillStyles.get(fillKey(shapes[source])) !== piece.style) {
+      vector.fill = to.fill;
+      if (to.opacity === undefined) delete vector.opacity;
+      else vector.opacity = to.opacity;
+      recolored.add(vector);
+    }
     if (fill && !direct && seeds.has(source) && !named.has(source)) {
       named.add(source);
       vector.id = shapes[source].id;
@@ -230,7 +265,7 @@ export function planarMergeLayer(
   });
   // Nothing below `at` is removed except lines moved above the pieces, so they start here.
   return { shapes: out, taken, pieces: ordered, at: at - lifted.size, sources: orderedSources,
-    contributors: orderedContributors, origins };
+    contributors: orderedContributors, origins, ...(repaint ? { recolored } : {}) };
 }
 
 /** Whether the shape draws a line the merge cuts. */

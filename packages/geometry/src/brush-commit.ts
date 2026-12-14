@@ -11,7 +11,7 @@ import {
 } from './merge';
 import { prepareBrushFinisher } from './brush-finish';
 import { brushPaint, type BrushPaintMode } from './brush-paint';
-import { recolorPlacements, type BrushRecolor } from './brush-recolor';
+import { outlineOnly, recolorRule, recolorPlacements, type BrushRecolor } from './brush-recolor';
 import { optimizeNewPaint, optimizeNewStroke } from './stroke-optimize';
 import { restorePaintCurves, restoreWorkerPaintCurves } from './paint-curves';
 import { validateDetachedLiveGraphicData, validateLiveGraphicData } from '../../document/src/live-motion';
@@ -24,7 +24,7 @@ import { prepareBrushContactFit } from './brush-contact-fit';
 import { STANDARD_COMPOUND_SAMPLE_LIMIT } from './compound-fit';
 import { PAINT_GRID_STEP, UnresolvedPaintContour } from './paint-clipping';
 import { splitCubic } from './curve-fit';
-import { planarMergeLayer } from './planar-merge';
+import { planarMergeable, planarMergeLayer } from './planar-merge';
 import { brushOutlineScale, prepareStrokeViewSpace, strokeViewScale } from './stroke-view-space';
 
 export type BrushCommit = {
@@ -330,10 +330,39 @@ function prepareBrushPlacement(shapes: Vector[], request: BrushCommit, brush: Ve
  * (`retainedOverlap`): it already ends where they do. */
 function recolorPlacement(shapes: Vector[], request: BrushCommit, brush: Vector, footprint: Vector[],
   detached: boolean, retainRoots: boolean): BrushPreparation {
-  const placements = recolorPlacements(shapes, request.eligible && new Set(request.eligible), brush, footprint,
-    request.recolor!, request.merge);
+  const validate = detached ? validateDetachedLiveGraphicData : validateLiveGraphicData;
   // With `retainRoots`, the caller keeps every shape that comes back as it went in.
   const kept = (roots: BrushRootReference[]) => retainRoots && roots.length ? { unchangedRoots: roots } : {};
+  // Merge Drawing: one planar map of the stroke over the drawing gives every fill under it its
+  // new paint, along the fills' own curves.
+  if (request.merge && footprint.every((s) => s.kind !== 'brush')) try {
+    const seeds = new Set(footprint.map((_, k) => shapes.length + k));
+    const eligible = request.eligible && new Set(shapes.flatMap((s, i) => (request.eligible!.includes(s.id) ? [i] : [])));
+    const rule = recolorRule(brush, request.recolor!);
+    // A fill the map cannot take (a blurred one, say) is cut on its own below.
+    const whole = shapes.every((s, i) => planarMergeable(s) || (eligible && !eligible.has(i)) || !rule(s));
+    const settled = whole && planarMergeLayer([...shapes, ...footprint.map((s) => outlineOnly(s, '#000000'))], seeds, {
+      keepCoveredLines: true, eligible, copy: !(detached && retainRoots), recolor: rule,
+    });
+    if (settled) {
+      if (!settled.recolored?.size) return { shapes, ...kept(shapes.map((_, i) => ({ input: i, output: i }))) };
+      const [first] = settled.recolored;
+      first.id = brush.id;
+      validate(settled.shapes);
+      const roots: BrushRootReference[] = [];
+      let previous = -1;
+      settled.origins.forEach((i, output) => {
+        if (i === undefined || i >= shapes.length || i <= previous) return;
+        roots.push({ input: i, output });
+        previous = i;
+      });
+      return { shapes: settled.shapes, ...kept(roots) };
+    }
+  } catch {
+    // The fills are cut one at a time below.
+  }
+  const placements = recolorPlacements(shapes, request.eligible && new Set(request.eligible), brush, footprint,
+    request.recolor!, request.merge);
   if (!placements.length) return { shapes, ...kept(shapes.map((_, i) => ({ input: i, output: i }))) };
   const result: Vector[] = [], seeds = new Set<number>(), inputs: number[] = [];
   let next = 0;
@@ -350,7 +379,6 @@ function recolorPlacement(shapes: Vector[], request: BrushCommit, brush: Vector,
   if (!request.merge)
     return { shapes: result, ...kept(result.flatMap((_, output) =>
       seeds.has(output) ? [] : [{ input: inputs[output], output }])) };
-  const validate = detached ? validateDetachedLiveGraphicData : validateLiveGraphicData;
   try {
     validate(result);
     const eligible = request.eligible && new Set(result.flatMap((s, i) =>
