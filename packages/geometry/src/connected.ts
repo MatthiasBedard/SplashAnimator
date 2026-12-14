@@ -26,8 +26,9 @@ const touches = (a: Point, b: Point, c: Point, d: Point) =>
   on(c, a, b) ||
   on(d, a, b) ||
   (opposite(cross(a, b, c), cross(a, b, d)) && opposite(cross(c, d, a), cross(c, d, b)));
-/** Connected painted components, without modifying geometry or identities. */
-export function connectedPaint(shapes: Vector[], seed: string): Vector[] {
+/** Connected painted components, without modifying geometry or identities.
+ * With `directOnly`, only the paint that touches the seed itself. */
+export function connectedPaint(shapes: Vector[], seed: string, directOnly = false): Vector[] {
   const entries = shapes.map((shape) => {
     const polygons = [...vectorPolygons(shape), ...worldStrokePolygons(shape)];
     const segments: [Point, Point][] = [];
@@ -95,7 +96,7 @@ export function connectedPaint(shapes: Vector[], seed: string): Vector[] {
         continue;
       if (clipping.intersection(a.polygons, b.polygons).length || boundaryTouches(a, j)) {
         selected.add(j);
-        queue.push(j);
+        if (!directOnly) queue.push(j);
       }
     }
   }

@@ -37,7 +37,7 @@ async function setup(
   p.duration = 4;
   p.layers[0].drawingMode = mode;
   const a = line('a', 60, 70, 100, 0),
-    b = { ...line('b', 160, 70, 0, 80), stroke: '#0000ff' },
+    b = line('b', 160, 70, 0, 80),
     c = { ...line('c', 160, 150, 80, 0), stroke: '#00ff00' };
   if (curve)
     Object.assign(a, {
@@ -144,7 +144,7 @@ test('Shift-click toggles a filled outline beneath its handles while Shift-drag 
   await expect.poll(f.read).toEqual(f.p);
 });
 
-test('double-click starts connected paint selection at the clicked fill in a mixed selection', async ({ page }) => {
+test('double-click selects the clicked fill of a mixed selection with the lines touching it', async ({ page }) => {
   const f = await setup(page, 'merge', false, false, false, true);
   const separate = await f.screen({ x: 350, y: 215 });
   const fill = await f.screen({ x: 252, y: 102 });
@@ -154,20 +154,23 @@ test('double-click starts connected paint selection at the clicked fill in a mix
   await page.keyboard.up('Shift');
   await expect(page.getByText('2 objects', { exact: true })).toBeVisible();
   await f.double({ x: 252, y: 102 });
-  await expect(page.getByText(/Selected [2-9] connected paint pieces/, { exact: true })).toBeVisible();
+  // The green line and the island line end inside the fill. The black lines only reach it
+  // through the green line, and the other fill touches nothing.
+  await expect(page.getByText('Selected the paint and 2 touching lines', { exact: true })).toBeVisible();
   expect(await f.read()).toEqual(f.p);
   await f.canvas.press('Delete');
-  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes).toHaveLength(1);
-  const [island] = (await f.read()).layers[0].keys[0].shapes;
+  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes).toHaveLength(3);
+  const remaining = (await f.read()).layers[0].keys[0].shapes;
+  expect(remaining.filter(s => s.strokeWidth > 0).map(s => s.stroke)).toEqual(['#000000', '#000000']);
+  const lineEnds = remaining.filter(s => s.strokeWidth > 0).flatMap(s => (s.nodes ?? s.points).map(p => worldPoint(s, p)));
+  expect(Math.max(...lineEnds.map(p => p.x))).toBe(160);
+  const island = remaining.find(s => s.fillEnabled !== false)!;
   expect(island).toMatchObject({ fill: '#00cc00', strokeWidth: 0 });
-  expect(island.contours?.flat().map(point => worldPoint(island, point))).toEqual([
-    { x: 335, y: 200 }, { x: 370, y: 200 }, { x: 370, y: 235 }, { x: 335, y: 235 },
-  ]);
   await f.canvas.press('Control+z');
   await expect.poll(f.read).toEqual(f.p);
 });
 
-test('Escape cancels connected fill selection and leaves a new pick intact', async ({ page }) => {
+test('Escape cancels a fill\'s touching line selection and leaves a new pick intact', async ({ page }) => {
   const f = await setup(page, 'merge', true, false, false, true);
   const fill = { x: 252, y: 102 };
   await f.double(fill);
@@ -182,17 +185,53 @@ test('Escape cancels connected fill selection and leaves a new pick intact', asy
   await f.double(fill);
   await expect.poll(() => pendingGeometry(page)).toBe(1);
   await releaseGeometry(page);
-  await expect(page.getByText(/Selected [2-9] connected paint pieces/, { exact: true })).toBeVisible();
+  await expect(page.getByText('Selected the paint and 2 touching lines', { exact: true })).toBeVisible();
   expect(await f.read()).toEqual(f.p);
 });
 
 for (const mode of ['object', 'merge'] as const)
-  test(`${mode}: double-click a line centre selects every attached colored line without fills, islands or artwork history`, async ({
+  for (const tool of ['Selection', 'Subselection'] as const)
+    test(`${mode}: ${tool} double-click takes a fill or a brush stroke with the lines touching it`, async ({ page }) => {
+      const f = await setup(page, mode);
+      const brush: Vector = { ...line('brush', 60, 230, 120, 0), kind: 'brush', fill: '#aa00aa', fillEnabled: undefined,
+        strokeWidth: 16, brush: { pressure: false, minimum: 1, tilt: false, aspect: 1, angle: 0 } };
+      f.p.layers[0].keys[0].shapes.push(brush, { ...line('across', 100, 205, 0, 50), stroke: '#0000ff' },
+        line('clear', 220, 205, 0, 50));
+      await page.addInitScript(p => localStorage.setItem('splash-recovery-v1',
+        JSON.stringify({ project: p, folder: null, manifest: null })), f.p);
+      await page.reload();
+      await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
+      await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
+      await page.getByRole('button', { name: tool, exact: true }).click();
+      const objects = (count: number) => expect(page.getByText(`${count} objects`, { exact: true })).toBeVisible();
+      // The centre of the fill, where its transform pivot rests once the first click selects it.
+      await f.double({ x: 270, y: 120 });
+      await expect(page.getByText('Selected the paint and 2 touching lines', { exact: true })).toBeVisible();
+      if (tool === 'Subselection') await objects(3);
+      await f.double({ x: 150, y: 232 });
+      await expect(page.getByText('Selected the paint and 1 touching line', { exact: true })).toBeVisible();
+      if (tool === 'Subselection') await objects(2);
+      expect(await f.read()).toEqual(f.p);
+      await f.canvas.press('Delete');
+      await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.map(s => s.id))
+        .toEqual(['a', 'b', 'c', 'island', 'fill-bridge', 'clear']);
+      await expect(page.getByRole('alert')).toHaveCount(0);
+    });
+test('a fill that no line touches stays selected alone', async ({ page }) => {
+  const f = await setup(page, 'object', false, false, false, true);
+  await f.double({ x: 345, y: 210 });
+  await expect(page.getByText('No lines touch this paint', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Shape X', { exact: true })).toHaveValue('335');
+  expect(await f.read()).toEqual(f.p);
+});
+
+for (const mode of ['object', 'merge'] as const)
+  test(`${mode}: double-click a line centre selects the attached lines of its color without other colors, fills, islands or artwork history`, async ({
     page,
   }) => {
     const f = await setup(page, mode);
     await f.double();
-    await expect(page.getByText('Selected 3 connected lines', { exact: true })).toBeVisible();
+    await expect(page.getByText('Selected 2 connected lines', { exact: true })).toBeVisible();
     await f.idle();
     expect(await f.read()).toEqual(f.p);
     await f.canvas.focus();
@@ -201,10 +240,11 @@ for (const mode of ['object', 'merge'] as const)
     const remaining = (await f.read()).layers[0].keys[0].shapes;
     const strokes = remaining.filter((s) => s.strokeWidth > 0),
       points = strokes.flatMap((s) => (s.nodes ?? s.points).map((p) => worldPoint(s, p)));
-    expect(strokes.length).toBeGreaterThan(0);
-    expect(Math.min(...points.map((p) => p.x))).toBe(300);
+    // The green line joined to the black pair stays, and so does the island.
+    expect(strokes.map((s) => s.stroke).sort()).toEqual(['#000000', '#00ff00']);
+    expect(Math.min(...points.map((p) => p.x))).toBe(160);
     expect(Math.max(...points.map((p) => p.x))).toBe(360);
-    expect(points.every((p) => p.y === 70)).toBe(true);
+    expect(points.every((p) => p.y === 70 || p.y === 150)).toBe(true);
     expect(remaining.some((s) => s.fillEnabled !== false && s.fill === '#ff0000')).toBe(true);
     await page.keyboard.press('Control+z');
     await expect.poll(f.read).toEqual(f.p);
@@ -215,7 +255,7 @@ test('curved Pencil chains are selected without replacing their controls or stro
 }) => {
   const f = await setup(page, 'merge', false, true);
   await f.double();
-  await expect(page.getByText('Selected 3 connected lines', { exact: true })).toBeVisible();
+  await expect(page.getByText('Selected 2 connected lines', { exact: true })).toBeVisible();
   expect(await f.read()).toEqual(f.p);
   await f.canvas.focus();
   await page.keyboard.press('ArrowRight');
@@ -254,7 +294,7 @@ test('Escape cancels a pending connected-line request; late results cannot repla
   await f.double();
   await expect.poll(() => pendingGeometry(page)).toBe(1);
   await releaseGeometry(page);
-  await expect(page.getByText('Selected 3 connected lines', { exact: true })).toBeVisible();
+  await expect(page.getByText('Selected 2 connected lines', { exact: true })).toBeVisible();
   expect(await f.read()).toEqual(f.p);
 });
 test('worker failure retains source and supports an unreloaded selection retry', async ({
@@ -270,7 +310,18 @@ test('worker failure retains source and supports an unreloaded selection retry',
   await f.double();
   await expect.poll(() => pendingGeometry(page)).toBe(1);
   await releaseGeometry(page);
-  await expect(page.getByText('Selected 3 connected lines', { exact: true })).toBeVisible();
+  await expect(page.getByText('Selected 2 connected lines', { exact: true })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
   expect(await f.read()).toEqual(f.p);
+});
+test('Subselection double-click selects the attached lines of the clicked line\'s color', async ({ page }) => {
+  const f = await setup(page, 'merge');
+  await page.getByRole('button', { name: 'Subselection', exact: true }).click();
+  await f.double();
+  await expect(page.getByText('Selected 2 connected lines', { exact: true })).toBeVisible();
+  await expect(page.getByText('2 objects', { exact: true })).toBeVisible();
+  await f.double({ x: 200, y: 150 });
+  await expect(page.getByText('Selected 1 connected lines', { exact: true })).toBeVisible();
+  expect(await f.read()).toEqual(f.p);
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });

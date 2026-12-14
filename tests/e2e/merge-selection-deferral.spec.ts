@@ -78,8 +78,8 @@ test('a new filled and outlined shape selects its fill alone, and both on double
   await expect.poll(async () => (await f.read())[0].map(s => s.fillEnabled === false ? 'line' : 'fill')).toEqual(['line']);
   await f.canvas.press('Control+z');
   await expect.poll(async () => (await f.read())[0]).toEqual(drawn);
-  // Away from the transform centre, where a double-click resets the pivot.
-  await page.mouse.dblclick(...f.at(130, 110));
+  // At the transform centre too: its pivot has not been moved, so the double-click is the fill's.
+  await page.mouse.dblclick(...f.at(175, 140));
   await expect(page.getByText('2 selected on layer', { exact: true })).toBeVisible();
   await f.canvas.press('Delete');
   await expect.poll(async () => (await f.read())[0]).toEqual([]);
@@ -109,7 +109,7 @@ test('double-click selects connected artwork across visible unlocked layers', as
   await page.mouse.click(...f.at(175, 140));
   await expect(page.getByText('1 cross-layer members selected', { exact: true })).toBeVisible();
   await page.mouse.dblclick(...f.at(130, 110));
-  await expect(page.getByText('Selected 2 connected paint pieces', { exact: true })).toBeVisible();
+  await expect(page.getByText('Selected the paint and 1 touching line', { exact: true })).toBeVisible();
   await expect(page.getByText('2 cross-layer members selected', { exact: true })).toBeVisible();
   await f.canvas.press('Delete');
   await expect.poll(async () => (await f.read())[paint].length).toBe(kept);

@@ -517,17 +517,20 @@ export async function connectedStrokesInWorker(
     throw Error('Geometry worker returned an invalid stroke selection.');
   return result;
 }
-export async function connectedPaintInWorker(
+export async function touchingLinesInWorker(
   shapes: Vector[],
   seed: string,
   signal: AbortSignal,
 ): Promise<string[]> {
-  const result = await geometryRequest<Vector[]>({ id: 1, shapes, connected: seed }, signal);
-  if (!Array.isArray(result)) throw Error('Geometry worker returned an invalid paint selection.');
-  return Array.from(result, (shape) => {
-    if (typeof shape?.id !== 'string') throw Error('Geometry worker returned an invalid paint selection.');
-    return shape.id;
-  });
+  const result = await geometryRequest<string[]>({ id: 1, shapes, touchingLines: seed }, signal);
+  const ids = new Set(shapes.map((s) => s.id));
+  if (
+    !Array.isArray(result) ||
+    result.some((id) => typeof id !== 'string' || !ids.has(id)) ||
+    new Set(result).size !== result.length
+  )
+    throw Error('Geometry worker returned an invalid paint selection.');
+  return result;
 }
 export function mergeInWorker(shapes: Vector[], erase: VectorEraseRequest): Promise<VectorEraseResult>;
 export function mergeInWorker(

@@ -21,7 +21,7 @@ import { traceBitmapRaster, type BitmapTraceOptions, type BitmapTraceRaster } fr
 import type { Vector, Point } from '@splash/document';
 import { strokeToFill } from './strokes';
 import { connectedPaint } from './connected';
-import { connectedStrokeSelection } from './connected-strokes';
+import { connectedStrokeSelection, touchingLineSelection } from './connected-strokes';
 import { brushPaint, type BrushPaintMode } from './brush-paint';
 const initializedAt = performance.timeOrigin + performance.now();
 
@@ -62,6 +62,7 @@ self.onmessage = (
     convert?: string[];
     connected?: string;
     strokeSelection?: { seed: string; point: Point; tolerance: number };
+    touchingLines?: string;
     paint?: { brush: Vector; mode: BrushPaintMode; selected: string[] };
     bucket?: { paint: Vector; point: Point; gap: number };
     erase?: VectorEraseRequest;
@@ -80,6 +81,10 @@ self.onmessage = (
         id,
         result: connectedStrokeSelection(shapes, request.seed, request.point, request.tolerance),
       });
+      return;
+    }
+    if (event.data.touchingLines) {
+      self.postMessage({ id, result: touchingLineSelection(shapes, event.data.touchingLines) });
       return;
     }
     if (event.data.smoothSelection) {

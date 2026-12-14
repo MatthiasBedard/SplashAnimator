@@ -64,7 +64,7 @@ for (const mode of ['object', 'merge'])
     expect(await read(page)).toEqual(before);
     await expect(page.getByRole('alert')).toHaveCount(0);
   });
-test('double-click selects connected merge paint while leaving a separate island alone', async ({
+test('double-click selects one merge fill, leaving the fill beside it and a separate island alone', async ({
   page,
 }) => {
   await setup(page, 'merge');
@@ -73,12 +73,12 @@ test('double-click selects connected merge paint while leaving a separate island
     b = (await canvas.boundingBox())!;
   await page.getByRole('button', { name: 'Selection', exact: true }).click();
   await page.mouse.dblclick(b.x + 330, b.y + 220);
-  await expect(page.getByText('Selected 2 connected paint pieces', { exact: true })).toBeVisible();
+  await expect(page.getByText('No lines touch this paint', { exact: true })).toBeVisible();
   expect(await read(page)).toEqual(before);
   await canvas.focus();
   await page.keyboard.press('Delete');
-  await expect.poll(async () => (await read(page)).length).toBe(1);
-  expect((await read(page))[0].fill).toBe('#00ff00');
+  await expect.poll(async () => (await read(page)).length).toBe(2);
+  expect((await read(page)).map((s) => s.fill)).toEqual(['#0000ff', '#00ff00']);
   await page.keyboard.press('Control+z');
   expect(await read(page)).toEqual(before);
   await expect(page.getByRole('alert')).toHaveCount(0);

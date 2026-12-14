@@ -281,6 +281,101 @@ test('deselecting a bent Pencil splits crossing ink across intervening paint', a
   await expect.poll(read).toEqual(settled);
 });
 
+const plainLine = (id: string, x: number, y: number, dx: number, dy: number, stroke: string): Vector => ({
+  id, kind: 'line', x, y, width: Math.abs(dx), height: Math.abs(dy), rotation: 0, fill: '#000000', fillEnabled: false,
+  stroke, strokeWidth: 4, points: [{ x: 0, y: 0 }, { x: dx, y: dy }] });
+for (const kind of ['line', 'Pencil curve'] as const)
+test(`Selection bends an unselected ${kind} that borders no fill and cuts it where it crosses another line`, async ({ page }) => {
+  const ink: Vector = kind === 'line' ? plainLine('ink', 40, 70, 230, 0, '#223344')
+    : { ...plainLine('ink', 40, 70, 230, 0, '#223344'), kind: 'bezier', points: [],
+        nodes: [{ x: 0, y: 0, out: { x: 70, y: -12 } }, { x: 230, y: 0, in: { x: 160, y: -12 } }] };
+  const crossing = plainLine('crossing', 40, 110, 230, 0, '#773300');
+  const f = await setup(page, 'line', 'merge', false, false, [ink, crossing]);
+  await page.getByRole('button', { name: 'Selection', exact: true }).click();
+  const read = async () => (await f.read()).layers[0].keys[0].shapes;
+  await f.drag(155, kind === 'line' ? 70 : 61, 0, 110);
+  const colors = async (stroke: string) => (await read()).filter(shape => shape.stroke === stroke);
+  // The bent curve dips through the other line twice, so each line ends up in three pieces.
+  await expect.poll(async () => (await colors(ink.stroke)).length).toBe(3);
+  await expect.poll(async () => (await colors(crossing.stroke)).length).toBe(3);
+  const settled = await read();
+  expect(settled.every(shape => shape.fillEnabled === false && shape.strokeWidth === 4)).toBe(true);
+  const bent = await colors(ink.stroke);
+  expect(bent.every(shape => shape.nodes?.some(node => node.in || node.out))).toBe(true);
+  const ends = bent.flatMap(shape => (shape.nodes ?? []).map(node => worldPoint(shape, node)));
+  // The two ends of the original line stay where they were.
+  expect(ends.filter(p => Math.abs(p.y - 70) < 0.001).map(p => Math.round(p.x)).sort((a, b) => a - b)).toEqual([40, 270]);
+  expect(ends.filter(p => Math.abs(p.y - 110) < 0.01)).toHaveLength(4);
+  // The reshape leaves nothing selected, like a reshape of a line that borders a fill.
+  await expect(page.getByLabel('Shape X', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await f.canvas.press('Control+z');
+  await expect.poll(f.read).toEqual(f.p);
+  await f.canvas.press('Control+Shift+z');
+  await expect.poll(read).toEqual(settled);
+});
+
+test('Selection pulls the end of an unselected plain line, and moves the line once it is selected', async ({ page }) => {
+  const ink = plainLine('ink', 40, 70, 200, 0, '#223344');
+  const f = await setup(page, 'line', 'merge', false, false, [ink]);
+  await page.getByRole('button', { name: 'Selection', exact: true }).click();
+  const ends = async () => {
+    const [shape] = (await f.read()).layers[0].keys[0].shapes;
+    return (shape.nodes ?? shape.points).map(point => worldPoint(shape, point)).map(p => [Math.round(p.x), Math.round(p.y)]);
+  };
+  await f.drag(239, 70, 30, 60);
+  await expect.poll(ends).toEqual([[40, 70], [270, 130]]);
+  await expect(page.getByLabel('Shape X', { exact: true })).toHaveCount(0);
+  const pick = await f.pos(100, 86);
+  await page.mouse.click(pick.x, pick.y);
+  await expect(page.getByLabel('Shape X', { exact: true })).toBeVisible();
+  await f.drag(100, 86, 10, 40);
+  const blank = await f.pos(290, 30);
+  await page.mouse.click(blank.x, blank.y);
+  await expect.poll(ends).toEqual([[50, 110], [280, 170]]);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('lines a move stretches at a junction are cut where they cross another line', async ({ page }) => {
+  const blue = '#0000ff', green = '#00aa00', black = '#223344';
+  const f = await setup(page, 'line', 'merge', false, false, [
+    plainLine('h1', 60, 150, 100, 0, blue), plainLine('h2', 160, 150, 100, 0, blue),
+    plainLine('v1', 160, 60, 0, 90, black), plainLine('v2', 160, 150, 0, 80, black),
+    plainLine('apart', 100, 40, 0, 80, green),
+  ]);
+  await page.getByRole('button', { name: 'Selection', exact: true }).click();
+  const read = async () => (await f.read()).layers[0].keys[0].shapes;
+  const pick = await f.pos(160, 80);
+  await page.mouse.click(pick.x, pick.y);
+  // The selected line carries the junction with it, which swings the right blue line across
+  // the green one.
+  await f.drag(160, 80, -80, -50);
+  const blank = await f.pos(290, 30);
+  await page.mouse.click(blank.x, blank.y);
+  const count = async (stroke: string) => (await read()).filter(shape => shape.stroke === stroke).length;
+  await expect.poll(() => count(green)).toBe(2);
+  expect(await count(blue)).toBe(3);
+  expect(await count(black)).toBe(2);
+  const ends = (await read()).flatMap(shape => (shape.nodes ?? shape.points).map(point => ({ ...worldPoint(shape, point), stroke: shape.stroke })));
+  const crossing = ends.filter(p => Math.abs(p.x - 100) < 0.01 && Math.abs(p.y - (100 + 50 * 20 / 180)) < 0.01);
+  expect(crossing.map(p => p.stroke).sort()).toEqual([blue, blue, green, green]);
+  // All three lines still meet where the junction went.
+  expect(ends.filter(p => Math.abs(p.x - 80) < 0.01 && Math.abs(p.y - 100) < 0.01)).toHaveLength(4);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await f.canvas.press('Control+z');
+  await expect.poll(f.read).toEqual(f.p);
+});
+
+test('Selection still moves an unselected line on an Object Drawing layer', async ({ page }) => {
+  const ink = plainLine('ink', 40, 70, 200, 0, '#223344');
+  const f = await setup(page, 'line', 'object', false, false, [ink]);
+  await page.getByRole('button', { name: 'Selection', exact: true }).click();
+  await f.drag(140, 70, 0, 50);
+  const blank = await f.pos(290, 30);
+  await page.mouse.click(blank.x, blank.y);
+  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes).toEqual([{ ...ink, y: 120 }]);
+});
+
 for (const mode of ['object', 'merge'])
   test(`Subselection directly bends a selected line in ${mode} mode and keeps it selected`, async ({
     page,
