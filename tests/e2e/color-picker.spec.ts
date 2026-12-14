@@ -228,7 +228,7 @@ test('Accessibility preference labels wide swatches with color names, or basic c
   await expect(page.locator('#dock-body-color').getByRole('button', { name: 'Palette #FFFFFF', exact: true })).toHaveText('White');
 });
 
-test('Sample a color from the screen reaches the well even when sampling closed the picker', async ({ page }) => {
+test('Sample a color from the screen uses the system sampler, or the window sampler where that is not available', async ({ page }) => {
   // A stand-in for the system sampler: the test decides when and what it picks.
   await page.addInitScript(() => {
     type Pick = { resolve: (value: { sRGBHex: string }) => void; reject: (cause: unknown) => void };
@@ -248,36 +248,79 @@ test('Sample a color from the screen reaches the well even when sampling closed 
   const fill = page.getByLabel('Drawing fill', { exact: true });
   await expect(launch.or(fill).first()).toBeVisible({ timeout: 30_000 });
   if (await launch.isVisible()) await launch.click();
+  await page.getByLabel('Drawing mode', { exact: true }).selectOption('object');
   const picker = page.getByRole('dialog', { name: 'Color picker', exact: true });
   const sample = picker.getByRole('button', { name: 'Sample a color from the screen', exact: true });
+  const windowSampler = page.getByRole('application', { name: 'Click a color in the window to sample it. Escape cancels.' });
+  const hex = picker.getByLabel('Hex color', { exact: true });
 
-  // The picker stays open while sampling.
+  // A rectangle to sample from.
+  await fill.click();
+  await hex.fill('#12ab34');
+  await hex.press('Enter');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
+  const canvas = page.getByLabel('Drawing stage', { exact: true });
+  const box = (await canvas.boundingBox())!;
+  const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.move(middle.x - 60, middle.y - 40);
+  await page.mouse.down();
+  await page.mouse.move(middle.x + 60, middle.y + 40, { steps: 4 });
+  await page.mouse.up();
+  await page.getByRole('button', { name: 'Selection', exact: true }).click();
+  await page.mouse.click(middle.x - 150, middle.y);
+  await expect(page.getByLabel('Selected fill', { exact: true })).toHaveCount(0);
+
+  // The system sampler, with the picker staying open or closed by the pick: the color arrives,
+  // the alpha is kept, and the picker is on the same well afterwards.
   await fill.click();
   await picker.getByLabel('Alpha', { exact: true }).fill('40');
   await sample.click();
-  await settle('resolve', { sRGBHex: '#12AB34' });
-  await expect(fill).toHaveValue('#12ab34');
-  await expect(picker.getByLabel('Hex color', { exact: true })).toHaveValue('#12AB3466');
-
-  // Sampling closes the picker, as a press outside it does: the color still arrives, the alpha
-  // is kept, and the picker comes back on the same well.
+  await settle('resolve', { sRGBHex: '#3366CC' });
+  await expect(fill).toHaveValue('#3366cc');
+  await expect(hex).toHaveValue('#3366CC66');
   await sample.click();
   await page.keyboard.press('Escape');
   await expect(picker).toBeHidden();
-  await settle('resolve', { sRGBHex: '#3366cc' });
-  await expect(fill).toHaveValue('#3366cc');
+  await settle('resolve', { sRGBHex: '#aa5500' });
+  await expect(fill).toHaveValue('#aa5500');
   await expect(picker).toBeVisible();
-  await expect(picker.getByLabel('Hex color', { exact: true })).toHaveValue('#3366CC66');
-  await picker.getByLabel('Hex color', { exact: true }).fill('#ff0000');
-  await picker.getByLabel('Hex color', { exact: true }).press('Enter');
-  await expect(fill).toHaveValue('#ff0000');
+  await expect(hex).toHaveValue('#AA550066');
+  await expect(windowSampler).toBeHidden();
 
-  // Cancelling changes nothing and says nothing; a failure is shown.
+  // A system sampler that gives up at once (as in the desktop app) hands over to the window
+  // sampler: the picker steps aside, and a click anywhere in the window picks the color there.
   await sample.click();
   await settle('reject', 'AbortError');
-  await expect(picker.getByRole('alert')).toHaveCount(0);
+  await expect(windowSampler).toBeVisible();
+  await expect(picker).toBeHidden();
+  await page.mouse.move(middle.x + 31, middle.y + 17);
+  await expect(windowSampler).toContainText('#12AB34');
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(windowSampler).toBeHidden();
+  await expect(fill).toHaveValue('#12ab34');
+  await expect(picker).toBeVisible();
+  await expect(hex).toHaveValue('#12AB3466');
+  // The click picked a color and did nothing else: the rectangle is not selected.
+  await expect(page.getByLabel('Selected fill', { exact: true })).toHaveCount(0);
+
+  // Escape cancels and returns to the picker with the color as it was.
   await sample.click();
   await settle('reject', 'NotAllowedError');
-  await expect(picker.getByRole('alert')).toHaveText('The screen color could not be sampled.');
-  await expect(fill).toHaveValue('#ff0000');
+  await expect(windowSampler).toBeVisible();
+  await page.mouse.move(middle.x - 150, middle.y);
+  await expect(windowSampler).toContainText('#FFFFFF');
+  await page.keyboard.press('Escape');
+  await expect(windowSampler).toBeHidden();
+  await expect(picker).toBeVisible();
+  await expect(fill).toHaveValue('#12ab34');
+
+  // With no system sampler at all, the button still samples from the window.
+  await page.evaluate(() => { delete (window as unknown as { EyeDropper?: unknown }).EyeDropper; });
+  await sample.click();
+  await expect(windowSampler).toBeVisible();
+  await page.mouse.click(middle.x - 150, middle.y);
+  await expect(fill).toHaveValue('#ffffff');
+  await expect(hex).toHaveValue('#FFFFFF66');
 });
