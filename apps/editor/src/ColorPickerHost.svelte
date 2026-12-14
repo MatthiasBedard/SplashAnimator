@@ -222,6 +222,87 @@
     // The view moved under a still pointer: read it again once it is drawn.
     ['wheel', () => { requestAnimationFrame(() => requestAnimationFrame(() => lens?.refresh())); }],
   ];
+  /**
+   * Colors drag between wells: press a color well or a swatch, drag, and release over another
+   * well to give it that color (with its alpha, where the well takes one). A press that does not
+   * move is still the click it always was.
+   */
+  let carried = $state<{ paint: string; x: number; y: number } | null>(null);
+  let chip = $state<HTMLDivElement>();
+  $effect(() => { if (carried && chip && !chip.matches(':popover-open')) chip.showPopover(); });
+  const wellAt = (x: number, y: number) => {
+    const hit = document.elementFromPoint(x, y);
+    const input = hit instanceof HTMLInputElement ? hit : hit?.closest('label')?.querySelector('input[type="color"]');
+    return input instanceof HTMLInputElement && input.type === 'color' && !input.disabled ? input : null;
+  };
+  function colorDrags() {
+    let press: { source: Element; paint: string; pointer: number; x: number; y: number } | null = null;
+    let over: HTMLInputElement | null = null;
+    const mark = (next: HTMLInputElement | null) => {
+      if (over === next) return;
+      over?.classList.remove('color-drop-target');
+      over = next;
+      over?.classList.add('color-drop-target');
+    };
+    const end = () => {
+      press = null;
+      // Nothing was carried: leave the page alone (even an unchanged class list is a change to it).
+      if (!carried) return;
+      carried = null;
+      mark(null);
+      document.documentElement.classList.remove('carrying-color');
+      document.removeEventListener('keydown', key, true);
+    };
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); end(); } };
+    const down = (event: PointerEvent) => {
+      end();
+      if (event.button !== 0 || sampling || !(event.target instanceof Element)) return;
+      const input = event.target instanceof HTMLInputElement && event.target.type === 'color' ? event.target : null;
+      const swatch = input ? null : event.target.closest<HTMLElement>('[data-color]');
+      const paint = input ? (input.dataset.paint && isPaintColor(input.dataset.paint) ? input.dataset.paint : input.value)
+        : swatch?.dataset.color;
+      if (!paint || !isPaintColor(paint) || (input ?? swatch as HTMLButtonElement).disabled) return;
+      press = { source: input ?? swatch!, paint, pointer: event.pointerId, x: event.clientX, y: event.clientY };
+    };
+    const move = (event: PointerEvent) => {
+      if (!press || event.pointerId !== press.pointer) return;
+      if (!carried && Math.hypot(event.clientX - press.x, event.clientY - press.y) <= 5) return;
+      if (!carried) {
+        document.documentElement.classList.add('carrying-color');
+        document.addEventListener('keydown', key, true);
+      }
+      carried = { paint: press.paint, x: event.clientX, y: event.clientY };
+      const well = wellAt(event.clientX, event.clientY);
+      mark(well === press.source ? null : well);
+    };
+    const up = (event: PointerEvent) => {
+      if (!press || event.pointerId !== press.pointer) return;
+      const { paint } = press, well = carried ? over : null, dragged = !!carried;
+      end();
+      if (!dragged) return;
+      // The release ends a drag, not a click on whatever lies under it.
+      const swallow = (click: Event) => { click.preventDefault(); click.stopImmediatePropagation(); };
+      document.addEventListener('click', swallow, { capture: true, once: true });
+      setTimeout(() => document.removeEventListener('click', swallow, true));
+      if (!well || !well.isConnected || well.disabled) return;
+      const alphaWell = well.dataset.paint !== undefined;
+      well.value = paintRgb(paint);
+      if (alphaWell) setPickedPaint(well, paint);
+      well.dispatchEvent(new Event('change', { bubbles: true }));
+      if (alphaWell) well.dataset.paint = paint;
+    };
+    document.addEventListener('pointerdown', down, true);
+    document.addEventListener('pointermove', move, true);
+    document.addEventListener('pointerup', up, true);
+    document.addEventListener('pointercancel', end, true);
+    return () => {
+      end();
+      document.removeEventListener('pointerdown', down, true);
+      document.removeEventListener('pointermove', move, true);
+      document.removeEventListener('pointerup', up, true);
+      document.removeEventListener('pointercancel', end, true);
+    };
+  }
   function numberField(event: Event & { currentTarget: HTMLInputElement }, channel: Channel) {
     const value = event.currentTarget.valueAsNumber;
     if (!Number.isFinite(value)) { event.currentTarget.value = String(channel.value); return; }
@@ -253,7 +334,9 @@
     document.addEventListener('click', click, true);
     document.addEventListener('keydown', key, true);
     addEventListener('resize', resize);
+    const endColorDrags = colorDrags();
     return () => {
+      endColorDrags();
       document.removeEventListener('click', click, true);
       document.removeEventListener('keydown', key, true);
       removeEventListener('resize', resize);
@@ -339,11 +422,21 @@
   </div>
 </div>
 
+{#if carried}
+  <div class="carried-color" popover="manual" bind:this={chip} aria-hidden="true" data-testid="carried-color"
+    style:left={`${carried.x + 10}px`} style:top={`${carried.y + 10}px`}><span style:background={carried.paint}></span></div>
+{/if}
 <SamplerLens bind:this={lens} at={sampling ? sampleAt : null} zoom={sampleZoom}
   hint="Click takes this color. Escape cancels." />
 
 <style>
   :global(html.sampling-color), :global(html.sampling-color *) { cursor: crosshair !important; }
+  :global(html.carrying-color), :global(html.carrying-color *) { cursor: grabbing !important; user-select: none !important; }
+  :global(input[type='color'].color-drop-target) { outline: 2px dashed #1f8fff; outline-offset: 2px; }
+  .carried-color { position: fixed; inset: auto; margin: 0; padding: 0; width: 22px; height: 22px; overflow: hidden;
+    border: 2px solid #fff; border-radius: 4px; box-shadow: 0 2px 8px #000a; pointer-events: none;
+    background: repeating-conic-gradient(#bbb 0 25%, #fff 0 50%) 0 0 / 8px 8px; }
+  .carried-color span { display: block; width: 100%; height: 100%; }
   .color-picker { position: fixed; inset: auto; margin: 0; width: 256px; box-sizing: border-box; padding: 10px;
     display: none; overflow: auto; border: 1px solid #555a6b; border-radius: 6px; background: #22252f; color: #dfe2ea;
     box-shadow: 0 10px 28px #0008; font-size: 12px; }

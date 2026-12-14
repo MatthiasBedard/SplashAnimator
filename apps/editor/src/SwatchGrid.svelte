@@ -17,7 +17,8 @@
    * A grid of color swatches, shared by the Color panel and the color picker.
    * With `menu`, right-click (or the context-menu key) offers Edit and Remove.
    * With `reorder`, dragging a swatch onto another swaps them; Alt+arrow keys
-   * swap with the neighbor.
+   * swap with the neighbor. Without it, a swatch can be dragged onto any color well to give it
+   * the color (the color picker host carries that drag, by `data-color`).
    */
   let { colors, label, prefix, pressed, disabled = false, compact = false, onpick, menu, reorder }: {
     colors: readonly string[];
@@ -99,7 +100,7 @@
     {@const text = swatchLabel(color)}
     <button type="button" class="swatch" class:drop-target={drag?.moved && drag.over === index && drag.index !== index}
       class:dragging={drag?.moved && drag.index === index}
-      style:--swatch={color} style:--ink={ink(color)} data-swatch-index={index}
+      style:--swatch={color} style:--ink={ink(color)} data-swatch-index={index} data-color={reorder ? undefined : color}
       title={text.hex ? `${text.name} · ${text.hex}` : `${text.name} · ${color.toUpperCase()}`}
       aria-label={`${prefix} ${color.toUpperCase()}`} aria-pressed={pressed?.(color, index) ?? false} {disabled}
       onclick={() => { if (suppressClick) { suppressClick = false; return; } onpick(color, index); }}

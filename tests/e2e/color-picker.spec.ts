@@ -350,3 +350,57 @@ test('the Eyedropper shows the color and an enlarged view at the pointer, and a 
   await expect(lens).toBeVisible();
   await expect(page.getByTestId('sampler-zoom')).toHaveCount(0);
 });
+
+test('colors drag from one color well to another and from the palette onto a well', async ({ page }) => {
+  const { fill, picker, hex } = await greenRectangle(page);
+  const stroke = page.getByLabel('Drawing stroke', { exact: true });
+  await expect(fill).toHaveValue('#12ab34');
+  await expect(stroke).not.toHaveValue('#12ab34');
+  const centre = async (locator: import('@playwright/test').Locator) => {
+    const box = (await locator.boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const drag = async (from: import('@playwright/test').Locator, to: import('@playwright/test').Locator) => {
+    const a = await centre(from), b = await centre(to);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2 + 12, { steps: 3 });
+    await expect(page.getByTestId('carried-color')).toBeVisible();
+    await page.mouse.move(b.x, b.y, { steps: 3 });
+    await page.mouse.up();
+    await expect(page.getByTestId('carried-color')).toHaveCount(0);
+  };
+
+  // The fill color goes to the stroke well, and no picker opens for either.
+  await drag(fill, stroke);
+  await expect(stroke).toHaveValue('#12ab34');
+  await expect(fill).toHaveValue('#12ab34');
+  await expect(picker).toBeHidden();
+
+  // A translucent color keeps its alpha on the way.
+  await fill.click();
+  await hex.fill('#3366cc80');
+  await hex.press('Enter');
+  await page.keyboard.press('Escape');
+  await drag(fill, stroke);
+  await expect(stroke).toHaveValue('#3366cc');
+  await expect(stroke).toHaveAttribute('data-paint', '#3366cc80');
+
+  // A palette swatch dropped on a well sets it; the swatch is not otherwise chosen.
+  const swatch = page.locator('#dock-body-color').getByRole('button', { name: 'Palette #FFFFFF', exact: true });
+  await swatch.scrollIntoViewIfNeeded();
+  await drag(swatch, fill);
+  await expect(fill).toHaveValue('#ffffff');
+  await expect(stroke).toHaveValue('#3366cc');
+
+  // A plain click on a well still opens the picker, and Escape gives up a drag.
+  const a = await centre(stroke), b = await centre(fill);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 3 });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(fill).toHaveValue('#ffffff');
+  await fill.click();
+  await expect(picker).toBeVisible();
+});
