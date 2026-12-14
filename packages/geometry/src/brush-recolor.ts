@@ -1,0 +1,200 @@
+import type { MultiPolygon } from 'polygon-clipping';
+import clipping from './paint-clipping';
+import { canonicalPaint, id, isPaintColor, paintDifference, shadePaint, type Vector } from '@splash/document';
+import { hasVectorFill, mergeControlBounds, vectorPolygons } from './merge';
+import { polygonVectors, worldStrokePolygons } from './strokes';
+import { overlaps, type Bounds } from './bounds-index';
+import { planarMergeLayer } from './planar-merge';
+
+/** What a recoloring brush stroke paints over, and with what. */
+export type BrushRecolor = {
+  /** Paint only over solid fills of this color. Absent: over every solid fill. */
+  target?: string;
+  /** How far a fill may differ from `target` and still count, 0 (only that color) to 100 (any). */
+  tolerance?: number;
+  /** Instead of the brush color, blend each fill painted over toward white (positive) or black
+   * (negative) by this share, from -1 to 1. */
+  shade?: number;
+};
+
+export function validateBrushRecolor(recolor: BrushRecolor) {
+  if (recolor.target !== undefined && !isPaintColor(recolor.target)) throw new Error('Invalid recolor target');
+  const { tolerance = 0, shade } = recolor;
+  if (!Number.isFinite(tolerance) || tolerance < 0 || tolerance > 100) throw new Error('Invalid recolor tolerance');
+  if (shade !== undefined && (!Number.isFinite(shade) || shade < -1 || shade > 1))
+    throw new Error('Invalid recolor shade');
+}
+
+/** The color a solid fill shows, or `undefined` for gradient and bitmap fills. */
+export function solidFillColor(s: Vector): string | undefined {
+  if (s.gradient || s.bitmap || !isPaintColor(s.fill)) return;
+  return canonicalPaint(s.paintBrightness ? shadePaint(s.fill, s.paintBrightness) : s.fill);
+}
+
+function polygonBounds(polygons: MultiPolygon): Bounds {
+  const bounds = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
+  for (const polygon of polygons) for (const [x, y] of polygon[0]) {
+    bounds.left = Math.min(bounds.left, x); bounds.right = Math.max(bounds.right, x);
+    bounds.top = Math.min(bounds.top, y); bounds.bottom = Math.max(bounds.bottom, y);
+  }
+  return bounds;
+}
+
+/**
+ * The paint of a recoloring brush stroke: the footprint clipped to the fills it may change, as
+ * seen from above (a fill hidden under another is left alone), one piece per resulting color.
+ * Lines keep their place over the new paint.
+ */
+export function recolorPaint(shapes: Vector[], brush: Vector, footprint: Vector[], recolor: BrushRecolor): Vector[] {
+  validateBrushRecolor(recolor);
+  const { tolerance = 0, shade } = recolor;
+  const target = recolor.target === undefined ? undefined : canonicalPaint(recolor.target);
+  const paint = footprint.reduce<MultiPolygon>((paint, s) => clipping.union(paint, vectorPolygons(s)), []);
+  if (!paint.length) return [];
+  const bounds = polygonBounds(paint);
+  const flat = shade === undefined ? canonicalPaint(brush.fill) : undefined;
+  const groups = new Map<string, { fill: string; opacity: number | undefined; mask: MultiPolygon }>();
+  let covered: MultiPolygon = [];
+  for (let i = shapes.length - 1; i >= 0; i--) {
+    const s = shapes[i];
+    if (!hasVectorFill(s)) continue;
+    const box = mergeControlBounds(s);
+    if (Number.isFinite(box.left + box.right + box.top + box.bottom) && !overlaps(box, bounds, 1)) continue;
+    const under = clipping.intersection(vectorPolygons(s), paint);
+    if (!under.length) continue;
+    const visible = covered.length ? clipping.difference(under, covered) : under;
+    covered = covered.length ? clipping.union(covered, under) : under;
+    if (!visible.length) continue;
+    const color = solidFillColor(s);
+    if (color === undefined || (target !== undefined && paintDifference(color, target) > tolerance)) continue;
+    const fill = flat ?? shadePaint(color, shade!);
+    // A flat color takes the brush's own opacity; a shade keeps the fill's.
+    const opacity = flat === undefined ? s.opacity : brush.opacity;
+    if (fill === color && (opacity ?? 1) === (s.opacity ?? 1)) continue;
+    const key = `${fill}:${opacity ?? 1}`;
+    const group = groups.get(key);
+    if (group) group.mask = clipping.union(group.mask, visible);
+    else groups.set(key, { fill, opacity, mask: visible });
+  }
+  if (!groups.size) return [];
+  let outlines: MultiPolygon = [];
+  for (const s of shapes) {
+    const outline = worldStrokePolygons(s);
+    if (outline.length) outlines = clipping.union(outlines, outline);
+  }
+  const pieces: Vector[] = [];
+  for (const { fill, opacity, mask } of groups.values()) {
+    const region = outlines.length ? clipping.difference(mask, outlines) : mask;
+    if (!region.length) continue;
+    const source: Vector = { ...brush, id: pieces.length ? id() : brush.id, fill };
+    if (opacity === undefined) delete source.opacity;
+    else source.opacity = opacity;
+    pieces.push(...polygonVectors(source, region, true));
+  }
+  return pieces;
+}
+
+/** New paint for one fill: `pieces` go right above the shape at `above`, so whatever covers that
+ * shape covers them too. */
+export type RecolorPlacement = { above: number; pieces: Vector[] };
+
+const FINE = 0.05;
+const polygonArea = (polygons: MultiPolygon) => polygons.reduce((sum, polygon) =>
+  sum + polygon.reduce((area, ring, hole) => {
+    let twice = 0;
+    for (let i = 0; i + 1 < ring.length; i++) twice += ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1];
+    return area + (hole ? -1 : 1) * Math.abs(twice) / 2;
+  }, 0), 0);
+
+/** Geometry only, as plain Merge Drawing paint the planar map takes. */
+function outlineOnly(s: Vector, fill: string): Vector {
+  const copy: Vector = { ...s, id: id(), fill, strokeWidth: 0, drawingMode: 'merge' };
+  for (const key of ['opacity', 'groups', 'blendMode', 'tint', 'blurRadius', 'groupBlur', 'bone', 'boneAttachment',
+    'gradient', 'bitmap', 'paintBrightness', 'strokeGradient', 'instanceBlur', 'instanceTint'] as const)
+    delete (copy as Partial<Vector>)[key];
+  return copy;
+}
+
+/** The part of `footprint` inside the fill of `shape`, along the shape's own curves. `undefined`
+ * when the planar map declines or the answer is not where the flattened outlines meet. */
+function exactOverlap(footprint: Vector[], shape: Vector, expected: Bounds): Vector[] | undefined {
+  try {
+    const stroke = footprint.map((s) => outlineOnly(s, '#000000'));
+    const seeds = new Set(stroke.map((_, i) => i));
+    const cut = (over: Vector[]) => {
+      const merged = planarMergeLayer([...stroke, ...over], seeds, { copy: true });
+      return merged && merged.pieces.filter((piece, k) => seeds.has(merged.sources[k]) && hasVectorFill(piece));
+    };
+    // What the fill leaves of the stroke, and then what that leaves of it: the part in the fill.
+    const outside = cut([outlineOnly(shape, '#ffffff')]);
+    if (!outside) return;
+    const inside = outside.length ? cut(outside.map((s) => outlineOnly(s, '#ffffff'))) : stroke;
+    if (!inside?.length) return;
+    const bounds = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
+    for (const piece of inside) {
+      const box = mergeControlBounds(piece);
+      bounds.left = Math.min(bounds.left, box.left); bounds.right = Math.max(bounds.right, box.right);
+      bounds.top = Math.min(bounds.top, box.top); bounds.bottom = Math.max(bounds.bottom, box.bottom);
+    }
+    const near = (a: number, b: number) => Math.abs(a - b) <= 1;
+    return near(bounds.left, expected.left) && near(bounds.right, expected.right) &&
+      near(bounds.top, expected.top) && near(bounds.bottom, expected.bottom) ? inside : undefined;
+  } catch {
+    return;
+  }
+}
+
+/**
+ * A recoloring brush stroke as new paint over each fill it changes, cut along that fill's own
+ * curves so the two meet edge to edge. Fills the planar map cannot take (brush objects, outlined
+ * objects outside Merge Drawing) are cut as finely flattened outlines instead, inside their line.
+ */
+export function recolorPlacements(
+  shapes: Vector[], eligible: ReadonlySet<string> | undefined, brush: Vector, footprint: Vector[],
+  recolor: BrushRecolor, merge: boolean,
+): RecolorPlacement[] {
+  validateBrushRecolor(recolor);
+  const { tolerance = 0, shade } = recolor;
+  const target = recolor.target === undefined ? undefined : canonicalPaint(recolor.target);
+  const paint = footprint.reduce<MultiPolygon>((paint, s) => clipping.union(paint, vectorPolygons(s, FINE)), []);
+  if (!paint.length) return [];
+  const bounds = polygonBounds(paint);
+  const flat = shade === undefined ? canonicalPaint(brush.fill) : undefined;
+  const placements: RecolorPlacement[] = [];
+  let named = false;
+  shapes.forEach((s, above) => {
+    if (!hasVectorFill(s) || (eligible && !eligible.has(s.id))) return;
+    const color = solidFillColor(s);
+    if (color === undefined || (target !== undefined && paintDifference(color, target) > tolerance)) return;
+    const fill = flat ?? shadePaint(color, shade!);
+    const opacity = flat === undefined ? s.opacity : brush.opacity;
+    if (fill === color && (opacity ?? 1) === (s.opacity ?? 1)) return;
+    const box = mergeControlBounds(s);
+    if (Number.isFinite(box.left + box.right + box.top + box.bottom) && !overlaps(box, bounds, 1)) return;
+    let under = clipping.intersection(vectorPolygons(s, FINE), paint);
+    if (polygonArea(under) < 0.01) return;
+    const outlined = s.kind !== 'brush' && s.strokeWidth > 0;
+    let pieces = s.kind === 'brush' || (outlined && !merge) ? undefined : exactOverlap(footprint, s, polygonBounds(under));
+    if (!pieces) {
+      if (outlined) {
+        const outline = worldStrokePolygons(s);
+        if (outline.length) under = clipping.difference(under, outline);
+      }
+      if (!under.length) return;
+      pieces = polygonVectors({ ...brush, id: id() }, under, true);
+    }
+    for (const piece of pieces) {
+      piece.id = named ? id() : brush.id;
+      named = true;
+      piece.fill = fill;
+      piece.stroke = brush.stroke;
+      if (opacity === undefined) delete piece.opacity; else piece.opacity = opacity;
+      if (brush.groups?.length) piece.groups = [...brush.groups]; else delete piece.groups;
+      if (merge) piece.drawingMode = 'merge';
+      else if (brush.drawingMode) piece.drawingMode = brush.drawingMode;
+      else delete piece.drawingMode;
+    }
+    placements.push({ above, pieces });
+  });
+  return placements;
+}

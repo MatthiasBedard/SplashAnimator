@@ -24,6 +24,7 @@ const snapping = 'Snapping';
 const smoothing = 'Smoothing';
 const pressure = 'Pen pressure and tilt';
 const region = 'Paint region';
+const shades = 'Shades';
 
 export const TOOL_PROPERTY_DEFS = {
   strokeWidth: {
@@ -123,6 +124,36 @@ export const TOOL_PROPERTY_DEFS = {
     type: 'choice', label: 'Paint mode', ariaLabel: 'Brush paint mode',
     tooltip: 'Constrained modes preserve outlines and create editable filled contours when released. Selected fills needs a selection. Inside stays in the starting fill, or avoids existing fills when started in empty space.',
     options: [{ value: 'normal', label: 'Normal' }, { value: 'behind', label: 'Behind artwork' }, { value: 'fills', label: 'Fills and empty space' }, { value: 'selection', label: 'Selected fills' }, { value: 'inside', label: 'Inside starting fill' }],
+  },
+  recolorMode: {
+    type: 'choice', label: 'Mode', ariaLabel: 'Replace and shade mode',
+    tooltip: 'Replace color paints the fill color over existing fills. Shade makes the fills it paints over darker or lighter.',
+    options: [{ value: 'replace', label: 'Replace color' }, { value: 'shade', label: 'Shade' }],
+  },
+  recolorScope: {
+    type: 'choice', label: 'Paint over', ariaLabel: 'Colors to paint over',
+    tooltip: 'Paint over every solid fill, or only over fills of one color. Alt-click a fill on the stage to choose its color.',
+    options: [{ value: 'all', label: 'All colors' }, { value: 'color', label: 'Selected color' }],
+  },
+  recolorColor: {
+    type: 'custom', label: 'Selected color',
+    tooltip: 'The color this brush paints over. Alt-click a fill on the stage to choose its color.',
+  },
+  recolorTolerance: {
+    type: 'int', label: 'Tolerance', ariaLabel: 'Selected color tolerance', min: 0, max: 100, default: 0, live: true,
+    tooltip: '0 paints only over the selected color. Higher values also paint over colors close to it.',
+  },
+  recolorRange: {
+    type: 'int', label: 'Range', ariaLabel: 'Shade range', min: 1, max: 10, default: 3, group: shades, live: true,
+    tooltip: 'How many darker and how many lighter shades there are to choose from.',
+  },
+  recolorStep: {
+    type: 'int', label: 'Step', ariaLabel: 'Shade step', unit: '%', min: 1, max: 50, default: 10, group: shades, live: true,
+    tooltip: 'How much darker or lighter each shade is than the one before it.',
+  },
+  recolorShade: {
+    type: 'custom', label: 'Shade', group: shades,
+    tooltip: 'The shade to paint, from darkest to lightest. The small swatch in the middle is the unchanged color.',
   },
   brushObjects: {
     type: 'bool', label: 'Separate brush objects',
@@ -291,6 +322,12 @@ export const TOOL_PROPERTIES = {
     'brushStabilizer', 'brushSimplify', 'brushOptimize',
     'pressureSize', 'minimumSize', 'pressureResponse', 'tiltNib', 'twistNib', 'nib', 'nibAngle',
   ],
+  shade: [
+    'recolorMode', 'recolorScope', 'recolorColor', 'recolorTolerance', 'recolorRange', 'recolorStep', 'recolorShade',
+    'brushSize', 'brushWidth', 'brushLockSize',
+    'brushStabilizer', 'brushSimplify', 'brushOptimize',
+    'pressureSize', 'minimumSize', 'pressureResponse', 'tiltNib', 'twistNib', 'nib', 'nibAngle',
+  ],
   bucket: ['bucketGap', 'lockFill'],
   ink: ['inkScope', 'strokeWidth'],
   eyedropper: ['eyedropperSource', 'keepSampling'],
@@ -309,7 +346,7 @@ export function toolName(tool: Tool): string {
 /** Each tool's property panel id; the ids are kept so saved panel layouts still apply. */
 export const TOOL_PANEL_IDS = {
   select: 'select', subselect: 'anchors', lasso: 'lasso', pen: 'pen', text: 'text', line: 'line',
-  rectangle: 'rectangle', rounded: 'rounded', ellipse: 'oval', star: 'star', path: 'pencil', brush: 'brush',
+  rectangle: 'rectangle', rounded: 'rounded', ellipse: 'oval', star: 'star', path: 'pencil', brush: 'brush', shade: 'shade',
   bucket: 'bucket', ink: 'ink', eyedropper: 'eyedropper', eraser: 'eraser', hand: 'hand', zoom: 'zoom', gradient: 'gradient',
   bone: 'bone',
 } as const satisfies Record<Tool, string>;
@@ -318,6 +355,7 @@ export const TOOL_PANEL_IDS = {
 export const TOOL_HELP: Partial<Record<Tool, string>> = {
   subselect: 'Drag a selection box to select vertices across editable artwork in this layer. Shift adds, Alt subtracts, Shift+Alt intersects. Shift-click anchors to add or remove them. Drag a selected anchor to move the set. Arrow keys nudge; Shift nudges ten pixels. Delete removes selected anchors when enough remain. Alt-click a selected curve to insert an anchor.',
   pen: 'Click an anchor; drag to pull its tangent handles. Alt-drag creates a corner. Click the first anchor to close. Enter finishes an open path; Escape cancels. To extend an existing open object path, select its endpoint with Subselection and choose Continue from endpoint.',
+  shade: 'Paints like the Brush, with the same size, smoothing and pressure settings, but only over fills that are already there. Replace color paints the fill color; Shade makes the fills darker or lighter. Alt-click a fill to choose the color to paint over. Lines and outlines are kept.',
   hand: 'Drag to move the view. Hold Space with any tool to pan for a moment.',
   zoom: 'Click to zoom in, Alt-click to zoom out, or drag up and down.',
   gradient: 'Select a shape with a gradient or bitmap fill, then drag its handles to move, scale, rotate or skew the paint.',

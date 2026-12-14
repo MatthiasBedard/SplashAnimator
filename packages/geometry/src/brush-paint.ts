@@ -4,15 +4,22 @@ import type { Vector } from '@splash/document';
 import { contains, vectorPolygons } from './merge';
 import { polygonVectors, worldStrokePolygons } from './strokes';
 import { matrix, mapPoint } from './affine';
-export type BrushPaintMode = 'normal' | 'behind' | 'fills' | 'selection' | 'inside';
+import { recolorPaint, type BrushRecolor } from './brush-recolor';
+/** `recolor` paints over existing fills by color; see `BrushRecolor`. */
+export type BrushPaintMode = 'normal' | 'behind' | 'fills' | 'selection' | 'inside' | 'recolor';
 export function brushPaint(
   shapes: Vector[],
   brush: Vector,
   mode: BrushPaintMode,
   selected: string[] = [],
   footprint: Vector[] = [brush],
+  recolor?: BrushRecolor,
 ): Vector[] {
   if (mode === 'normal' || mode === 'behind') return footprint;
+  if (mode === 'recolor') {
+    if (!recolor) throw new Error('A recoloring brush needs its colors.');
+    return recolorPaint(shapes, brush, footprint, recolor);
+  }
   const point = mapPoint(matrix(brush), brush.points[0] ?? { x: 0, y: 0 });
   const candidates = mode === 'selection' ? shapes.filter((s) => selected.includes(s.id)) : shapes;
   let mask: MultiPolygon = [];

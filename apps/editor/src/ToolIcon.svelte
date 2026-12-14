@@ -44,6 +44,11 @@
   {:else if tool === 'brush'}
     <path d="M13.5 13.5 21 4a1.8 1.8 0 0 0-2.5-2.5L9 9" /><path d="m8 9 7 7-3 3-7-7z" />
     <path d="M5 12c-3 2-1 5-4 8 4 2 9 1 11-2m-8 1 3-3" />
+  {:else if tool === 'shade'}
+    <path d="M13.5 13.5 21 4a1.8 1.8 0 0 0-2.5-2.5L9 9" /><path d="m8 9 7 7-3 3-7-7z" />
+    <rect x="2" y="17.5" width="4" height="4" fill="currentColor" stroke-width="1" />
+    <rect x="6" y="17.5" width="4" height="4" fill="currentColor" fill-opacity=".45" stroke-width="1" />
+    <rect x="10" y="17.5" width="4" height="4" stroke-width="1" />
   {:else if tool === 'bucket'}
     <path d="m3 10 6-6 8 8-6 6Z" fill="currentColor" fill-opacity=".12" />
     <path d="m7 6-2-2a1.8 1.8 0 0 1 2.5-2.5L11 5m-6 7h12" />

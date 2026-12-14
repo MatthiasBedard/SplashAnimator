@@ -19,6 +19,7 @@ export const PANEL_CATALOG = [
   ['gradient', 'Gradient transform'],
   ['eyedropper', 'Eyedropper'],
   ['brush', 'Brush'],
+  ['shade', 'Replace and shade brush'],
   ['anchors', 'Subselection'],
   ['lasso', 'Lasso'],
   ['pen', 'Pen'],
