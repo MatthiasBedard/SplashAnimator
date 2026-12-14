@@ -53,6 +53,7 @@
   import ColorPanel from './ColorPanel.svelte';
   import ColorAlphaInput from './ColorAlphaInput.svelte';
   import ColorPickerHost from './ColorPickerHost.svelte';
+  import SamplerLens from './SamplerLens.svelte';
   import { pickedPaint } from './color-picker';
   import { paintAlpha, paintRgb, withPaintAlpha } from '../../../packages/document/src/paint-color';
   import { collectProjectSwatches, type ColorTarget, type PaintStyle, type PaintType } from './color-swatches';
@@ -92,6 +93,7 @@
   let maxBlur = $state(initialPreferences.maxBlur);
   let viewCache = $state(initialPreferences.viewCache);
   let brushSizeCursor = $state(initialPreferences.brushSizeCursor);
+  let samplerZoom = $state(initialPreferences.samplerZoom);
   let pencilSizeCursor = $state(initialPreferences.pencilSizeCursor);
   let viewSettleDelay = $state(initialPreferences.viewSettleDelay);
   let viewCacheMargin = $state(initialPreferences.viewCacheMargin);
@@ -115,7 +117,7 @@
       pressureOpacity, contactOpacityMinimum, contactOpacityResponse,
       stabilization, brushSmoothing, brushOptimize, pencilSmoothing, pencilOptimize, eraserSmoothing, eraserOptimize, removeCoveredStrokes,
       selectionLayers, selectionGesture, heldFrameMove, selectAllOnKeyframe, autosaveSeconds,
-      viewCache, viewSettleDelay, viewCacheMargin, selectionOutlineCacheFrom, brushSizeCursor, pencilSizeCursor,
+      viewCache, viewSettleDelay, viewCacheMargin, selectionOutlineCacheFrom, brushSizeCursor, pencilSizeCursor, samplerZoom,
       importImageSide, importImageFileMiB, undoHistoryMiB, webImageSize: htmlImageSize, webImageQuality: htmlImageQuality,
       webPlayFromDisk: htmlPlayFromDisk, webCompactTweens: htmlCompactTweens, quickMenu: quickMenuLayout, quickMenuShortcuts, quickMenuWrap, toolbar: toolbarLayout,
     });
@@ -3220,6 +3222,28 @@
     gradientSkew = $state(0);
   let eyedropperSource = $state('stored');
   let keepEyedropper = $state(false);
+  /** The pointer over the stage while the Eyedropper is chosen: where its lens shows. */
+  let eyedropperAt = $state<{ x: number; y: number } | null>(null);
+  let eyedropperLens = $state<ReturnType<typeof SamplerLens>>();
+  $effect(() => {
+    const stage = canvas;
+    if (tool !== 'eyedropper' || !stage) return;
+    const move = (event: PointerEvent) => { eyedropperAt = event.pointerType === 'touch' ? null : { x: event.clientX, y: event.clientY }; };
+    const leave = () => { eyedropperAt = null; };
+    // The view moved under a still pointer: read it again once it is drawn.
+    const wheel = () => { requestAnimationFrame(() => requestAnimationFrame(() => eyedropperLens?.refresh())); };
+    stage.addEventListener('pointermove', move);
+    stage.addEventListener('pointerdown', move);
+    stage.addEventListener('pointerleave', leave);
+    stage.addEventListener('wheel', wheel, { passive: true });
+    return () => {
+      stage.removeEventListener('pointermove', move);
+      stage.removeEventListener('pointerdown', move);
+      stage.removeEventListener('pointerleave', leave);
+      stage.removeEventListener('wheel', wheel);
+      eyedropperAt = null;
+    };
+  });
   let gradientPart: GradientHandle = 'center';
   // The Gradient Transform tool edits the fill gradient, or the stroke's when it was clicked.
   let gradientTarget = $state<PaintTarget>('gradient');
@@ -9608,9 +9632,14 @@
       return;
     }
     if (eyedrop) {
+      // The right mouse button takes the color for the stroke instead.
+      const toStroke = tool === 'eyedropper' && e.button === 2 && e.pointerType !== 'pen';
       if (e.altKey || eyedropperSource === 'rendered') {
         const sampled = samplePaint(project, frame, p.x, p.y);
-        if (sampled) {
+        if (sampled && toStroke) {
+          stroke = sampled;
+          status = 'Sampled rendered color into the stroke ' + sampled;
+        } else if (sampled) {
           fill = sampled;
           status = 'Sampled rendered fill ' + sampled;
         }
@@ -9618,6 +9647,16 @@
       }
       const radius = 4 / zoom;
       const found = pickPaintTarget(p, radius, false)?.shape;
+      if (toStroke) {
+        const part = found && found.kind !== 'symbol' ? hitPart(found, p, 0) ?? hitPart(found, p, radius) : undefined;
+        const sampled = (part === 'fill' ? found!.fill : part === 'stroke' ? found!.stroke : undefined) ??
+          samplePaint(project, frame, p.x, p.y);
+        if (sampled) {
+          stroke = sampled;
+          status = 'Sampled stroke color ' + sampled;
+        }
+        return;
+      }
       if (found) {
         if (eyedropperSource === 'object') {
           fill = found.fill;
@@ -19530,7 +19569,9 @@
 
 {#if crossGroupDraft}<CrossLayerGroup project={crossGroupDraft.project} frame={crossGroupDraft.frame} preferred={crossGroupDraft.preferred} selection={crossGroupDraft.selection} maskedLayer={crossGroupDraft.maskedLayer} apply={async(request,admit)=>{await publishCrossLayerChange(request,undefined,admit);}} cancel={dismissCrossLayerGroup}/>{/if}
 <svelte:window onclickcapture={preventDropdownLabelActivation} onpointerdowncapture={(e)=>{if(e.target!==canvas||!e.isPrimary||e.button!==0||e.shiftKey||e.altKey||e.ctrlKey||e.metaKey||tool!=='select'||temporaryHand)flushSelectionFloat();dismissOutsideApplicationMenu(e);}} onkeydowncapture={floatKeyCapture} onwheelcapture={flushSelectionFloat} ondblclickcapture={flushSelectionFloat} onresize={flushSelectionFloat} ondragover={preventFileDropNavigation} ondrop={preventFileDropNavigation} onblur={()=>{flushSelectionFloat();endRegrab();timelineEdit.cancel();endTimelineScrub();spaceHand=false;temporarySelectionHeld=false;hoverShift=false;canvasTouch.end();endCanvasPan();stageDispatch.blurAuthored();cancelHierarchyDrag();}} onkeydown={keyboard} onpaste={pasteCanvasArtwork} onkeyup={(e) => {hoverAlt=e.altKey;hoverShift=e.shiftKey;if(e.key===' ')spaceHand=false;if(!e.ctrlKey&&!e.metaKey)temporarySelectionHeld=false;}} />
-<ColorPickerHost {projectColors} />
+<ColorPickerHost {projectColors} sampleZoom={samplerZoom} />
+<SamplerLens bind:this={eyedropperLens} at={eyedropperAt && !temporaryHand && !canvasPanButtons && !playing && !preview ? eyedropperAt : null}
+  zoom={samplerZoom} hint="Click takes the fill. Right-click takes it as the stroke color." />
 {#if modal === 'symbolButtonPreview' && symbolButtonPreview}
   <SymbolButtonPreview definition={symbolButtonPreview.definition} assets={project.assets}
     symbols={project.symbols ?? []} fps={project.fps} loadButtonSound={symbolButtonPreview.loadAudio}
@@ -19571,6 +19612,7 @@
     {#snippet general()}
       <div class="preference-fields">
         <label>Zoom with the mouse wheel <input type="checkbox" bind:checked={wheelZoomByDefault} /></label>
+        <label title="While the Eyedropper or the color picker's sampler is in use, show an enlarged view of the pixels at the pointer above the color.">Show a zoomed view while sampling colors <input type="checkbox" bind:checked={samplerZoom} /></label>
         <p class="hint">When off, hold Ctrl or Command while scrolling to zoom.</p>
         <label>Minimum canvas zoom (%) <input type="number" step="0.1"
           min={canvasZoomPercent(CANVAS_ZOOM_FLOOR)} max={canvasZoomPercent(maxCanvasZoom)} value={canvasZoomPercent(minCanvasZoom)}
@@ -20594,7 +20636,8 @@
           onlostpointercapture={event=>{if (!canvasTouch.finish(event, true, true)) stageDispatch.interrupt(event,true);}}
           oncontextmenu={(e) => {
             const penBarrel = e.button === 2 && 'pointerType' in e && e.pointerType === 'pen';
-            if (penBarrel || canvasTouch.active || canvasResize || liveCurveConfig) e.preventDefault();
+            // A right-click with the Eyedropper takes the stroke color.
+            if (penBarrel || canvasTouch.active || canvasResize || liveCurveConfig || (tool === 'eyedropper' && !temporaryHand)) e.preventDefault();
             else openContext(e, 'canvas');
           }}
         ></canvas>

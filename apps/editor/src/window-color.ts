@@ -77,3 +77,48 @@ export function windowColorAt(x: number, y: number, ignore?: Element | null): st
   // Anything still see-through lies on the page's white.
   return '#' + [0, 1, 2].map(i => hex(color[i] * color[3] + 255 * (1 - color[3]))).join('');
 }
+
+/**
+ * Draws the `span` by `span` CSS pixels of the window around a viewport point over the whole of
+ * `ctx`, enlarged without smoothing. Canvases and images show their pixels; everything else is
+ * the flat color it has at the point.
+ */
+export function drawWindowPatch(ctx: CanvasRenderingContext2D, x: number, y: number, span: number, ignore?: Element | null) {
+  const { width, height } = ctx.canvas;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, width, height);
+  // Bottom to top, as the window paints them.
+  for (const element of document.elementsFromPoint(x, y).reverse()) {
+    if (ignore && (element === ignore || ignore.contains(element))) continue;
+    if (element instanceof HTMLCanvasElement || element instanceof HTMLImageElement) {
+      const box = element.getBoundingClientRect();
+      const wide = element instanceof HTMLCanvasElement ? element.width : element.naturalWidth;
+      const high = element instanceof HTMLCanvasElement ? element.height : element.naturalHeight;
+      if (!box.width || !box.height || !wide || !high) continue;
+      const sx = wide / box.width, sy = high / box.height;
+      // The source cell under the pointer is centred, as `windowColorAt` reads it.
+      const left = (Math.floor((x - box.left) * sx) + 0.5) / sx - span / 2;
+      const top = (Math.floor((y - box.top) * sy) + 0.5) / sy - span / 2;
+      // Only the part inside the picture, placed where it belongs.
+      const x0 = Math.max(0, left), y0 = Math.max(0, top);
+      const x1 = Math.min(box.width, left + span), y1 = Math.min(box.height, top + span);
+      if (x1 <= x0 || y1 <= y0) continue;
+      try {
+        ctx.drawImage(element, x0 * sx, y0 * sy, (x1 - x0) * sx, (y1 - y0) * sy,
+          (x0 - left) * width / span, (y0 - top) * height / span, (x1 - x0) * width / span, (y1 - y0) * height / span);
+      } catch {
+        // A picture that cannot be drawn is left out.
+      }
+      continue;
+    }
+    const color = paintOf(element, x, y);
+    if (!color) continue;
+    ctx.fillStyle = `rgb(${color[0]} ${color[1]} ${color[2]} / ${color[3]})`;
+    ctx.fillRect(0, 0, width, height);
+  }
+  ctx.restore();
+}

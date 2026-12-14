@@ -74,6 +74,8 @@ export function preferenceDefaults(mobile: boolean) { return {
   toolbar: TOOLBAR_DEFAULTS,
   /** Show the stroke's size and nib as the canvas cursor. */
   brushSizeCursor: false,
+  /** The Eyedropper and the color picker's sampler show an enlarged view of the pixels at the pointer. */
+  samplerZoom: true,
   pencilSizeCursor: false,
   // New paint in Merge Drawing removes the parts of earlier lines it covers.
   removeCoveredStrokes: true,
@@ -154,6 +156,7 @@ export function normalizeEditorPreferences(value: unknown, defaults: EditorPrefe
     brushOptimize: enabled('brushOptimize'), pencilSmoothing: number('pencilSmoothing', 0, 200),
     pencilOptimize: enabled('pencilOptimize'),
     eraserSmoothing: number('eraserSmoothing', 0, 200), eraserOptimize: enabled('eraserOptimize'),
+    samplerZoom: enabled('samplerZoom'),
     brushSizeCursor: enabled('brushSizeCursor'), pencilSizeCursor: enabled('pencilSizeCursor'), removeCoveredStrokes: enabled('removeCoveredStrokes'),
     selectionLayers: data.selectionLayers === 'visible' ? 'visible' : 'active',
     selectionGesture: data.selectionGesture === 'lasso' || data.selectionGesture === 'polygon' ? data.selectionGesture : 'box',

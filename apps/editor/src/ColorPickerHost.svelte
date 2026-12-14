@@ -9,8 +9,9 @@
     channelsToRgb, cmykToRgb, COLOR_MODES, hslToHsv, hsvFrom, hsvToHsl, hsvToRgb, paintAlpha, paintRgb, rgbChannels,
     rgbToCmyk, setPickedPaint, withPaintAlpha, type ColorMode, type Hsv,
   } from './color-picker';
-  import { isPaintColor, isRgbColor } from '../../../packages/document/src/paint-color';
+  import { isPaintColor } from '../../../packages/document/src/paint-color';
   import { windowColorAt } from './window-color';
+  import SamplerLens from './SamplerLens.svelte';
 
   /**
    * One picker for every color well. A click (or Enter/Space) on a native
@@ -19,7 +20,7 @@
    * #RRGGBBAA through `pickedPaint`. Each released drag or edited field is one
    * change, like closing the system picker.
    */
-  let { projectColors = () => [] }: { projectColors?: () => string[] } = $props();
+  let { projectColors = () => [], sampleZoom = true }: { projectColors?: () => string[]; sampleZoom?: boolean } = $props();
   const MODE_KEY = 'splash-color-picker-mode';
   let popup = $state<HTMLDivElement>();
   let pickerHome: HTMLElement | null = null;
@@ -166,11 +167,10 @@
     if (withAlpha) alpha = paintAlpha(color);
     commit();
   }
-  type SystemDropper = new () => { open(): Promise<{ sRGBHex: string }> };
   /** The well a sample goes to, kept while the picker is closed. */
   let sampling = $state<{ well: HTMLInputElement | null; name: string | null } | null>(null);
-  let sampler = $state<HTMLDivElement>();
-  let sampleAt = $state<{ x: number; y: number; color: string } | null>(null);
+  let sampleAt = $state<{ x: number; y: number } | null>(null);
+  let lens = $state<ReturnType<typeof SamplerLens>>();
   /** Come back to the well the sample was for, and give it the color when there is one. */
   function finishSample(from: { well: HTMLInputElement | null; name: string | null }, sampled?: string) {
     if (!popup?.matches(':popover-open')) {
@@ -184,58 +184,44 @@
     hsv = hsvFrom(sampled, hsv);
     commit();
   }
-  async function sample() {
-    // Picking a point can close this popup, and a closed popup has forgotten its well. Remember
-    // the well here, and come back to it with the sampled color.
-    const from = { well: target, name: label };
-    // The desktop app's web view offers the system sampler but cannot show it: it reports a
-    // cancel at once. Use it in browsers only, and treat an immediate cancel the same way.
-    const Dropper = '__TAURI_INTERNALS__' in window ? undefined
-      : (window as unknown as { EyeDropper?: SystemDropper }).EyeDropper;
-    if (Dropper) {
-      const started = performance.now();
-      try {
-        const sampled = (await new Dropper().open()).sRGBHex.slice(0, 7).toLowerCase();
-        if (isRgbColor(sampled)) { finishSample(from, sampled); return; }
-      } catch (cause) {
-        // Escape cancels the system sampler. Nobody cancels within a moment of opening it.
-        if ((cause as { name?: string } | null)?.name === 'AbortError' && performance.now() - started > 400) return;
-      }
-    }
-    sampleInWindow(from);
-  }
-  /** Our own sampler: the pointer picks a color anywhere in this window. Escape cancels. */
-  function sampleInWindow(from: { well: HTMLInputElement | null; name: string | null }) {
-    if (!sampler || !popup) return;
-    // Inside the same parent as the picker, so an open modal dialog does not make it inert.
-    if (popup.parentElement && sampler.parentElement !== popup.parentElement) popup.parentElement.appendChild(sampler);
-    sampling = from;
-    sampleAt = null;
+  /**
+   * The sampler: the next click anywhere in this window gives its color to the well. It reads
+   * the window as the Eyedropper tool does and shows the same lens. Only that click is taken
+   * from the page, so the wheel and the middle mouse button still move the view meanwhile.
+   * Escape or a right-click cancels.
+   */
+  function sample(event: MouseEvent) {
+    if (!popup || sampling) return;
+    // A closed popup has forgotten its well. Remember it here, and come back to it.
+    sampling = { well: target, name: label };
+    // A click made with the keyboard has no place of its own.
+    sampleAt = event.detail ? { x: event.clientX, y: event.clientY } : null;
     popup.hidePopover();
-    sampler.showPopover();
-    sampler.focus({ preventScroll: true });
-    // Wherever the focus is, Escape cancels.
-    document.addEventListener('keydown', samplerKey, true);
+    document.documentElement.classList.add('sampling-color');
+    for (const [type, handler] of samplerEvents) document.addEventListener(type, handler, true);
   }
-  function samplerKey(event: KeyboardEvent) {
-    if (event.key !== 'Escape') return;
-    event.preventDefault();
-    event.stopPropagation();
-    endWindowSample();
-  }
-  function endWindowSample(sampled?: string) {
+  function endSample(sampled?: string) {
     const from = sampling;
     if (!from) return;
     sampling = null;
     sampleAt = null;
-    document.removeEventListener('keydown', samplerKey, true);
-    if (sampler?.matches(':popover-open')) sampler.hidePopover();
+    document.documentElement.classList.remove('sampling-color');
+    for (const [type, handler] of samplerEvents) document.removeEventListener(type, handler, true);
     finishSample(from, sampled);
   }
-  function samplerMove(event: PointerEvent) {
-    if (!sampling) return;
-    sampleAt = { x: event.clientX, y: event.clientY, color: windowColorAt(event.clientX, event.clientY, sampler) };
-  }
+  const swallow = (event: Event) => { event.preventDefault(); event.stopImmediatePropagation(); };
+  /** The left and right buttons belong to the sampler; every other button reaches the page. */
+  const samplerPress = (event: Event) => { if ((event as MouseEvent).button !== 1) swallow(event); };
+  const samplerEvents: [string, (event: Event) => void][] = [
+    ['pointermove', event => { const { clientX: x, clientY: y } = event as PointerEvent; sampleAt = { x, y }; }],
+    ['pointerdown', samplerPress], ['pointerup', samplerPress], ['mousedown', samplerPress], ['mouseup', samplerPress],
+    // On the finished click, so that nothing of the press reaches the picker or the page under it.
+    ['click', event => { swallow(event); const { clientX: x, clientY: y } = event as MouseEvent; endSample(windowColorAt(x, y)); }],
+    ['contextmenu', event => { swallow(event); endSample(); }],
+    ['keydown', event => { if ((event as KeyboardEvent).key === 'Escape') { swallow(event); endSample(); } }],
+    // The view moved under a still pointer: read it again once it is drawn.
+    ['wheel', () => { requestAnimationFrame(() => requestAnimationFrame(() => lens?.refresh())); }],
+  ];
   function numberField(event: Event & { currentTarget: HTMLInputElement }, channel: Channel) {
     const value = event.currentTarget.valueAsNumber;
     if (!Number.isFinite(value)) { event.currentTarget.value = String(channel.value); return; }
@@ -336,7 +322,7 @@
       onchange={event => setHex(event.currentTarget.value)} />{#if accessibility.colorBlindSwatches}<span
         class="color-name" id={nameId}>{swatchLabel(paint).name}</span>{/if}</span></label>
     <button type="button" class="dropper" aria-label="Sample a color from the screen"
-      title="Sample a color from the screen. Where the system sampler is not available, click anywhere in this window; Escape cancels."
+      title="Sample a color from this window: click the color to take. The wheel and the middle mouse button still move the view. Escape or a right-click cancels."
       onclick={sample}>
       <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M14 4l6 6-2 2-1-1-8 8H5v-4l8-8-1-1z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
     </button>
@@ -353,36 +339,11 @@
   </div>
 </div>
 
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
-<div class="window-sampler" popover="manual" bind:this={sampler} role="application" tabindex="-1"
-  aria-label="Click a color in the window to sample it. Escape cancels."
-  onpointermove={samplerMove}
-  onpointerdown={event => { event.preventDefault(); event.stopPropagation(); }}
-  onclick={event => {
-    // On the finished click, so that nothing of the press reaches the picker or the page under it.
-    event.preventDefault();
-    event.stopPropagation();
-    endWindowSample(windowColorAt(event.clientX, event.clientY, sampler));
-  }}
-  oncontextmenu={event => { event.preventDefault(); endWindowSample(); }}>
-  {#if sampleAt}
-    <span class="sample-chip" style:left={`${Math.min(sampleAt.x + 16, innerWidth - 120)}px`} style:top={`${Math.min(sampleAt.y + 16, innerHeight - 40)}px`}>
-      <span style:background={sampleAt.color}></span>{sampleAt.color.toUpperCase()}
-    </span>
-  {:else}
-    <span class="sample-hint">Click a color in the window to sample it. Escape cancels.</span>
-  {/if}
-</div>
+<SamplerLens bind:this={lens} at={sampling ? sampleAt : null} zoom={sampleZoom}
+  hint="Click takes this color. Escape cancels." />
 
 <style>
-  .window-sampler { position: fixed; inset: 0; width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0;
-    padding: 0; border: 0; background: transparent; cursor: crosshair; overflow: hidden; outline: none; }
-  .window-sampler:not(:popover-open) { display: none; }
-  .sample-chip, .sample-hint { position: fixed; display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px;
-    border: 1px solid #555a6b; border-radius: 4px; background: #22252f; color: #dfe2ea; font-size: 12px;
-    pointer-events: none; box-shadow: 0 4px 12px #0008; white-space: nowrap; }
-  .sample-chip span { width: 18px; height: 18px; border: 1px solid #fff8; border-radius: 3px; }
-  .sample-hint { left: 50%; top: 12px; transform: translateX(-50%); }
+  :global(html.sampling-color), :global(html.sampling-color *) { cursor: crosshair !important; }
   .color-picker { position: fixed; inset: auto; margin: 0; width: 256px; box-sizing: border-box; padding: 10px;
     display: none; overflow: auto; border: 1px solid #555a6b; border-radius: 6px; background: #22252f; color: #dfe2ea;
     box-shadow: 0 10px 28px #0008; font-size: 12px; }

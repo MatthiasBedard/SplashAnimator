@@ -228,21 +228,8 @@ test('Accessibility preference labels wide swatches with color names, or basic c
   await expect(page.locator('#dock-body-color').getByRole('button', { name: 'Palette #FFFFFF', exact: true })).toHaveText('White');
 });
 
-test('Sample a color from the screen uses the system sampler, or the window sampler where that is not available', async ({ page }) => {
-  // A stand-in for the system sampler: the test decides when and what it picks.
-  await page.addInitScript(() => {
-    type Pick = { resolve: (value: { sRGBHex: string }) => void; reject: (cause: unknown) => void };
-    const state = window as unknown as { samplerPick?: Pick; EyeDropper: unknown };
-    state.EyeDropper = class {
-      open() {
-        return new Promise<{ sRGBHex: string }>((resolve, reject) => { state.samplerPick = { resolve, reject }; });
-      }
-    };
-  });
-  const settle = (how: 'resolve' | 'reject', value: unknown) => page.evaluate(([how, value]) => {
-    const pick = (window as unknown as { samplerPick: Record<string, (value: unknown) => void> }).samplerPick;
-    pick[how as string](how === 'reject' ? Object.assign(new Error('failed'), { name: value as string }) : value);
-  }, [how, value] as const);
+/** The editor with an opaque green rectangle 120 by 80 around the middle of the stage, not selected. */
+async function greenRectangle(page: import('@playwright/test').Page) {
   await page.goto('/');
   const launch = page.getByRole('button', { name: 'Open editor', exact: true });
   const fill = page.getByLabel('Drawing fill', { exact: true });
@@ -250,18 +237,13 @@ test('Sample a color from the screen uses the system sampler, or the window samp
   if (await launch.isVisible()) await launch.click();
   await page.getByLabel('Drawing mode', { exact: true }).selectOption('object');
   const picker = page.getByRole('dialog', { name: 'Color picker', exact: true });
-  const sample = picker.getByRole('button', { name: 'Sample a color from the screen', exact: true });
-  const windowSampler = page.getByRole('application', { name: 'Click a color in the window to sample it. Escape cancels.' });
   const hex = picker.getByLabel('Hex color', { exact: true });
-
-  // A rectangle to sample from.
   await fill.click();
   await hex.fill('#12ab34');
   await hex.press('Enter');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
-  const canvas = page.getByLabel('Drawing stage', { exact: true });
-  const box = (await canvas.boundingBox())!;
+  const box = (await page.getByLabel('Drawing stage', { exact: true }).boundingBox())!;
   const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   await page.mouse.move(middle.x - 60, middle.y - 40);
   await page.mouse.down();
@@ -270,57 +252,101 @@ test('Sample a color from the screen uses the system sampler, or the window samp
   await page.getByRole('button', { name: 'Selection', exact: true }).click();
   await page.mouse.click(middle.x - 150, middle.y);
   await expect(page.getByLabel('Selected fill', { exact: true })).toHaveCount(0);
+  return { middle, fill, picker, hex };
+}
 
-  // The system sampler, with the picker staying open or closed by the pick: the color arrives,
-  // the alpha is kept, and the picker is on the same well afterwards.
+test('Sample a color from the screen takes the next click in the window and leaves the view free to move', async ({ page }) => {
+  const { middle, fill, picker, hex } = await greenRectangle(page);
+  const sample = picker.getByRole('button', { name: 'Sample a color from the screen', exact: true });
+  const lens = page.getByTestId('sampler-lens');
+  const zoom = page.getByRole('combobox', { name: 'Zoom', exact: true });
+
+  // The picker steps aside; the lens follows the pointer with the color and an enlarged view.
   await fill.click();
   await picker.getByLabel('Alpha', { exact: true }).fill('40');
   await sample.click();
-  await settle('resolve', { sRGBHex: '#3366CC' });
-  await expect(fill).toHaveValue('#3366cc');
-  await expect(hex).toHaveValue('#3366CC66');
-  await sample.click();
-  await page.keyboard.press('Escape');
-  await expect(picker).toBeHidden();
-  await settle('resolve', { sRGBHex: '#aa5500' });
-  await expect(fill).toHaveValue('#aa5500');
-  await expect(picker).toBeVisible();
-  await expect(hex).toHaveValue('#AA550066');
-  await expect(windowSampler).toBeHidden();
-
-  // A system sampler that gives up at once (as in the desktop app) hands over to the window
-  // sampler: the picker steps aside, and a click anywhere in the window picks the color there.
-  await sample.click();
-  await settle('reject', 'AbortError');
-  await expect(windowSampler).toBeVisible();
   await expect(picker).toBeHidden();
   await page.mouse.move(middle.x + 31, middle.y + 17);
-  await expect(windowSampler).toContainText('#12AB34');
+  await expect(lens).toBeVisible();
+  await expect(page.getByTestId('sampler-color')).toHaveText('#12AB34');
+  await expect(page.getByTestId('sampler-zoom')).toBeVisible();
+  // The enlarged view shows the pixels there.
+  const centre = () => page.getByTestId('sampler-zoom').locator('canvas').evaluate((canvas: HTMLCanvasElement) =>
+    [...canvas.getContext('2d')!.getImageData(49, 49, 1, 1).data.slice(0, 3)]);
+  expect(await centre()).toEqual([0x12, 0xab, 0x34]);
+
+  // The wheel still zooms the stage while sampling, and the lens reads the new view.
+  const before = await zoom.inputValue();
+  await page.mouse.wheel(0, -240);
+  await expect.poll(() => zoom.inputValue()).not.toBe(before);
+  await expect(lens).toBeVisible();
+  await expect(page.getByTestId('sampler-color')).toHaveText('#12AB34');
+
+  // The click picks the color, keeps the alpha, and comes back to the same well.
   await page.mouse.down();
   await page.mouse.up();
-  await expect(windowSampler).toBeHidden();
+  await expect(lens).toBeHidden();
   await expect(fill).toHaveValue('#12ab34');
   await expect(picker).toBeVisible();
   await expect(hex).toHaveValue('#12AB3466');
-  // The click picked a color and did nothing else: the rectangle is not selected.
+  // It picked a color and did nothing else: the rectangle is not selected.
   await expect(page.getByLabel('Selected fill', { exact: true })).toHaveCount(0);
 
-  // Escape cancels and returns to the picker with the color as it was.
+  // Escape cancels and returns to the picker with the color as it was. So does a right-click.
   await sample.click();
-  await settle('reject', 'NotAllowedError');
-  await expect(windowSampler).toBeVisible();
-  await page.mouse.move(middle.x - 150, middle.y);
-  await expect(windowSampler).toContainText('#FFFFFF');
+  await page.mouse.move(middle.x - 300, middle.y - 200);
+  await expect(lens).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(windowSampler).toBeHidden();
+  await expect(lens).toBeHidden();
   await expect(picker).toBeVisible();
   await expect(fill).toHaveValue('#12ab34');
-
-  // With no system sampler at all, the button still samples from the window.
-  await page.evaluate(() => { delete (window as unknown as { EyeDropper?: unknown }).EyeDropper; });
   await sample.click();
-  await expect(windowSampler).toBeVisible();
-  await page.mouse.click(middle.x - 150, middle.y);
-  await expect(fill).toHaveValue('#ffffff');
-  await expect(hex).toHaveValue('#FFFFFF66');
+  await page.mouse.move(middle.x - 300, middle.y - 200);
+  await page.mouse.click(middle.x - 300, middle.y - 200, { button: 'right' });
+  await expect(lens).toBeHidden();
+  await expect(picker).toBeVisible();
+  await expect(fill).toHaveValue('#12ab34');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+});
+
+test('the Eyedropper shows the color and an enlarged view at the pointer, and a right-click takes the stroke color', async ({ page }) => {
+  const { middle, fill } = await greenRectangle(page);
+  const stroke = page.getByLabel('Drawing stroke', { exact: true });
+  const lens = page.getByTestId('sampler-lens');
+  await fill.fill('#000000');
+  await expect(stroke).not.toHaveValue('#12ab34');
+  await page.getByRole('button', { name: 'Eyedropper', exact: true }).click();
+  await page.getByLabel('Keep sampling', { exact: true }).check();
+  await expect(lens).toBeHidden();
+  await page.mouse.move(middle.x + 20, middle.y + 10);
+  await expect(lens).toBeVisible();
+  await expect(page.getByTestId('sampler-color')).toHaveText('#12AB34');
+  await expect(page.getByTestId('sampler-zoom')).toBeVisible();
+
+  // The right button takes the color for the stroke, and opens no menu.
+  await page.mouse.click(middle.x + 20, middle.y + 10, { button: 'right' });
+  await expect(stroke).toHaveValue('#12ab34');
+  await expect(fill).toHaveValue('#000000');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  // The left button takes the fill, as before.
+  await page.mouse.click(middle.x + 20, middle.y + 10);
+  await expect(fill).toHaveValue('#12ab34');
+
+  // The lens leaves with the pointer, and the enlarged view can be turned off in Preferences.
+  await page.mouse.move(middle.x, 5);
+  await expect(lens).toBeHidden();
+  await page.evaluate(() => {
+    const key = 'splash-editor-preferences-v1';
+    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key) ?? '{}'), samplerZoom: false }));
+  });
+  await page.reload();
+  const launch = page.getByRole('button', { name: 'Open editor', exact: true });
+  const recover = page.getByRole('button', { name: 'Recover changes', exact: true });
+  await expect(launch.or(recover).or(fill).first()).toBeVisible({ timeout: 30_000 });
+  if (await launch.isVisible()) await launch.click();
+  if (await recover.isVisible()) await recover.click();
+  await page.getByRole('button', { name: 'Eyedropper', exact: true }).click();
+  await page.mouse.move(middle.x + 20, middle.y + 10);
+  await expect(lens).toBeVisible();
+  await expect(page.getByTestId('sampler-zoom')).toHaveCount(0);
 });
