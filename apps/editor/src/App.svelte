@@ -3057,7 +3057,7 @@
     regionContains,
     type PaintRegion,
   } from '../../../packages/geometry/src/paint-region';
-  import { mergeEditedPiecesInWorker, pencilInWorker, shapeInWorker, eraseObjectsInWorker, rebuildCurrentLayerInWorker, mergeSelectedArtworkInWorker, mergeStrokeCurvesInWorker, mergeInWorker, brushInWorker, selectPaintRegionInWorker, deletePaintRegionInWorker, splitPaintRegionInWorker, fitContoursInWorker, smoothSelectionInWorker, connectedPaintInWorker, connectedStrokesInWorker } from './geometry-worker';
+  import { mergeEditedPiecesInWorker, pencilInWorker, shapeInWorker, eraseObjectsInWorker, rebuildCurrentLayerInWorker, mergeSelectedArtworkInWorker, mergeStrokeCurvesInWorker, mergeInWorker, brushInWorker, selectPaintRegionInWorker, deletePaintRegionInWorker, splitPaintRegionInWorker, fitContoursInWorker, smoothSelectionInWorker, touchingLinesInWorker, connectedStrokesInWorker } from './geometry-worker';
   import { createDrawingWorkerPreparation } from './geometry-worker';
   import { HistoryCapture } from '../../../packages/document/src/history-storage';
   import { encodeBrushScene } from './brush-scene-json';
@@ -4349,6 +4349,10 @@
       for (const s of shapes.filter((s) => selectedIds().has(s.id)))
         s.pivot = p ? localPoint(s, p) : undefined;
     });
+  }
+  function selectionPivotMoved() {
+    if (crossInspectorSelection) return !!crossInspectorSelection.shape.pivot;
+    return paintRegion.length > 0 || shapes.some((s) => selectedIds().has(s.id) && s.pivot);
   }
   function inspectorPivot() {
     return crossLayerMode ? crossCagePivot() : selectionPivot;
@@ -7946,25 +7950,29 @@
   // the document's content when the project object alone is not enough.
   function selectionJobContext(signature?:()=>string){
     const across=crossLayerMode,stamp=()=>JSON.stringify(across?[crossLayerPolicy,crossLayerView(),multiSelection]:[layerId,groupScope,selected]);
-    const source=project,revision=historyTick,at=frame,scope=stamp(),content=signature?.();
-    return ()=>project===source&&historyTick===revision&&frame===at&&tool==='select'&&crossLayerMode===across&&
+    const source=project,revision=historyTick,at=frame,scope=stamp(),content=signature?.(),chosen=tool;
+    return ()=>project===source&&historyTick===revision&&frame===at&&tool===chosen&&crossLayerMode===across&&
       multiFrame===across&&stamp()===scope&&signature?.()===content;
   }
-  /** A double-click on this part of a line selects the lines joined to it. */
+  /** A double-click on this part of a line selects the lines of its color joined to it. */
   function connectsByStroke(shape:Vector,p:Point){
     return shape.kind!=='brush'&&shape.kind!=='text'&&shape.kind!=='symbol'&&!!shape.strokeWidth&&hitPart(shape,p,4/zoom)==='stroke';
   }
-  function connectedPickBlocked(e:MouseEvent){
-    return e.button!==0||tool!=='select'||busy||gesture||playing||preview||canvasPanButtons||liveCurveConfig||liveInputBlocked();
+  function connectedPickBlocked(e:MouseEvent,subselection=false){
+    return e.button!==0||(tool!=='select'&&!(subselection&&tool==='subselect'))||busy||gesture||playing||preview||canvasPanButtons||liveCurveConfig||liveInputBlocked();
   }
-  function pickConnectedPaint(e:MouseEvent){
-    if(e.button!==0||busy||gesture||playing||preview||multiFrame||liveInputBlocked())return;
+  /** A double-click on a fill or a brush stroke selects it with the lines that touch it. */
+  function takesTouchingLines(shape:Vector,p:Point){
+    return shape.kind!=='text'&&shape.kind!=='symbol'&&hitPart(shape,p,0)==='fill';
+  }
+  function pickTouchingLines(e:MouseEvent):boolean{
+    if(connectedPickBlocked(e,true)||multiFrame||activeLayer.locked||!activeLayer.visible)return false;
     const point=stagePointer(e),picked=stagePick(point,true,0,false);
-    if(picked?.layer.id!==layerId||!directMember(picked.shape)||hitPart(picked.shape,point,0)!=='fill')return;
-    void selectConnectedArtwork(picked.shape.id);
+    if(picked?.layer.id!==layerId||!directMember(picked.shape)||!takesTouchingLines(picked.shape,point))return false;
+    void selectConnectedArtwork(picked.shape.id);return true;
   }
   function pickConnectedStrokes(e:MouseEvent):boolean{
-    if(connectedPickBlocked(e)||multiFrame||activeLayer.locked||!activeLayer.visible)return false;
+    if(connectedPickBlocked(e,true)||multiFrame||activeLayer.locked||!activeLayer.visible)return false;
     const p=stagePointer(e),found=topShape(p);
     if(!found||!directMember(found)||!connectsByStroke(found,p))return false;
     void selectConnectedArtwork(found.id,p);return true;
@@ -7993,8 +8001,8 @@
     return true;
   }
   // Across visible layers, double-clicking selects connected artwork on the clicked layer just
-  // as on the active layer: a Merge Drawing fill takes the lines that touch it, and a line takes
-  // the lines joined to it.
+  // as on the active layer: a fill or a brush stroke takes the lines that touch it, and a line
+  // takes the lines of its color joined to it.
   function pickCrossConnected(e:MouseEvent):boolean{
     if(!crossLayerMode||!multiFrame||modal||connectedPickBlocked(e))return false;
     const p=stagePointer(e);
@@ -8008,7 +8016,7 @@
     if(!found||found.shape.groups?.length)return false;
     const {track:{layer,keys:[key]},shape}=found;
     const stroke=connectsByStroke(shape,p);
-    if(!stroke&&!(layer.drawingMode==='merge'&&hitPart(shape,p,0)==='fill'))return false;
+    if(!stroke&&!takesTouchingLines(shape,p))return false;
     void selectConnected(shape.id,stroke?p:undefined,key.shapes.filter(s=>!s.groups?.length),()=>key.shapes.map(s=>clone(s)),
       ids=>setCrossLayerSelection(ids.map(id=>multiFrameId(layer.id,key.frame,id))));
     return true;
@@ -8018,13 +8026,13 @@
       ()=>shapes.filter(s=>inScope(s,groupScope)).map(s=>({...clone(s),...(directMember(s)?{groups:undefined}:{})})),
       ids=>{selected=ids;paintRegion=[];nodeSelection=null;nodeIndices=[];acrossNodeSets={};},()=>JSON.stringify(project));
   }
-  /** Selects the artwork connected to `seed` on one layer. A fill takes the lines touching it;
-   * with `strokePoint`, a line takes the lines joined to it. Both Selection layers modes use
+  /** Selects the artwork connected to `seed` on one layer. A fill or a brush stroke takes the
+   * lines touching it; with `strokePoint`, a line takes the lines of its color joined to it. Both Selection layers modes use
    * this and differ only in the artwork they offer and where the result goes. */
   async function selectConnected(seed:string,strokePoint:Point|undefined,members:Vector[],strokeShapes:()=>Vector[],
       apply:(ids:string[])=>void,signature?:()=>string){
-    const label=strokePoint?'line':'paint',pieces=strokePoint?'lines':'paint pieces',unchanged=selectionJobContext(signature),job=new AbortController();
-    connectedSelectionJob?.abort();connectedSelectionJob=job;busy=true;status=`Finding connected ${pieces}…`;
+    const label=strokePoint?'line':'paint',unchanged=selectionJobContext(signature),job=new AbortController();
+    connectedSelectionJob?.abort();connectedSelectionJob=job;busy=true;status=strokePoint?'Finding connected lines…':'Finding touching lines…';
     try{
       validateLiveGraphicData(project);validateProject(project);
       const current=()=>{job.signal.throwIfAborted();if(connectedSelectionJob!==job||!unchanged())throw Error(`Connected ${label} selection changed.`);};
@@ -8032,10 +8040,12 @@
       current();
       const result=strokePoint
         ?await connectedStrokesInWorker(strokeShapes(),seed,strokePoint,4/zoom,job.signal)
-        :await connectedPaintInWorker(clone(members),seed,job.signal);
+        :await touchingLinesInWorker(clone(members),seed,job.signal);
       current();
       if(!result.includes(seed)||new Set(result).size!==result.length||result.some(id=>!allowed.has(id)))throw Error(`Connected ${label} ownership changed.`);
-      error='';status=`Selected ${result.length} connected ${pieces}`;
+      const lines=result.length-1;
+      error='';status=strokePoint?`Selected ${result.length} connected lines`
+        :lines?`Selected the paint and ${lines} touching ${lines>1?'lines':'line'}`:'No lines touch this paint';
       connectedSelectionJob=null;busy=false;
       apply(result);
     }catch(cause){if(connectedSelectionJob===job){if(job.signal.aborted)status=`Connected ${label} selection cancelled.`;else error=String(cause);}}
@@ -20496,11 +20506,10 @@
             if(openCrossStageScope(e))return;
             if(pickCrossConnected(e))return;
             if(!liveCurveConfig&&!liveInputBlocked()&&tool==='select'&&primary?.kind==='symbol'&&selected.length===1&&directMember(primary)){editSymbolInContext();return;}
-            if(!liveCurveConfig&&canTransformSelection&&ordinaryTransformHit(ordinaryTransformPoint(e),ordinaryTransformView())?.kind==='pivot'){setPivot();return;}
-            if (!liveCurveConfig && tool === 'select') {
-              if (activeLayer.drawingMode === 'merge') pickConnectedPaint(e);
-              else enterGroup();
-            }
+            // A double-click on a moved pivot puts it back. One on a pivot still at its
+            // centre is a double-click on the artwork under it.
+            if(!liveCurveConfig&&canTransformSelection&&selectionPivotMoved()&&ordinaryTransformHit(ordinaryTransformPoint(e),ordinaryTransformView())?.kind==='pivot'){setPivot();return;}
+            if (!liveCurveConfig && !pickTouchingLines(e) && tool === 'select' && activeLayer.drawingMode !== 'merge') enterGroup();
           }}
           onauxclick={e=>{if(e.button===1)e.preventDefault();}}
           onpointercancel={event=>{if (!canvasTouch.finish(event, true)) stageDispatch.interrupt(event,false);}}

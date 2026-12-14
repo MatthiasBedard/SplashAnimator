@@ -1,6 +1,9 @@
 import { expect, it } from 'vitest';
 import type { Vector } from '../packages/document/src';
-import { connectedStrokeSelection as select } from '../packages/geometry/src/connected-strokes';
+import {
+  connectedStrokeSelection as select,
+  touchingLineSelection as touching,
+} from '../packages/geometry/src/connected-strokes';
 import { transformVectors, around } from '../packages/geometry/src';
 
 function line(id: string, x: number, y: number, dx: number, dy: number): Vector {
@@ -30,12 +33,40 @@ function network() {
     line('apart', 230, 20, 50, 0),
   ];
 }
-it('finds a transitive multi-color attached line network without editing source', () => {
+it('finds a transitive attached line network of one color without editing source', () => {
+  const art = network();
+  const before = structuredClone(art);
+  expect(select(art, 'a', { x: 60, y: 20 })).toEqual(['a', 'b', 'c']);
+  expect(select(art, 'c', { x: 150, y: 100 })).toEqual(['a', 'b', 'c']);
+  expect(art).toEqual(before);
+});
+it('leaves out a line of another color and the lines beyond it', () => {
   const art = network();
   art[1].stroke = '#0000ff';
   const before = structuredClone(art);
-  expect(select(art, 'a', { x: 60, y: 20 })).toEqual(['a', 'b', 'c']);
-  expect(art).toEqual(before);
+  expect(select(art, 'a', { x: 60, y: 20 })).toEqual(['a']);
+  expect(select(art, 'b', { x: 120, y: 60 })).toEqual(['b']);
+  expect(select(art, 'c', { x: 150, y: 100 })).toEqual(['c']);
+  art[1].stroke = '#000000';
+  art[2].stroke = '#00FF00';
+  art.push({ ...line('d', 180, 100, 0, 40), stroke: '#00ff00' });
+  expect(select(art, 'a', { x: 60, y: 20 })).toEqual(['a', 'b']);
+  expect(select(art, 'c', { x: 150, y: 100 })).toEqual(['c', 'd']);
+  art[1].stroke = '#0000ff';
+  expect(art.slice(0, 4)).toEqual([before[0], before[1], { ...before[2], stroke: '#00FF00' }, before[3]]);
+});
+it('tells a gradient line from a solid line of the same fallback color', () => {
+  const art = network();
+  art[1].strokeGradient = {
+    kind: 'linear',
+    from: { x: 0, y: 0 },
+    to: { x: 0, y: 80 },
+    stops: [
+      { offset: 0, color: '#000000' },
+      { offset: 1, color: '#ffffff' },
+    ],
+  };
+  expect(select(art, 'a', { x: 60, y: 20 })).toEqual(['a']);
 });
 it('includes crossing strokes even when their endpoints are distinct', () => {
   const art = [
@@ -121,4 +152,48 @@ it('rejects duplicate ownership and invalid picks, and ignores an absent seed', 
   expect(() => select(art, 'a', { x: NaN, y: 20 })).toThrow();
   art[1].id = 'a';
   expect(() => select(art, 'a', { x: 60, y: 20 })).toThrow(/distinct/);
+});
+
+function paint(id: string, x: number, y: number, width: number, height: number): Vector {
+  return { ...line(id, x, y, width, height), kind: 'rectangle', points: [], fillEnabled: true, strokeWidth: 0 };
+}
+function outlined() {
+  return [
+    paint('fill', 40, 40, 80, 60),
+    line('top', 40, 40, 120, 0),
+    { ...line('left', 40, 40, 0, 60), stroke: '#0000ff' },
+    { ...line('bottom', 40, 100, 80, 0), stroke: '#00ff00' },
+    line('right', 120, 40, 0, 60),
+    // Joined to the top line, clear of the fill.
+    line('tail', 160, 40, 0, 80),
+    line('apart', 200, 200, 40, 0),
+    // Paint next to the fill is not a line.
+    { ...paint('neighbor', 120, 50, 30, 40), fill: '#00ffff' },
+  ];
+}
+it('takes a fill with the lines of every color that touch it, and nothing beyond them', () => {
+  const art = outlined();
+  const before = structuredClone(art);
+  expect(touching(art, 'fill')).toEqual(['fill', 'top', 'left', 'bottom', 'right']);
+  expect(touching(art, 'neighbor')).toEqual(['right', 'neighbor']);
+  expect(art).toEqual(before);
+});
+it('takes a brush stroke with the lines that cross it', () => {
+  const brush: Vector = {
+    ...line('brush', 40, 40, 100, 0),
+    kind: 'brush',
+    fillEnabled: undefined,
+    strokeWidth: 16,
+    brush: { pressure: false, minimum: 1, tilt: false, aspect: 1, angle: 0 },
+  };
+  const art = [brush, line('across', 90, 10, 0, 60), line('clear', 90, 80, 0, 40)];
+  expect(touching(art, 'brush')).toEqual(['brush', 'across']);
+});
+it('keeps a fill alone when no line touches it, and takes nothing from a line', () => {
+  const art = [paint('fill', 40, 40, 80, 60), line('clear', 200, 40, 0, 60)];
+  expect(touching(art, 'fill')).toEqual(['fill']);
+  expect(touching(art, 'clear')).toEqual([]);
+  expect(touching(art, 'absent')).toEqual([]);
+  art[1].id = 'fill';
+  expect(() => touching(art, 'fill')).toThrow(/distinct/);
 });
