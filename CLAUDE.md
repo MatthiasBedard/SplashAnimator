@@ -59,7 +59,7 @@ These failed before the latest changes too (checked in a Linux cloud copy with t
 
 ## Replace and shade brush (replace-shading-tool, Dec 2026)
 - Tool `shade` (U) is the Brush with its own paint: `brushTool` in App.svelte is true for both, the draft is still a `brush` stroke, and the queued job carries `mode: 'recolor'` plus a `BrushRecolor` (`packages/geometry/src/brush-recolor.ts`). Settings and what one stroke paints: `apps/editor/src/recolor-brush.ts`; the shade picker is `ShadeStrip.svelte`.
-- A stroke becomes new paint right above each fill it changes (`recolorPlacements`), cut along that fill's own curves with two planar merges, then merged in Merge Drawing (`recolorPlacement` in `brush-commit.ts`). When the planar merge declines, `recolorPaint` clips flattened outlines as seen from above and the older cutters place it. It never moves to a new layer and follows the layer's drawing mode, not Separate brush objects.
+- A stroke becomes new paint right above each fill it changes (`recolorPlacements`), cut along that fill's own curves with two planar merges, then merged in Merge Drawing (`recolorPlacement` in `brush-commit.ts`). When the planar merge declines, the new paint stays above its fills unmerged (`retainedOverlap`); the older cutters are not used, because they flatten the curves of everything touched. Unchanged shapes go back to the editor by reference (`unchangedRoots`), as with the Brush. It never moves to a new layer and follows the layer's drawing mode, not Separate brush objects.
 - Shading all colors draws the stroke as see-through black or white (alpha = shade strength) and gives each fill its own shade on release; with a selected color the stroke is drawn in the one resulting color.
 
 ## Project format (Dec 2026 cleanup)

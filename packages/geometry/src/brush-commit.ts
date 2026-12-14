@@ -205,11 +205,8 @@ function prepareBrushPlacement(shapes: Vector[], request: BrushCommit, brush: Ve
   const storedFootprint = footprint.map(shape => shape.contours?.some(ring => ring.length === 2)
     ? { ...shape, contours: shape.contours.map(storeFittedBrushRing) } : shape);
   if (request.mode === 'recolor' && request.recolor) {
-    const recolored = recolorPlacement(shapes, request, brush, storedFootprint, detached);
-    if (recolored) {
-      mark?.('paint');
-      return recolored;
-    }
+    mark?.('paint');
+    return recolorPlacement(shapes, request, brush, storedFootprint, detached, !!retainRoots);
   }
   const pieces = brushPaint(eligible, brush, request.mode, request.selected, storedFootprint,
     request.recolor);
@@ -329,16 +326,19 @@ function prepareBrushPlacement(shapes: Vector[], request: BrushCommit, brush: Ve
 }
 
 /** A recoloring stroke as new paint right above each fill it changes, merged into the drawing in
- * Merge Drawing. `undefined` when the planar merge declines; the caller then clips the stroke to
- * the fills as seen from above and uses the older cutters. */
+ * Merge Drawing. When the planar merge declines, the new paint stays above its fills unmerged
+ * (`retainedOverlap`): it already ends where they do. */
 function recolorPlacement(shapes: Vector[], request: BrushCommit, brush: Vector, footprint: Vector[],
-  detached: boolean): BrushPreparation | undefined {
+  detached: boolean, retainRoots: boolean): BrushPreparation {
   const placements = recolorPlacements(shapes, request.eligible && new Set(request.eligible), brush, footprint,
     request.recolor!, request.merge);
-  if (!placements.length) return { shapes };
-  const result: Vector[] = [], seeds = new Set<number>();
+  // With `retainRoots`, the caller keeps every shape that comes back as it went in.
+  const kept = (roots: BrushRootReference[]) => retainRoots && roots.length ? { unchangedRoots: roots } : {};
+  if (!placements.length) return { shapes, ...kept(shapes.map((_, i) => ({ input: i, output: i }))) };
+  const result: Vector[] = [], seeds = new Set<number>(), inputs: number[] = [];
   let next = 0;
   shapes.forEach((shape, i) => {
+    inputs[result.length] = i;
     result.push(shape);
     if (placements[next]?.above !== i) return;
     for (const piece of placements[next].pieces) {
@@ -347,18 +347,30 @@ function recolorPlacement(shapes: Vector[], request: BrushCommit, brush: Vector,
     }
     next++;
   });
-  if (!request.merge) return { shapes: result };
+  if (!request.merge)
+    return { shapes: result, ...kept(result.flatMap((_, output) =>
+      seeds.has(output) ? [] : [{ input: inputs[output], output }])) };
   const validate = detached ? validateDetachedLiveGraphicData : validateLiveGraphicData;
   try {
     validate(result);
     const eligible = request.eligible && new Set(result.flatMap((s, i) =>
       seeds.has(i) || request.eligible!.includes(s.id) ? [i] : []));
-    const settled = planarMergeLayer(result, seeds, { keepCoveredLines: true, eligible, copy: !detached });
-    if (!settled) return;
+    const settled = planarMergeLayer(result, seeds, { keepCoveredLines: true, eligible,
+      copy: !(detached && retainRoots) });
+    if (!settled) throw new Error('The recolored paint could not be merged.');
     validate(settled.shapes);
-    return { shapes: settled.shapes };
+    // In input order only: a shape that moved out of order, such as a line kept over the paint,
+    // is sent whole.
+    const roots: BrushRootReference[] = [];
+    let previous = -1;
+    settled.origins.forEach((i, output) => {
+      if (i === undefined || seeds.has(i) || inputs[i] <= previous) return;
+      roots.push({ input: inputs[i], output });
+      previous = inputs[i];
+    });
+    return { shapes: settled.shapes, ...kept(roots) };
   } catch {
-    return;
+    return { shapes: result.map((s, i) => (seeds.has(i) ? s : clone(s))), retainedOverlap: true };
   }
 }
 

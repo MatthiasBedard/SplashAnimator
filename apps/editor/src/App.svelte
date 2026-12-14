@@ -6540,10 +6540,10 @@
     const clipsArtwork = mode !== 'normal' && mode !== 'behind';
     const independent = !merge && !clipsArtwork;
     const normalMerge = merge && !splitLayer && mode === 'normal';
-    const retainRoots = normalMerge && !scopedSymbol && !scope.length &&
+    const retainRoots = (normalMerge || !!job.recolor) && !scopedSymbol && !scope.length &&
       project.layers.every(layer => layer.keys.length === 1) && !project.symbols?.length;
     const backdrop = normalMerge ? brushBackdropView(input) : undefined;
-    const region = normalMerge && retainRoots && !backdrop ? regionBackdropView() : undefined;
+    const region = (normalMerge || !!job.recolor) && retainRoots && !backdrop ? regionBackdropView() : undefined;
     const brush = drawingScope.length ? { ...job.stroke, groups: drawingScope } : job.stroke;
     let at = input.length;
     if (mode === 'behind') {
@@ -6585,7 +6585,10 @@
     }
     // Both arrays are detached. A changed root count or ID already proves
     // a real edit; only matching roots can be a byte-identical no-op.
-    if (independent ? !result.length : result.length === input.length &&
+    // Roots the worker sent back by reference are unchanged without comparing them.
+    const untouched = unchangedRoots?.length === input.length && result.length === input.length &&
+      unchangedRoots.every(({ input: source, output }) => source === output);
+    if (independent ? !result.length : untouched || result.length === input.length &&
       result.every((shape, i) => shape.id === input[i].id) &&
       JSON.stringify(result) === JSON.stringify(input)) {
       status = job.recolor?.target ? 'No fill of the selected color under this brush stroke.' : 'No eligible fill for this brush stroke.';
