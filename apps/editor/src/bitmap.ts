@@ -1,7 +1,7 @@
 import { id, type Asset } from '../../../packages/document/src';
 import {
   MAX_BITMAP_FILE_BYTES, MAX_BITMAP_FILE_MIB, MAX_BITMAP_IMPORT_BYTES, MAX_BITMAP_IMPORT_MIB,
-  MAX_BITMAP_IMPORT_PIXELS, MAX_BITMAP_IMPORT_SIDE,
+  MAX_BITMAP_IMPORT_PIXELS, MAX_BITMAP_IMPORT_SIDE, MAX_BITMAP_PIXELS, MAX_BITMAP_SIDE,
 } from '../../../packages/document/src/bitmap-limits';
 import { bitmapFileExtension, bitmapHeaderSize, bitmapMimeType, sniffBitmapFormat, storeBitmap, type BitmapFormat } from '../../../packages/document/src/bitmap-format';
 import { bitmapWithoutMetadata } from './bitmap-metadata';
@@ -9,16 +9,16 @@ import { bitmapWithoutMetadata } from './bitmap-metadata';
 /** How imported images are kept, from the preferences, within the project's fixed limits. */
 const importLimits = { side: 4096, bytes: MAX_BITMAP_FILE_BYTES };
 export function setBitmapImportLimits(side: number, fileMiB: number) {
-  importLimits.side = Math.max(256, Math.min(4096, Math.round(side)));
+  importLimits.side = Math.max(256, Math.min(MAX_BITMAP_SIDE, Math.round(side)));
   importLimits.bytes = Math.max(1, Math.min(MAX_BITMAP_FILE_MIB, fileMiB)) * 1024 * 1024;
 }
 
 /** The largest size within the import side limit and 16 megapixels, keeping the aspect ratio. */
 export function fittedBitmapSize(width: number, height: number, side = importLimits.side) {
-  const scale = Math.min(1, side / width, side / height, Math.sqrt(16000000 / (width * height)));
+  const scale = Math.min(1, side / width, side / height, Math.sqrt(MAX_BITMAP_PIXELS / (width * height)));
   if (scale === 1) return { width, height };
   const fitted = { width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)) };
-  while (fitted.width * fitted.height > 16000000) { fitted.width--; fitted.height = Math.max(1, Math.floor(fitted.width * height / width)); }
+  while (fitted.width * fitted.height > MAX_BITMAP_PIXELS) { fitted.width--; fitted.height = Math.max(1, Math.floor(fitted.width * height / width)); }
   return fitted;
 }
 
@@ -88,7 +88,7 @@ export async function decodeBitmap(file: File, format?: 'png'): Promise<Asset> {
 
 /** Check declared dimensions before invoking a browser decoder. */
 export function bitmapDimensions(
-  bytes: Uint8Array, format?: 'png', limit = { side: 4096, pixels: 16000000 },
+  bytes: Uint8Array, format?: 'png', limit = { side: MAX_BITMAP_SIDE, pixels: MAX_BITMAP_PIXELS },
 ): { width: number; height: number } {
   const sniffed = sniffBitmapFormat(bytes);
   if (format === 'png' && sniffed !== 'png') throw new Error('The clipboard image is not a PNG.');
@@ -101,8 +101,8 @@ export function bitmapDimensions(
   if (!size) throw new Error('Invalid bitmap dimensions/header.');
   const { width, height } = size;
   if (width > limit.side || height > limit.side || width * height > limit.pixels)
-    throw new Error(limit.side === 4096
-      ? 'Bitmap exceeds 4096 pixels per side or 16 megapixels.'
+    throw new Error(limit.side === MAX_BITMAP_SIDE
+      ? `Bitmap exceeds ${MAX_BITMAP_SIDE} pixels per side or 16 megapixels.`
       : `Image exceeds ${limit.side} pixels per side or ${Math.round(limit.pixels / 1e6)} megapixels.`);
   return { width, height };
 }

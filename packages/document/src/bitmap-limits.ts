@@ -1,3 +1,7 @@
+/** The longest side of a stored image: room for a wide panning background. */
+export const MAX_BITMAP_SIDE = 8192;
+/** The most pixels one stored image may have: 16 megapixels, a 4096 × 4096 image. */
+export const MAX_BITMAP_PIXELS = 16000000;
 // Images are saved as their own files and held once per session, outside Undo history, so
 // one image may be as large as a 4096 × 4096 PNG can be.
 export const MAX_BITMAP_FILE_MIB = 64;

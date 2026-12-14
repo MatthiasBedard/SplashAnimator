@@ -39,7 +39,7 @@ it('preflights declared dimensions before image decoding', () => {
   expect(bitmapDimensions(jpeg)).toEqual({ width: 2, height: 1 });
   expect(() => bitmapDimensions(jpeg, 'png')).toThrow('not a PNG');
   new DataView(bytes.buffer).setUint32(16, 50000);
-  expect(() => bitmapDimensions(bytes)).toThrow('4096');
+  expect(() => bitmapDimensions(bytes)).toThrow('8192');
   expect(() => bitmapDimensions(new Uint8Array([255, 216, 255]))).toThrow();
 });
 
@@ -153,7 +153,7 @@ it('fits imported images within the stored bitmap limits, keeping their shape', 
   const header = new Uint8Array(Buffer.from(dataUrl.split(',')[1], 'base64'));
   new DataView(header.buffer).setUint32(16, 6000);
   new DataView(header.buffer).setUint32(20, 4000);
-  expect(() => bitmapDimensions(header)).toThrow('4096');
+  expect(() => bitmapDimensions(header)).toThrow('16 megapixels');
   expect(bitmapDimensions(header, undefined, { side: 16384, pixels: 268_435_456 })).toEqual({ width: 6000, height: 4000 });
   new DataView(header.buffer).setUint32(16, 20000);
   expect(() => bitmapDimensions(header, undefined, { side: 16384, pixels: 268_435_456 })).toThrow('16384');

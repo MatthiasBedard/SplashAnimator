@@ -1,3 +1,4 @@
+import { MAX_SYMBOLS } from '../packages/document/src/limits';
 import { expect, it, vi } from 'vitest';
 import {
   newProject,
@@ -679,7 +680,7 @@ for (const failure of [
         shapes: structuredClone(p.layers[0].keys[0].shapes),
       });
     if (failure === 'budget')
-      p.symbols = Array.from({ length: 128 }, (_, i) => ({
+      p.symbols = Array.from({ length: MAX_SYMBOLS }, (_, i) => ({
         id: 'def' + i,
         name: 'Def' + i,
         width: 40,

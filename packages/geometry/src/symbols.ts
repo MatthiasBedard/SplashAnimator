@@ -1,3 +1,4 @@
+import { MAX_SYMBOLS } from '../../document/src/limits';
 import { preserveGraphicTweenBoundaries } from '../../document/src/graphic-clock';
 import {
   clone,
@@ -366,8 +367,8 @@ export function convertToSymbol(
     label = name.trim();
   if (!layer || layer.locked || !layer.visible || layer.drawingMode === 'merge')
     throw new Error('Choose a visible unlocked object layer.');
-  if (!label || label.length > 200 || (project.symbols?.length ?? 0) >= 128)
-    throw new Error('Enter a symbol name (up to 200 characters); library limit is 128.');
+  if (!label || label.length > 200 || (project.symbols?.length ?? 0) >= MAX_SYMBOLS)
+    throw new Error(`Enter a symbol name (up to 200 characters); library limit is ${MAX_SYMBOLS.toLocaleString('en-US')}.`);
   const key = keyAt(layer, frame),
     shapes = key.shapes,
     ids = new Set(selected),

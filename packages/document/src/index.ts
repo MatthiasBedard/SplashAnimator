@@ -5,7 +5,8 @@ import { validateBoneAttachment, validateBoneBinding, type BoneAttachment, type 
 import { validateArmature, type Armature } from './armature';
 export type { Armature, ArmatureBone, ArmatureBinding, ArmatureSkin, ArmaturePose } from './armature';
 import { EMBEDDED_FONT_PROJECT_BYTES, validateEmbeddedFont, type EmbeddedFont } from './embedded-font';
-import { MAX_BITMAP_DATA_URL_LENGTH, MAX_BITMAP_FILE_BYTES, MAX_PROJECT_BITMAP_DATA_URL_LENGTH } from './bitmap-limits';
+import { MAX_BITMAP_DATA_URL_LENGTH, MAX_BITMAP_FILE_BYTES, MAX_BITMAP_PIXELS, MAX_BITMAP_SIDE, MAX_PROJECT_BITMAP_DATA_URL_LENGTH } from './bitmap-limits';
+import { MAX_LAYER_FOLDERS, MAX_SYMBOLS, MAX_TIMELINE_LAYERS } from './limits';
 import { bitmapDataUrlFormat, bitmapFileExtension, bitmapHeaderSize, storedBitmap } from './bitmap-format';
 import { resolveGuideArtwork, type LiveColorKey, type LiveNumericKey, validateLiveMotionData, validateLiveMotionLayer, preflightLiveGraphicSource, type LiveMotionSpan } from './live-motion';
 export type { LiveMotionSpan } from './live-motion';
@@ -585,7 +586,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
   assert(color(p.background), 'background');
   validateMultiFramePivot(p.multiFramePivot);
   assert(
-    p.symbols === undefined || (Array.isArray(p.symbols) && p.symbols.length <= 128),
+    p.symbols === undefined || (Array.isArray(p.symbols) && p.symbols.length <= MAX_SYMBOLS),
     'symbol library',
   );
   const symbolIds = references ?? new Set<string>();
@@ -644,7 +645,7 @@ function validateDocument(input: unknown, references?: Set<string>): void {
       );
       assert(
         symbol.timeline.layers === undefined ||
-          (Array.isArray(symbol.timeline.layers) && symbol.timeline.layers.length <= 127),
+          (Array.isArray(symbol.timeline.layers) && symbol.timeline.layers.length <= MAX_TIMELINE_LAYERS - 1),
         'symbol layers',
       );
       assert((symbol.timeline.layers??[]).filter(layer=>layer?.collisionLayer).length<=1,'one collision layer per symbol');
@@ -778,9 +779,9 @@ function validateDocument(input: unknown, references?: Set<string>): void {
     return result;
   }
   for (const definition of p.symbols ?? []) budget(definition.id);
-  assert(Array.isArray(p.layers) && p.layers.length > 0 && p.layers.length <= 1000, 'layers');
+  assert(Array.isArray(p.layers) && p.layers.length > 0 && p.layers.length <= MAX_TIMELINE_LAYERS, 'layers');
   assert(
-    p.folders === undefined || (Array.isArray(p.folders) && p.folders.length <= 128),
+    p.folders === undefined || (Array.isArray(p.folders) && p.folders.length <= MAX_LAYER_FOLDERS),
     'layer folders',
   );
   const folders = new Map<string, LayerFolder>();
@@ -1217,7 +1218,9 @@ function validateDocument(input: unknown, references?: Set<string>): void {
     fontFamilies = new Set<string>();
   let bitmapBytes = 0, audioPcmBytes=0, fontBytes=0;
   assert(p.assets.length <= 10000, 'asset count');
-  p.assets.forEach((a) => {
+  // Each symbol is checked as a document of its own that shares the project's assets. They are
+  // checked once, with the project, so a large library does not check every image per symbol.
+  if (!references) p.assets.forEach((a) => {
     assert(!assetIds.has(a.id) && !assetPaths.has(a.path), 'duplicate asset');
     assetIds.add(a.id);
     assetPaths.add(a.path);
@@ -1253,9 +1256,9 @@ function validateDocument(input: unknown, references?: Set<string>): void {
           Number.isInteger(b.height) &&
           b.width > 0 &&
           b.height > 0 &&
-          b.width <= 4096 &&
-          b.height <= 4096 &&
-          b.width * b.height <= 16000000,
+          b.width <= MAX_BITMAP_SIDE &&
+          b.height <= MAX_BITMAP_SIDE &&
+          b.width * b.height <= MAX_BITMAP_PIXELS,
         'bitmap dimensions',
       );
       // An image is saved as its own file, named for the format it was imported in.

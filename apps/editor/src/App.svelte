@@ -19559,12 +19559,13 @@
         <p class="hint">More memory keeps more Undo steps for large artwork. Images do not count against it. Older steps are dropped on the next edit when the history is over this size.</p>
         <label>Scale imported images down to
           <select aria-label="Imported image size" bind:value={importImageSide}>
+            <option value={8192}>8192 pixels per side</option>
             <option value={4096}>4096 pixels per side</option>
             <option value={2048}>2048 pixels per side</option>
             <option value={1024}>1024 pixels per side</option>
           </select>
         </label>
-        <p class="hint">Larger images are scaled down when you import them. 4096 pixels per side and 16 megapixels is the most a project can hold.</p>
+        <p class="hint">Larger images are scaled down when you import them. 8192 pixels per side and 16 megapixels is the most a project can hold.</p>
         <label>Keep imported image files up to (MiB) <input aria-label="Imported image file limit" type="number" step="1"
           min={IMPORT_IMAGE_FILE_MIN} max={IMPORT_IMAGE_FILE_MAX} value={importImageFileMiB}
           onchange={e => importImageFileMiB = integerPreference(e.currentTarget, importImageFileMiB)} /></label>
