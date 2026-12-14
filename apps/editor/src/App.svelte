@@ -6,6 +6,7 @@
   import { revealToolbarFocus } from './toolbar-focus';
   import AboutDialog from './AboutDialog.svelte';
   import SymbolEffectsPanel from './SymbolEffectsPanel.svelte';
+  import { MAX_TEXT_INDENT, MAX_TEXT_LEADING, MAX_TEXT_MARGIN, MIN_TEXT_LEADING, usesStyledLayout, type TextAlign } from '../../../packages/document/src/text-format';
   import StrokeStyleControls from './StrokeStyleControls.svelte';
   import { MAX_BLUR_RADIUS } from '../../../packages/document/src/blur';
   import { applySymbolEffectPatch, setSymbolEffectVisibility, type SymbolEffectId } from '../../../packages/document/src/symbol-effects';
@@ -11610,6 +11611,7 @@
   ] as const;
   const TEXT_ALIGN_CHOICES = [
     { value: 'left', label: 'Left' }, { value: 'center', label: 'Center' }, { value: 'right', label: 'Right' },
+    { value: 'justify', label: 'Justify' },
   ] as const;
   const TEXT_DIRECTION_CHOICES = [{ value: 'ltr', label: 'Left to right' }, { value: 'rtl', label: 'Right to left' }] as const;
   let newTextType = $state<TextKind>('static');
@@ -11669,16 +11671,24 @@
       if (!Number.isFinite(patch.wordSpacing)) return;
       patch.wordSpacing = Math.max(-20, Math.min(200, patch.wordSpacing));
     }
+    // Paragraph formatting is saved only when it is set: zero is the same as none.
+    for (const [key, min, max] of [['indent', -MAX_TEXT_INDENT, MAX_TEXT_INDENT], ['marginLeft', 0, MAX_TEXT_MARGIN],
+      ['marginRight', 0, MAX_TEXT_MARGIN], ['leading', MIN_TEXT_LEADING, MAX_TEXT_LEADING]] as const) {
+      if (!(key in patch)) continue;
+      const value = patch[key];
+      if (value !== undefined && !Number.isFinite(value)) return;
+      patch[key] = value ? Math.max(min, Math.min(max, value)) : undefined;
+    }
     if(stageText){stageTextEditor?.properties(patch);return;}
     edit('Edit text', () => {
       const s = primary!;
       if (patch.content !== undefined && s.text?.runs?.length && patch.runs === undefined)
         patch.runs = reconcileStyledText(s.text.content, s.text.runs, patch.content).runs;
       const t = (s.text = textObjectProperties(s.text!, patch));
-      if (t.runs?.length) {
+      if (usesStyledLayout(t)) {
         const layout = paintStyledText(canvas.getContext('2d')!, {
           ...t,
-          runs: t.runs,
+          runs: t.runs ?? [],
           width: t.wrapWidth ?? s.width / (t.scaleX || 1),
           direction: t.direction ?? 'ltr',
           measureOnly: true,
@@ -11686,10 +11696,7 @@
         s.width =
           (t.wrapWidth || Math.max(1, ...layout.lines.map((l) => l.width))) * (t.scaleX ?? 1);
         s.height =
-          Math.max(
-            1,
-            layout.lines.reduce((n, l) => n + l.height, 0),
-          ) * (t.scaleY ?? 1);
+          Math.max(1, ...layout.lines.map((l) => l.top + l.height)) * (t.scaleY ?? 1);
         validateProject(project);
         return;
       }
@@ -19322,7 +19329,7 @@
       case 'textSize': changeTextStyle(primary?.text, { size: number }); break;
       case 'textBold': changeTextStyle(primary?.text, { bold: on }); break;
       case 'textItalic': changeTextStyle(primary?.text, { italic: on }); break;
-      case 'textAlign': changeTextStyle(primary?.text, { align: value as 'left' | 'center' | 'right' }); break;
+      case 'textAlign': changeTextStyle(primary?.text, { align: value as TextAlign }); break;
       case 'cornerRadius': cornerRadius = number; break;
       case 'starPoints': starSides = number; break;
       case 'innerRadius': starRatio = number; break;
@@ -19704,6 +19711,18 @@
       value={t.align} options={TEXT_ALIGN_CHOICES} onchange={align => changeTextStyle(selectedText, { align })} />
     <PropNumber label="Line spacing" ariaLabel="Text line spacing" tooltip="Space between lines, in percent of the font size." unit="%" min={50} max={500} default={120}
       disabled={locked} value={(t.lineHeight ?? 1.2) * 100} onchange={value => changeTextStyle(selectedText, { lineHeight: value / 100 })} />
+    <PropNumber label="Leading" ariaLabel="Text leading" tooltip="Extra space after each line, in pixels. A negative value pulls lines together."
+      unit="px" min={MIN_TEXT_LEADING} max={MAX_TEXT_LEADING} step={0.5} default={0}
+      disabled={locked} value={t.leading ?? 0} onchange={leading => changeTextStyle(selectedText, { leading })} />
+    <PropNumber label="Indent" ariaLabel="Text indent" tooltip="How far the first line of each paragraph starts in from the left margin."
+      unit="px" min={-MAX_TEXT_INDENT} max={MAX_TEXT_INDENT} step={0.5} default={0}
+      disabled={locked} value={t.indent ?? 0} onchange={indent => changeTextStyle(selectedText, { indent })} />
+    <PropNumber label="Left margin" ariaLabel="Text left margin" tooltip="Space kept clear on the left of the text box."
+      unit="px" min={0} max={MAX_TEXT_MARGIN} step={0.5} default={0}
+      disabled={locked} value={t.marginLeft ?? 0} onchange={marginLeft => changeTextStyle(selectedText, { marginLeft })} />
+    <PropNumber label="Right margin" ariaLabel="Text right margin" tooltip="Space kept clear on the right of the text box."
+      unit="px" min={0} max={MAX_TEXT_MARGIN} step={0.5} default={0}
+      disabled={locked} value={t.marginRight ?? 0} onchange={marginRight => changeTextStyle(selectedText, { marginRight })} />
     <PropNumber label="Word spacing" ariaLabel="Text word spacing" tooltip="Extra space between words." min={-20} max={200} step={0.5} default={0}
       disabled={locked} value={(mixed ? stageTextStyle.wordSpacing : t.wordSpacing) ?? 0}
       onchange={wordSpacing => changeTextStyle(selectedText, { wordSpacing })} />

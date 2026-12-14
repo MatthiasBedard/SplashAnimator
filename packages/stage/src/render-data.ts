@@ -284,12 +284,13 @@ export function paintCommands(
       }
       ctx.restore();
     }
-    if (t.runs?.length && richPainter) {
+    // Mixed character styles and paragraph formatting are laid out span by span.
+    if ((t.runs?.length || t.align === 'justify' || t.indent || t.marginLeft || t.marginRight || t.leading) && richPainter) {
       const paintMatrix = ctx.getTransform();
       ctx.scale(sx, sy);
       const options = {
         ...t,
-        runs: t.runs,
+        runs: t.runs ?? [],
         width: s.width / sx,
         direction: t.direction ?? 'ltr',
         fillEnabled: s.fillEnabled,
@@ -371,7 +372,7 @@ export function paintCommands(
     ctx.direction = t.direction ?? 'ltr';
     ctx.fontKerning = t.kerning ?? 'auto';
     ctx.textBaseline = 'top';
-    ctx.textAlign = t.align;
+    ctx.textAlign = t.align === 'justify' ? 'left' : t.align;
     const x = t.align === 'center' ? s.width / sx / 2 : t.align === 'right' ? s.width / sx : 0;
     const lines = layout(t.content, t.wrapWidth, (text) => ctx.measureText(text).width);
     if (s.fillEnabled !== false && (s.gradient?.transform || s.bitmap)) {

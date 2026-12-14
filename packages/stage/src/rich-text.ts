@@ -18,9 +18,13 @@ export type RichTextOptions = {
   italic: boolean;
   width: number;
   wrapWidth?: number;
-  align: 'left' | 'center' | 'right';
+  align: 'left' | 'center' | 'right' | 'justify';
   direction: 'ltr' | 'rtl';
   lineHeight?: number;
+  indent?: number;
+  marginLeft?: number;
+  marginRight?: number;
+  leading?: number;
   letterSpacing?: number;
   wordSpacing?: number;
   measureOnly?: boolean;
@@ -143,12 +147,18 @@ export function createRichPainter(
           },
           resolve,
           join,
+          { indent: options.indent, marginLeft: options.marginLeft, marginRight: options.marginRight },
         );
         const positioned = positionStyledLines(
           logical,
           {
             width: options.width,
             align: options.align,
+            indent: options.indent,
+            marginLeft: options.marginLeft,
+            marginRight: options.marginRight,
+            leading: options.leading,
+            wordSpacing: options.wordSpacing,
             lineHeight: options.lineHeight ?? 1.2,
             emptyAscent: base.fontBoundingBoxAscent ?? base.actualBoundingBoxAscent,
             emptyDescent: base.fontBoundingBoxDescent ?? base.actualBoundingBoxDescent,

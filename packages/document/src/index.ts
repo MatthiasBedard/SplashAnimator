@@ -20,6 +20,7 @@ import { validateLibraryOrganization, type LibraryFolder, type LibraryLocation, 
 import { validateLinkedProjects, type LinkedAsset, type LinkedProject } from './linked-projects';
 import { canonicalTextRuns, type TextRun } from '../../geometry/src/rich-text';
 import { validateDynamicTextBinding } from './dynamic-text';
+import { TEXT_ALIGNS, validParagraphFormat, type TextAlign } from './text-format';
 import { readFrameLabels, validateFrameLabels, type FrameLabel } from './frame-labels';
 export type { FrameLabel } from './frame-labels';
 import { readFrameComments, validateFrameComments, type FrameComment } from './frame-comments';
@@ -127,7 +128,12 @@ export type Vector = InstanceFilters & {
     size: number;
     bold: boolean;
     italic: boolean;
-    align: 'left' | 'center' | 'right';
+    align: TextAlign;
+    /** Paragraph formatting in pixels: first-line indent, side margins, and space added after each line. */
+    indent?: number;
+    marginLeft?: number;
+    marginRight?: number;
+    leading?: number;
     scaleX?: number;
     scaleY?: number;
     wrapWidth?: number;
@@ -1157,7 +1163,8 @@ function validateDocument(input: unknown, references?: Set<string>): void {
                 (finite(t.letterSpacing) && t.letterSpacing >= -20 && t.letterSpacing <= 200)) &&
               (t.wrapWidth === undefined ||
                 (finite(t.wrapWidth) && t.wrapWidth >= 0 && t.wrapWidth <= 100000)) &&
-              ['left', 'center', 'right'].includes(t.align) &&
+              TEXT_ALIGNS.includes(t.align) &&
+              validParagraphFormat(t) &&
               (t.background === undefined || paint(t.background)) &&
               (t.border === undefined || (t.border !== null && typeof t.border === 'object' &&
                 paint(t.border.color) && finite(t.border.width) && t.border.width > 0 && t.border.width <= 100)),

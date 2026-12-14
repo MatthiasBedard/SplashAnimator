@@ -79,7 +79,7 @@ export const TOOL_PROPERTY_DEFS = {
   textItalic: { type: 'bool', label: 'Italic', ariaLabel: 'Text italic', tooltip: 'Italic for the selected text, or else for new text.' },
   textAlign: {
     type: 'choice', label: 'Align', ariaLabel: 'Text alignment', tooltip: 'How lines of the selected text, or else of new text, line up.',
-    options: [{ value: 'left', label: 'Left' }, { value: 'center', label: 'Center' }, { value: 'right', label: 'Right' }],
+    options: [{ value: 'left', label: 'Left' }, { value: 'center', label: 'Center' }, { value: 'right', label: 'Right' }, { value: 'justify', label: 'Justify' }],
   },
   cornerRadius: {
     type: 'number', label: 'Corner radius', ariaLabel: 'Corner radius', unit: 'px', min: 0, max: 1000, default: 20, live: true,

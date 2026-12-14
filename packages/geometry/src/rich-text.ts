@@ -10,7 +10,13 @@ export type TextStyle = {
 };
 export type TextRun = { start: number; end: number; style: TextStyle };
 export type StyledSpan = TextRun & { text: string };
-export type StyledLine = { start: number; end: number; width: number; spans: StyledSpan[] };
+export type StyledLine = { start: number; end: number; width: number; spans: StyledSpan[];
+  /** The first line of its paragraph, which takes the paragraph indent. */
+  first?: boolean;
+  /** Ended by wrapping, not by the paragraph: the kind of line Justify stretches. */
+  wrapped?: boolean };
+/** Paragraph formatting in pixels. */
+export type ParagraphFormat = { indent?: number; marginLeft?: number; marginRight?: number };
 export type RunMetrics = {
   width: number;
   ascent: number;
@@ -30,6 +36,8 @@ export type PositionedLine = {
   start: number;
   end: number;
   width: number;
+  /** Where the line's text starts, after margins, indent and alignment. */
+  x?: number;
   top: number;
   baseline: number;
   height: number;
@@ -231,7 +239,7 @@ export function createRichTextRuntime() {
       end: range.start + inserted.length,
     };
   }
-  type StyledLine = { start: number; end: number; width: number; spans: StyledSpan[] };
+  type StyledLine = { start: number; end: number; width: number; spans: StyledSpan[]; first?: boolean; wrapped?: boolean };
   type CanShapeTogether = (
     left: StyledSpan,
     right: StyledSpan,
@@ -267,6 +275,7 @@ export function createRichTextRuntime() {
     measure: (text: string, style: TextStyle, direction?: 'ltr' | 'rtl') => number,
     resolve?: (line: StyledLine) => VisualSpan[],
     join?: CanShapeTogether,
+    paragraph?: { indent?: number; marginLeft?: number; marginRight?: number },
   ): StyledLine[] {
     const spans = styledSpans(content, runs),
       lines: StyledLine[] = [];
@@ -295,10 +304,13 @@ export function createRichTextRuntime() {
         ? shapingRuns(runs, join).reduce((sum, { text, span }) => sum + widthOf(text, span), 0)
         : runs.reduce((sum, span) => sum + widthOf(span.text, span), 0);
     };
-    const push = (a: number, b: number) => {
+    const push = (a: number, b: number, first: boolean, wrapped: boolean) => {
       const spans = pieces(a, b);
-      lines.push({ start: a, end: b, width: length(a, b, spans), spans });
+      lines.push({ start: a, end: b, width: length(a, b, spans), spans, first, wrapped });
     };
+    // Margins narrow every line; the indent narrows (or, when negative, widens) a paragraph's first.
+    const margins = Math.max(0, paragraph?.marginLeft ?? 0) + Math.max(0, paragraph?.marginRight ?? 0);
+    const indent = paragraph?.indent ?? 0;
     const tokens = (paragraph: string) => {
       if (!resolve) return paragraph.match(/\s+|\S+/gu) ?? [];
       const grouped: string[] = [];
@@ -321,20 +333,21 @@ export function createRichTextRuntime() {
       const end = paragraphStart + paragraph.length;
       const nextParagraph = end + (resolve && content.slice(end, end + 2) === '\r\n' ? 2 : 1);
       if (!width || !Number.isFinite(width) || width <= 0) {
-        push(paragraphStart, end);
+        push(paragraphStart, end, true, false);
         paragraphStart = nextParagraph;
         continue;
       }
       let line = paragraphStart,
         cursor = paragraphStart;
       const before = lines.length;
+      const room = () => Math.max(1, width - margins - (lines.length === before ? indent : 0));
       for (const token of tokens(paragraph)) {
         const tokenEnd = cursor + token.length;
-        if (length(line, tokenEnd) > width) {
+        if (length(line, tokenEnd) > room()) {
           if (cursor > line) {
             let trimmed = cursor;
             while (trimmed > line && /\s/u.test(content[trimmed - 1])) trimmed--;
-            if (trimmed > line) push(line, trimmed);
+            if (trimmed > line) push(line, trimmed, lines.length === before, true);
             line = cursor;
           }
           if (/^\s+$/u.test(token)) {
@@ -342,7 +355,7 @@ export function createRichTextRuntime() {
             cursor = tokenEnd;
             continue;
           }
-          if (length(line, tokenEnd) > width) {
+          if (length(line, tokenEnd) > room()) {
             const boundaries = [
               cursor,
               ...Array.from(
@@ -356,10 +369,10 @@ export function createRichTextRuntime() {
                 high = boundaries.length - 1;
               while (low < high) {
                 const mid = Math.ceil((low + high) / 2);
-                if (length(boundaries[index], boundaries[mid]) <= width) low = mid;
+                if (length(boundaries[index], boundaries[mid]) <= room()) low = mid;
                 else high = mid - 1;
               }
-              if (low < boundaries.length - 1) push(boundaries[index], boundaries[low]);
+              if (low < boundaries.length - 1) push(boundaries[index], boundaries[low], lines.length === before, true);
               else line = boundaries[index];
               index = low;
             }
@@ -367,7 +380,7 @@ export function createRichTextRuntime() {
         }
         cursor = tokenEnd;
       }
-      if (line < end || lines.length === before) push(line, end);
+      if (line < end || lines.length === before) push(line, end, lines.length === before, false);
       paragraphStart = nextParagraph;
     }
     return lines;
@@ -434,6 +447,7 @@ export function createRichTextRuntime() {
     start: number;
     end: number;
     width: number;
+    x?: number;
     top: number;
     baseline: number;
     height: number;
@@ -446,10 +460,17 @@ export function createRichTextRuntime() {
     lines: readonly StyledLine[],
     options: {
       width: number;
-      align: 'left' | 'center' | 'right';
+      align: 'left' | 'center' | 'right' | 'justify';
       lineHeight: number;
       emptyAscent: number;
       emptyDescent: number;
+      /** Paragraph formatting in pixels: first-line indent, side margins, and space added after each line. */
+      indent?: number;
+      marginLeft?: number;
+      marginRight?: number;
+      leading?: number;
+      /** The text's own word spacing, which Justify adds to. */
+      wordSpacing?: number;
     },
     measure: (text: string, style: TextStyle, direction: 'ltr' | 'rtl') => RunMetrics,
     resolve: (line: StyledLine) => VisualSpan[] = (line) => {
@@ -475,12 +496,14 @@ export function createRichTextRuntime() {
       options.width < 0 ||
       options.lineHeight <= 0 ||
       options.emptyAscent < 0 ||
-      options.emptyDescent < 0
+      options.emptyDescent < 0 ||
+      ![options.indent ?? 0, options.marginLeft ?? 0, options.marginRight ?? 0, options.leading ?? 0, options.wordSpacing ?? 0].every(Number.isFinite)
     )
       throw new Error('Invalid rich text line metrics.');
+    const marginLeft = Math.max(0, options.marginLeft ?? 0), marginRight = Math.max(0, options.marginRight ?? 0);
     let top = 0;
     return lines.map((line) => {
-      const visual = resolve({
+      let visual = resolve({
         ...line,
         spans: line.spans.map((s) => ({ ...s, style: { ...s.style } })),
       });
@@ -534,10 +557,24 @@ export function createRichTextRuntime() {
           throw new Error('Invalid rich text glyph metrics.');
         return metrics;
       };
-      const measured = shapingRuns(visual, join).map(({ text, span, members }) => ({
+      const measureRuns = () => shapingRuns(visual, join).map(({ text, span, members }) => ({
         text, members, metrics: glyphMetrics(text, span),
       }));
-      const width = measured.reduce((n, r) => n + r.metrics.width, 0);
+      let measured = measureRuns();
+      let width = measured.reduce((n, r) => n + r.metrics.width, 0);
+      const indent = line.first ? options.indent ?? 0 : 0;
+      const room = options.width - marginLeft - marginRight - indent;
+      if (options.align === 'justify' && line.wrapped && room > width) {
+        // Stretch the gaps between words until the line fills its room.
+        const gaps = lineText.match(/[ \u00a0]/g)?.length ?? 0;
+        if (gaps) {
+          const extra = (room - width) / gaps;
+          visual = visual.map((span) => ({ ...span,
+            style: { ...span.style, wordSpacing: (span.style.wordSpacing ?? options.wordSpacing ?? 0) + extra } }));
+          measured = measureRuns();
+          width = measured.reduce((n, r) => n + r.metrics.width, 0);
+        }
+      }
       // Keep each run's font height even when its ink is a raised quote,
       // a low underscore or whitespace. Overhanging glyphs can expand it.
       const ascent = Math.max(options.emptyAscent, ...measured.map(({ metrics }) =>
@@ -548,12 +585,13 @@ export function createRichTextRuntime() {
       const baseline = top + (height - ascent - descent) / 2 + ascent;
       if (![width, height, baseline, top + height].every(Number.isFinite))
         throw new Error('Invalid rich text line metrics.');
-      let x =
-        options.align === 'left'
-          ? 0
+      const lineX =
+        options.align === 'left' || options.align === 'justify'
+          ? marginLeft + indent
           : options.align === 'center'
-            ? (options.width - width) / 2
-            : options.width - width;
+            ? marginLeft + indent + (room - width) / 2
+            : options.width - marginRight - width;
+      let x = lineX;
       const spans = measured.flatMap(({ members, text, metrics }): PositionedSpan[] => {
         const start = x;
         x += metrics.width;
@@ -596,8 +634,9 @@ export function createRichTextRuntime() {
           return result;
         });
       });
-      const result = { start: line.start, end: line.end, width, top, baseline, height, spans };
-      top += height;
+      const result = { start: line.start, end: line.end, width, x: lineX, top, baseline, height, spans };
+      // Leading: space after each line, which a negative value takes away.
+      top += Math.max(0, height + (options.leading ?? 0));
       return result;
     });
   }

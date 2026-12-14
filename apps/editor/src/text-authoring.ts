@@ -1,3 +1,4 @@
+import { usesStyledLayout } from '../../../packages/document/src/text-format';
 import type { Point, Vector } from '../../../packages/document/src';
 import { fontFamilyForRendering } from '../../../packages/geometry/src/font-family';
 import { createBidiResolver } from '../../../packages/geometry/src/bidi-text';
@@ -134,10 +135,10 @@ export function textFieldLayout(ctx: CanvasRenderingContext2D, shape: Vector): P
   const t = shape.text!;
   ctx.save();
   try {
-    if (t.runs?.length)
+    if (usesStyledLayout(t))
       return paintStyledText(ctx, {
         ...t,
-        runs: t.runs,
+        runs: t.runs ?? [],
         width: shape.width / (t.scaleX || 1),
         direction: t.direction ?? 'ltr',
         measureOnly: true,
@@ -198,11 +199,8 @@ export function measureTextField(ctx: CanvasRenderingContext2D, source: Vector):
   const lines = textFieldLayout(ctx, shape);
   shape.width = (t.wrapWidth || Math.max(1, ...lines.map((l) => l.width))) * (t.scaleX ?? 1);
   shape.height =
-    (t.runs?.length
-      ? Math.max(
-          1,
-          lines.reduce((n, l) => n + l.height, 0),
-        )
+    (usesStyledLayout(t)
+      ? Math.max(1, ...lines.map((l) => l.top + l.height))
       : (Math.max(0, lines.length - 1) * (t.lineHeight ?? 1.2) + 1.2) * t.size) * (t.scaleY ?? 1);
   if (
     ![shape.x, shape.y, shape.width, shape.height].every(
@@ -264,6 +262,7 @@ export function textCaret(
   return {
     x: span
       ? spanX(ctx, shape, span, offset)
+      : line.x !== undefined ? line.x
       : shape.text!.align === 'right'
         ? shape.width / (shape.text!.scaleX || 1)
         : shape.text!.align === 'center'

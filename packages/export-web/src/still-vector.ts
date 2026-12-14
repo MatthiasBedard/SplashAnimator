@@ -1,3 +1,4 @@
+import { usesStyledLayout } from '../../document/src/text-format';
 import { inlineBitmapUrl } from '../../document/src/bitmap-format';
 import { maskPaintChains } from '../../document/src/layer-masks';
 import { hasBlur } from '../../document/src/blur';
@@ -143,13 +144,13 @@ export function encodeSvg(
       return `<path transform="matrix(${transform})" d="${svgPath(shape.commands)}" ${attributes}/>`;
     const text = item.text;
     if (
-      text.runs?.length ||
+      usesStyledLayout(text) ||
       frame.assets.some(
         (asset) => asset.font && text.font.toLowerCase().includes(asset.font.family.toLowerCase()),
       )
     )
       throw Error(
-        'SVG export does not support rich text or embedded fonts. Choose a raster format.',
+        'SVG export does not support rich text, paragraph formatting or embedded fonts. Choose a raster format.',
       );
     const sx = text.scaleX ?? 1,
       sy = text.scaleY ?? 1;

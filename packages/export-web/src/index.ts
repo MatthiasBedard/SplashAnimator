@@ -1,3 +1,4 @@
+import { usesStyledLayout } from '../../document/src/text-format';
 import { bitmapDataUrlFormat, bitmapFileExtension, inlineProjectBitmaps } from '../../document/src/bitmap-format';
 import {blurAxes} from '../../document/src/blur';
 import {createMovieClipArtwork} from './movie-clip-artwork';
@@ -1129,7 +1130,7 @@ function paint(ctx,shape,layout,image,richPaint,textOwner){
   paintBase(ctx,shape,layout,image,richPaint);
 }` : ''}
 const layout=${wrapText.toString()};
-${movieArtwork.some((s) => s.text?.runs?.length) || p.layers.some((l) => l.keys.some((k) => k.shapes.some((s) => s.text?.runs?.length))) ? `const richRuntime=(${createRichTextRuntime.toString()})();const richResolve=(${createBidiTextRuntime.toString()})((${bidiFactory.toString()})(),richRuntime.canonicalTextRuns);const richPaint=(${createRichPainter.toString()})(richRuntime,richResolve,fontFamilies);` : 'const richPaint=undefined;'}
+${movieArtwork.some((s) => s.text && usesStyledLayout(s.text)) || p.layers.some((l) => l.keys.some((k) => k.shapes.some((s) => s.text && usesStyledLayout(s.text)))) ? `const richRuntime=(${createRichTextRuntime.toString()})();const richResolve=(${createBidiTextRuntime.toString()})((${bidiFactory.toString()})(),richRuntime.canonicalTextRuns);const richPaint=(${createRichPainter.toString()})(richRuntime,richResolve,fontFamilies);` : 'const richPaint=undefined;'}
 const p=${data},c=document.querySelector('canvas'),x=c.getContext('2d');(${expandAnimationPaint.toString()})(p);${compactTweens ? tweenRuntime + ';SplashTweens.expandCompactTweens(p);' : ''}x.scale(${output.width/p.width},${output.height/p.height});let start;const images=Object.create(null);
 ${stops.length ? `const frameStops=(${createFrameStopCursor.toString()})(p.stopFrames,p.duration);` : ''}
 const makeButtonExposures=(${createButtonExposureRuntime.toString()});

@@ -1,3 +1,4 @@
+import { usesStyledLayout } from '../../../packages/document/src/text-format';
 import { keyAt, type Layer, type Vector } from '../../../packages/document/src';
 import { fontFamilyForRendering } from '../../../packages/geometry/src/font-family';
 import { matrix, multiply } from '../../../packages/geometry/src/affine';
@@ -13,7 +14,7 @@ function intersects(a: Bounds, b: Bounds) {
 function canOverlay(shape: Vector) {
   const text = shape.text!;
   return shape.fillEnabled !== false && (shape.opacity ?? 1) === 1 &&
-    shape.strokeWidth === 0 && !shape.gradient && !shape.bitmap && !text.runs?.length &&
+    shape.strokeWidth === 0 && !shape.gradient && !shape.bitmap && !usesStyledLayout(text) &&
     shape.width > 0 && shape.height > 0 && (text.scaleX ?? 1) > 0 && (text.scaleY ?? 1) > 0;
 }
 

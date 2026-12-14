@@ -90,6 +90,7 @@ function roundingSpecs(decimals: number | undefined) {
   const textStyle = roundFields({ size: textSize, letterSpacing: textSize, wordSpacing: textSize });
   const text = roundFields({
     size: textSize, wrapWidth: textSize, letterSpacing: textSize, wordSpacing: textSize, lineHeight: amount,
+    indent: textSize, marginLeft: textSize, marginRight: textSize, leading: textSize,
     scaleX: basis, scaleY: basis, border: roundFields({ width: textSize }),
     runs: each(roundFields({ style: textStyle })),
   });

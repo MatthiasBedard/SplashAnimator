@@ -1,3 +1,4 @@
+import { usesStyledLayout } from '../../document/src/text-format';
 import { paintStyledText } from './rich-text';
 import { paintAlpha, paintRgb } from '../../document/src/paint-color';
 import { fontFamilyForRendering } from '../../geometry/src/font-family';
@@ -35,7 +36,7 @@ export async function createPixiStage(
           // Flash gradient features beyond Pixi's FillGradient paint through Canvas.
           s.strokeGradient ||
           s.gradient?.spread || s.gradient?.linearRGB || s.gradient?.focal ||
-          s.text?.runs?.length ||
+          (s.text && usesStyledLayout(s.text)) ||
           s.contours?.some((r) => r.some((n) => n.in || n.out))
         ) {
           const source = s.bitmap ? bitmapImage(project.assets, s.bitmap.assetId) : undefined;
@@ -45,10 +46,10 @@ export async function createPixiStage(
             r.flatMap((n) => [n, ...(n.in ? [n.in] : []), ...(n.out ? [n.out] : [])]),
           );
           const ink =
-            s.text?.runs?.length && sx && sy
+            s.text && usesStyledLayout(s.text) && sx && sy
               ? paintStyledText(measure, {
                   ...s.text,
-                  runs: s.text.runs,
+                  runs: s.text.runs ?? [],
                   width: s.width / sx,
                   direction: s.text.direction ?? 'ltr',
                   measureOnly: true,
@@ -112,7 +113,7 @@ export async function createPixiStage(
           measure.wordSpacing = `${t.wordSpacing ?? 0}px`;
           measure.direction = t.direction ?? 'ltr';
           measure.fontKerning = t.kerning ?? 'auto';
-          measure.textAlign = t.align;
+          measure.textAlign = t.align === 'justify' ? 'left' : t.align;
           measure.textBaseline = 'top';
           const lines = wrapText(t.content, t.wrapWidth, (text) => measure.measureText(text).width);
           const x =

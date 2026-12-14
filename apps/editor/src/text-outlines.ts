@@ -1,3 +1,4 @@
+import { usesStyledLayout } from '../../../packages/document/src/text-format';
 import type { BezierNode, Point, Vector } from '../../../packages/document/src';
 import { decodeEmbeddedFont, type EmbeddedFont } from '../../../packages/document/src/embedded-font';
 import { openTrueTypeOutlines, type GlyphRing } from '../../../packages/geometry/src/true-type-outlines';
@@ -48,7 +49,7 @@ function certifyParity(ctx: CanvasRenderingContext2D, outline: Vector, rings: Gl
 
 export function outlineEmbeddedText(ctx: CanvasRenderingContext2D, source: Vector, font: EmbeddedFont): Vector {
   const text = source.text;
-  if (source.kind !== 'text' || !text || text.dynamicBinding || text.input || text.runs?.length ||
+  if (source.kind !== 'text' || !text || text.dynamicBinding || text.input || usesStyledLayout(text) ||
       text.bold || text.italic || text.direction === 'rtl' || text.letterSpacing || text.wordSpacing ||
       source.strokeWidth || source.fillEnabled === false)
     throw Error('Outlining supports static, unstyled left-to-right text with fill.');
