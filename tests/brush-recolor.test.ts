@@ -117,6 +117,22 @@ describe('recoloring brush commit', () => {
     expect(at(out, 350).map((s) => s.fill)).toEqual(['#0000ff']);
     expect(at(out, 200)).toEqual([]);
   });
+  it('paints even when all the new paint joins paint already in that color', () => {
+    // The green blob lies over the right of the red one; the stroke turns red into that green.
+    const red = merged('#ff0000', 0);
+    const shapes = commitBrushPaint([red], {
+      brush: { ...brush('#00ff00'), x: 150, y: 50, strokeWidth: 100, points: [{ x: 0, y: 0, pressure: 1 }, { x: 100, y: 0, pressure: 1 }] },
+      amount: 0, merge: true, mode: 'normal', selected: [], at: 1,
+    });
+    expect(at(shapes, 50).map((s) => s.fill)).toEqual(['#ff0000']);
+    const out = commitBrushPaint(shapes, {
+      brush: { ...brush(), x: -20, points: [{ x: 0, y: 0, pressure: 1 }, { x: 500, y: 0, pressure: 1 }] },
+      amount: 0, merge: true, mode: 'recolor', recolor: { target: '#ff0000' }, selected: [], at: shapes.length,
+    });
+    expect(at(out, 50).map((s) => s.fill)).toEqual(['#00ff00']);
+    expect(at(out, 50, 10).map((s) => s.fill)).toEqual(['#ff0000']);
+    expect(out.filter((s) => s.fill === '#00ff00')).toHaveLength(1);
+  });
   it('shades two colors in one stroke', () => {
     const shapes = [merged('#804020', 0), merged('#204080', 300)];
     const out = commitBrushPaint(shapes, {

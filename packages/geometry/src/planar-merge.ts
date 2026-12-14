@@ -49,6 +49,9 @@ export type PlanarLayerMerge = {
   origins: (number | undefined)[];
   /** With `recolor`: the pieces that took new paint. */
   recolored?: Set<Vector>;
+  /** With `recolor`: whether any fill under a seed took new paint. New paint that joined paint
+   * already in that color comes out as a piece of that paint, and is not in `recolored`. */
+  repainted?: boolean;
 };
 
 /** A raw shape the planar merge can take. Everything else stays whole, as an object. */
@@ -155,6 +158,7 @@ export function planarMergeLayer(
   const repaint = options.recolor;
   const repainted = new Map<number, { fill: string; opacity?: number }>();
   const repaintOf = new Map<number, number | undefined>();
+  let changedPaint = false;
   const recolor = (under: number) => {
     if (repaintOf.has(under)) return repaintOf.get(under);
     const s = shapes[order[under]], to = repaint!(s);
@@ -165,6 +169,7 @@ export function planarMergeLayer(
       else painted.opacity = to.opacity;
       n = style(fillStyles, fillKey(painted));
       repainted.set(n, to);
+      changedPaint = true;
     }
     repaintOf.set(under, n);
     return n;
@@ -265,7 +270,7 @@ export function planarMergeLayer(
   });
   // Nothing below `at` is removed except lines moved above the pieces, so they start here.
   return { shapes: out, taken, pieces: ordered, at: at - lifted.size, sources: orderedSources,
-    contributors: orderedContributors, origins, ...(repaint ? { recolored } : {}) };
+    contributors: orderedContributors, origins, ...(repaint ? { recolored, repainted: changedPaint } : {}) };
 }
 
 /** Whether the shape draws a line the merge cuts. */

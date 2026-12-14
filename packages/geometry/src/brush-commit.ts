@@ -378,9 +378,9 @@ function recolorPlacement(shapes: Vector[], request: BrushCommit, brush: Vector,
       keepCoveredLines: true, eligible, copy: !(detached && retainRoots), recolor: rule,
     });
     if (settled) {
-      if (!settled.recolored?.size) return { shapes, ...kept(shapes.map((_, i) => ({ input: i, output: i }))) };
-      const [first] = settled.recolored;
-      first.id = brush.id;
+      if (!settled.repainted) return { shapes, ...kept(shapes.map((_, i) => ({ input: i, output: i }))) };
+      const [first] = settled.recolored ?? [];
+      if (first) first.id = brush.id;
       validate(settled.shapes);
       const roots: BrushRootReference[] = [];
       let previous = -1;
