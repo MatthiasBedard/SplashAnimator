@@ -3076,6 +3076,9 @@
   import { indexDrawingSnapTargets, planSelectionSnap, selectionFeaturePoints, snapSelectionMove,
     type DrawingSnapKind, type DrawingSnapResolver } from '../../../packages/geometry/src/drawing-snap';
   import type { BrushPaintMode } from '../../../packages/geometry/src/brush-paint';
+  import { solidFillColor, type BrushRecolor } from '../../../packages/geometry/src/brush-recolor';
+  import { RECOLOR_DEFAULTS, recolorStroke, shadeLevel, shadeRange, type RecolorSettings } from './recolor-brush';
+  import ShadeStrip from './ShadeStrip.svelte';
   import { wrapText } from '../../../packages/geometry/src/text-layout';
   import {
     applyPressureProfile,
@@ -3092,6 +3095,8 @@
     profileMiddle = $state(100),
     profileEnd = $state(0);
   let brushPaintMode = $state<BrushPaintMode>('normal');
+  // The Replace and shade brush: the Brush with its own paint colors (recolor-brush.ts).
+  let recolorSettings = $state<RecolorSettings>({ ...RECOLOR_DEFAULTS });
   let removeCoveredStrokes = $state(initialPreferences.removeCoveredStrokes);
   let heldFrameMove = $state(initialPreferences.heldFrameMove);
   let selectAllOnKeyframe = $state(initialPreferences.selectAllOnKeyframe);
@@ -3814,7 +3819,7 @@
     previewEngine = $state('Loading');
   let clipboard: Vector[] = [],
     gesture: EditorGesture | null = null;
-  type QueuedBrush = { kind: 'brush'; stroke: Vector; amount: number; optimize: boolean; mode: BrushPaintMode; objects: boolean; selected: string[]; removeCoveredStrokes: boolean; viewScale: number };
+  type QueuedBrush = { kind: 'brush'; stroke: Vector; amount: number; optimize: boolean; mode: BrushPaintMode; recolor?: BrushRecolor; label?: string; objects: boolean; selected: string[]; removeCoveredStrokes: boolean; viewScale: number };
   const drawingWorker = createDrawingWorkerPreparation();
   const brushSignatureSources = new WeakSet<Project>();
   // A recent, bounded before-image can be decoded after reactive release
@@ -3846,6 +3851,8 @@
   let brushSampleRevision = $state(0);
   let draft = $state<Vector | null>(null),
     marquee = $state<{ a: Point; b: Point } | null>(null);
+  /** The Brush and the tools that draw with its settings. */
+  const brushTool = $derived(tool === 'brush' || tool === 'shade');
   const brushDocumentSize = $derived(
     Math.min(
       200,
@@ -3858,7 +3865,7 @@
   const sizeCursor = $derived.by(() => {
     if (!sizeCursorPoint || temporaryHand || canvasPanButtons || temporarySelectionCursor || canvasResize || playing) return null;
     let width: number, aspect = 1, angle = 0;
-    if (tool === 'brush' && brushSizeCursor) {
+    if (brushTool && brushSizeCursor) {
       width = brushDocumentSize * zoom;
       aspect = Math.max(0.1, Math.min(1, Number(nibAspect) || 1));
       angle = (Number(nibAngle) || 0) + viewRotation;
@@ -6517,15 +6524,18 @@
     const before = capture.snapshot;
     const scope = [...groupScope], revision = historyTick;
     const original = activeLayer;
-    const splitLayer = job.objects
+    // Recoloring changes the artwork where it is: it follows the layer's drawing mode and never
+    // moves to a layer of its own.
+    const objects = job.recolor ? original.drawingMode !== 'merge' : job.objects;
+    const splitLayer = job.recolor ? false : job.objects
       ? original.drawingMode === 'merge'
       : original.drawingMode !== 'merge' && (scope.length > 0 || original.keys.some((k) =>
           k.shapes.some((s) => s.kind === 'text' || s.kind === 'symbol' || s.groups?.length)));
-    const destination = splitLayer ? newLayer(job.objects ? 'Brush objects' : 'Brush paint', before.layers) : original;
+    const destination = splitLayer ? newLayer(objects ? 'Brush objects' : 'Brush paint', before.layers) : original;
     const drawingScope = splitLayer ? [] : scope;
     const key = keyAt(destination, frame);
     const input = splitLayer ? [] : keyAt(before.layers.find((l) => l.id === owner.layer)!, owner.frame).shapes;
-    const merge = !job.objects;
+    const merge = !objects;
     const { mode } = job;
     const clipsArtwork = mode !== 'normal' && mode !== 'behind';
     const independent = !merge && !clipsArtwork;
@@ -6547,6 +6557,7 @@
     // Keep the old roots on the editor side and insert at the captured stack slot.
     const { shapes: result, retainedOverlap, damage, unchangedRoots } = await brushInWorker(independent ? [] : input, {
       brush, amount: job.amount, optimize: job.optimize, merge, mode, at: independent ? 0 : at,
+      ...(job.recolor ? { recolor: job.recolor } : {}),
       removeCoveredStrokes: job.removeCoveredStrokes, viewScale: job.viewScale,
       selected: job.selected,
       ...(clipsArtwork ? { eligible: input.filter((s) => inScope(s, drawingScope) &&
@@ -6577,7 +6588,7 @@
     if (independent ? !result.length : result.length === input.length &&
       result.every((shape, i) => shape.id === input[i].id) &&
       JSON.stringify(result) === JSON.stringify(input)) {
-      status = 'No eligible fill for this brush stroke.';
+      status = job.recolor?.target ? 'No fill of the selected color under this brush stroke.' : 'No eligible fill for this brush stroke.';
       return true;
     }
     let published = result;
@@ -6614,12 +6625,12 @@
     if (retainRoots) cacheBrushSceneRoots(project, independent ? undefined : { key, published });
     if (splitLayer) enterDrawingLayer(owner, destination);
     if (merge) selected = [];
-    else if (mode !== 'selection') {
+    else if (mode !== 'selection' && mode !== 'recolor') {
       const oldIds = new Set(input.map((s) => s.id));
       selected = result.filter((s) => !oldIds.has(s.id)).map((s) => s.id);
     }
     const backdropSource = backdrop && damage ? projectRenderSignature : undefined;
-    changed(capture, mode === 'normal' ? (merge ? 'Merge drawing' : 'Draw brush') : 'Brush paint ' + mode);
+    changed(capture, job.label ?? (mode === 'normal' ? (merge ? 'Merge drawing' : 'Draw brush') : 'Brush paint ' + mode));
     if (retainRoots && projectRenderSignature.length <= brushDispatchSourceLimit)
       quickBrushSource.set(project, historyTick);
     else quickBrushSource.delete(project);
@@ -7587,7 +7598,7 @@
       : [...new Set([...selected, ...unit])];
   }
   function queuedDrawingTool(value: Tool) {
-    return value === 'brush' || value === 'path' || value === 'pen' || value === 'line' ||
+    return value === 'brush' || value === 'shade' || value === 'path' || value === 'pen' || value === 'line' ||
       value === 'rectangle' || value === 'rounded' || value === 'ellipse' || value === 'star' ||
       value === 'eraser' || value === 'bucket' || value === 'ink';
   }
@@ -8916,7 +8927,7 @@
   let spaceHand = $state(false);
   let temporarySelectionHeld = $state(false);
   let temporarySelectionPointer = $state<number | null>(null);
-  const temporarySelectionTool = $derived(tool === 'pen' || tool === 'path' || tool === 'brush' || tool === 'bucket' || tool === 'ink');
+  const temporarySelectionTool = $derived(tool === 'pen' || tool === 'path' || tool === 'brush' || tool === 'shade' || tool === 'bucket' || tool === 'ink');
   const temporaryHand = $derived.by(() => spaceHand && canUseTemporaryHand());
   const temporarySelectionCursor = $derived(temporarySelectionPointer !== null || (temporarySelectionHeld && canUseTemporarySelection()));
   function canUseTemporarySelection() {
@@ -9317,7 +9328,7 @@
       e.preventDefault(); error = 'Choose a positive Pencil width up to 200.'; return;
     }
     if(drawingInput&&tool==='path'&&!stylusErase&&pencilMode==='smooth'&&(!Number.isFinite(pencilSmoothing)||pencilSmoothing<0||pencilSmoothing>200)){e.preventDefault();error='Choose Pencil simplify from 0 to 200 percent.';return;}
-    if(drawingInput&&tool==='brush'&&!stylusErase&&(!Number.isFinite(brushSmoothing)||brushSmoothing<0||brushSmoothing>200)){e.preventDefault();error='Choose Brush simplify from 0 to 200 percent.';return;}
+    if(drawingInput&&brushTool&&!stylusErase&&(!Number.isFinite(brushSmoothing)||brushSmoothing<0||brushSmoothing>200)){e.preventDefault();error='Choose Brush simplify from 0 to 200 percent.';return;}
     if (tool === 'pen' && penDraft && !eyedrop && !stylusErase &&
         (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
       e.preventDefault();
@@ -9354,8 +9365,8 @@
       }
     }
     const spatialOpacity = strokeOpacityEnabled && !tiltNib && !twistNib;
-    const brushInput = drawingInput && tool === 'brush' && !stylusErase ? editorPointer(e) : undefined;
-    const contactMode = brushInput?.pointerType === 'pen' &&
+    const brushInput = drawingInput && brushTool && !stylusErase ? editorPointer(e) : undefined;
+    const contactMode = brushInput?.pointerType === 'pen' && tool === 'brush' &&
       brushObjects && (contactOpacityEnabled || spatialOpacity) && (brushPaintMode === 'normal' || brushPaintMode === 'behind')
       ? brushPaintMode : undefined;
     let contactOpacity: number | undefined;
@@ -9583,6 +9594,16 @@
     else if (tool === 'line') p = snapDrawingPosition(p, e.altKey);
     else if (['rectangle', 'rounded', 'ellipse', 'star'].includes(tool))
       p = snapPosition(p, e.altKey);
+    if (tool === 'shade' && e.altKey && drawingInput && !stylusErase) {
+      const found = pickPaintTarget(p, 4 / zoom, false)?.shape;
+      const color = found && found.kind !== 'symbol' && hitPart(found, p, 0) === 'fill' ? solidFillColor(found) : undefined;
+      if (color) {
+        recolorSettings.target = color;
+        recolorSettings.scope = 'color';
+        status = 'Painting over ' + color;
+      } else status = 'No solid fill to choose there.';
+      return;
+    }
     if (eyedrop) {
       if (e.altKey || eyedropperSource === 'rendered') {
         const sampled = samplePaint(project, frame, p.x, p.y);
@@ -9922,7 +9943,8 @@
       return;
     }
     const kind: Vector['kind'] =
-      tool === 'rounded' ? 'rectangle' : tool === 'star' ? 'polygon' : (tool as Vector['kind']);
+      tool === 'rounded' ? 'rectangle' : tool === 'star' ? 'polygon' : tool === 'shade' ? 'brush' : (tool as Vector['kind']);
+    const recoloring = tool === 'shade' ? recolorStroke(recolorSettings, fill) : undefined;
     // Pencil strokes start on the snapped point; only their two ends snap.
     if (kind === 'path') p = snapDrawingPosition(p, e.altKey, { objectAxes: false });
     const fillShape = kind === 'rectangle' || kind === 'ellipse' || kind === 'polygon';
@@ -9934,10 +9956,10 @@
       width: 0,
       height: 0,
       rotation: 0,
-      fill,
+      fill: recoloring?.fill ?? fill,
       stroke,
       strokeWidth:
-        tool === 'brush' ? brushDocumentSize : fillShape && noShapeStroke ? 0 :
+        kind === 'brush' ? brushDocumentSize : fillShape && noShapeStroke ? 0 :
           Math.max(0, Math.min(200, Number(drawingStrokeWidth) || 0)),
       points: kind === 'brush' ? new BrushSamples({ ...p, x: 0, y: 0 }) : kind === 'path' ? [{ ...p, x: 0, y: 0 }] : [],
       ...(kind === 'path' ? {fillEnabled:false} : {}),
@@ -9973,6 +9995,7 @@
               amount: Math.max(0, Math.min(2, (Number(brushSmoothing) || 0) / 100)),
               optimize: contactMode ? false : brushOptimize,
               contactMode,
+              ...(recoloring ? { recolor: recoloring.recolor, label: recoloring.label } : {}),
               viewScale: zoom,
             },
           }
@@ -10840,10 +10863,11 @@
       }
       if (draft.kind === 'brush') {
         const stroke = clone(draft);
-        const { amount = 0, optimize = false, contactMode, viewScale = zoom } = g.strokeFilter ?? {};
+        const { amount = 0, optimize = false, contactMode, recolor, label, viewScale = zoom } = g.strokeFilter ?? {};
         gesture = null;
         stageDispatch.release();
-        enqueueDrawing({ kind: 'brush', stroke, amount, optimize, mode: contactMode ?? brushPaintMode, objects: !!contactMode || brushObjects, selected: [...selected], removeCoveredStrokes, viewScale });
+        enqueueDrawing({ kind: 'brush', stroke, amount, optimize, mode: recolor ? 'recolor' : contactMode ?? brushPaintMode,
+          ...(recolor ? { recolor, label } : {}), objects: !!contactMode || brushObjects, selected: [...selected], removeCoveredStrokes, viewScale });
         draft = null;
         return;
       }
@@ -16865,7 +16889,7 @@
       selected = [];
       menu = '';
       if (preview) closePreview();
-    } else if (!cmd && !e.altKey && tool === 'brush' && ['[', ']', '{', '}'].includes(key)) {
+    } else if (!cmd && !e.altKey && brushTool && ['[', ']', '{', '}'].includes(key)) {
       e.preventDefault();
       brushSize = Math.max(
         1,
@@ -18813,9 +18837,9 @@
         ctx.restore();
       }
     }
-    if (hover && (tool === 'brush' || tool === 'eraser')) {
+    if (hover && (brushTool || tool === 'eraser')) {
       ctx.beginPath();
-      if (tool === 'brush') {
+      if (brushTool) {
         const nib = brushNib(
           {
             strokeWidth: draft?.kind === 'brush' ? draft.strokeWidth : brushDocumentSize,
@@ -19316,6 +19340,11 @@
       case 'brushSize': return brushSize;
       case 'brushLockSize': return !brushScreenSize;
       case 'brushPaintMode': return brushPaintMode;
+      case 'recolorMode': return recolorSettings.mode;
+      case 'recolorScope': return recolorSettings.scope;
+      case 'recolorTolerance': return recolorSettings.tolerance;
+      case 'recolorRange': return recolorSettings.range;
+      case 'recolorStep': return recolorSettings.step;
       case 'brushObjects': return brushObjects;
       case 'brushStabilizer': return stabilization;
       case 'brushSimplify': return brushSmoothing;
@@ -19372,6 +19401,14 @@
       case 'brushSize': brushSize = number; break;
       case 'brushLockSize': brushScreenSize = !on; break;
       case 'brushPaintMode': brushPaintMode = value as BrushPaintMode; break;
+      case 'recolorMode': recolorSettings.mode = value as RecolorSettings['mode']; break;
+      case 'recolorScope': recolorSettings.scope = value as RecolorSettings['scope']; break;
+      case 'recolorTolerance': recolorSettings.tolerance = number; break;
+      case 'recolorRange':
+        recolorSettings.range = shadeRange(number);
+        recolorSettings.level = shadeLevel(recolorSettings.level, recolorSettings.range);
+        break;
+      case 'recolorStep': recolorSettings.step = number; break;
       case 'brushObjects': brushObjects = on; break;
       case 'brushStabilizer': stabilization = number; break;
       case 'brushSimplify': brushSmoothing = number; break;
@@ -19406,6 +19443,8 @@
       case 'finishPolygon': case 'cancelPolygon': return selectionPolygon && polygonLasso.length > 0;
       case 'finishLasso': case 'cancelLasso': return lassoMode === 'polygon';
       case 'partialPaint': return activeLayer.drawingMode === 'merge';
+      case 'recolorColor': case 'recolorTolerance': return recolorSettings.scope === 'color';
+      case 'recolorRange': case 'recolorStep': case 'recolorShade': return recolorSettings.mode === 'shade';
       case 'dragPaintRegion': case 'regionMoveX': case 'regionMoveY': case 'movePaintRegion':
       case 'copyPaintRegion': case 'cutPaintRegion': case 'deletePaintRegion':
         return activeLayer.drawingMode === 'merge' && partialPaint;
@@ -19874,6 +19913,14 @@
       <TextFontControls font={(primary?.text ? textCharacterStyle : textDefaults)?.font} embedded={project.assets.flatMap(a => a.font?.dataUrl ? [a.font.family] : [])}
         label={quick ? 'Custom font family (Quick Menu)' : undefined} discover={!quick} choiceLabel={quick ? 'Text font (Quick Menu)' : undefined}
         change={font => changeTextStyle(primary?.text, { font })} />
+    {:else if id === 'recolorColor'}
+      {#if quick}<ColorAlphaInput label={name} title={def.tooltip} value={recolorSettings.target} onchange={color => { recolorSettings.target = color; }} />
+      {:else}<PropRow label={def.label} tooltip={def.tooltip}>
+        <ColorAlphaInput label={name} value={recolorSettings.target} onchange={color => { recolorSettings.target = color; }} />
+      </PropRow>{/if}
+    {:else if id === 'recolorShade'}
+      <ShadeStrip label={name} settings={recolorSettings} level={shadeLevel(recolorSettings.level, recolorSettings.range)}
+        onchange={level => { recolorSettings.level = level; }} />
     {:else if id === 'contactOpacity'}
       <BrushContactOpacity available={brushObjects && (brushPaintMode === 'normal' || brushPaintMode === 'behind')}
         alongAvailable={brushObjects && (brushPaintMode === 'normal' || brushPaintMode === 'behind') && !tiltNib && !twistNib}

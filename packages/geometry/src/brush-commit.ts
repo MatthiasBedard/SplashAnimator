@@ -11,6 +11,7 @@ import {
 } from './merge';
 import { prepareBrushFinisher } from './brush-finish';
 import { brushPaint, type BrushPaintMode } from './brush-paint';
+import { recolorPlacements, type BrushRecolor } from './brush-recolor';
 import { optimizeNewPaint, optimizeNewStroke } from './stroke-optimize';
 import { restorePaintCurves, restoreWorkerPaintCurves } from './paint-curves';
 import { validateDetachedLiveGraphicData, validateLiveGraphicData } from '../../document/src/live-motion';
@@ -31,6 +32,8 @@ export type BrushCommit = {
   amount: number;
   merge: boolean;
   mode: BrushPaintMode;
+  /** The colors of a `recolor` stroke. */
+  recolor?: BrushRecolor;
   selected: string[];
   at: number;
   eligible?: string[];
@@ -121,7 +124,10 @@ function prepareBrushArtwork(
     const paint = finishCandidate(sweep);
     return optimize ? optimizeNewPaint(paint) : paint;
   };
-  const initialSweep = request.merge ? fittedFootprint ?? originalSweep.merge() : [brush];
+  // A recoloring stroke is cut against the artwork even as separate objects, so it needs its
+  // finished outline there too.
+  const sweeps = request.merge || request.mode === 'recolor';
+  const initialSweep = sweeps ? fittedFootprint ?? originalSweep.merge() : [brush];
   const tip = brush.brush;
   const outline = initialSweep[0];
   // Only use the original, dense round pressure sweep. The half-unit fit is
@@ -131,7 +137,7 @@ function prepareBrushArtwork(
     !tip.tilt && !tip.twist && !tip.opacityProfile && initialSweep.length === 1 &&
     outline.contours?.length === 1 && outline.contours[0].length > STANDARD_COMPOUND_SAMPLE_LIMIT
       ? prepareBrushContactFit(outline,.5) : undefined;
-  let footprint = request.merge && !contactFit ? finish(initialSweep) : initialSweep;
+  let footprint = sweeps && !contactFit ? finish(initialSweep) : initialSweep;
   // The established fit wins on ordinary strokes. Reserve the extra trace
   // and comparison for dense compound footprints with room for improvement.
   const contours = footprint.length === 1 ? footprint[0].contours : undefined;
@@ -198,7 +204,15 @@ function prepareBrushPlacement(shapes: Vector[], request: BrushCommit, brush: Ve
     : shapes;
   const storedFootprint = footprint.map(shape => shape.contours?.some(ring => ring.length === 2)
     ? { ...shape, contours: shape.contours.map(storeFittedBrushRing) } : shape);
-  const pieces = brushPaint(eligible, brush, request.mode, request.selected, storedFootprint);
+  if (request.mode === 'recolor' && request.recolor) {
+    const recolored = recolorPlacement(shapes, request, brush, storedFootprint, detached);
+    if (recolored) {
+      mark?.('paint');
+      return recolored;
+    }
+  }
+  const pieces = brushPaint(eligible, brush, request.mode, request.selected, storedFootprint,
+    request.recolor);
   mark?.('paint');
   if (!pieces.length) return { shapes };
   const at = Math.max(0, Math.min(shapes.length, request.at));
@@ -312,6 +326,40 @@ function prepareBrushPlacement(shapes: Vector[], request: BrushCommit, brush: Ve
     shapes: result.map((s, i) => (incoming.has(i) ? { ...s, drawingMode: 'merge' } : clone(s))),
     retainedOverlap: true,
   };
+}
+
+/** A recoloring stroke as new paint right above each fill it changes, merged into the drawing in
+ * Merge Drawing. `undefined` when the planar merge declines; the caller then clips the stroke to
+ * the fills as seen from above and uses the older cutters. */
+function recolorPlacement(shapes: Vector[], request: BrushCommit, brush: Vector, footprint: Vector[],
+  detached: boolean): BrushPreparation | undefined {
+  const placements = recolorPlacements(shapes, request.eligible && new Set(request.eligible), brush, footprint,
+    request.recolor!, request.merge);
+  if (!placements.length) return { shapes };
+  const result: Vector[] = [], seeds = new Set<number>();
+  let next = 0;
+  shapes.forEach((shape, i) => {
+    result.push(shape);
+    if (placements[next]?.above !== i) return;
+    for (const piece of placements[next].pieces) {
+      seeds.add(result.length);
+      result.push(piece);
+    }
+    next++;
+  });
+  if (!request.merge) return { shapes: result };
+  const validate = detached ? validateDetachedLiveGraphicData : validateLiveGraphicData;
+  try {
+    validate(result);
+    const eligible = request.eligible && new Set(result.flatMap((s, i) =>
+      seeds.has(i) || request.eligible!.includes(s.id) ? [i] : []));
+    const settled = planarMergeLayer(result, seeds, { keepCoveredLines: true, eligible, copy: !detached });
+    if (!settled) return;
+    validate(settled.shapes);
+    return { shapes: settled.shapes };
+  } catch {
+    return;
+  }
 }
 
 /** Merge Drawing for a finished Brush footprint: the paint cuts and joins the raw artwork it

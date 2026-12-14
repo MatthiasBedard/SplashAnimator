@@ -98,6 +98,7 @@ test('vector toolbar has distinct solid/hollow arrows and recognizable tool cont
     ['Gradient transform', 'f'],
     ['Eraser', 'e'],
     ['Brush', 'b'],
+    ['Replace and shade brush', 'u'],
   ] as const) {
     const button = f.tools.getByRole('button', { name, exact: true });
     await button.click();

@@ -46,3 +46,21 @@ export function mixPaint(from: string, to: string, t: number): string {
     a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t,
   );
 }
+
+/** Blend a paint color's RGB toward white (positive) or black (negative) by `amount` from -1 to 1.
+ * Alpha is unchanged. */
+export function shadePaint(color: string, amount: number): string {
+  const [r, g, b, alpha] = paintChannels(color);
+  if (!Number.isFinite(amount)) throw new Error('Shade must be a number from -1 to 1.');
+  const weight = Math.min(1, Math.abs(amount)), toward = amount > 0 ? 255 : 0;
+  const shade = (v: number) => v + (toward - v) * weight;
+  return paintFromChannels(shade(r), shade(g), shade(b), alpha);
+}
+
+/** How far apart two paint colors are, from 0 (the same) to 100: the largest difference of any
+ * one channel, alpha included. */
+export function paintDifference(a: string, b: string): number {
+  const p = paintChannels(a), q = paintChannels(b);
+  return Math.max(Math.abs(p[0] - q[0]), Math.abs(p[1] - q[1]), Math.abs(p[2] - q[2]),
+    Math.abs(p[3] - q[3]) * 255) / 2.55;
+}

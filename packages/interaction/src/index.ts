@@ -12,6 +12,7 @@ export type Tool =
   | 'star'
   | 'path'
   | 'brush'
+  | 'shade'
   | 'bucket'
   | 'ink'
   | 'eyedropper'
@@ -33,6 +34,7 @@ export const tools: { id: Tool; label: string; icon: string; key: string }[] = [
   { id: 'star', label: 'Polystar', icon: '☆', key: '' },
   { id: 'path', label: 'Pencil', icon: '✎', key: 'Y' },
   { id: 'brush', label: 'Brush', icon: '▰', key: 'B' },
+  { id: 'shade', label: 'Replace and shade brush', icon: '◪', key: 'U' },
   { id: 'bucket', label: 'Paint bucket', icon: '◩', key: 'K' },
   { id: 'ink', label: 'Ink bottle', icon: '▤', key: 'S' },
   { id: 'eyedropper', label: 'Eyedropper', icon: '⌁', key: 'I' },
