@@ -10633,7 +10633,13 @@
     changed(before,label);
     const key=keyAt(activeLayer,frame);
     if(activeLayer.drawingMode==='merge'&&historyTick!==n.revision&&selected.length&&!(heldMove&&(key.openMotionTween||tweenOwnsPaintKey(activeLayer,frame))))
-      holdPaintDrop({kind:'objects',selected:[...selected]},keyAt(g.before.layers.find(layer=>layer.id===layerId)!,frame).shapes);
+      holdPaintDrop(movedWithJunctions(g),keyAt(g.before.layers.find(layer=>layer.id===layerId)!,frame).shapes);
+  }
+  /** The selection a move drops. Lines stretched at a junction changed with it, so they are cut
+   * where they now cross other artwork too. */
+  function movedWithJunctions(g:{strokeJunctions?:{ids:ReadonlySet<string>}}):FloatingPaintSelection{
+    const followers=g.strokeJunctions?.ids;
+    return {kind:'objects',selected:[...selected],...(followers?.size?{moved:[...new Set([...selected,...followers])]}:{})};
   }
   function upAuthored(e:PointerEvent){
     if (boneDrag) { finishBoneGesture(e); return; }
@@ -10953,7 +10959,7 @@
       changed(g.before, g.kind === 'move' ? 'Move selection' : pivot ? 'Move transform pivot' : 'Transform selection');
       const key = keyAt(activeLayer, frame);
       if (!pivot && !(preparedHeldMove && (key.openMotionTween || tweenOwnsPaintKey(activeLayer, frame))))
-        holdPaintDrop({kind:'objects',selected:[...selected]},
+        holdPaintDrop(movedWithJunctions(g),
         keyAt(g.before.layers.find(layer => layer.id === layerId)!, frame).shapes);
       return;
     }
