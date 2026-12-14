@@ -1,4 +1,5 @@
 import { clone, id, type BezierNode, type Point, type Vector } from '@splash/document';
+import { strokeStyleKey } from '../../document/src/stroke-style';
 import { inversePoint, mapPoint, matrix, type Matrix } from './affine';
 import { normalizeVector, pathCommands } from './drawing';
 import { boundsIndex, overlaps, type Bounds } from './bounds-index';
@@ -261,6 +262,7 @@ function strokeKey(s: Vector): string {
     round(m[0]), round(m[1]), round(m[2]), round(m[3]),
     // A gradient line is one style only where its paint sits in the same place.
     s.strokeGradient ? [s.strokeGradient, round(m[4]), round(m[5])] : 0,
+    strokeStyleKey(s.strokeStyle),
   ]);
 }
 

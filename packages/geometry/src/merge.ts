@@ -1,4 +1,5 @@
 import { boundsIndex, overlaps, type Bounds } from './bounds-index';
+import { sameStrokeStyle } from '../../document/src/stroke-style';
 import { mergedStrokeNodes } from './stroke-curves';
 import { restoreBucketCurves, restorePaintCurves } from './paint-curves';
 import { partitionInkOverPaint, type InkPaintRetry } from './ink-paint-cut';
@@ -1054,6 +1055,7 @@ function arrangeMergeVectors(
     (strokeDrop ? (a.strokeCap ?? 'round') === (b.strokeCap ?? 'round') : a.strokeCap === b.strokeCap) &&
     (strokeDrop ? (a.strokeJoin ?? 'round') === (b.strokeJoin ?? 'round') : a.strokeJoin === b.strokeJoin) &&
     sameStrokeBasis(a, b) &&
+    sameStrokeStyle(a.strokeStyle, b.strokeStyle) &&
     // Gradient lines only chain where the paint sits in the same place.
     (!a.strokeGradient && !b.strokeGradient ||
       JSON.stringify([a.strokeGradient, matrix(a)]) === JSON.stringify([b.strokeGradient, matrix(b)]));

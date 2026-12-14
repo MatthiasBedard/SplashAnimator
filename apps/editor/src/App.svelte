@@ -6,6 +6,7 @@
   import { revealToolbarFocus } from './toolbar-focus';
   import AboutDialog from './AboutDialog.svelte';
   import SymbolEffectsPanel from './SymbolEffectsPanel.svelte';
+  import StrokeStyleControls from './StrokeStyleControls.svelte';
   import { MAX_BLUR_RADIUS } from '../../../packages/document/src/blur';
   import { applySymbolEffectPatch, setSymbolEffectVisibility, type SymbolEffectId } from '../../../packages/document/src/symbol-effects';
   import RegisterDialog from './RegisterDialog.svelte';
@@ -11384,6 +11385,11 @@
         if (patch.strokeGradient) s.strokeGradient = clone(patch.strokeGradient);
         if (patch.brush) s.brush = clone(patch.brush);
         if (patch.bitmap) s.bitmap = clone(patch.bitmap);
+        // Text and brush marks keep a solid line; every shape gets its own copy of the settings.
+        if ('strokeStyle' in patch) {
+          if (patch.strokeStyle && s.kind !== 'text' && s.kind !== 'brush') s.strokeStyle = { ...patch.strokeStyle };
+          else delete s.strokeStyle;
+        }
       }
       if (preserveMergeGeometry) validateLiveGraphicData(project);
       if (textOnly || preserveMergeGeometry) validateProject(project);
@@ -21380,6 +21386,9 @@
             value={inspectorObject.strokeCap ?? 'round'} options={STROKE_CAP_CHOICES} onchange={strokeCap => setStyle({ strokeCap })} />
           <PropChoice label="Join" ariaLabel="Stroke join" tooltip="Shape of the corners where stroke segments meet."
             value={inspectorObject.strokeJoin ?? 'round'} options={STROKE_JOIN_CHOICES} onchange={strokeJoin => setStyle({ strokeJoin })} />
+          {#if inspectorObject.kind !== 'text' && inspectorObject.kind !== 'brush'}
+            <StrokeStyleControls value={inspectorObject.strokeStyle} disabled={inspectorLocked} onchange={strokeStyle => setStyle({ strokeStyle })} />
+          {/if}
           {#if inspectorObject.kind === 'brush'}
             <PropNumber label="Response" ariaLabel="Selected pressure response" tooltip="How pen pressure maps to width on this stroke. 1 is linear."
               min={0.25} max={4} step={0.25} default={1} value={inspectorObject.brush?.response ?? 1} disabled={inspectorLocked}

@@ -227,6 +227,26 @@ export async function createPixiStage(
           gradients.push(paint);
         }
         const g = new Graphics();
+        // The marks of a dashed, dotted, ragged, stipple or hatched line.
+        const strokeMarks = () => {
+          const marks = s.strokeParts!;
+          const trace = (commands: NonNullable<typeof marks.stroke>) => {
+            for (const c of commands) {
+              if (c[0] === 'M') g.moveTo(c[1], c[2]);
+              else if (c[0] === 'L') g.lineTo(c[1], c[2]);
+              else if (c[0] === 'C') g.bezierCurveTo(c[1], c[2], c[3], c[4], c[5], c[6]);
+              else g.closePath();
+            }
+          };
+          if (marks.stroke?.length) {
+            trace(marks.stroke);
+            g.stroke({ color: paintRgb(s.stroke), alpha: paintAlpha(s.stroke), width: marks.width, cap: marks.cap, join: s.strokeJoin ?? 'round' });
+          }
+          if (marks.fill?.length) {
+            trace(marks.fill);
+            g.fill({ color: paintRgb(s.stroke), alpha: paintAlpha(s.stroke) });
+          }
+        };
         if (s.contours?.length) {
           if (s.fillEnabled !== false)
             s.contours.forEach((ring, i) => {
@@ -235,7 +255,8 @@ export async function createPixiStage(
               if (i) g.cut();
               else g.fill(paint);
             });
-          if (s.strokeWidth)
+          if (s.strokeWidth && s.strokeParts) strokeMarks();
+          else if (s.strokeWidth)
             for (const ring of s.contours) {
               ring.forEach((p, j) => (j ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
               g.closePath();
@@ -261,7 +282,8 @@ export async function createPixiStage(
           (['rectangle', 'ellipse', 'polygon', 'brush'].includes(s.kind) || s.closed)
         )
           g.fill(paint);
-        if (s.strokeWidth && s.kind !== 'brush')
+        if (s.strokeWidth && s.kind !== 'brush' && s.strokeParts) strokeMarks();
+        else if (s.strokeWidth && s.kind !== 'brush')
           g.stroke({
             color: paintRgb(s.stroke),
             alpha: paintAlpha(s.stroke),

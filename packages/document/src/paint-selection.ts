@@ -1,4 +1,5 @@
 import type { Vector } from './index';
+import { strokeStyleKey } from './stroke-style';
 import { expandSelection, inScope } from './groups';
 export type PaintPart = 'fill' | 'stroke';
 /** Stored paint identity, independent of geometry and object transforms. */
@@ -12,6 +13,7 @@ export function paintKey(s: Vector, part: PaintPart): string | undefined {
       s.strokeCap ?? 'round',
       s.strokeJoin ?? 'round',
       opacity,
+      ...(s.strokeStyle ? [strokeStyleKey(s.strokeStyle)] : []),
     ]);
   }
   if (

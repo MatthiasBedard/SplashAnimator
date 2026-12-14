@@ -27,6 +27,8 @@ import { projectWithSceneData, validateSceneCatalog, type SceneCatalog } from '.
 import { isBlendMode, type BlendMode } from './blend-modes';
 import { validBlur, type Blur } from './blur';
 import { validSymbolEffectIds, type SymbolEffectId } from './symbol-effects';
+import { validStrokeStyle, type StrokeStyle } from './stroke-style';
+export type { StrokeStyle } from './stroke-style';
 export type { FrameComment } from './frame-comments';
 /** Existing per-vector point bound shared with gesture producers. */
 export const MAX_VECTOR_POINTS = 100000;
@@ -100,6 +102,8 @@ export type Vector = {
   fillEnabled?: boolean;
   strokeCap?: 'round' | 'butt' | 'square';
   strokeJoin?: 'round' | 'bevel' | 'miter';
+  /** Dashed, dotted, ragged, stipple or hatched line. Absent means a solid line. */
+  strokeStyle?: StrokeStyle;
   opacity?: number;
   /** Signed blend of authored RGB paint toward black or white. */
   paintBrightness?: number;
@@ -1073,6 +1077,12 @@ function validateDocument(input: unknown, references?: Set<string>): void {
         assert(
           s.strokeJoin === undefined || ['round', 'bevel', 'miter'].includes(s.strokeJoin),
           'stroke join',
+        );
+        // Text, brush marks and symbol instances have no line style.
+        assert(
+          s.strokeStyle === undefined ||
+            (s.kind !== 'text' && s.kind !== 'brush' && s.kind !== 'symbol' && validStrokeStyle(s.strokeStyle)),
+          'stroke style',
         );
         if (s.kind === 'brush') {
           const b = s.brush;

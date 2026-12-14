@@ -4,14 +4,17 @@ import type { Vector } from '@splash/document';
 import { fontFamilyForRendering } from '../../geometry/src/font-family';
 import type { wrapText } from '../../geometry/src/text-layout';
 import { brushOpacityParts, pathCommands, type BrushOpacityPart, type Command } from '../../geometry/src/drawing';
+import { strokeParts, type StrokeParts } from '../../geometry/src/stroke-style';
 export type RenderVector = Omit<Vector, 'points' | 'nodes' | 'brush'> & {
   commands: Command[];
   pressurePaint?: BrushOpacityPart[];
+  /** The marks of a dashed, dotted, ragged, stipple or hatched line, drawn in place of the solid stroke. */
+  strokeParts?: StrokeParts;
 };
 // Weak ownership allows removed artwork/history snapshots to be collected. The
 // geometry signature detects in-place edits, including Svelte proxy mutations.
 const geometryCache = new WeakMap<Vector, {
-  signature: string; commands: Command[]; pressurePaint?: BrushOpacityPart[];
+  signature: string; commands: Command[]; pressurePaint?: BrushOpacityPart[]; strokeParts?: StrokeParts;
   epoch?: unknown; vector?: RenderVector; text?: string;
 }>();
 // While the caller vouches that no geometry changed in place, a shape checked under the same
@@ -77,12 +80,16 @@ export function renderData(s: Vector): RenderVector {
     s.strokeWidth,
     s.rotation,
     s.transform,
+    s.strokeStyle,
   ]);
   if (!cached || cached.signature !== signature) {
-    cached = { signature, commands: s.kind === 'text' ? [] : pathCommands(s), pressurePaint: brushOpacityParts(s) };
+    const commands = s.kind === 'text' ? [] : pathCommands(s);
+    cached = { signature, commands, pressurePaint: brushOpacityParts(s),
+      strokeParts: s.strokeStyle && s.strokeWidth && s.kind !== 'text' && s.kind !== 'brush' ? strokeParts(commands, s.strokeWidth, s.strokeStyle) : undefined };
     geometryCache.set(s, cached);
   }
-  const vector: RenderVector = { ...s, ...(s.paintBrightness ? brightenedPaint(s,s.paintBrightness) : {}), commands: cached.commands, ...(cached.pressurePaint ? { pressurePaint: cached.pressurePaint } : {}) };
+  const vector: RenderVector = { ...s, ...(s.paintBrightness ? brightenedPaint(s,s.paintBrightness) : {}), commands: cached.commands, ...(cached.pressurePaint ? { pressurePaint: cached.pressurePaint } : {}),
+    ...(cached.strokeParts ? { strokeParts: cached.strokeParts } : {}) };
   cached.epoch = geometryEpoch;
   cached.vector = geometryEpoch === undefined ? undefined : vector;
   cached.text = cached.vector && text;
@@ -471,6 +478,31 @@ export function paintCommands(
     else ctx.fill(s.fillRule ?? 'nonzero');
     ctx.restore();
   }
+  // A styled line is its compiled marks: pen strokes and dots in the stroke paint.
+  const styled = s.strokeParts;
+  const trace = (target: CanvasRenderingContext2D, commands: Command[]) => {
+    target.beginPath();
+    for (const c of commands) {
+      if (c[0] === 'M') target.moveTo(c[1], c[2]);
+      else if (c[0] === 'L') target.lineTo(c[1], c[2]);
+      else if (c[0] === 'C') target.bezierCurveTo(c[1], c[2], c[3], c[4], c[5], c[6]);
+      else target.closePath();
+    }
+  };
+  const strokeMarks = (target: CanvasRenderingContext2D, paint: CanvasRenderingContext2D['strokeStyle']) => {
+    if (styled!.stroke?.length) {
+      target.lineWidth = styled!.width;
+      target.lineCap = styled!.cap;
+      target.strokeStyle = paint;
+      trace(target, styled!.stroke);
+      target.stroke();
+    }
+    if (styled!.fill?.length) {
+      target.fillStyle = paint;
+      trace(target, styled!.fill);
+      target.fill();
+    }
+  };
   if (s.strokeWidth && s.kind !== 'brush') {
     if (maskedStroke && strokePaint) {
       const m = ctx.getTransform(), area = paintBounds();
@@ -493,7 +525,8 @@ export function paintCommands(
         mask.lineJoin = ctx.lineJoin;
         mask.miterLimit = ctx.miterLimit;
         mask.strokeStyle = '#ffffff';
-        if (path) mask.stroke(path);
+        if (styled) strokeMarks(mask, '#ffffff');
+        else if (path) mask.stroke(path);
         else {
           mask.beginPath();
           for (const c of s.commands) {
@@ -521,7 +554,8 @@ export function paintCommands(
         ctx.drawImage(tile, left, top);
         ctx.restore();
       }
-    } else if (path) ctx.stroke(path);
+    } else if (styled) strokeMarks(ctx, ctx.strokeStyle);
+    else if (path) ctx.stroke(path);
     else ctx.stroke();
   }
   ctx.restore();

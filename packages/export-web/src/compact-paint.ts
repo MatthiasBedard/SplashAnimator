@@ -128,6 +128,7 @@ function roundingSpecs(decimals: number | undefined) {
     gradient, strokeGradient: gradient,
     bitmap: roundFields({ x: pixel, y: pixel, width: pixel, height: pixel, transform: each(basis) }),
     pressurePaint: each(roundFields({ commands })),
+    strokeParts: roundFields({ stroke: commands, fill: commands, width: pixel }),
     text, depth, clip, cameraBounds: bounds,
   };
   // A shared symbol placement is a full matrix: scale/skew terms, then the pixel translation.

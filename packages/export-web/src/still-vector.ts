@@ -132,6 +132,13 @@ export function encodeSvg(
     const strokeOpacity = opacity * (shape.strokeGradient && shape.kind !== 'text' ? 1 : paintAlpha(shape.stroke));
     const attributes = `fill="${fill}" fill-opacity="${fillOpacity}" fill-rule="${shape.fillRule ?? 'nonzero'}" stroke="${stroke}" stroke-opacity="${strokeOpacity}" stroke-width="${shape.strokeWidth}" stroke-linecap="${shape.strokeCap ?? 'round'}" stroke-linejoin="${shape.strokeJoin ?? 'round'}" stroke-miterlimit="4"`;
     const transform = matrix(item).join(' ');
+    if (shape.strokeParts && strokes(item)) {
+      // A styled line is written as its marks: pen strokes, then dots filled with the stroke paint.
+      const marks = shape.strokeParts, place = `transform="matrix(${transform})"`;
+      return `<path ${place} d="${svgPath(shape.commands)}" fill="${fill}" fill-opacity="${fillOpacity}" fill-rule="${shape.fillRule ?? 'nonzero'}" stroke="none"/>` +
+        (marks.stroke?.length ? `<path ${place} d="${svgPath(marks.stroke)}" fill="none" stroke="${stroke}" stroke-opacity="${strokeOpacity}" stroke-width="${marks.width}" stroke-linecap="${marks.cap}" stroke-linejoin="${shape.strokeJoin ?? 'round'}" stroke-miterlimit="4"/>` : '') +
+        (marks.fill?.length ? `<path ${place} d="${svgPath(marks.fill)}" fill="${stroke}" fill-opacity="${strokeOpacity}" stroke="none"/>` : '');
+    }
     if (item.kind !== 'text' || !item.text)
       return `<path transform="matrix(${transform})" d="${svgPath(shape.commands)}" ${attributes}/>`;
     const text = item.text;
@@ -293,7 +300,13 @@ export function encodeEps(frame: Frame, tracks: VectorStillTrack[], transparent:
           shape.fillRule === 'evenodd' ? 'eofill' : 'fill',
           'grestore',
         );
-      if (strokes(item)) {
+      if (strokes(item) && shape.strokeParts) {
+        const marks = shape.strokeParts, joins = { miter: 0, round: 1, bevel: 2 };
+        if (marks.stroke?.length)
+          lines.push(psPath(marks.stroke), psColor(shape.stroke), `${psNumber(marks.width)} setlinewidth`,
+            `${marks.cap === 'round' ? 1 : 0} setlinecap`, `${joins[shape.strokeJoin ?? 'round']} setlinejoin`, '4 setmiterlimit', 'stroke');
+        if (marks.fill?.length) lines.push(psPath(marks.fill), psColor(shape.stroke), 'fill');
+      } else if (strokes(item)) {
         const caps = { butt: 0, round: 1, square: 2 },
           joins = { miter: 0, round: 1, bevel: 2 };
         lines.push(

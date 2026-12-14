@@ -1,4 +1,5 @@
 import { clone, id } from '@splash/document';
+import { strokeStyleKey } from '../../document/src/stroke-style';
 import { matrix, mapPoint, inversePoint } from './affine';
 import type { Point } from '@splash/document';
 import type { Vector, BezierNode } from '@splash/document';
@@ -230,6 +231,7 @@ export function joinBezier(a: Vector, b: Vector): Vector | undefined {
       s.strokeJoin ?? 'round',
       s.opacity ?? 1,
       s.groups ?? [],
+      strokeStyleKey(s.strokeStyle),
     ]);
   if (style(a) !== style(b) || !!a.gradient !== !!b.gradient || !!a.strokeGradient !== !!b.strokeGradient) return;
   for (const [ga, gb] of [[a.gradient, b.gradient], [a.strokeGradient, b.strokeGradient]] as const) {
