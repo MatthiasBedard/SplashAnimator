@@ -75,7 +75,7 @@ export async function prepareBitmapTrace(bitmap: BitmapAsset, settings: BitmapTr
         !entry.contours.length || entry.contours.length > 10000)
       throw Error('Invalid bitmap trace paint.');
     for (const ring of entry.contours) {
-      if (!Array.isArray(ring) || ring.length < 2 || (points += ring.length) > MAX_VECTOR_POINTS ||
+      if (!Array.isArray(ring) || ring.length < 3 || (points += ring.length) > MAX_VECTOR_POINTS ||
           ring.some(node => !valid(node) || (node.in !== undefined && !valid(node.in)) || (node.out !== undefined && !valid(node.out))))
         throw Error('Invalid bitmap trace boundary.');
     }

@@ -1077,11 +1077,15 @@ export function traceBitmapRaster({ width, height, rgba }: BitmapTraceRaster,
       } else i++;
     }
     if (!curves.length) return;
+    // Two lines enclose nothing. A project shape needs three points: a small round
+    // shape that two curves fit gets a point in the middle of each.
+    if (curves.length < 3 && curves.every(c => c.straight)) return;
+    while (curves.length < 3) curves = curves.flatMap(c => [slice(c, 0, 0.5), slice(c, 0.5, 1)]);
     const nodes: BezierNode[] = curves.map((c, i) => {
       const prev = curves[(i - 1 + curves.length) % curves.length];
       return { ...round(c.a), ...(c.straight ? {} : { out: round(c.b) }), ...(prev.straight ? {} : { in: round(prev.c) }) };
     });
-    if (nodes.length < 2) return;
+    if (nodes.length < 3) return;
     if ((anchors += nodes.length) > MAX_VECTOR_POINTS)
       throw Error('The trace is too complex. Choose fewer colors, more noise reduction, a smoother curve fit or lower detail.');
     let list = paints.get(key);
