@@ -50,6 +50,8 @@ export function softwareBlend(mode: BlendMode | undefined): PixelBlend | undefin
     case 'hard-mix': return channels((base, source) => base + source >= 255 ? 255 : 0);
     case 'subtract': return channels((base, source) => Math.max(0, base - source));
     case 'divide': return channels((base, source) => source === 0 ? 255 : Math.min(255, 255 * base / source));
+    // The object's own colors do not matter: its shape turns what is behind it into a negative.
+    case 'invert': return channels((base) => 255 - base);
     default: return undefined;
   }
 }

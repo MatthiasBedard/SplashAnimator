@@ -176,6 +176,7 @@ const softwareCases: [BlendMode, number[]][] = [
   ['vivid-light', [130, 53, 214]], ['linear-light', [193, 33, 161]],
   ['pin-light', [129, 128, 192]], ['hard-mix', [255, 0, 255]],
   ['subtract', [0, 48, 128]], ['divide', [85, 255, 255]],
+  ['invert', [191, 127, 31]],
 ];
 
 it.each(softwareCases)('%s blends color without changing source alpha or the backdrop', (mode, expected) => {
@@ -264,4 +265,61 @@ it('rejects malformed drawing and group tints and preserves the original paint d
   }
   const dormant={...art,groups:['pair'],groupBlur:{group:'pair',radius:0,tint:{color:'#00ff00',amount:0}}};
   expect(groupDrawingPaint([dormant])).toEqual([dormant]);
+});
+
+// A recording 2D context: tiles painted by paintBoxBlur are plain objects with the same calls.
+function compositeTarget(layerGroup?: boolean) {
+  const calls: unknown[][] = [];
+  const context = (width: number, height: number): Record<string, unknown> => {
+    const state: Record<string, unknown> = {
+      canvas: { width, height, ownerDocument: { createElement: () => {
+        const tile = { width: 0, height: 0, getContext: () => context(tile.width, tile.height) };
+        return tile;
+      } } },
+      globalAlpha: 1, globalCompositeOperation: 'source-over',
+      getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
+    };
+    return new Proxy(state, {
+      get: (target, key: string) => key in target || key === 'layerGroup' || key === 'maskReservedPixels' ? target[key] : (...args: unknown[]) => { calls.push([key, target.globalCompositeOperation, ...args.slice(5)]); },
+      set: (target, key: string, value) => { target[key] = value; return true; },
+    });
+  };
+  const target = context(20, 20);
+  if (layerGroup !== undefined) target.layerGroup = layerGroup;
+  return { target: target as unknown as CanvasRenderingContext2D, calls };
+}
+const blended = (blendMode: BlendMode) => ({ blurRadius: 0, opacity: 1, blendMode, worldBounds: { left: 2, top: 2, right: 12, bottom: 12 } });
+
+it('draws Darken with the canvas operator and Layer as one flattened picture', () => {
+  for (const [mode, operator] of [['darken', 'darken'], ['layer', 'source-over']] as const) {
+    const { target, calls } = compositeTarget();
+    let inside: unknown;
+    paintBoxBlur(target, blended(mode), (tile) => { inside = (tile as unknown as { layerGroup: boolean }).layerGroup; }, 0);
+    expect(calls.filter(([name]) => name === 'drawImage')).toEqual([['drawImage', operator, 0, 0, 14, 14]]);
+    // Only a Layer picture is a surface that Alpha and Erase can cut into.
+    expect(inside).toBe(mode === 'layer');
+  }
+});
+
+it('cuts Alpha and Erase into a Layer parent and draws nothing without one', () => {
+  for (const mode of ['alpha', 'erase'] as const) {
+    const outside = compositeTarget();
+    const paint = vi.fn();
+    paintBoxBlur(outside.target, blended(mode), paint, 0);
+    expect(paint).not.toHaveBeenCalled();
+    expect(outside.calls).toEqual([]);
+    const flat = compositeTarget(false);
+    paintBoxBlur(flat.target, blended(mode), paint, 0);
+    expect(flat.calls).toEqual([]);
+  }
+  const erase = compositeTarget(true);
+  paintBoxBlur(erase.target, blended('erase'), () => {}, 0);
+  expect(erase.calls.filter(([name]) => name === 'drawImage')).toEqual([['drawImage', 'destination-out', 0, 0, 14, 14]]);
+  expect(erase.calls.some(([name]) => name === 'clip')).toBe(false);
+  // Alpha keeps only what the object covers, so it is confined to the object's own tile.
+  const alpha = compositeTarget(true);
+  paintBoxBlur(alpha.target, blended('alpha'), () => {}, 0);
+  expect(alpha.calls.map(([name]) => name).filter((name) => ['rect', 'clip', 'drawImage'].includes(name as string))).toEqual(['rect', 'clip', 'drawImage']);
+  expect(alpha.calls.find(([name]) => name === 'drawImage')).toEqual(['drawImage', 'destination-in', 0, 0, 14, 14]);
 });

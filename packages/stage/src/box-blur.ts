@@ -78,6 +78,10 @@ export function paintBoxBlur(
   if (![left, right, top, bottom].every(Number.isSafeInteger))
     throw Error('Invalid blur raster bounds.');
   if (right <= left || bottom <= top) return;
+  // Alpha and Erase cut into the flattened picture of a parent drawn with Layer. Anywhere
+  // else there is nothing for them to cut, so they then draw nothing.
+  const cut = shape.blendMode === 'alpha' || shape.blendMode === 'erase';
+  if (cut && !(target as CanvasRenderingContext2D & { layerGroup?: boolean }).layerGroup) return;
   const tint = 'tint' in shape ? shape.tint : undefined;
   const rgb = tint ? parseInt(tint.color.slice(1),16) : 0;
   const blend = selectSoftwareBlend(shape.blendMode);
@@ -105,6 +109,7 @@ export function paintBoxBlur(
     new OffscreenCanvas(maxWidth, maxHeight);
   const ctx = tile.getContext('2d', { willReadFrequently: true })!;
   Object.assign(ctx, {
+    layerGroup: shape.blendMode === 'layer',
     maskReservedPixels:
       target.canvas.width * target.canvas.height +
       Math.max(
@@ -122,7 +127,17 @@ export function paintBoxBlur(
       blend(source.data, target.getImageData(x, y, w, h).data);
     }
     if (source) ctx.putImageData(source, 0, 0);
+    if (shape.blendMode !== 'alpha') {
+      target.drawImage(tile, 0, 0, w, h, x, y, w, h);
+      return;
+    }
+    // Keeping only what the object covers would also clear everything outside the tile.
+    target.save();
+    target.beginPath();
+    target.rect(x, y, w, h);
+    target.clip();
     target.drawImage(tile, 0, 0, w, h, x, y, w, h);
+    target.restore();
   }
   target.save();
   try {
@@ -130,7 +145,9 @@ export function paintBoxBlur(
     target.globalAlpha *= shape.opacity ?? 1;
     // Every remaining authored mode is a native Canvas compositing operation.
     if (shape.blendMode)
-      target.globalCompositeOperation = blend ? 'source-over' : shape.blendMode as GlobalCompositeOperation;
+      target.globalCompositeOperation = blend || shape.blendMode === 'layer' ? 'source-over'
+        : shape.blendMode === 'alpha' ? 'destination-in' : shape.blendMode === 'erase' ? 'destination-out'
+        : shape.blendMode as GlobalCompositeOperation;
     for (let y = top; y < bottom; y += 512)
       for (let x = left; x < right; x += 512) {
         const w = Math.min(512, right - x),

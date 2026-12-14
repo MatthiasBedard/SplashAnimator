@@ -187,11 +187,11 @@ describe('painting styled lines', () => {
 
   it('writes styled lines to SVG as marks', () => {
     const svg = encodeSvg({ width: 200, height: 100, background: '#ffffff', assets: [] } as never,
-      [{ visible: true, items: [line({ kind: 'dashed', dash: 10, gap: 10 })] }] as never);
+      [{ visible: true, items: [line({ kind: 'dashed', dash: 10, gap: 10 })] }] as never, true, {} as CanvasRenderingContext2D);
     expect(svg).toContain('stroke-linecap="butt"');
     expect(svg).toContain('M0 0 L10 0 M20 0 L30 0');
     const dotted = encodeSvg({ width: 200, height: 100, background: '#ffffff', assets: [] } as never,
-      [{ visible: true, items: [line({ kind: 'dotted', gap: 6 })] }] as never);
+      [{ visible: true, items: [line({ kind: 'dotted', gap: 6 })] }] as never, true, {} as CanvasRenderingContext2D);
     expect(dotted).toMatch(/fill="rgb\(17,\s?34,\s?51\)"|fill="#112233"/);
   });
 

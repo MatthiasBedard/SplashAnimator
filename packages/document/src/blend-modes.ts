@@ -1,4 +1,5 @@
 export const blendModes = [
+  ['darken', 'Darken'],
   ['multiply', 'Multiply'],
   ['color-burn', 'Color Burn'],
   ['linear-burn', 'Linear Burn'],
@@ -23,6 +24,12 @@ export const blendModes = [
   ['saturation', 'Saturation'],
   ['color', 'Color'],
   ['luminosity', 'Luminosity'],
+  // Modes that work on a flattened picture. Layer draws the object as one flattened picture, so its opacity
+  // applies to the whole and Alpha and Erase inside it have a surface to cut into.
+  ['invert', 'Invert'],
+  ['layer', 'Layer'],
+  ['alpha', 'Alpha'],
+  ['erase', 'Erase'],
 ] as const;
 
 export type BlendMode = (typeof blendModes)[number][0];
