@@ -9,7 +9,7 @@
     channelsToRgb, cmykToRgb, COLOR_MODES, hslToHsv, hsvFrom, hsvToHsl, hsvToRgb, paintAlpha, paintRgb, rgbChannels,
     rgbToCmyk, setPickedPaint, withPaintAlpha, type ColorMode, type Hsv,
   } from './color-picker';
-  import { isPaintColor } from '../../../packages/document/src/paint-color';
+  import { isPaintColor, isRgbColor } from '../../../packages/document/src/paint-color';
 
   /**
    * One picker for every color well. A click (or Enter/Space) on a native
@@ -30,6 +30,7 @@
   let withAlpha = $state(false);
   let project = $state<string[]>([]);
   let dragging = $state(false);
+  let sampleError = $state('');
   let mode = $state<ColorMode>(readMode());
   const rgb = $derived(hsvToRgb(hsv));
   const paint = $derived(withAlpha ? withPaintAlpha(rgb, alpha) : rgb);
@@ -103,6 +104,7 @@
   function open(input: HTMLInputElement) {
     const full = input.dataset.paint && isPaintColor(input.dataset.paint) ? input.dataset.paint : input.value;
     target = input;
+    sampleError = '';
     label = input.getAttribute('aria-label');
     anchor = input.getBoundingClientRect();
     withAlpha = input.dataset.paint !== undefined;
@@ -168,11 +170,29 @@
   async function sample() {
     const Dropper = (window as unknown as { EyeDropper?: new () => { open(): Promise<{ sRGBHex: string }> } }).EyeDropper;
     if (!Dropper) return;
+    // Picking a point on the screen can close this popup (a press outside it, or the window
+    // losing focus), and a closed popup has forgotten its well. Remember the well here, and
+    // come back to it with the sampled color.
+    const well = target, name = label;
+    sampleError = '';
+    let sampled: string;
     try {
-      const { sRGBHex } = await new Dropper().open();
-      hsv = hsvFrom(sRGBHex.slice(0, 7), hsv);
-      commit();
-    } catch { /* Sampling was cancelled. */ }
+      sampled = (await new Dropper().open()).sRGBHex.slice(0, 7).toLowerCase();
+    } catch (cause) {
+      // Escape cancels the sampler; anything else is a failure worth showing.
+      if ((cause as { name?: string } | null)?.name !== 'AbortError') sampleError = 'The screen color could not be sampled.';
+      return;
+    }
+    if (!isRgbColor(sampled)) { sampleError = 'The screen color could not be sampled.'; return; }
+    if (!popup?.matches(':popover-open')) {
+      const input = well?.isConnected ? well : name === null ? null
+        : [...document.querySelectorAll<HTMLInputElement>('input[type="color"]')]
+          .find(candidate => candidate.getAttribute('aria-label') === name) ?? null;
+      if (!input || input.disabled) return;
+      open(input);
+    }
+    hsv = hsvFrom(sampled, hsv);
+    commit();
   }
   function numberField(event: Event & { currentTarget: HTMLInputElement }, channel: Channel) {
     const value = event.currentTarget.valueAsNumber;
@@ -216,7 +236,7 @@
 <div class="color-picker" class:wide={accessibility.colorBlindSwatches} popover="auto" bind:this={popup} role="dialog" tabindex="-1" aria-label="Color picker"
   style:--hue={`hsl(${hsv.h} 100% 50%)`} style:--rgb={rgb}
   onkeydown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); popup?.hidePopover(); } }}
-  ontoggle={event => { if (event.newState === 'closed') { if (dragging) commit(); dragging = false;
+  ontoggle={event => { if (event.newState === 'closed' && !popup?.matches(':popover-open')) { if (dragging) commit(); dragging = false;
     if (popup && pickerHome && popup.parentElement !== pickerHome) pickerHome.appendChild(popup);
     target?.focus({ preventScroll: true }); target = null; } }}>
   <div class="modes" role="tablist" aria-label="Color mode">
@@ -279,6 +299,7 @@
       </button>
     {/if}
   </div>
+  {#if sampleError}<p class="sample-error" role="alert">{sampleError}</p>{/if}
   <div class="swatch-scroll" class:labelled={accessibility.colorBlindSwatches}>
     <span class="heading">Palette</span>
     <SwatchGrid colors={palette.colors} label="Picker palette" prefix="Picker palette" compact
@@ -297,6 +318,7 @@
     box-shadow: 0 10px 28px #0008; font-size: 12px; }
   .color-picker:popover-open { display: grid; gap: 8px; }
   .color-picker.wide { width: 312px; }
+  .sample-error { margin: 0; color: #ffb4a8; }
   .modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; padding: 2px; border-radius: 4px; background: #181a21; }
   .modes button { padding: 3px 0; border: 0; border-radius: 3px; background: none; color: inherit; font-size: 11px; }
   .modes button[aria-selected='true'] { background: #3a3f50; color: #fff; }
