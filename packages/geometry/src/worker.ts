@@ -130,7 +130,11 @@ self.onmessage = (
           const indices = new Map(shapes.map((shape, i) => [shape, i]));
           const replacements = moved.map(id => [id, settled.pieces
             .filter((_, i) => settled.contributors[i].some(j => shapes[j].id === id)).map(piece => piece.id)] as const);
-          result = { artwork: settled.shapes.map(shape => indices.get(shape) ?? shape), replacements };
+          // Stationary paint the drop cut or joined comes back under new ids. The editor follows
+          // a selection made while the drop settled onto what became of it.
+          const rebuilt = settled.taken.filter(j => !movedIds.has(shapes[j].id)).map(j => [shapes[j].id,
+            settled.pieces.filter((_, i) => settled.contributors[i].includes(j)).map(piece => piece.id)] as const);
+          result = { artwork: settled.shapes.map(shape => indices.get(shape) ?? shape), replacements, rebuilt };
         } catch {
           result = null;
         }
