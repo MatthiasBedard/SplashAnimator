@@ -4,6 +4,7 @@ import { compositeLayerMasks } from './layer-mask-compositor';
 import { groupDrawingPaint, type SymbolPaintItem } from '../../geometry/src/symbols';
 import type { Vector } from '../../document/src';
 import { blurAxes } from '../../document/src/blur';
+import { filterReach } from '../../document/src/filters';
 import type { Bounds } from '../../geometry/src/layout';
 
 /** Group-local effects can be captured over transparency. Blending with the
@@ -19,6 +20,11 @@ export function selectionSymbolRasterBounds(items: SymbolPaintItem[], padding: n
       box = selectionSymbolRasterBounds(children, padding);
       if (box && item.blurRadius) {
         const { x, y } = blurAxes(item.blurRadius);
+        box = { left: box.left - x - padding, top: box.top - y - padding,
+          right: box.right + x + padding, bottom: box.bottom + y + padding };
+      }
+      if (box && item.filters) {
+        const { x, y } = filterReach(item.filters);
         box = { left: box.left - x - padding, top: box.top - y - padding,
           right: box.right + x + padding, bottom: box.bottom + y + padding };
       }
@@ -81,10 +87,10 @@ export function paintSymbolItems(
         opacity,
       );
     };
-    if (item.blurRadius || item.blendMode || item.tint)
+    if (item.blurRadius || item.blendMode || item.tint || item.filters)
       paintBoxBlur(
         ctx,
-        { blurRadius: item.blurRadius ?? 0, blendMode:item.blendMode, tint:item.tint, opacity: item.opacity, worldBounds: symbolBlurBounds(item) },
+        { blurRadius: item.blurRadius ?? 0, blendMode:item.blendMode, tint:item.tint, filters: item.filters, opacity: item.opacity, worldBounds: symbolBlurBounds(item) },
         (tile) => paintLayers(tile, 1),
         reservedPixels,
       );

@@ -79,7 +79,7 @@ export function createMovieClipArtwork() {
         try {
           target.transform(matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f);
           if (target !== pixel) target.globalAlpha *= v.alpha;
-          if (target === pixel || !(v.blurX || v.blurY || v.tintAmount || v.blendMode !== 'normal'))
+          if (target === pixel || !(v.blurX || v.blurY || v.tintAmount || v.blendMode !== 'normal' || v.filters?.length))
             draw(target, local);
           else
             effect(
@@ -89,6 +89,8 @@ export function createMovieClipArtwork() {
                 opacity: 1,
                 blendMode: v.blendMode === 'normal' ? undefined : v.blendMode,
                 tint: v.tintAmount ? { color: v.tintColor, amount: v.tintAmount } : undefined,
+                // Authored filters run after the clip's blur, whatever a script does to the blur.
+                ...(v.filters?.length ? { filters: v.filters } : {}),
               },
               (dest) => draw(dest, local),
             );

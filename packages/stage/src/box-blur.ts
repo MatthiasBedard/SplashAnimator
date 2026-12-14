@@ -1,5 +1,7 @@
 import type { RenderVector } from './render-data';
 import { softwareBlend } from './software-blend';
+import { pixelFilters, type DeviceFilter } from './pixel-filters';
+import type { PixelFilter } from '../../document/src/filters';
 
 /** Device-pixel box blur of one isolated vector. Embedded verbatim in HTML playback. */
 export function paintBoxBlur(
@@ -11,20 +13,52 @@ export function paintBoxBlur(
         opacity: number;
         blendMode?: RenderVector['blendMode'];
         tint?: { color: string; amount: number };
+        /** Drop shadow, glow, bevel, gradient and color filters, run in order after the tint. */
+        filters?: readonly PixelFilter[];
         worldBounds?: { left: number; top: number; right: number; bottom: number } | null;
       },
   paint: (context: CanvasRenderingContext2D) => void,
   decodedPixels: number,
   selectSoftwareBlend = softwareBlend,
+  applyFilters = pixelFilters,
 ) {
   const view = target.getTransform();
   const blur = shape.blurRadius ?? 0;
   const scale = Math.max(Math.hypot(view.a, view.b), Math.hypot(view.c, view.d));
-  const radiusX = Math.round(typeof blur === 'number' ? blur * scale : Math.hypot(view.a * blur.x, view.c * blur.y));
-  const radiusY = Math.round(typeof blur === 'number' ? blur * scale : Math.hypot(view.b * blur.x, view.d * blur.y));
+  let radiusX = Math.round(typeof blur === 'number' ? blur * scale : Math.hypot(view.a * blur.x, view.c * blur.y));
+  let radiusY = Math.round(typeof blur === 'number' ? blur * scale : Math.hypot(view.b * blur.x, view.d * blur.y));
   if (![radiusX, radiusY].every(radius => Number.isSafeInteger(radius) && radius >= 0))
     throw Error('Invalid blur raster scale.');
-  const hasBlur = radiusX !== 0 || radiusY !== 0;
+  // Filters work in device pixels: whole blur boxes and a whole-pixel cast offset.
+  let filters: DeviceFilter[] | undefined;
+  let reachX = 0, reachY = 0;
+  if ('filters' in shape && shape.filters?.length) {
+    filters = shape.filters.map(f => {
+      if (f.kind === 'color') return { ...f, boxX: 1, boxY: 1, dx: 0, dy: 0 };
+      const spreadX = Math.hypot(view.a * f.blurX, view.c * f.blurY), spreadY = Math.hypot(view.b * f.blurX, view.d * f.blurY);
+      // A plain blur in the list keeps Splash's radius: a box of twice the radius plus one.
+      const boxX = f.kind === 'blur' ? 2 * Math.round(spreadX) + 1 : Math.max(1, Math.round(spreadX));
+      const boxY = f.kind === 'blur' ? 2 * Math.round(spreadY) + 1 : Math.max(1, Math.round(spreadY));
+      const angle = f.kind === 'blur' ? 0 : f.angle * Math.PI / 180, distance = f.kind === 'blur' ? 0 : f.distance;
+      const castX = Math.cos(angle) * distance, castY = Math.sin(angle) * distance;
+      const dx = Math.round(view.a * castX + view.c * castY), dy = Math.round(view.b * castX + view.d * castY);
+      reachX += (boxX >> 1) * f.passes + Math.abs(dx);
+      reachY += (boxY >> 1) * f.passes + Math.abs(dy);
+      return { ...f, boxX, boxY, dx, dy };
+    });
+    // A blur beside filters runs first, as one of them.
+    if (radiusX || radiusY) {
+      filters.unshift({ kind: 'blur', blurX: 0, blurY: 0, passes: 1, boxX: 2 * radiusX + 1, boxY: 2 * radiusY + 1, dx: 0, dy: 0 });
+      reachX += radiusX;
+      reachY += radiusY;
+    }
+    if (![reachX, reachY].every(reach => Number.isSafeInteger(reach) && reach <= 4096))
+      throw Error('Invalid filter raster scale.');
+    // The tile's input halo is the filters' whole reach.
+    radiusX = reachX;
+    radiusY = reachY;
+  }
+  const hasBlur = !filters && (radiusX !== 0 || radiusY !== 0);
   let left = 0,
     top = 0,
     right = target.canvas.width,
@@ -99,7 +133,7 @@ export function paintBoxBlur(
         (target as CanvasRenderingContext2D & { maskReservedPixels?: number }).maskReservedPixels ??
           0,
       ) +
-      (hasBlur ? 3 * maxWidth * maxHeight + 8 * maxWidth : (tint || blend ? 2 : 1) * maxWidth * maxHeight) +
+      (filters ? 8 * maxWidth * maxHeight : hasBlur ? 3 * maxWidth * maxHeight + 8 * maxWidth : (tint || blend ? 2 : 1) * maxWidth * maxHeight) +
       (blend ? Math.min(512, right - left) * Math.min(512, bottom - top) : 0) >
       64 * 1024 * 1024
   )
@@ -158,7 +192,7 @@ export function paintBoxBlur(
         tile.height = height;
         ctx.setTransform(view.a, view.b, view.c, view.d, view.e - x + radiusX, view.f - y + radiusY);
         paint(ctx);
-        if (!hasBlur && !tint) {
+        if (!hasBlur && !tint && !filters) {
           drawTile(x, y, w, h);
           continue;
         }
@@ -171,6 +205,17 @@ export function paintBoxBlur(
             input[i+1] = input[i+1] * keep + g;
             input[i+2] = input[i+2] * keep + b;
           }
+        }
+        if (filters) {
+          applyFilters(input, width, height, filters);
+          // Keep the tile itself; the halo only fed the filters.
+          const filtered = ctx.createImageData(w, h);
+          for (let row = 0; row < h; row++) {
+            const from = ((row + radiusY) * width + radiusX) * 4;
+            filtered.data.set(input.subarray(from, from + w * 4), row * w * 4);
+          }
+          drawTile(x, y, w, h, filtered);
+          continue;
         }
         if (!hasBlur) {
           drawTile(x, y, w, h, image);

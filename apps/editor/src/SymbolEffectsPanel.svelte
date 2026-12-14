@@ -5,6 +5,8 @@
   import NumberSlider from './NumberSlider.svelte';
   import BlurControls from './BlurControls.svelte';
   import TintControls from './TintControls.svelte';
+  import FilterControls from './FilterControls.svelte';
+  import { FILTER_FIELDS } from '../../../packages/document/src/filters';
   import LayerOptionIcon from './LayerOptionIcon.svelte';
 
   let { instance, button, disabled, scope, maxBlur, collapsed, oncollapse, onvisibility, onchange }: {
@@ -132,6 +134,13 @@
           {/each}
         </select>
       </label>
+    {:else}
+      {@const field = FILTER_FIELDS.find(name => name === effect.field)}
+      {@const value = field && instance[field]}
+      {#if field && value}
+        <FilterControls {field} label={effect.label} {value} {disabled} {scope}
+          onchange={next => onchange({ [field]: next }, `Change ${effect.label.toLowerCase()} effect`)} />
+      {/if}
     {/if}
     </div>
   </section>

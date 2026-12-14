@@ -28,6 +28,8 @@ import { isBlendMode, type BlendMode } from './blend-modes';
 import { validBlur, type Blur } from './blur';
 import { validSymbolEffectIds, type SymbolEffectId } from './symbol-effects';
 import { validStrokeStyle, type StrokeStyle } from './stroke-style';
+import { FILTER_FIELDS, validInstanceFilter, type InstanceFilters } from './filters';
+export type { InstanceFilters } from './filters';
 export type { StrokeStyle } from './stroke-style';
 export type { FrameComment } from './frame-comments';
 /** Existing per-vector point bound shared with gesture producers. */
@@ -69,7 +71,7 @@ export type Gradient = {
 };
 export type Tint = { color: string; amount: number };
 import { hasSpatialTiming, splitSpatial, validateCameraTiming, validateCameraTweens, validateSpatial, type CameraTweens, type Camera, type Depth, type SpatialKey } from './camera';
-export type Vector = {
+export type Vector = InstanceFilters & {
   depth?: Depth;
   id: string;
   bone?: BoneBinding;
@@ -1051,6 +1053,8 @@ function validateDocument(input: unknown, references?: Set<string>): void {
         assert(s.instanceBlend === undefined || (s.kind === 'symbol' &&
           isBlendMode(s.instanceBlend)), 'symbol blend mode');
         assert(s.instanceBlur === undefined || (s.kind === 'symbol' && validBlur(s.instanceBlur)), 'symbol blur radius');
+        for (const field of FILTER_FIELDS)
+          assert(s[field] === undefined || (s.kind === 'symbol' && validInstanceFilter(field, s[field])), 'symbol filter');
         assert(s.instanceEffectOrder === undefined ||
           (s.kind === 'symbol' && validSymbolEffectIds(s.instanceEffectOrder)), 'symbol effect order');
         assert(s.instanceHiddenEffects === undefined ||

@@ -15,7 +15,8 @@ import {
 import { objectBounds } from './layout';
 import { projectSceneData } from '../../document/src/scenes';
 import { hasBlur, sameBlur } from '../../document/src/blur';
-import { symbolEffectVisible, visibleSymbolEffects } from '../../document/src/symbol-effects';
+import { instancePixelFilters, symbolEffectVisible, visibleSymbolEffects } from '../../document/src/symbol-effects';
+import type { PixelFilter } from '../../document/src/filters';
 import { copyVectors } from '../../document/src/groups';
 import { matrix, multiply, type Matrix } from './affine';
 
@@ -118,7 +119,8 @@ export function hasVisibleSymbolCompositing(shape: Vector) {
   return shape.kind === 'symbol' && (
     !!shape.instanceBlur && symbolEffectVisible(shape, 'blur') ||
     !!shape.instanceBlend && symbolEffectVisible(shape, 'blend') ||
-    !!shape.instanceTint?.amount && symbolEffectVisible(shape, 'tint'));
+    !!shape.instanceTint?.amount && symbolEffectVisible(shape, 'tint') ||
+    !!instancePixelFilters(visibleSymbolEffects(shape)));
 }
 export function hasInstanceBlur(project: Pick<Project,'layers'|'symbols'>) {
   const filtered=(shape:Vector)=>!!shape.groupBlur || hasVisibleSymbolCompositing(shape);
@@ -131,6 +133,8 @@ export type SymbolPaintItem = Vector | {
   blendMode?: Vector['instanceBlend'];
   tint?: Vector['instanceTint'];
   blurRadius?: Vector['blurRadius'];
+  /** Drop shadow, glow, bevel, gradient and color filters in running order; includes the blur when present. */
+  filters?: PixelFilter[];
   opacity: number;
   masks: NonNullable<Project['layerMasks']>;
   layers: { id: string; visible: boolean; items: SymbolPaintItem[] }[];
@@ -260,14 +264,15 @@ export function expandSymbols(
       );
       const paint = options?.preserveAuthoredEffects ? source : visibleSymbolEffects(source);
       const masks = items && definition.timeline?.layerMasks;
-      const blurRadius = items && !definition.buttonStates && hasBlur(paint.instanceBlur) ? paint.instanceBlur : undefined;
+      const filters = items && !definition.buttonStates ? instancePixelFilters(paint) : undefined;
+      const blurRadius = items && !filters && !definition.buttonStates && hasBlur(paint.instanceBlur) ? paint.instanceBlur : undefined;
       const blendMode=items && !definition.buttonStates ? paint.instanceBlend : undefined;
-      const tint=items && !definition.buttonStates && paint.instanceTint?.amount ? paint.instanceTint : undefined;
-      const paintedLayers = masks?.length || blurRadius || blendMode || tint ? symbolLayers(definition).map(layer => ({
+      const tint=items && !filters && !definition.buttonStates && paint.instanceTint?.amount ? paint.instanceTint : undefined;
+      const paintedLayers = masks?.length || blurRadius || blendMode || tint || filters ? symbolLayers(definition).map(layer => ({
         id: layer.id, visible: layer.visible, items: [] as SymbolPaintItem[],
       })) : undefined;
       const instanceOpacity = ignoreSymbolOpacity ? 1 : paint.opacity ?? 1;
-      if (paintedLayers) items!.push({ kind: 'masked-symbol', opacity: instanceOpacity, masks:masks??[], ...(blurRadius?{blurRadius}:{}), ...(blendMode?{blendMode}:{}), ...(tint?{tint}:{}), layers: paintedLayers });
+      if (paintedLayers) items!.push({ kind: 'masked-symbol', opacity: instanceOpacity, masks:masks??[], ...(blurRadius?{blurRadius}:{}), ...(blendMode?{blendMode}:{}), ...(tint?{tint}:{}), ...(filters?{filters}:{}), layers: paintedLayers });
       // Mask sources still use their authored alpha when clipping selectable artwork.
       const maskSources = ignoreSymbolOpacity && masks?.length ? new Set(masks.map(mask => mask.maskLayerId)) : undefined;
       const placementOptions: SymbolPlacementOptions = { painted: !!paintedLayers, ignoreSymbolOpacity,

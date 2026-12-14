@@ -64,6 +64,8 @@ export interface MovieDescriptor extends MovieValues {
   registration?: { x: number; y: number };
   appliedEffects: readonly SymbolEffectId[];
   hiddenEffects?: readonly SymbolEffectId[];
+  /** The clip's authored filters (drop shadow, glow, bevel, gradients, adjust color), compiled for the painter. */
+  filters?: readonly object[];
   id: string;
   name: string;
   symbolId: string;
@@ -87,16 +89,19 @@ export interface MovieInput {
   pointerType?: string;
 }
 export const movieEffectDefaults = Object.fromEntries(
-  SYMBOL_EFFECTS.map((effect) => {
+  SYMBOL_EFFECTS.flatMap((effect): [string, Record<string, unknown>][] => {
     switch (effect.id) {
       case 'opacity':
-        return [effect.id, { alpha: effect.initial }];
+        return [[effect.id, { alpha: effect.initial }]];
       case 'blur':
-        return [effect.id, { blurX: effect.initial, blurY: effect.initial }];
+        return [[effect.id, { blurX: effect.initial, blurY: effect.initial }]];
       case 'tint':
-        return [effect.id, { tintColor: effect.initial.color, tintAmount: effect.initial.amount }];
+        return [[effect.id, { tintColor: effect.initial.color, tintAmount: effect.initial.amount }]];
       case 'blend':
-        return [effect.id, { blendMode: effect.initial }];
+        return [[effect.id, { blendMode: effect.initial }]];
+      default:
+        // Filters (drop shadow, glow, bevel, gradients, adjust color) are authored, not scripted.
+        return [];
     }
   }),
 ) as Record<SymbolEffectId, Partial<MovieValues>>;

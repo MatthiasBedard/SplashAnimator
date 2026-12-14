@@ -22,7 +22,7 @@ import { compileButtonStatePlans } from '../../animation/src/button-state-clock'
 import type { MovieClockPlan } from '../../animation/src/movie-clock-plan';
 import { createExportButtonRuntime, createMaskCoverage, type ExportHitItem } from './button-runtime';
 import { groupDrawingPaint, hasInstanceBlur, hasVisibleSymbolCompositing, expandSymbols, expandStaticButtonContainers, symbolLocalFrame, type SymbolPaintItem } from '../../geometry/src/symbols';
-import { appliedSymbolEffects } from '../../document/src/symbol-effects';
+import { appliedSymbolEffects, instancePixelFilters, visibleSymbolEffects } from '../../document/src/symbol-effects';
 import { createMovieClock } from '../../animation/src/movie-clock';
 import { compileMovieClockPlan } from '../../animation/src/movie-clock-plan';
 import { createMovieTreeRuntime } from '../../animation/src/movie-tree-clock';
@@ -47,6 +47,10 @@ import { addWebMedia, createWindowResolutionPainter, webCanvasLayout, webDataScr
 import { matrix, multiply } from '../../geometry/src/affine';
 import { paintBoxBlur } from '../../stage/src/box-blur';
 import { softwareBlend } from '../../stage/src/software-blend';
+import { pixelFilters } from '../../stage/src/pixel-filters';
+import { FILTER_FIELDS } from '../../document/src/filters';
+/** A scripted movie clip paints its own filters, so its artwork is expanded without them. */
+const noInstanceFilters = Object.fromEntries(FILTER_FIELDS.map(field => [field, undefined])) as Record<(typeof FILTER_FIELDS)[number], undefined>;
 import { rotationDelta } from '../../document/src/motion-rotation';
 import { createMotionMath } from '../../document/src/motion-ease';
 import { hasCamera, sampleSpatialWithEase } from '../../document/src/camera';
@@ -606,7 +610,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
   function compileGroup<T>(item: Extract<SymbolPaintItem, { kind: 'masked-symbol' }>, child: (item: SymbolPaintItem) => T) {
     compiledShapes += 1 + item.layers.length;
     if (compiledShapes > MAX_HTML_COMPILED_SHAPES) throw Error('Animated symbol export exceeds one million compiled shapes.');
-    return { masks: item.masks, opacity: item.opacity, ...(item.blurRadius||item.blendMode||item.tint?{blurRadius:item.blurRadius??0,blendMode:item.blendMode,tint:item.tint,worldBounds:symbolBlurBounds(item)}:{}), maskLayers: item.layers.map(track => ({
+    return { masks: item.masks, opacity: item.opacity, ...(item.blurRadius||item.blendMode||item.tint||item.filters?{blurRadius:item.blurRadius??0,blendMode:item.blendMode,tint:item.tint,...(item.filters?{filters:item.filters}:{}),worldBounds:symbolBlurBounds(item)}:{}), maskLayers: item.layers.map(track => ({
       id: track.id, visible: track.visible, shapes: (item.drawingGroup ? track.items : groupDrawingPaint(track.items)).map(child),
     })) };
   }
@@ -728,6 +732,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
     const clip = definition ? {name:s.instanceName??'',basis:s.transform,registration:definition.registrationOffset, x:s.x,y:s.y,width:s.width,height:s.height,rotation:s.rotation,alpha:paint.opacity??1,
       inheritedAlpha:original?.inheritedAlpha??1,
       appliedEffects:appliedSymbolEffects(paint).map(effect=>effect.id),hiddenEffects:paint.instanceHiddenEffects,
+      filters:instancePixelFilters({...visibleSymbolEffects(paint),instanceBlur:undefined,instanceTint:undefined}),
       blurX:blur.x,blurY:blur.y,blendMode:paint.instanceBlend??'normal',tintColor:paint.instanceTint?.color??'#ffffff',tintAmount:paint.instanceTint?.amount??0,
       scaleX:definition.width?s.width/definition.width:1,scaleY:definition.height?s.height/definition.height:1,
       pivotX:s.pivot?.x??s.width/2,pivotY:s.pivot?.y??s.height/2,labels:definition.timeline?.frameLabels} : undefined;
@@ -756,7 +761,7 @@ function compileHTML(project: Project, captureFrame: number | 'sequence' | undef
         const items: SymbolPaintItem[] | undefined = hasSymbolMasks ? [] : undefined;
         const nested = (shape: typeof s) => shape.id !== s.id && !!shape.symbolId && buttonDefinitions.has(shape.symbolId);
         const expanded = items || layer === undefined || !buttonDefinitions.size
-          ? expandSymbols(valid, [clip ? {...s,opacity:1,instanceBlur:undefined,instanceBlend:undefined,instanceTint:undefined} : s], 0, () => frame, child => child.id !== s.id, items ? nested : undefined, items, undefined, placementOptions)
+          ? expandSymbols(valid, [clip ? {...s,opacity:1,instanceBlur:undefined,instanceBlend:undefined,instanceTint:undefined,...noInstanceFilters} : s], 0, () => frame, child => child.id !== s.id, items ? nested : undefined, items, undefined, placementOptions)
           : undefined;
         if (layer !== undefined && buttonDefinitions.size) {
           const placed = expanded && new Map(expanded.filter(nested).map(shape => [shape.id, shape]));
@@ -1089,8 +1094,8 @@ if(next<poses.length)requestAnimationFrame(play);}catch{c.dataset.capture='error
   const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${replayText?'Splash script replay':'Splash animation'}</title><style>body{margin:0;background:#20232a;display:grid;place-items:center;height:100vh}canvas{max-width:100%;max-height:100vh;object-fit:contain;touch-action:none}.asset-error{margin:24px;color:#f4f5f8;font:16px system-ui;text-align:center}${hasAudio?'body{grid-template-rows:minmax(0,1fr) auto}canvas{max-height:100%}button{margin:8px 0 16px;padding:7px 14px;font:inherit}':''}${canvasStyle}${eventStyle}${resumeControl ? '#resume-animation{position:fixed;bottom:8px;left:50%;transform:translateX(-50%);padding:6px 14px}' : ''}</style>${useStageLayout ? `<main class="web-stage">${canvas}</main>` : canvas}${audioControls}${resumeControl}${embeddedAudio?`<audio hidden preload="auto"${standaloneSound&&!onePassSoundtrack?' loop':''} src="${embeddedAudio}"></audio>`:''}`;
   const player = `
 const {fontFamilyForRendering:fontFamilies}=(${createFontFamilyResolver.toString()})();
-const selectSoftwareBlend=${softwareBlend.toString()}, paintBoxBlur=${paintBoxBlur.toString()};
-const blurDrawing=(target,shape,paint,decodedPixels)=>paintBoxBlur(target,shape,paint,decodedPixels,selectSoftwareBlend);
+const selectSoftwareBlend=${softwareBlend.toString()}, pixelFilters=${pixelFilters.toString()}, paintBoxBlur=${paintBoxBlur.toString()};
+const blurDrawing=(target,shape,paint,decodedPixels)=>paintBoxBlur(target,shape,paint,decodedPixels,selectSoftwareBlend,pixelFilters);
 
 ${rig?`const cameraRenderer=(${cameraRenderer.toString()}),cameraMath=(${createMotionMath.toString()})(),cameraRotation=(${rotationDelta.toString()}),cameraSample=(${sampleSpatialWithEase.toString()}),sampleSpatial=(keys,frame)=>cameraSample(keys,frame,cameraMath.evaluatedMotionProgress,cameraRotation),cameraGPU=(${createCameraGPU.toString()})();
 let cameraBindings;
@@ -1231,7 +1236,7 @@ ${captureFrame !== undefined && transparentCapture ? "x.clearRect(0,0,p.width,p.
   }
   continue;
 }
-if(s.maskLayers&&(s.blurRadius||s.blendMode||s.tint)){blurDrawing(target,{blurRadius:s.blurRadius,blendMode:s.blendMode,tint:s.tint,opacity:s.opacity,worldBounds:s.worldBounds},tile=>{const previous=reservedMaskPixels;reservedMaskPixels=tile.maskReservedPixels;try{render([{...s,blurRadius:undefined,blendMode:undefined,tint:undefined,opacity:1}],layer,clocks,instanceId,tile${resolveTextOwner ? ',textOwner' : ''});}finally{reservedMaskPixels=previous;}},reservedMaskPixels);continue;}if(s.maskLayers){const reserve=reservedMaskPixels;reservedMaskPixels+=s.masks.length?3*target.canvas.width*target.canvas.height:0;try{compositeMasks(target,s.maskLayers,s.masks,(dest,id)=>render(s.maskLayers.find(l=>l.id===id).shapes,layer,clocks,instanceId,dest${resolveTextOwner ? ',textOwner' : ''}),reserve,1,s.opacity);}finally{reservedMaskPixels=reserve;}continue;}if(s.button!==undefined){if(hidden?.has(p.buttons[s.button].token))continue;const state=buttonRuntime.state(s.button);const sampled=buttonMovies.sample(s.button,state,seconds);stateFrames.set(s.button,sampled);render(buttonRuntime.pose(s.button),'root',sampled,p.buttons[s.button].instanceId,target${resolveTextOwner ? ',textOwner' : ''});continue;}const frames=s.movie===undefined?undefined:p.movieFrames[s.movie];if(frames){const id=instanceId===undefined?s.id:'preview'+s.id.slice(instanceId.length);const local=(clocks[layer+'/'+id+'/'+s.symbolId]??0)%frames.length;${movieScripts ? `if(s.clip){const desc={...s.clip,id:s.id,symbolId:s.symbolId,layerId:layer,token:JSON.stringify([layer,s.id,s.symbolId]),currentFrame:(local+s.symbolPlayback.firstFrame)%frames.length,totalFrames:frames.length,visible:true,mouseEnabled:true,mouseChildren:true,buttonMode:false,useHandCursor:true};movieArtwork.draw(target,desc,(dest,index)=>render(frames[(index-s.symbolPlayback.firstFrame%frames.length+frames.length)%frames.length],layer,clocks,instanceId,dest),(dest,fx,draw)=>blurDrawing(dest,fx,draw,reservedMaskPixels));continue;}` : ''}render(frames[local],layer,clocks,instanceId,target${resolveTextOwner ? ',textOwner' : ''});}else paint(target,s,layout,s.bitmap?images[s.bitmap.assetId]:undefined,richPaint${resolveTextOwner ? ',textOwner' : ''});}}${rig?`const lens=cameraRenderer(p.rig,f,sampleSpatial,blurDrawing,undefined,undefined,${dynamicText?'textValues':'cameraBindings'});
+if(s.maskLayers&&(s.blurRadius||s.blendMode||s.tint||s.filters)){blurDrawing(target,{blurRadius:s.blurRadius,blendMode:s.blendMode,tint:s.tint,filters:s.filters,opacity:s.opacity,worldBounds:s.worldBounds},tile=>{const previous=reservedMaskPixels;reservedMaskPixels=tile.maskReservedPixels;try{render([{...s,blurRadius:undefined,blendMode:undefined,tint:undefined,filters:undefined,opacity:1}],layer,clocks,instanceId,tile${resolveTextOwner ? ',textOwner' : ''});}finally{reservedMaskPixels=previous;}},reservedMaskPixels);continue;}if(s.maskLayers){const reserve=reservedMaskPixels;reservedMaskPixels+=s.masks.length?3*target.canvas.width*target.canvas.height:0;try{compositeMasks(target,s.maskLayers,s.masks,(dest,id)=>render(s.maskLayers.find(l=>l.id===id).shapes,layer,clocks,instanceId,dest${resolveTextOwner ? ',textOwner' : ''}),reserve,1,s.opacity);}finally{reservedMaskPixels=reserve;}continue;}if(s.button!==undefined){if(hidden?.has(p.buttons[s.button].token))continue;const state=buttonRuntime.state(s.button);const sampled=buttonMovies.sample(s.button,state,seconds);stateFrames.set(s.button,sampled);render(buttonRuntime.pose(s.button),'root',sampled,p.buttons[s.button].instanceId,target${resolveTextOwner ? ',textOwner' : ''});continue;}const frames=s.movie===undefined?undefined:p.movieFrames[s.movie];if(frames){const id=instanceId===undefined?s.id:'preview'+s.id.slice(instanceId.length);const local=(clocks[layer+'/'+id+'/'+s.symbolId]??0)%frames.length;${movieScripts ? `if(s.clip){const desc={...s.clip,id:s.id,symbolId:s.symbolId,layerId:layer,token:JSON.stringify([layer,s.id,s.symbolId]),currentFrame:(local+s.symbolPlayback.firstFrame)%frames.length,totalFrames:frames.length,visible:true,mouseEnabled:true,mouseChildren:true,buttonMode:false,useHandCursor:true};movieArtwork.draw(target,desc,(dest,index)=>render(frames[(index-s.symbolPlayback.firstFrame%frames.length+frames.length)%frames.length],layer,clocks,instanceId,dest),(dest,fx,draw)=>blurDrawing(dest,fx,draw,reservedMaskPixels));continue;}` : ''}render(frames[local],layer,clocks,instanceId,target${resolveTextOwner ? ',textOwner' : ''});}else paint(target,s,layout,s.bitmap?images[s.bitmap.assetId]:undefined,richPaint${resolveTextOwner ? ',textOwner' : ''});}}${rig?`const lens=cameraRenderer(p.rig,f,sampleSpatial,blurDrawing,undefined,undefined,${dynamicText?'textValues':'cameraBindings'});
 const batches=lens.batches(rootPoses,!!p.layerMasks?.length);
 function renderCamera(target,id){
   lens.composite(target,id===undefined?batches:batches.filter(b=>b.id===id),reservedMaskPixels,cameraGPU,

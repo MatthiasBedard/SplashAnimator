@@ -1,6 +1,7 @@
 import type { Layer, Vector } from './index';
 import { isBlendMode } from './blend-modes';
-import { validBlur } from './blur';
+import { blurAxes, hasBlur, validBlur } from './blur';
+import { FILTER_DEFAULTS, FILTER_FIELDS, pixelFilter, validInstanceFilter, type PixelFilter } from './filters';
 
 // Keep the document's existing placement fields so saved artwork and renderer
 // adapters can use the same representation for authored and sampled effects.
@@ -9,6 +10,13 @@ export const SYMBOL_EFFECTS = [
   { id: 'tint', field: 'instanceTint', label: 'Tint', initial: { color: '#ffffff', amount: 0.25 } },
   { id: 'blur', field: 'instanceBlur', label: 'Blur', initial: 4 },
   { id: 'blend', field: 'instanceBlend', label: 'Blend mode', initial: 'multiply' },
+  // Filters. With Blur they run in the order of the effect list.
+  { id: 'shadow', field: 'instanceShadow', label: 'Drop shadow', initial: FILTER_DEFAULTS.instanceShadow },
+  { id: 'glow', field: 'instanceGlow', label: 'Glow', initial: FILTER_DEFAULTS.instanceGlow },
+  { id: 'bevel', field: 'instanceBevel', label: 'Bevel', initial: FILTER_DEFAULTS.instanceBevel },
+  { id: 'gradient-glow', field: 'instanceGradientGlow', label: 'Gradient glow', initial: FILTER_DEFAULTS.instanceGradientGlow },
+  { id: 'gradient-bevel', field: 'instanceGradientBevel', label: 'Gradient bevel', initial: FILTER_DEFAULTS.instanceGradientBevel },
+  { id: 'adjust-color', field: 'instanceAdjustColor', label: 'Adjust color', initial: FILTER_DEFAULTS.instanceAdjustColor },
 ] as const;
 
 export type SymbolEffectId = (typeof SYMBOL_EFFECTS)[number]['id'];
@@ -22,6 +30,47 @@ export function appliedSymbolEffects(instance:Vector, button=false) {
   const rank=(id:SymbolEffectId)=>order.includes(id)?order.indexOf(id):order.length;
   return SYMBOL_EFFECTS.filter(effect=>(!button||'buttons' in effect)&&instance[effect.field]!==undefined)
     .sort((a,b)=>rank(a.id)-rank(b.id));
+}
+
+/** True when the instance has a filter other than Blur (hidden ones included). */
+export function hasInstanceFilters(instance: Vector) {
+  return FILTER_FIELDS.some(field => instance[field] !== undefined);
+}
+
+/**
+ * The instance's filters as the painter runs them, in effect-list order. When there are any,
+ * its Blur and Tint are among them (at their place in the list) and are not painted separately,
+ * so a Tint listed after a Drop shadow colors the shadow too.
+ */
+export function instancePixelFilters(instance: Vector): PixelFilter[] | undefined {
+  if (!hasInstanceFilters(instance)) return;
+  const filters: PixelFilter[] = [];
+  let any = false;
+  for (const effect of appliedSymbolEffects(instance)) {
+    if (effect.id === 'blur') {
+      if (hasBlur(instance.instanceBlur)) {
+        const { x, y } = blurAxes(instance.instanceBlur);
+        filters.push({ kind: 'blur', blurX: x, blurY: y, passes: 1 });
+      }
+      continue;
+    }
+    if (effect.id === 'tint') {
+      const tint = instance.instanceTint;
+      if (tint?.amount) {
+        const keep = 1 - tint.amount, rgb = parseInt(tint.color.slice(1), 16);
+        const add = (channel: number) => channel * tint.amount;
+        filters.push({ kind: 'color', matrix: [keep, 0, 0, 0, add(rgb >> 16), 0, keep, 0, 0, add((rgb >> 8) & 255), 0, 0, keep, 0, add(rgb & 255), 0, 0, 0, 1, 0] });
+      }
+      continue;
+    }
+    const field = FILTER_FIELDS.find(name => name === effect.field);
+    const filter = field && pixelFilter(field, instance);
+    if (filter) {
+      filters.push(filter);
+      any = true;
+    }
+  }
+  return any ? filters : undefined;
 }
 
 export function validSymbolEffectIds(value: unknown): value is SymbolEffectId[] {
@@ -93,6 +142,10 @@ export function validateSymbolMotionEffects(shape: Vector) {
     throw Error('Invalid symbol motion blur.');
   if (blend !== undefined && !isBlendMode(blend))
     throw Error('Invalid symbol motion blend mode.');
+  for (const field of FILTER_FIELDS) {
+    const filter = effectValue(shape, field);
+    if (filter !== undefined && !validInstanceFilter(field, filter)) throw Error('Invalid symbol motion filter.');
+  }
   if (tint !== undefined) {
     if (!tint || typeof tint !== 'object' || Array.isArray(tint)) throw Error('Invalid symbol motion tint.');
     const color = effectValue(tint, 'color');

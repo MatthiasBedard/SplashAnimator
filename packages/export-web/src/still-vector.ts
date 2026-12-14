@@ -97,9 +97,9 @@ export function encodeSvg(
 
   function paint(item: SymbolPaintItem): string {
     if (item.kind === 'masked-symbol') {
-      if (hasBlur(item.blurRadius) || item.tint?.amount || item.blendMode)
+      if (hasBlur(item.blurRadius) || item.tint?.amount || item.blendMode || item.filters?.length)
         throw Error(
-          'SVG export does not support grouped blur, tint, or blend effects. Choose a raster format.',
+          'SVG export does not support grouped blur, tint, blend or filter effects. Choose a raster format.',
         );
       const layers = item.layers.map((layer) => ({
         id: layer.id,
