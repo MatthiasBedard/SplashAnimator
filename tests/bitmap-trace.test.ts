@@ -304,3 +304,19 @@ it('Straighten lines turns the straight sides of a rounded shape into lines and 
   for (const node of lines(straight))
     expect(Math.min(Math.abs(node.x - 12.3), Math.abs(node.x - 83.6), Math.abs(node.y - 10.7), Math.abs(node.y - 53.2))).toBeLessThan(0.2);
 });
+
+it('every traced ring has the three points a project shape needs, even a dot that two curves fit', () => {
+  const dots = Array.from({ length: 12 }, (_, k) => ({ color: [20, 40, 160], inside: (x: number, y: number) =>
+    Math.hypot(x - (10.3 + (k % 4) * 14.2), y - (9.6 + Math.floor(k / 4) * 13.7)) < 1.6 + k * 0.45 }));
+  const input = artwork(64, 48, [250, 250, 250], dots);
+  for (const curveFit of ['very-tight', 'tight', 'normal', 'smooth', 'very-smooth'] as const)
+    for (const method of ['stacked', 'abutting'] as const) {
+      const rings = traceBitmapRaster(input, { ...DEFAULT_TRACE_OPTIONS, noise: 0, curveFit, method }).flatMap(paint => paint.contours);
+      expect(rings.length).toBeGreaterThan(12);
+      expect(Math.min(...rings.map(ring => ring.length))).toBeGreaterThanOrEqual(3);
+    }
+  // The dots are still round: a split curve is the same curve.
+  const [dot] = traceBitmapRaster(artwork(24, 24, [250, 250, 250], [{ color: [20, 40, 160], inside: (x, y) => Math.hypot(x - 12.3, y - 11.6) < 5.2 }]),
+    { ...DEFAULT_TRACE_OPTIONS, noise: 0, curveFit: 'smooth', method: 'abutting' }).find(paint => paint.fill === '#1428a0')!.contours;
+  for (const node of dot) expect(Math.abs(Math.hypot(node.x - 12.3, node.y - 11.6) - 5.2)).toBeLessThan(0.5);
+});
