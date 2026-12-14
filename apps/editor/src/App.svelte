@@ -114,7 +114,7 @@
       pressureSize, minimumSize, brushResponse, tiltNib, twistNib, brushScreenSize, brushSize,
       pressureOpacity, contactOpacityMinimum, contactOpacityResponse,
       stabilization, brushSmoothing, brushOptimize, pencilSmoothing, pencilOptimize, eraserSmoothing, eraserOptimize, removeCoveredStrokes,
-      selectionLayers, selectionGesture, heldFrameMove, autosaveSeconds,
+      selectionLayers, selectionGesture, heldFrameMove, selectAllOnKeyframe, autosaveSeconds,
       viewCache, viewSettleDelay, viewCacheMargin, selectionOutlineCacheFrom, brushSizeCursor, pencilSizeCursor,
       importImageSide, importImageFileMiB, undoHistoryMiB, webImageSize: htmlImageSize, webImageQuality: htmlImageQuality,
       webPlayFromDisk: htmlPlayFromDisk, webCompactTweens: htmlCompactTweens, quickMenu: quickMenuLayout, quickMenuShortcuts, quickMenuWrap, toolbar: toolbarLayout,
@@ -3094,6 +3094,7 @@
   let brushPaintMode = $state<BrushPaintMode>('normal');
   let removeCoveredStrokes = $state(initialPreferences.removeCoveredStrokes);
   let heldFrameMove = $state(initialPreferences.heldFrameMove);
+  let selectAllOnKeyframe = $state(initialPreferences.selectAllOnKeyframe);
   let autosaveSeconds = $state(initialPreferences.autosaveSeconds);
   import {
     addGradientStop,
@@ -13200,6 +13201,20 @@
   };
   let timelineBlockClipboard=$state.raw<LayerFrameClip|AnimatedFrameClipboard|null>(null);
   const hasFrameClipboard=$derived(timelineBlockClipboard?.projectId===project.id || frameClipboard?.projectId===project.id);
+  /** With its preference on, selecting one keyframe also selects the artwork on it. A frame
+   * that only shows an earlier keyframe, and a locked or hidden layer, select nothing. */
+  function selectKeyframeArtwork(at:number){
+    const layer=project.layers.find(item=>item.id===layerId);
+    if(!layer||layer.locked||!layer.visible||layer.cameraLayer||tweenInterior(layer,at))return;
+    const key=layer.keys.find(item=>item.frame===at);
+    if(!key)return;
+    const ids=key.shapes.map(shape=>shape.id);
+    if(crossLayerMode){
+      setCrossLayerSelection(ids.map(id=>multiFrameId(layer.id,at,id)));
+      multiSelectionScope=currentMultiSelectionScope();
+    }else selected=ids;
+    paintRegion=[];
+  }
   const timelineEdit=createTimelineEditGesture<PriorTimelineSelection>({
     surface:()=>timelineCanvas,
     read:()=>({project,revision:historyTick,layer:layerId,rows:expandedLayers,visible:visibleLayers,
@@ -13217,6 +13232,7 @@
       frameAnchor=anchor;frameAnchorLayer=layerId;timelineBlockSelected=true;selected=[];playing=false;
       futureTimelineRange=end>lastFrame?{source:project,revision:historyTick,playhead:frame,layerId,start,end,at}:null;
       futureTimelinePick=start>lastFrame?{source:project,revision:historyTick,playhead:frame,layerId,frame:at}:null;
+      if(selectAllOnKeyframe&&start===end&&selection.layers.length===1)selectKeyframeArtwork(start);
     },
     restore:prior=>{
       frame=prior.frame;layerId=prior.layer;frameAnchor=prior.anchor;frameAnchorLayer=prior.anchorLayer;
@@ -19542,6 +19558,8 @@
           </select>
         </label>
         <p class="hint">Inside a tween, moving artwork always adds a keyframe.</p>
+        <label>Select all on keyframe select <input type="checkbox" bind:checked={selectAllOnKeyframe} /></label>
+        <p class="hint">Clicking a keyframe in the timeline moves the playhead there and selects everything on that keyframe.</p>
         <label>Autosave
           <select aria-label="Autosave" bind:value={autosaveSeconds}>
             <option value={0}>Off</option>

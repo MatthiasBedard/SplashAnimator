@@ -84,6 +84,8 @@ export function preferenceDefaults(mobile: boolean) { return {
   // or edits the keyframe that frame shows ('source'). Inside a tween a move
   // always adds a keyframe.
   heldFrameMove: 'key' as 'key' | 'source',
+  // Selecting a single keyframe in the timeline also selects the artwork on it.
+  selectAllOnKeyframe: false,
   // Seconds between recovery snapshots of a project with a folder; 0 turns autosave off.
   autosaveSeconds: 15 as AutosaveSeconds,
   // Pan and zoom show the stage image already drawn, shifted or scaled, and draw the view
@@ -156,6 +158,7 @@ export function normalizeEditorPreferences(value: unknown, defaults: EditorPrefe
     selectionLayers: data.selectionLayers === 'visible' ? 'visible' : 'active',
     selectionGesture: data.selectionGesture === 'lasso' || data.selectionGesture === 'polygon' ? data.selectionGesture : 'box',
     heldFrameMove: data.heldFrameMove === 'source' ? 'source' : 'key',
+    selectAllOnKeyframe: enabled('selectAllOnKeyframe'),
     autosaveSeconds: (AUTOSAVE_CHOICES as readonly unknown[]).includes(data.autosaveSeconds)
       ? data.autosaveSeconds as AutosaveSeconds : defaults.autosaveSeconds,
     viewCache: enabled('viewCache'),
