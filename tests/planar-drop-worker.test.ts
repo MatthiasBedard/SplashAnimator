@@ -100,3 +100,23 @@ it('drops mixed Brush and Pencil selections where they were moved', async () => 
   expect(runs).toBeGreaterThan(10);
   expect(fails).toBe(0);
 }, 120000);
+
+// Stationary paint the drop cuts comes back under new ids. The reply names the pieces each one
+// became, so a selection made while the drop settled can follow it.
+it('reports the pieces of stationary paint a drop cuts', async () => {
+  await import('../packages/geometry/src/worker');
+  const { mergeEditedPiecesInWorker } = await import('../apps/editor/src/geometry-worker');
+  const square = (sid: string, x: number, fill: string): Vector => ({ id: sid, kind: 'rectangle', x, y: 60, width: 100, height: 80,
+    rotation: 0, fill, stroke: '#000000', strokeWidth: 0, points: [], drawingMode: 'merge' });
+  const untouched = square('far', 400, '#00aa00');
+  const shapes = [square('under', 220, '#0000ff'), untouched, square('moved', 160, '#ff0000')];
+  const result = await mergeEditedPiecesInWorker(shapes, ['moved'], undefined, ['under', 'far'], { cutPlacedInk: true, planar: true });
+  expect(result.artwork.some(s => s.id === 'under')).toBe(false);
+  expect(result.artwork).toContain(untouched);
+  const pieces = result.rebuiltPaint?.get('under');
+  expect(pieces?.length).toBeGreaterThan(0);
+  const byId = new Map(result.artwork.map(s => [s.id, s]));
+  expect(pieces!.map(piece => byId.get(piece)?.fill)).toEqual(pieces!.map(() => '#0000ff'));
+  expect(result.rebuiltPaint?.has('far')).toBe(false);
+  expect(result.rebuiltPaint?.has('moved')).toBe(false);
+});

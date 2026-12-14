@@ -187,7 +187,9 @@ export async function rebuildCurrentLayerInWorker(
 }
 type EditedPaintPieces = { artwork: Vector[]; clearMargin: boolean; preservedDestination?: boolean;
   absorbedFill?: PaintDrop['absorbedFill']; absorbedFills?: PaintDrop['absorbedFills'];
-  strokeReplacements?: Map<string,string[]>; fillReplacements?: Map<string,string[]> };
+  strokeReplacements?: Map<string,string[]>; fillReplacements?: Map<string,string[]>;
+  /** Stationary paint the drop rebuilt, by its old id: the new pieces that hold any of it. */
+  rebuiltPaint?: Map<string,string[]> };
 
 async function healVacatedInk(shapes: Vector[], original: Vector[], moved: Set<string>, dropEligible: string[]) {
   const eligible = new Set(dropEligible), inputs = new Map(shapes.map(shape => [shape.id,shape]));
@@ -333,7 +335,8 @@ export async function mergeEditedPiecesInWorker(
 async function planarDropInWorker(shapes: Vector[], moved: string[], eligible: string[],
   vacated?: Vector[]): Promise<EditedPaintPieces | undefined> {
   const result = await geometryRequest<{ artwork: (Vector | number)[];
-    replacements: [string, string[]][] } | null>({ id: 1, shapes, planarDrop: { moved, eligible, vacated } });
+    replacements: [string, string[]][]; rebuilt?: [string, string[]][] } | null>(
+    { id: 1, shapes, planarDrop: { moved, eligible, vacated } });
   if (result === null) return;
   const invalid = 'Geometry worker returned an invalid paint drop.';
   if (!result || !Array.isArray(result.artwork) || !Array.isArray(result.replacements)) throw Error(invalid);
@@ -360,8 +363,15 @@ async function planarDropInWorker(shapes: Vector[], moved: string[], eligible: s
         entry[1].some(id => !seen.has(id))) throw Error(invalid);
     strokeReplacements.set(entry[0], entry[1]);
   }
+  const rebuiltPaint = new Map<string, string[]>();
+  if (result.rebuilt !== undefined && !Array.isArray(result.rebuilt)) throw Error(invalid);
+  for (const entry of result.rebuilt ?? []) {
+    if (!Array.isArray(entry) || movedIds.has(entry[0]) || !allowed.has(entry[0]) || seen.has(entry[0]) ||
+        !Array.isArray(entry[1]) || entry[1].some(id => !seen.has(id))) throw Error(invalid);
+    rebuiltPaint.set(entry[0], entry[1]);
+  }
   validateDetachedLiveGraphicData(artwork);
-  return { artwork, clearMargin: false, preservedDestination: false, strokeReplacements };
+  return { artwork, clearMargin: false, preservedDestination: false, strokeReplacements, rebuiltPaint };
 }
 
 async function prepareEditedPiecesInWorker(

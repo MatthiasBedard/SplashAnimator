@@ -6438,10 +6438,22 @@
         const retainSelection = keepSelection && paintDropStillSelected(drop);
         const sets = nodeEdit && tool === 'subselect' && activeLayer === layer && keyAt(layer, frame) === key
           ? activeAnchorSets() : undefined;
+        // A cross-layer selection lasts only for the Undo step it was made in. One made while
+        // this drop settled still names live artwork after it, so it carries into the drop's step.
+        const crossSelectionHeld = drop.cross && crossLayerMode && !!multiSelection &&
+          multiSelectionScope === currentMultiSelectionScope();
         key.shapes = artwork;
+        // Paint picked while the drop settled may have been cut or joined under new ids:
+        // keep it picked as what it became.
+        const rebuilt = result.rebuiltPaint;
         if (drop.cross && crossLayerMode && multiSelection) {
           const known = new Set(crossLayerIds());
-          if (multiSelection.some(id => !known.has(id))) multiSelection = multiSelection.filter(id => known.has(id));
+          if (multiSelection.some(id => !known.has(id))) multiSelection = [...new Set(multiSelection.flatMap(id => {
+            if (known.has(id)) return [id];
+            const [owner, at, shape] = JSON.parse(id) as [string, number, string];
+            const pieces = owner === layer.id && at === key.frame ? rebuilt?.get(shape) : undefined;
+            return (pieces ?? []).map(piece => multiFrameId(owner, at, piece)).filter(piece => known.has(piece));
+          }))];
         }
         if (activeLayer === layer && keyAt(layer, frame) === key && selected.length) {
           const ids = new Set(artwork.map(shape => shape.id));
@@ -6465,7 +6477,8 @@
               const survivor = joined?.absorbed.get(owner) ?? owner;
               return ids.has(survivor) ? [survivor] : [];
             }))];
-          } else if (selected.some(id => !ids.has(id))) selected = selected.filter(id => ids.has(id));
+          } else if (selected.some(id => !ids.has(id)))
+            selected = [...new Set(selected.flatMap(id => ids.has(id) ? [id] : (rebuilt?.get(id) ?? []).filter(piece => ids.has(piece))))];
         }
         if (sameStep) {
           // Keep finalization in the latest move or curve edit's Undo step.
@@ -6477,6 +6490,7 @@
         } else {
           recordChange(before!, nodeEdit ? 'Apply curve edits' : 'Merge moved paint');
         }
+        if (crossSelectionHeld && crossLayerMode) multiSelectionScope = currentMultiSelectionScope();
       }
       if (result.preservedDestination) status = 'Some underlying paint was kept where the overlap was too fine to cut.';
     } catch (cause) {
