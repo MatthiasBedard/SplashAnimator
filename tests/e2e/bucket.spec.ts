@@ -88,6 +88,8 @@ test(`${action} cuts both curved fills into editable halves`, async ({ page }) =
   const at = (x: number, y: number) => [box.x + (box.width - 400) / 2 + x, box.y + (box.height - 300) / 2 + y] as const;
   const read = () => page.evaluate(() => (JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project).layers[0].keys[0].shapes);
   const moved = action === 'Moved line deselection';
+  // A selected line moves. One that is not selected reshapes instead.
+  if (moved) await page.mouse.click(...at(110, 28));
   await page.mouse.move(...(moved ? at(110, 28) : at(30, 125)));
   await page.mouse.down();
   await page.mouse.move(...(moved ? at(110, 128) : at(350, 137)), { steps: 12 });

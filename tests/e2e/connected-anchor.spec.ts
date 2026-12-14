@@ -102,7 +102,7 @@ async function setup(page: Page, symbol = false, object = false) {
       y: delivered.b[1] - delivered.a[1],
     };
   };
-  return { p, artwork, canvas, read, pixel, drag, errors };
+  return { p, artwork, canvas, read, pixel, pos, drag, errors };
 }
 function expectJoined(
   before: ReturnType<typeof connectedLines>,
@@ -157,21 +157,26 @@ test('main joined stroke anchors stay connected through drag, nudge and history'
   expect(f.errors).toEqual([]);
 });
 
-test('Selection moves one merged line while the other branches follow only at the junction', async ({
+test('Selection moves one selected merged line while the other branches follow only at the junction', async ({
   page,
 }) => {
   const f = await setup(page, false, false);
   await page.getByRole('button', { name: 'Selection', exact: true }).click();
+  // A selected line moves. One that is not selected reshapes instead. The grab point is on
+  // the curve, clear of the transform pivot at its centre.
+  const pick = await f.pos(97, 112);
+  await page.mouse.click(pick.x, pick.y);
   const preview = async () => {
     await expect.poll(() => f.pixel(200, 120)).toEqual([255, 255, 255, 255]);
     expect(f.errors).toEqual([]);
     expect(await f.read()).toEqual(f.p);
   };
-  await f.drag(130, 110, 25, -25, preview, true);
+  await f.drag(97, 112, 25, -25, preview, true);
   await expect.poll(f.read).toEqual(f.p);
   const blank = await f.canvas.boundingBox();
   await page.mouse.click(blank!.x + blank!.width / 2, blank!.y + blank!.height / 2 + 90);
-  const delta = await f.drag(130, 110, 25, -25, preview);
+  await page.mouse.click(pick.x, pick.y);
+  const delta = await f.drag(97, 112, 25, -25, preview);
   await expect.poll(f.read).not.toEqual(f.p);
   const moved = await f.read();
   const checkJunction = (project: Project, dx: number, dy: number) => {

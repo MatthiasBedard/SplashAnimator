@@ -3244,22 +3244,22 @@
     const originals=keyAt(g.before.layers.find(l=>l.id===layerId)!,frame).shapes;
     ordinaryNodePreview={gesture:g,source:project,signature:projectRenderSignature,revision:historyTick,context:ordinaryTransformKey(),pick:nodeChoiceStamp,edits:new Map(originals.filter(s=>ids.has(s.id)).map(s=>[s.id,clone(s)]))};
   }
+  /** On a Merge Drawing layer the Selection tool reshapes a line that is not selected: a drag
+   * from an anchor moves that corner, and a drag from anywhere else bends the curve. A fill
+   * the line borders follows it. A selected line moves instead. */
   function beginAttachedSelectionDrag(stroke: Vector, event: PointerEvent, before: Project) {
     const openStroke = !stroke.closed && !stroke.contours &&
       (stroke.kind === 'line' || stroke.kind === 'path' || stroke.kind === 'bezier');
     if (activeLayer.drawingMode !== 'merge' || (!openStroke && stroke.fillEnabled !== false) || !stroke.strokeWidth ||
         stroke.drawingMode === 'object' || !directMember(stroke) || selectedIds().has(stroke.id)) return false;
     const artwork = anchorArtwork();
-    if (!artwork.some(shape => shape.fillEnabled !== false && shape.drawingMode !== 'object')) return false;
     const attachment = captureAttachedFillEdit(artwork, [stroke.id]);
-    if (!attachment.targetIds.length) return false;
     const rect = canvas.getBoundingClientRect(), view = stageCssMatrix(rect);
     const cursor = { x: event.clientX - rect.left, y: event.clientY - rect.top };
     const basis = multiply(view, matrix(stroke));
     const point = ordinaryTransformPoint(event, rect);
     let anchor: number | undefined, distance = 5;
     for (const [index, node] of subselectionNodes(stroke).entries()) {
-      if (!attachment.ownsAnchor(stroke.id, index)) continue;
       const p = mapPoint(basis, node), d = Math.hypot(p.x - cursor.x, p.y - cursor.y);
       if (d < distance) { anchor = index; distance = d; }
     }
@@ -3273,7 +3273,7 @@
       gesture = { before, start: point, last: point, kind: 'node', basePan: pan, nodeSets, attachedFill, nodeRestore, directReshape: true };
     } else {
       const edge = pickBendEdge(stroke, cursor, 7, view);
-      if (!edge || !attachment.ownsEdge(stroke.id, edge.index)) return false;
+      if (!edge) return false;
       setAnchorSets({ [stroke.id]: [edge.index, edge.end] }, stroke.id, { index: edge.index, part: 'anchor' });
       gesture = { before, start: point, last: point, kind: 'edge', basePan: pan,
         attachedFill: attachment, nodeRestore, directReshape: true, edge: { owner: stroke.id, ...edge } };
