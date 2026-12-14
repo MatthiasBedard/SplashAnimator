@@ -188,3 +188,119 @@ it('rejects empty, malformed, oversized and overcomplex input', () => {
   const checker = Array.from({ length: 512 }, (_, y) => (y % 2 ? '.r' : 'r.').repeat(256));
   expect(() => traceBitmapRaster(raster(checker), pixels)).toThrow(/too complex|too many/);
 });
+
+/** Anti-aliased artwork: each shape is `inside(x, y)`, sampled 4×4 per pixel, painted in order over the background. */
+function artwork(width: number, height: number, background: number[], shapes: { color: number[]; inside: (x: number, y: number) => boolean }[]) {
+  const rgba = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const sum = [0, 0, 0];
+    for (let sy = 0; sy < 4; sy++) for (let sx = 0; sx < 4; sx++) {
+      const px = x + (sx + 0.5) / 4, py = y + (sy + 0.5) / 4;
+      const color = shapes.reduce((top, shape) => (shape.inside(px, py) ? shape.color : top), background);
+      for (let c = 0; c < 3; c++) sum[c] += color[c];
+    }
+    rgba.set([sum[0] / 16, sum[1] / 16, sum[2] / 16, 255], (y * width + x) * 4);
+  }
+  return { width, height, rgba };
+}
+const hex = (color: number[]) => '#' + color.map(v => v.toString(16).padStart(2, '0')).join('');
+const cross = (a: { x: number; y: number }, b: { x: number; y: number }, x: number, y: number) => (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
+
+it('anti-aliased edges are traced where they really are, not on the pixel grid', () => {
+  // A circle whose center and radius fall between pixels.
+  const navy = [20, 40, 160], paper = [250, 250, 250], cx = 30.37, cy = 29.71, radius = 17.3;
+  const traced = traceBitmapRaster(artwork(60, 60, paper, [{ color: navy, inside: (x, y) => Math.hypot(x - cx, y - cy) < radius }]),
+    { ...DEFAULT_TRACE_OPTIONS, noise: 0, curveFit: 'tight', method: 'abutting' });
+  expect(traced.map(paint => paint.fill).sort()).toEqual([hex(navy), hex(paper)].sort());
+  const [ring] = traced.find(paint => paint.fill === hex(navy))!.contours;
+  expect(ring.length).toBeLessThan(14);
+  // Every point of the outline, not only the anchors, is within a third of a pixel of the true circle.
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], d = ring[(i + 1) % ring.length], b = a.out ?? a, c = d.in ?? d;
+    for (let k = 0; k <= 10; k++) {
+      const t = k / 10, s = 1 - t;
+      const x = s * s * s * a.x + 3 * s * s * t * b.x + 3 * s * t * t * c.x + t * t * t * d.x;
+      const y = s * s * s * a.y + 3 * s * s * t * b.y + 3 * s * t * t * c.y + t * t * t * d.y;
+      expect(Math.abs(Math.hypot(x - cx, y - cy) - radius)).toBeLessThan(0.33);
+    }
+  }
+});
+
+it('corners are placed where their sides meet, and straight sides stay straight', () => {
+  // A triangle with a narrow tip, off the pixel grid.
+  const tip = { x: 40.3, y: 6.4 }, left = { x: 12.6, y: 51.2 }, right = { x: 52.8, y: 44.5 };
+  const inside = (x: number, y: number) => cross(tip, right, x, y) > 0 && cross(right, left, x, y) > 0 && cross(left, tip, x, y) > 0;
+  const traced = traceBitmapRaster(artwork(64, 60, [255, 255, 255], [{ color: [200, 30, 40], inside }]),
+    { ...DEFAULT_TRACE_OPTIONS, noise: 0, curveFit: 'tight', corners: 'many', method: 'abutting' });
+  const [ring] = traced.find(paint => paint.fill === '#c81e28')!.contours;
+  expect(ring).toHaveLength(3);
+  expect(ring.every(node => !node.in && !node.out)).toBe(true);
+  for (const corner of [tip, left, right])
+    expect(Math.min(...ring.map(node => Math.hypot(node.x - corner.x, node.y - corner.y)))).toBeLessThan(0.35);
+});
+
+it('blends along an edge go back to the two colors beside it instead of tracing as a fringe', () => {
+  // Black on white blends through gray, and the palette has a gray of its own elsewhere.
+  const black = [0, 0, 0], white = [255, 255, 255], gray = [128, 128, 128];
+  const input = artwork(80, 48, white, [
+    { color: black, inside: (x, y) => Math.hypot(x - 22.4, y - 23.7) < 14.3 },
+    { color: gray, inside: (x, y) => Math.hypot(x - 58.6, y - 24.2) < 12.1 },
+  ]);
+  const paths = (edgeCleanup: BitmapTraceOptions['edgeCleanup']) => traceBitmapRaster(input,
+    { ...DEFAULT_TRACE_OPTIONS, colors: 3, noise: 0, method: 'abutting', edgeCleanup }).find(paint => paint.fill === hex(gray))!.contours.length;
+  expect(paths('off')).toBeGreaterThan(1);
+  expect(paths('normal')).toBe(1);
+});
+
+it('picked colors are used exactly, small accents get a palette entry, and near shades merge', () => {
+  const white = [255, 255, 255], red = [226, 0, 43], dot = [0, 61, 165];
+  const input = artwork(96, 64, white, [
+    { color: red, inside: (x, y) => x > 8 && x < 70 && y > 10 && y < 54 },
+    { color: dot, inside: (x, y) => Math.hypot(x - 84, y - 32) < 4 },
+  ]);
+  // Mottle the red, as compression does.
+  let seed = 11;
+  for (let i = 0; i < input.rgba.length; i += 4)
+    if (input.rgba[i] > 200 && input.rgba[i + 1] < 40) input.rgba[i] -= (seed = (seed * 16807) % 2147483647) % 25;
+  const fills = (options: Partial<BitmapTraceOptions>) =>
+    traceBitmapRaster(input, { ...DEFAULT_TRACE_OPTIONS, noise: 0, ...options }).map(paint => paint.fill);
+  // The small blue dot is found even with three colors, and the mottled red is one color.
+  expect(fills({ colors: 3 })).toContain(hex(dot));
+  expect(fills({ colors: 12, colorMerge: 12 })).toHaveLength(3);
+  expect(fills({ colors: 12, colorMerge: 0 }).length).toBeGreaterThan(3);
+  expect(fills({ colors: 3, fixedColors: ['#e2002b'] })).toContain('#e2002b');
+  expect(fills({ colors: 3 })).not.toContain('#e2002b');
+  expect(() => traceBitmapRaster(input, { ...DEFAULT_TRACE_OPTIONS, fixedColors: ['red'] })).toThrow(/options/);
+  expect(() => traceBitmapRaster(input, { ...DEFAULT_TRACE_OPTIONS, colors: 257 })).toThrow(/options/);
+  expect(traceBitmapRaster(input, { ...DEFAULT_TRACE_OPTIONS, colors: 256 }).length).toBeGreaterThan(2);
+});
+
+it('Clean up image keeps grain from shattering flat artwork', () => {
+  const input = artwork(96, 72, [143, 211, 255], [{ color: [255, 207, 63], inside: (x, y) => Math.hypot(x - 48, y - 36) < 24 }]);
+  let seed = 5;
+  for (let i = 0; i < input.rgba.length; i++)
+    if (i % 4 < 3) input.rgba[i] += ((seed = (seed * 16807) % 2147483647) % 41) - 20;
+  const count = (denoise: BitmapTraceOptions['denoise']) => traceBitmapRaster(input, { ...DEFAULT_TRACE_OPTIONS, colors: 8, noise: 0, denoise })
+    .reduce((n, paint) => n + paint.contours.length, 0);
+  expect(count('off')).toBeGreaterThan(200);
+  expect(count('medium')).toBeLessThan(count('off') / 20);
+});
+
+it('Straighten lines turns the straight sides of a rounded shape into lines and keeps its round corners curved', () => {
+  // A rounded rectangle: no corners, four straight sides.
+  const inside = (x: number, y: number) => {
+    const dx = Math.max(12.3 + 9 - x, 0, x - (83.6 - 9)), dy = Math.max(10.7 + 9 - y, 0, y - (53.2 - 9));
+    return x > 12.3 && x < 83.6 && y > 10.7 && y < 53.2 && Math.hypot(dx, dy) < 9;
+  };
+  const input = artwork(96, 64, [255, 255, 255], [{ color: [0, 120, 70], inside }]);
+  const ring = (straighten: boolean) => traceBitmapRaster(input,
+    { ...DEFAULT_TRACE_OPTIONS, noise: 0, curveFit: 'tight', method: 'abutting', straighten }).find(paint => paint.fill === '#007846')!.contours[0];
+  const lines = (nodes: BezierNode[]) => nodes.filter((node, i) => !node.out && !nodes[(i + 1) % nodes.length].in);
+  const straight = ring(true);
+  expect(lines(ring(false)).length).toBeLessThan(4);
+  expect(lines(straight)).toHaveLength(4);
+  expect(straight.some(node => node.in || node.out)).toBe(true);
+  // The lines lie on the true sides.
+  for (const node of lines(straight))
+    expect(Math.min(Math.abs(node.x - 12.3), Math.abs(node.x - 83.6), Math.abs(node.y - 10.7), Math.abs(node.y - 53.2))).toBeLessThan(0.2);
+});
