@@ -140,3 +140,53 @@ test('the Replace and shade brush paints over separate objects on their own laye
   expect(project.layers).toHaveLength(1);
   expect(project.layers[0].drawingMode).not.toBe('merge');
 });
+
+test('Sample all layers paints on the active layer over the fills of the layers under it', async ({ page }, testInfo) => {
+  const drag = await open(page, true);
+  await paintBands(page, drag, false);
+  const below = (await read(page)).layers[0].keys[0].shapes;
+  await page.getByRole('button', { name: 'Add layer', exact: true }).click();
+  await expect.poll(async () => (await read(page)).layers.length).toBe(2);
+  // The new layer is the active one, above the bands.
+  const layers = async () => (await read(page)).layers;
+  const top = async () => (await layers()).find(layer => layer.keys[0].shapes.every(shape => !below.some(old => old.id === shape.id)))!;
+  await page.getByRole('button', { name: 'Replace and shade brush', exact: true }).click();
+  await page.getByLabel('Brush size', { exact: true }).fill('10');
+  await page.getByRole('combobox', { name: 'Replace and shade mode', exact: true }).selectOption('shade');
+
+  // Without the option, a stroke on the empty layer finds nothing to paint over.
+  await expect(page.getByLabel('Sample all layers', { exact: true })).not.toBeChecked();
+  await drag(20, 380, 100);
+  await page.waitForTimeout(400);
+  expect((await top()).keys[0].shapes).toEqual([]);
+
+  // With it, each band is shaded in its own color, on the new layer, only where the band is.
+  await page.getByLabel('Sample all layers', { exact: true }).check();
+  await drag(20, 380, 100);
+  await expect.poll(async () => (await top()).keys[0].shapes.map(shape => shape.fill).sort()).toEqual(['#0000e6', '#e67300']);
+  let project = await read(page);
+  expect(() => validateProject(project)).not.toThrow();
+  expect(project.layers).toHaveLength(2);
+  // The bands themselves are untouched.
+  expect(project.layers.find(layer => layer.keys[0].shapes.some(shape => shape.id === below[0].id))!.keys[0].shapes).toEqual(below);
+  const orange = (await top()).keys[0].shapes.find(shape => shape.fill === '#e67300')!;
+  const across = orange.contours!.flat().map(node => orange.x + node.x);
+  expect(Math.min(...across)).toBeGreaterThan(55);
+  expect(Math.max(...across)).toBeLessThan(165);
+  await page.screenshot({ path: testInfo.outputPath('sample-all-layers.png') });
+
+  // Alt-click reads the color shown there, and Replace then paints only over that color.
+  await page.getByRole('combobox', { name: 'Replace and shade mode', exact: true }).selectOption('replace');
+  await drag(270, 270, 112, 'Alt');
+  await expect(page.getByLabel('Selected color', { exact: true })).toHaveValue('#0000ff');
+  await page.getByLabel('Drawing fill', { exact: true }).fill('#00aa00');
+  await drag(20, 380, 112);
+  await expect.poll(async () => (await top()).keys[0].shapes.map(shape => shape.fill).sort()).toEqual(['#0000e6', '#00aa00', '#e67300']);
+  project = await read(page);
+  expect(() => validateProject(project)).not.toThrow();
+  const green = (await top()).keys[0].shapes.find(shape => shape.fill === '#00aa00')!;
+  expect(Math.min(...green.contours!.flat().map(node => green.x + node.x))).toBeGreaterThan(215);
+  // One undo takes the stroke back.
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await top()).keys[0].shapes.map(shape => shape.fill).sort()).toEqual(['#0000e6', '#e67300']);
+});

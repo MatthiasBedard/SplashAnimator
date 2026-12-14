@@ -309,7 +309,7 @@ test('Sample a color from the screen takes the next click in the window and leav
   await expect(page.getByRole('menu')).toHaveCount(0);
 });
 
-test('the Eyedropper shows the color and an enlarged view at the pointer, and a right-click takes the stroke color', async ({ page }) => {
+test('the Eyedropper shows the color and an enlarged view at the pointer, and a right-click takes the stroke color', async ({ page }, testInfo) => {
   const { middle, fill } = await greenRectangle(page);
   const stroke = page.getByLabel('Drawing stroke', { exact: true });
   const lens = page.getByTestId('sampler-lens');
@@ -322,6 +322,7 @@ test('the Eyedropper shows the color and an enlarged view at the pointer, and a 
   await expect(lens).toBeVisible();
   await expect(page.getByTestId('sampler-color')).toHaveText('#12AB34');
   await expect(page.getByTestId('sampler-zoom')).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('eyedropper-lens.png') });
 
   // The right button takes the color for the stroke, and opens no menu.
   await page.mouse.click(middle.x + 20, middle.y + 10, { button: 'right' });

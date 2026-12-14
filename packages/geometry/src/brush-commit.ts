@@ -11,7 +11,7 @@ import {
 } from './merge';
 import { prepareBrushFinisher } from './brush-finish';
 import { brushPaint, type BrushPaintMode } from './brush-paint';
-import { outlineOnly, recolorRule, recolorPlacements, type BrushRecolor } from './brush-recolor';
+import { outlineOnly, recolorRule, recolorPlacements, sampledRecolor, type BrushRecolor } from './brush-recolor';
 import { optimizeNewPaint, optimizeNewStroke } from './stroke-optimize';
 import { restorePaintCurves, restoreWorkerPaintCurves } from './paint-curves';
 import { validateDetachedLiveGraphicData, validateLiveGraphicData } from '../../document/src/live-motion';
@@ -34,6 +34,9 @@ export type BrushCommit = {
   mode: BrushPaintMode;
   /** The colors of a `recolor` stroke. */
   recolor?: BrushRecolor;
+  /** For a `recolor` stroke that reads all layers: the artwork of the layers under this one,
+   * bottom to top. The new paint for their fills goes on this layer. */
+  under?: Vector[];
   selected: string[];
   at: number;
   eligible?: string[];
@@ -333,6 +336,36 @@ function recolorPlacement(shapes: Vector[], request: BrushCommit, brush: Vector,
   const validate = detached ? validateDetachedLiveGraphicData : validateLiveGraphicData;
   // With `retainRoots`, the caller keeps every shape that comes back as it went in.
   const kept = (roots: BrushRootReference[]) => retainRoots && roots.length ? { unchangedRoots: roots } : {};
+  if (request.under) {
+    const sampled = sampledRecolor(request.under, shapes, request.eligible && new Set(request.eligible), brush,
+      footprint, request.recolor!, request.merge);
+    if (sampled) {
+      const { bottom, placements } = sampled;
+      if (!bottom.length && !placements.length) return { shapes, ...kept(shapes.map((_, i) => ({ input: i, output: i }))) };
+      if (request.merge) {
+        // The new paint joins this layer's drawing as a brush stroke's paint does.
+        const pieces = [...bottom, ...placements.flatMap((placement) => placement.pieces)];
+        const result = [...shapes, ...pieces];
+        try {
+          validate(result);
+          const placed = planarBrushPlacement(shapes, result, shapes.length, pieces.length, request,
+            { retainRoots, detached, simpleSeeds: false });
+          if (placed) return placed;
+        } catch {
+          // Kept unmerged below.
+        }
+        return { shapes: [...shapes.map((s) => clone(s)), ...pieces], retainedOverlap: true };
+      }
+      const result: Vector[] = [...bottom], roots: BrushRootReference[] = [];
+      let next = 0;
+      shapes.forEach((shape, i) => {
+        roots.push({ input: i, output: result.length });
+        result.push(shape);
+        if (placements[next]?.above === i) result.push(...placements[next++].pieces);
+      });
+      return { shapes: result, ...kept(roots) };
+    }
+  }
   // Merge Drawing: one planar map of the stroke over the drawing gives every fill under it its
   // new paint, along the fills' own curves.
   if (request.merge && footprint.every((s) => s.kind !== 'brush')) try {
@@ -408,15 +441,16 @@ function recolorPlacement(shapes: Vector[], request: BrushCommit, brush: Vector,
  * leaves them). Untouched artwork keeps its objects and slots. `undefined` when the planar merge
  * declines; the caller then uses the older cutters. */
 function planarBrushPlacement(shapes: Vector[], result: Vector[], at: number, count: number, request: BrushCommit,
-  { mark, displayPadding, retainRoots, detached }: {
+  { mark, displayPadding, retainRoots, detached, simpleSeeds = true }: {
     mark?: (phase: BrushCommitPhase) => void; displayPadding?: number; retainRoots?: boolean; detached: boolean;
+    simpleSeeds?: boolean;
   }): BrushPreparation | undefined {
   const seeds = new Set(Array.from({ length: count }, (_, i) => at + i));
   const eligible = request.eligible ? new Set(result.flatMap((s, i) =>
     seeds.has(i) || request.eligible!.includes(s.id) ? [i] : [])) : undefined;
   const keepCoveredLines = !(request.mode === 'normal' && request.removeCoveredStrokes);
   const settled = planarMergeLayer(result, seeds, { keepCoveredLines, eligible, copy: !(detached && retainRoots),
-    simpleSeeds: true });
+    simpleSeeds });
   mark?.('admission');
   if (!settled) return;
   try {

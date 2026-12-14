@@ -3843,7 +3843,7 @@
     previewEngine = $state('Loading');
   let clipboard: Vector[] = [],
     gesture: EditorGesture | null = null;
-  type QueuedBrush = { kind: 'brush'; stroke: Vector; amount: number; optimize: boolean; mode: BrushPaintMode; recolor?: BrushRecolor; label?: string; objects: boolean; selected: string[]; removeCoveredStrokes: boolean; viewScale: number };
+  type QueuedBrush = { kind: 'brush'; stroke: Vector; amount: number; optimize: boolean; mode: BrushPaintMode; recolor?: BrushRecolor; label?: string; allLayers?: boolean; objects: boolean; selected: string[]; removeCoveredStrokes: boolean; viewScale: number };
   const drawingWorker = createDrawingWorkerPreparation();
   const brushSignatureSources = new WeakSet<Project>();
   // A recent, bounded before-image can be decoded after reactive release
@@ -6569,6 +6569,8 @@
     const backdrop = normalMerge ? brushBackdropView(input) : undefined;
     const region = (normalMerge || !!job.recolor) && retainRoots && !backdrop ? regionBackdropView() : undefined;
     const brush = drawingScope.length ? { ...job.stroke, groups: drawingScope } : job.stroke;
+    // Sample all layers: the artwork of the visible layers under this one, near the stroke.
+    const under = job.recolor && job.allLayers ? artworkUnder(before, owner, job.stroke) : undefined;
     let at = input.length;
     if (mode === 'behind') {
       const first = input.findIndex((s) => inScope(s, drawingScope));
@@ -6582,6 +6584,7 @@
     const { shapes: result, retainedOverlap, damage, unchangedRoots } = await brushInWorker(independent ? [] : input, {
       brush, amount: job.amount, optimize: job.optimize, merge, mode, at: independent ? 0 : at,
       ...(job.recolor ? { recolor: job.recolor } : {}),
+      ...(under ? { under } : {}),
       removeCoveredStrokes: job.removeCoveredStrokes, viewScale: job.viewScale,
       selected: job.selected,
       ...(clipsArtwork ? { eligible: input.filter((s) => inScope(s, drawingScope) &&
@@ -6671,6 +6674,32 @@
     }
     if (retainedOverlap) status = 'Brush stroke kept separately. The overlap could not be merged safely.';
     return true;
+  }
+  /** What the visible layers under the owner's layer show at its frame, bottom to top, left out
+   * where it lies clear of the stroke. Tweened artwork is read as its keyframe draws it. */
+  function artworkUnder(source: Project, owner: DrawingQueueOwner, stroke: Vector): Vector[] {
+    const reach = (stroke.strokeWidth || 0) * 2 + 16;
+    const plain = !stroke.rotation && stroke.points.length > 0;
+    const box = plain ? {
+      left: stroke.x + Math.min(...stroke.points.map(p => p.x)) - reach, right: stroke.x + Math.max(...stroke.points.map(p => p.x)) + reach,
+      top: stroke.y + Math.min(...stroke.points.map(p => p.y)) - reach, bottom: stroke.y + Math.max(...stroke.points.map(p => p.y)) + reach,
+    } : undefined;
+    const found: Vector[] = [];
+    for (const layer of source.layers) {
+      if (layer.id === owner.layer) break;
+      if (!layer.visible || layer.outline || layer.guideLayer || layer.collisionLayer || layer.cameraLayer || !layer.keys.length) continue;
+      for (const shape of keyAt(layer, owner.frame).shapes) {
+        if (shape.kind === 'text' || shape.kind === 'symbol') continue;
+        if (box) {
+          try {
+            const bounds = regionPaintBounds(shape);
+            if (Object.values(bounds).every(Number.isFinite) && !overlaps(box, bounds, 0)) continue;
+          } catch { /* Sent whole. */ }
+        }
+        found.push(shape);
+      }
+    }
+    return found;
   }
   function enterDrawingLayer(owner: DrawingQueueOwner, layer: Project['layers'][number]) {
     project.layers.push(layer);
@@ -9624,10 +9653,11 @@
     if (tool === 'shade' && e.altKey && drawingInput && !stylusErase) {
       const found = pickPaintTarget(p, 4 / zoom, false)?.shape;
       const color = found && found.kind !== 'symbol' && hitPart(found, p, 0) === 'fill' ? solidFillColor(found) : undefined;
-      if (color) {
-        recolorSettings.target = color;
+      const shown = color ?? (recolorSettings.allLayers ? samplePaint(project, frame, p.x, p.y) ?? undefined : undefined);
+      if (shown) {
+        recolorSettings.target = shown;
         recolorSettings.scope = 'color';
-        status = 'Painting over ' + color;
+        status = 'Painting over ' + shown;
       } else status = 'No solid fill to choose there.';
       return;
     }
@@ -10037,7 +10067,7 @@
               amount: Math.max(0, Math.min(2, (Number(brushSmoothing) || 0) / 100)),
               optimize: contactMode ? false : brushOptimize,
               contactMode,
-              ...(recoloring ? { recolor: recoloring.recolor, label: recoloring.label } : {}),
+              ...(recoloring ? { recolor: recoloring.recolor, label: recoloring.label, allLayers: recolorSettings.allLayers } : {}),
               viewScale: zoom,
             },
           }
@@ -10905,11 +10935,11 @@
       }
       if (draft.kind === 'brush') {
         const stroke = clone(draft);
-        const { amount = 0, optimize = false, contactMode, recolor, label, viewScale = zoom } = g.strokeFilter ?? {};
+        const { amount = 0, optimize = false, contactMode, recolor, label, allLayers, viewScale = zoom } = g.strokeFilter ?? {};
         gesture = null;
         stageDispatch.release();
         enqueueDrawing({ kind: 'brush', stroke, amount, optimize, mode: recolor ? 'recolor' : contactMode ?? brushPaintMode,
-          ...(recolor ? { recolor, label } : {}), objects: !!contactMode || brushObjects, selected: [...selected], removeCoveredStrokes, viewScale });
+          ...(recolor ? { recolor, label, allLayers } : {}), objects: !!contactMode || brushObjects, selected: [...selected], removeCoveredStrokes, viewScale });
         draft = null;
         return;
       }
@@ -19385,6 +19415,7 @@
       case 'recolorMode': return recolorSettings.mode;
       case 'recolorScope': return recolorSettings.scope;
       case 'recolorTolerance': return recolorSettings.tolerance;
+      case 'recolorAllLayers': return recolorSettings.allLayers;
       case 'recolorRange': return recolorSettings.range;
       case 'recolorStep': return recolorSettings.step;
       case 'brushObjects': return brushObjects;
@@ -19446,6 +19477,7 @@
       case 'recolorMode': recolorSettings.mode = value as RecolorSettings['mode']; break;
       case 'recolorScope': recolorSettings.scope = value as RecolorSettings['scope']; break;
       case 'recolorTolerance': recolorSettings.tolerance = number; break;
+      case 'recolorAllLayers': recolorSettings.allLayers = on; break;
       case 'recolorRange':
         recolorSettings.range = shadeRange(number);
         recolorSettings.level = shadeLevel(recolorSettings.level, recolorSettings.range);

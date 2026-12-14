@@ -61,5 +61,5 @@
   .zoom i { position: absolute; left: 44px; top: 44px; width: 9px; height: 9px; border: 1px solid #fff; outline: 1px solid #000; }
   .chip { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-family: ui-monospace, monospace; }
   .swatch { width: 18px; height: 18px; border: 1px solid #fff8; border-radius: 3px; }
-  .hint { font-size: 10px; opacity: .75; text-align: center; white-space: normal; line-height: 1.2; }
+  .hint { max-width: 112px; font-size: 10px; opacity: .75; text-align: center; white-space: normal; line-height: 1.2; overflow-wrap: anywhere; }
 </style>

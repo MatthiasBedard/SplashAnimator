@@ -238,4 +238,82 @@ describe('recoloring brush commit', () => {
     });
     expect(out).toEqual(shapes);
   });
+
+  describe('reading the layers under its own', () => {
+    const stroke = (fill = '#00ff00') => ({ ...brush(fill), x: -20, id: 'stroke',
+      points: [{ x: 0, y: 0, pressure: 1 }, { x: 500, y: 0, pressure: 1 }] });
+    it('puts the new paint for a lower layer on its own layer, which may be empty', () => {
+      const under = [merged('#ff0000', 0), merged('#0000ff', 300)], before = clone(under);
+      const out = commitBrushPaint([], {
+        brush: stroke(), amount: 0, merge: true, mode: 'recolor', recolor: { target: '#ff0000' }, under, selected: [], at: 0,
+      });
+      expect(under).toEqual(before);
+      expect(out.map((s) => s.fill)).toEqual(['#00ff00']);
+      expect(out[0].drawingMode).toBe('merge');
+      expect(at(out, 50)).toHaveLength(1);
+      // Only inside the red fill and the stroke: not above it, beside it or over the blue.
+      expect(at(out, 50, 10)).toEqual([]);
+      expect(at(out, 200)).toEqual([]);
+      expect(at(out, 350)).toEqual([]);
+    });
+    it('shades each lower fill in its own color', () => {
+      const under = [merged('#804020', 0), merged('#204080', 300)];
+      const out = commitBrushPaint([], {
+        brush: stroke('#00000040'), amount: 0, merge: true, mode: 'recolor', recolor: { shade: -0.5 }, under, selected: [], at: 0,
+      });
+      expect(at(out, 50).map((s) => s.fill)).toEqual(['#402010']);
+      expect(at(out, 350).map((s) => s.fill)).toEqual(['#102040']);
+      expect(at(out, 200)).toEqual([]);
+    });
+    it('reads what shows: the layer\'s own paint covers the layers under it, and merges with the new paint', () => {
+      const under = [merged('#ff0000', 0, 400)];
+      const shapes = [merged('#0000ff', 150)];
+      const out = commitBrushPaint(shapes, {
+        brush: stroke(), amount: 0, merge: true, mode: 'recolor', recolor: {}, under, selected: [], at: 1,
+      });
+      // Green over the red on both sides and over the blue between: one joined band on this layer.
+      expect(at(out, 50).map((s) => s.fill)).toEqual(['#00ff00']);
+      expect(at(out, 200).map((s) => s.fill)).toEqual(['#00ff00']);
+      expect(at(out, 350).map((s) => s.fill)).toEqual(['#00ff00']);
+      expect(out.filter((s) => s.fill === '#00ff00')).toHaveLength(1);
+      // The blue is still there above and below the band; the red was never on this layer.
+      expect(at(out, 200, 10).map((s) => s.fill)).toEqual(['#0000ff']);
+      expect(out.some((s) => s.fill === '#ff0000')).toBe(false);
+      // With a chosen color, the blue is left alone and hides the red under it.
+      const only = commitBrushPaint(shapes, {
+        brush: stroke(), amount: 0, merge: true, mode: 'recolor', recolor: { target: '#ff0000' }, under, selected: [], at: 1,
+      });
+      expect(at(only, 50).map((s) => s.fill)).toEqual(['#00ff00']);
+      expect(at(only, 200).map((s) => s.fill)).toEqual(['#0000ff']);
+      expect(at(only, 350).map((s) => s.fill)).toEqual(['#00ff00']);
+    });
+    it('keeps the lines of the layers under it clear', () => {
+      const under = [box(0, '#ff0000', { strokeWidth: 8 })];
+      const out = commitBrushPaint([], {
+        brush: stroke(), amount: 0, merge: true, mode: 'recolor', recolor: { target: '#ff0000' }, under, selected: [], at: 0,
+      });
+      expect(at(out, 50)).toHaveLength(1);
+      expect(at(out, 98)).toEqual([]);
+      expect(at(out, 2)).toEqual([]);
+    });
+    it('goes under the objects of its own layer outside Merge Drawing', () => {
+      const under = [box(0, '#ff0000', { width: 300 })];
+      const shapes = [box(110, '#0000ff')];
+      const out = commitBrushPaint(shapes, {
+        brush: stroke(), amount: 0, merge: false, mode: 'recolor', recolor: { target: '#ff0000' }, under, selected: [], at: 1,
+      });
+      expect(out.map((s) => s.fill)).toEqual(['#00ff00', '#00ff00', '#0000ff']);
+      expect(out[2]).toEqual(shapes[0]);
+      expect(out[0].drawingMode).toBeUndefined();
+      expect(at(out, 160).map((s) => s.fill)).toEqual(['#0000ff']);
+    });
+    it('leaves the layer as it was when nothing under the stroke matches', () => {
+      const shapes = [merged('#0000ff', 150)];
+      const out = prepareBrushPaint(shapes, {
+        brush: stroke(), amount: 0, merge: true, mode: 'recolor', recolor: { target: '#ff0000' }, under: [merged('#123456', 0)], selected: [], at: 1,
+      }, undefined, undefined, true);
+      expect(out.shapes).toEqual(shapes);
+      expect(out.unchangedRoots).toEqual([{ input: 0, output: 0 }]);
+    });
+  });
 });

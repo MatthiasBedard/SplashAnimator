@@ -268,3 +268,83 @@ export function recolorPlacements(
   });
   return placements;
 }
+
+/**
+ * A recoloring stroke that reads the layers under its own. `under` is the artwork of those
+ * layers, bottom to top, and `shapes` the stroke's own layer over it. Wherever a fill of either
+ * shows under the stroke and takes new paint, that paint comes back as new shapes for the
+ * stroke's layer, cut along the fills' own curves: `bottom` for fills of the layers under it
+ * (they go under everything on the layer), and placements above the layer's own fills. Lines of
+ * the layers under it stay clear, and so do the outlines of the layer's own objects outside
+ * Merge Drawing. `undefined` when the planar map declines.
+ */
+export function sampledRecolor(
+  under: readonly Vector[], shapes: readonly Vector[], eligible: ReadonlySet<string> | undefined, brush: Vector,
+  footprint: Vector[], recolor: BrushRecolor, merge: boolean,
+): { bottom: Vector[]; placements: RecolorPlacement[] } | undefined {
+  if (footprint.some((s) => s.kind === 'brush')) return;
+  const rule = recolorRule(brush, recolor);
+  const bounds = footprint.reduce((bounds, s) => {
+    const box = mergeControlBounds(s);
+    return { left: Math.min(bounds.left, box.left), right: Math.max(bounds.right, box.right),
+      top: Math.min(bounds.top, box.top), bottom: Math.max(bounds.bottom, box.bottom) };
+  }, { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity });
+  type Entry = { above: number; to?: { fill: string; opacity?: number } };
+  const entries: Entry[] = [], list: Vector[] = [];
+  const add = (copy: Vector, entry: Entry) => {
+    copy.fill = indexPaint(entries.length);
+    entries.push(entry);
+    list.push(copy);
+  };
+  try {
+    const take = (s: Vector, above: number) => {
+      if (s.kind === 'text' || s.kind === 'symbol') return;
+      const box = mergeControlBounds(s);
+      const pad = 1 + (s.kind !== 'brush' && s.strokeWidth > 0 ? 2 * s.strokeWidth : 0);
+      if (Number.isFinite(box.left + box.right + box.top + box.bottom) && !overlaps(box, bounds, pad)) return;
+      const plain = outlineOnly(s, '#000000');
+      if (hasVectorFill(s)) {
+        const to = rule(s);
+        // An unfinished brush object has no outline of its own: its flattened one stands in.
+        if (s.kind === 'brush') for (const piece of polygonVectors({ ...plain, id: id() }, vectorPolygons(s, FINE), true))
+          add({ ...piece, id: id() }, { above, to });
+        else add(plain, { above, to });
+      }
+      // A line covers what is under it for its whole width.
+      if (s.kind !== 'brush' && s.strokeWidth > 0 && (above < 0 || !merge))
+        for (const piece of polygonVectors({ ...plain, id: id(), kind: 'polygon' }, worldStrokePolygons(s), true))
+          add({ ...piece, id: id() }, { above });
+    };
+    for (const s of under) take(s, -1);
+    shapes.forEach((s, i) => { if (!eligible || eligible.has(s.id)) take(s, i); });
+    if (!entries.some((entry) => entry.to)) return { bottom: [], placements: [] };
+    if (entries.length > 0xffffff) return;
+    const changing = new Map(list.map((copy, k) => [copy, entries[k]]));
+    const seeds = new Set(footprint.map((_, k) => list.length + k));
+    const merged = planarMergeLayer([...list, ...footprint.map((s) => outlineOnly(s, '#000000'))], seeds, {
+      recolor: (s) => (changing.get(s)?.to ? { fill: s.fill, opacity: 0.5 } : undefined),
+    });
+    if (!merged) return;
+    const bottom: Vector[] = [], over = new Map<number, Vector[]>();
+    let named = false;
+    for (const piece of merged.recolored ?? []) {
+      const { above, to } = entries[parseInt(piece.fill.slice(1), 16)];
+      if (!to) continue;
+      piece.id = named ? id() : brush.id;
+      named = true;
+      piece.fill = to.fill;
+      piece.stroke = brush.stroke;
+      if (to.opacity === undefined) delete piece.opacity; else piece.opacity = to.opacity;
+      if (brush.groups?.length) piece.groups = [...brush.groups]; else delete piece.groups;
+      if (merge) piece.drawingMode = 'merge';
+      else if (brush.drawingMode) piece.drawingMode = brush.drawingMode;
+      else delete piece.drawingMode;
+      if (above < 0) bottom.push(piece);
+      else if (over.has(above)) over.get(above)!.push(piece);
+      else over.set(above, [piece]);
+    }
+    return { bottom, placements: [...over].sort((a, b) => a[0] - b[0]).map(([above, pieces]) => ({ above, pieces })) };
+  } catch {
+    return;
+  }
+}

@@ -143,6 +143,10 @@ export const TOOL_PROPERTY_DEFS = {
     type: 'int', label: 'Tolerance', ariaLabel: 'Selected color tolerance', min: 0, max: 100, default: 0, live: true,
     tooltip: '0 paints only over the selected color. Higher values also paint over colors close to it.',
   },
+  recolorAllLayers: {
+    type: 'bool', label: 'Sample all layers', ariaLabel: 'Sample all layers',
+    tooltip: 'Also paint over the fills of the visible layers under this one. The new paint goes on this layer, cut along those fills, so shading and replaced colors can be kept on a layer of their own.',
+  },
   recolorRange: {
     type: 'int', label: 'Range', ariaLabel: 'Shade range', min: 1, max: 10, default: 3, group: shades, live: true,
     tooltip: 'How many darker and how many lighter shades there are to choose from.',
@@ -323,7 +327,7 @@ export const TOOL_PROPERTIES = {
     'pressureSize', 'minimumSize', 'pressureResponse', 'tiltNib', 'twistNib', 'nib', 'nibAngle',
   ],
   shade: [
-    'recolorMode', 'recolorScope', 'recolorColor', 'recolorTolerance', 'recolorRange', 'recolorStep', 'recolorShade',
+    'recolorMode', 'recolorScope', 'recolorColor', 'recolorTolerance', 'recolorAllLayers', 'recolorRange', 'recolorStep', 'recolorShade',
     'brushSize', 'brushWidth', 'brushLockSize',
     'brushStabilizer', 'brushSimplify', 'brushOptimize',
     'pressureSize', 'minimumSize', 'pressureResponse', 'tiltNib', 'twistNib', 'nib', 'nibAngle',
@@ -355,7 +359,8 @@ export const TOOL_PANEL_IDS = {
 export const TOOL_HELP: Partial<Record<Tool, string>> = {
   subselect: 'Drag a selection box to select vertices across editable artwork in this layer. Shift adds, Alt subtracts, Shift+Alt intersects. Shift-click anchors to add or remove them. Drag a selected anchor to move the set. Arrow keys nudge; Shift nudges ten pixels. Delete removes selected anchors when enough remain. Alt-click a selected curve to insert an anchor.',
   pen: 'Click an anchor; drag to pull its tangent handles. Alt-drag creates a corner. Click the first anchor to close. Enter finishes an open path; Escape cancels. To extend an existing open object path, select its endpoint with Subselection and choose Continue from endpoint.',
-  shade: 'Paints like the Brush, with the same size, smoothing and pressure settings, but only over fills that are already there. Replace color paints the fill color; Shade makes the fills darker or lighter. Alt-click a fill to choose the color to paint over. Lines and outlines are kept.',
+  shade: 'Paints like the Brush, with the same size, smoothing and pressure settings, but only over fills that are already there. Replace color paints the fill color; Shade makes the fills darker or lighter. Alt-click a fill to choose the color to paint over. Lines and outlines are kept. With Sample all layers, the fills of the layers under this one are painted over too, and the new paint stays on this layer.',
+  eyedropper: 'Click takes the fill or stroke under the pointer. Right-click takes that color as the stroke color. The color shows at the pointer, with an enlarged view of the pixels around it.',
   hand: 'Drag to move the view. Hold Space with any tool to pan for a moment.',
   zoom: 'Click to zoom in, Alt-click to zoom out, or drag up and down.',
   gradient: 'Select a shape with a gradient or bitmap fill, then drag its handles to move, scale, rotate or skew the paint.',

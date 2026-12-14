@@ -106,7 +106,7 @@ export type EditorGesture = {
       nodeBox?: { sets: Record<string, number[]>; mode: SelectionMode; context: string };
       nodeSets?: Record<string, number[]>;
       nodeRestore?: {sets:Record<string,number[]>;selected:string[];owner:string;pick:{index:number;part:'anchor'|'in'|'out'}|null};
-      strokeFilter?: { distance: number; amount: number; optimize: boolean; contactMode?: 'normal' | 'behind'; recolor?: import('../../../packages/geometry/src/brush-recolor').BrushRecolor; label?: string; viewScale: number };
+      strokeFilter?: { distance: number; amount: number; optimize: boolean; contactMode?: 'normal' | 'behind'; recolor?: import('../../../packages/geometry/src/brush-recolor').BrushRecolor; label?: string; allLayers?: boolean; viewScale: number };
       pencilFilter?: {mode:'ink'|'smooth'|'straight';smoothing:number;optimize:boolean;viewScale:number};
       penAnchorOffset?: Point;
       strokeAxis?: 'x' | 'y';

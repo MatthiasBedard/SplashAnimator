@@ -25,7 +25,7 @@ export const QUICK_MENU_DEFAULTS: Record<QuickMenuTool, readonly QuickMenuItem[]
   star: ['strokeWidth', 'starPoints', 'innerRadius', 'snap', 'snapDistance'],
   path: ['strokeWidth', 'pencilSimplify', 'pencilOptimize', 'snap', 'snapDistance'],
   brush: ['brushSize', 'brushLockSize', 'brushSimplify', 'brushOptimize'],
-  shade: ['brushSize', 'recolorMode', 'recolorScope', 'recolorColor', 'recolorTolerance', 'recolorShade'],
+  shade: ['brushSize', 'recolorMode', 'recolorScope', 'recolorColor', 'recolorTolerance', 'recolorAllLayers', 'recolorShade'],
   bucket: ['bucketGap'],
   ink: ['inkScope'],
   eyedropper: [],

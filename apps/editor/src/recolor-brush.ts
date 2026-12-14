@@ -19,11 +19,14 @@ export type RecolorSettings = {
   step: number;
   /** The chosen shade: -range..-1 darker, 1..range lighter. */
   level: number;
+  /** Read the fills of the layers under the active one too. The new paint still goes on the
+   * active layer, so shading and replaced colors can be kept on a layer of their own. */
+  allLayers: boolean;
 };
 
 export const RECOLOR_RANGE_MAX = 10;
 export const RECOLOR_DEFAULTS: RecolorSettings = {
-  mode: 'replace', scope: 'all', target: '#ff8000', tolerance: 0, range: 3, step: 10, level: -1,
+  mode: 'replace', scope: 'all', target: '#ff8000', tolerance: 0, range: 3, step: 10, level: -1, allLayers: false,
 };
 
 const whole = (value: number, low: number, high: number, fallback: number) =>
