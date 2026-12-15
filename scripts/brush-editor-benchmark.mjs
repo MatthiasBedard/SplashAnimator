@@ -64,6 +64,8 @@ try {
   for (const scenario of growth ? [layered ? 'alternating-layered-clusters' : 'alternating-growing-clusters'] : ['same-paint-crossing', 'alternating-crossing']) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const page = await context.newPage();
+    // Start on the new project instead of the welcome screen (Preferences > General > On app open).
+    await page.addInitScript(() => localStorage.setItem('splash-on-app-open-v1', 'new'));
     const seed = layered ? seedLayeredScene() : undefined;
     if (seed) await page.addInitScript(project => {
       if (!localStorage.getItem('splash-recovery-v1'))

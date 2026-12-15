@@ -22,6 +22,11 @@
   import EncoderSourcePreference from './EncoderSourcePreference.svelte';
   import UpdateDialog from './UpdateDialog.svelte';
   import ProjectFileDialog from './ProjectFileDialog.svelte';
+  import WelcomeScreen from './WelcomeScreen.svelte';
+  import { ON_APP_OPEN_CHOICES, loadOnAppOpen, resolveAppOpen, saveOnAppOpen } from './app-open';
+  import { PROJECT_TEMPLATES, applyProjectTemplate, templateSummary, type ProjectTemplate } from './project-templates';
+  import { forgetRecentProject, loadRecentProjects, recentProjectFolderName, rememberRecentProject, updateRecentProjects,
+    type RecentProject } from './recent-projects';
   import SceneManager from './SceneManager.svelte';
   import { changeProjectScenes, projectSceneData, projectScenes, type SceneCommand } from '../../../packages/document/src/scenes';
   import { openDocumentation } from './documentation-window';
@@ -3724,6 +3729,11 @@
     const dropdown = document.getElementById(`application-menu-${menu}`);
     if (!(trigger && path.includes(trigger)) && !(dropdown && path.includes(dropdown))) menu = '';
   }
+  // The welcome screen covers the workspace, so the menus that edit, view or play the document
+  // under it wait until a project is started or opened.
+  function applicationMenuAvailable(name: ApplicationMenu) {
+    return !welcomeOpen || name === 'File' || name === 'Help';
+  }
   function toggleApplicationMenu(name: ApplicationMenu, event: MouseEvent) {
     menu = menu === name ? '' : name;
     if (event.detail === 0 && menu === name) void focusApplicationMenuAction(name);
@@ -3734,8 +3744,9 @@
     const target = event.target instanceof HTMLElement ? event.target : undefined;
     const trigger = target?.closest('.menu-host')?.querySelector<HTMLButtonElement>('[data-application-menu]');
     const name = trigger?.dataset.applicationMenu as ApplicationMenu | undefined;
+    const names = applicationMenuNames.filter(applicationMenuAvailable);
     if (event.key === 'F10') {
-      const first = applicationMenuTrigger(applicationMenuNames[0]);
+      const first = applicationMenuTrigger(names[0]);
       if (!first || first.closest('[inert]') || modal || helpDialog || workspaceManagerOpen ||
           symbolEditing || stageText || preview || gesture || contextMenu) return false;
       event.preventDefault();
@@ -3761,9 +3772,9 @@
     }
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault();
-      const index = applicationMenuNames.indexOf(name);
+      const index = names.indexOf(name);
       const offset = event.key === 'ArrowLeft' ? -1 : 1;
-      const next = applicationMenuNames[(index + offset + applicationMenuNames.length) % applicationMenuNames.length];
+      const next = names[(index + offset + names.length) % names.length];
       if (menu) menu = next;
       applicationMenuTrigger(next)?.focus();
       if (!onTrigger) void focusApplicationMenuAction(next);
@@ -3775,7 +3786,7 @@
     if (onTrigger) {
       if (event.key === 'Home' || event.key === 'End') {
         menu = '';
-        applicationMenuTrigger(applicationMenuNames.at(last ? -1 : 0)!)?.focus();
+        applicationMenuTrigger(names.at(last ? -1 : 0)!)?.focus();
       } else {
         menu = name;
         void focusApplicationMenuAction(name, last);
@@ -7168,6 +7179,92 @@
     status = 'Disconnected from the PC';
   }
   onDestroy(() => remoteClient?.disconnect());
+
+  // Welcome screen (Preferences > General > On app open). The app always holds a document, so
+  // the welcome screen covers the workspace while that document is still the untouched new
+  // project: Start new replaces it, opening a project replaces it, and Blank project keeps it.
+  const savedOnAppOpen = loadOnAppOpen(localStorage), savedRecentProjects = loadRecentProjects(localStorage);
+  let onAppOpen = $state(savedOnAppOpen);
+  let recentProjects = $state.raw(savedRecentProjects);
+  // A browser opened from a Web Server link shows the PC's projects, which arrive on their own.
+  const appOpen = resolveAppOpen(savedOnAppOpen, savedRecentProjects, !!remoteClient);
+  let welcomeOpen = $state(appOpen.show === 'welcome');
+  let welcomeNotice = $state('');
+  // Recent folders that could not be opened in this session, with the reason.
+  let unavailableRecent = $state.raw<Record<string, string>>({});
+  function rememberProject(folder: string, name: string) {
+    if (remoteDocumentOf(folder)) return;
+    recentProjects = updateRecentProjects(localStorage, list => rememberRecentProject(list, { folder, name }, Date.now()));
+    if (folder in unavailableRecent) unavailableRecent = Object.fromEntries(Object.entries(unavailableRecent).filter(([key]) => key !== folder));
+  }
+  function forgetProject(entry: RecentProject) {
+    recentProjects = updateRecentProjects(localStorage, list => forgetRecentProject(list, entry.folder));
+  }
+  async function leaveWelcome() {
+    welcomeOpen = false;
+    welcomeNotice = '';
+    await tick();
+    if (!modal && !helpDialog) canvas?.focus({ preventScroll: true });
+  }
+  // A recovered, opened or shared project takes the place of the untouched one under the welcome screen.
+  $effect(() => {
+    if (welcomeOpen && (dirty || projectFolder || openDocuments.length > 1)) void leaveWelcome();
+  });
+  function startFromTemplate(template: ProjectTemplate) {
+    if (documentActionBlocked()) return;
+    const next = applyProjectTemplate(newDrawingProject(), template);
+    if (!dirty && !projectFolder && openDocuments.length === 1) resetDocumentView(next, null, null);
+    else addDocumentTab(next, null, null);
+    brushObjects = false;
+    pencilObjects = false;
+    status = `New ${template.name} project · ${templateSummary(template)}`;
+    refreshDocumentRecovery();
+    void leaveWelcome();
+  }
+  /** Opens a project from the recent list. Returns false when it could not be opened; the reason is kept for the list. */
+  async function openRecentProject(entry: RecentProject) {
+    if (documentActionBlocked()) return false;
+    menu = '';
+    welcomeNotice = '';
+    const before = error;
+    let opened = false;
+    busy = true;
+    try {
+      let folder = entry.folder;
+      if (desktop) {
+        await nativeFolderReleases;
+        // The desktop app only opens folders the user chose. This one was chosen when it was
+        // opened or saved before, so it is registered again by its saved path.
+        folder = await request<string>('link', { project: folder });
+      } else if (android) folder = recentProjectFolderName(folder); // open() selects it from the app's projects by name
+      error = '';
+      opened = await open(folder, true);
+      if (desktop && !tabForFolder(folder)) releaseNativeFolder(folder);
+    } catch (cause) {
+      error = String(cause);
+    } finally {
+      busy = false;
+    }
+    if (!opened) {
+      // The reason belongs to this entry of the list, not to the document underneath.
+      const reason = error.replace(/^(Error: )+/, '');
+      unavailableRecent = { ...unavailableRecent, [entry.folder]:
+        // The desktop app's answer when the saved path is no longer a .spl folder.
+        /Select an actual \.spl directory|cannot find the (path|file)|No such file/i.test(reason)
+          ? 'Its folder was moved, renamed or deleted.' : reason || 'Its folder could not be read.' };
+      error = before;
+    }
+    return opened;
+  }
+  onMount(() => {
+    if (appOpen.show !== 'last') return;
+    const last = appOpen.project;
+    void openRecentProject(last).then(opened => {
+      if (opened || dirty || projectFolder || openDocuments.length > 1) return;
+      welcomeNotice = `${last.name} could not be reopened, so the welcome screen is shown instead.`;
+      welcomeOpen = true;
+    });
+  });
   $effect(() => {
     // Any committed edit, document switch or end of a drag shares changes and applies waiting ones.
     void historyTick; void activeDocument; void openDocuments; void project.name; void documentActionBlocked(); void remoteAdoptBlocked();
@@ -7337,6 +7434,13 @@
   }
   function newDocument() {
     if (documentActionBlocked()) return;
+    if (welcomeOpen) {
+      // The untouched project under the welcome screen is the new document.
+      menu = '';
+      status = 'New document';
+      void leaveWelcome();
+      return;
+    }
     if (finishPaintSelectionBefore(newDocument)) return;
     const next = newDrawingProject();
     const used = new Set(openDocuments.map(tab => tab.state?.project.name ?? project.name));
@@ -12783,7 +12887,7 @@
     const data = event.clipboardData;
     const target = event.target;
     if (target instanceof Element && target.closest('[data-script-panel]'))return;
-    if (!data || event.defaultPrevented || canvasResize || helpDialog || workspaceManagerOpen || modal || stageText || preview ||
+    if (!data || event.defaultPrevented || canvasResize || helpDialog || workspaceManagerOpen || welcomeOpen || modal || stageText || preview ||
         symbolEditing || crossGroupDraft ||
         target instanceof HTMLElement && (target.isContentEditable ||
           target.closest('input, textarea, select, [role="textbox"], [aria-label="Timeline frames"]'))) return;
@@ -15057,6 +15161,7 @@
         resetDocumentView(loaded.project, folder, loaded.manifest);
       else addDocumentTab(loaded.project, folder, loaded.manifest);
       status = `Opened ${project.name}`;
+      rememberProject(folder, project.name);
       error = [loaded.missingAssets.length ? `Missing assets: ${loaded.missingAssets.join(', ')}` : '', recoveryError]
         .filter(Boolean).join(' · ');
       autosaveManifest = saved?.manifest ?? null;
@@ -15169,6 +15274,7 @@
       }
       dirty = receipt.warning !== null || JSON.stringify(project) !== JSON.stringify(snapshot);
       saved = !dirty;
+      rememberProject(folder, snapshot.name);
       refreshDocumentRecovery();
       if (promoteDraft) pendingDraftCleanup.set(folder, draft);
       const pendingDraft = pendingDraftCleanup.get(folder);
@@ -16772,6 +16878,13 @@
       return;
     }
     if(applicationMenuKeys(e))return;
+    if (welcomeOpen) {
+      // The workspace is covered: only the welcome screen's own keys act on the document under it.
+      if (modal || helpDialog || workspaceManagerOpen || busy || e.defaultPrevented || e.isComposing) return;
+      if (e.key === 'Escape' && !e.repeat) { e.preventDefault(); void leaveWelcome(); }
+      else if (shortcutForKey(e, shortcutOverrides) === 'open') { e.preventDefault(); void openDialog(); }
+      return;
+    }
     if(drawingControlKeys(e))return;
     if(e.key==='Escape'&&regrab){e.preventDefault();endRegrab();return;}
     if (helpDialog || workspaceManagerOpen || e.defaultPrevented || e.isComposing || e.getModifierState('AltGraph')) return;
@@ -19675,6 +19788,12 @@
     {#snippet accessibility()}<AccessibilityPreferences />{/snippet}
     {#snippet general()}
       <div class="preference-fields">
+        <label>On app open
+          <select aria-label="On app open" bind:value={onAppOpen} onchange={() => saveOnAppOpen(localStorage, onAppOpen)}>
+            {#each ON_APP_OPEN_CHOICES as choice (choice.value)}<option value={choice.value}>{choice.label}</option>{/each}
+          </select>
+        </label>
+        <p class="hint">What the editor shows when the app starts. Last project reopens the project you opened or saved most recently; if it is not there any more, the welcome screen is shown.</p>
         <label>Zoom with the mouse wheel <input type="checkbox" bind:checked={wheelZoomByDefault} /></label>
         <label title="While the Eyedropper or the color picker's sampler is in use, show an enlarged view of the pixels at the pointer above the color.">Show a zoomed view while sampling colors <input type="checkbox" bind:checked={samplerZoom} /></label>
         <p class="hint">When off, hold Ctrl or Command while scrolling to zoom.</p>
@@ -20058,11 +20177,16 @@
         }}>
         <button class:active={menu === name} data-application-menu={name} data-help-menu={name === 'Help' ? '' : undefined} data-workspace-menu={name === 'Window' ? '' : undefined}
           aria-expanded={menu===name} aria-controls={menu===name?`application-menu-${name}`:undefined}
+          disabled={!applicationMenuAvailable(name)}
           onclick={(event) => toggleApplicationMenu(name,event)}
           >{name}</button
         >
         {#if menu === name}<div class="dropdown" class:window-menu={name==='Window'} id={`application-menu-${name}`}>
-            {#if name === 'File'}<button disabled={documentActionBlocked()} onclick={newDocument}>New project</button><button title={shortcutTitle('Open project','open')}
+            {#if name === 'File' && welcomeOpen}<button disabled={documentActionBlocked()} onclick={newDocument}>New project</button><button title={shortcutTitle('Open project','open')}
+                onclick={openDialog}>Open .spl folder…{#if shortcutLabel('open')} <kbd>{shortcutLabel('open')}</kbd>{/if}</button>
+              <hr />
+              <button disabled={busy || !!modal} onclick={openPreferences}>Preferences…</button>
+            {:else if name === 'File'}<button disabled={documentActionBlocked()} onclick={newDocument}>New project</button><button title={shortcutTitle('Open project','open')}
                 disabled={!!scopedSymbol} onclick={openDialog}>Open .spl folder…{#if shortcutLabel('open')} <kbd>{shortcutLabel('open')}</kbd>{/if}</button
               ><button title={shortcutTitle('Save','save')} disabled={busy || (!scopedSymbol && !license.savingAllowed)} onclick={() => save()}>{scopedSymbol ? 'Save symbol' : 'Save'}{#if shortcutLabel('save')} <kbd>{shortcutLabel('save')}</kbd>{/if}</button><button title={shortcutTitle('Save As / duplicate','saveAs')}
                 disabled={busy || !!scopedSymbol || !license.savingAllowed}
@@ -20423,7 +20547,7 @@
         onclick={() => openUpdate(true)}>Update Available</button>
     {/if}
     {#if license.claims}
-      <button class="publish" disabled={!license.savingAllowed || foregroundBusy || preview || !!penDraft} aria-disabled={pendingDrawingJobs || undefined} onclick={()=>openExport('html')}><span aria-hidden="true">↗</span> Export</button>
+      <button class="publish" disabled={!license.savingAllowed || foregroundBusy || preview || !!penDraft || welcomeOpen} aria-disabled={pendingDrawingJobs || undefined} onclick={()=>openExport('html')}><span aria-hidden="true">↗</span> Export</button>
     {:else}
       <button class="publish register-prompt" onclick={() => { menu = ''; registerFromToolbar = true; helpDialog = 'register'; }}>Register Splash Animator</button>
     {/if}
@@ -20431,7 +20555,8 @@
   </nav>
   <div class="document-tabs">
     <nav class="document-tab-list" aria-label="Open documents">
-      {#each openDocuments as tab (tab.id)}
+      {#if welcomeOpen}<div class="document-tab-item current"><span class="document-tab current" aria-current="page">Welcome</span></div>{/if}
+      {#each welcomeOpen ? [] : openDocuments as tab (tab.id)}
         {@const current = tab.id === activeDocument}
         {@const documentName = tab.state?.project.name ?? scopedSymbol?.source.project.name ?? project.name}
         <div class="document-tab-item" class:current>
@@ -20450,6 +20575,8 @@
     <span class="saved-state"
       >{foregroundBusy
         ? 'Writing…'
+        : welcomeOpen
+          ? ''
         : dirty
           ? 'Unsaved changes'
           : projectFolder
@@ -20475,7 +20602,13 @@
         }}>Dismiss</button
       >
     </div>{/if}
-  <main class="editor" class:inspector-left={inspectorLeft} class:inspector-collapsed={panelLayout.sidebarVisible && inspectorCollapsed} aria-label={scopedSymbol ? 'Symbol editing workspace' : undefined} bind:this={workspaceEditor} style:--tools-width={`${workspace.tools}px`} style:--inspector-width={`${workspace.inspector}px`} style:--timeline-height={`${workspace.timeline}px`} style:--timeline-content-height={`${workspace.timelineContent}px`} inert={foregroundBusy}>
+  <main class="editor" class:welcome-open={welcomeOpen} class:inspector-left={inspectorLeft} class:inspector-collapsed={panelLayout.sidebarVisible && inspectorCollapsed} aria-label={scopedSymbol ? 'Symbol editing workspace' : undefined} bind:this={workspaceEditor} style:--tools-width={`${workspace.tools}px`} style:--inspector-width={`${workspace.inspector}px`} style:--timeline-height={`${workspace.timeline}px`} style:--timeline-content-height={`${workspace.timelineContent}px`} inert={foregroundBusy}>
+    {#if welcomeOpen}
+      <WelcomeScreen templates={PROJECT_TEMPLATES} blankSummary={templateSummary(project)} recent={recentProjects}
+        unavailable={unavailableRecent} notice={welcomeNotice} busy={busy || !!modal}
+        start={startFromTemplate} startBlank={() => void leaveWelcome()} openProject={() => void openDialog()}
+        openRecent={entry => void openRecentProject(entry)} forget={forgetProject} preferences={openPreferences} />
+    {/if}
     <aside id="drawing-tools-panel" class="tools" aria-label="Drawing tools"
       style:--tool-button={`${TOOLBAR_ICON_SIZES[toolbarLayout.iconSize].button}px`} style:--tool-icon={`${TOOLBAR_ICON_SIZES[toolbarLayout.iconSize].icon}px`}
       style:--tool-columns={toolbarLayout.columns || undefined} class:fixed-columns={!!toolbarLayout.columns}>

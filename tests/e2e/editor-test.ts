@@ -1,5 +1,7 @@
 import { createRequire } from 'node:module';
 import type { BrowserContext } from '../../node_modules/@playwright/test/index.js';
+import type { OnAppOpen } from '../../apps/editor/src/app-open';
+import { chooseAppOpen } from '../app-open-choice';
 export type { Locator, Page } from '../../node_modules/@playwright/test/index.js';
 
 // Resolve the installed runner from inside its own package, past the E2E fixture alias.
@@ -32,9 +34,15 @@ export async function openEditorAtStartup(context: BrowserContext) {
   }, { testLicense: process.env.SPLASH_TEST_LICENSE, ports });
 }
 
-export const test = base.extend<{ keepStartupScreen: boolean }>({
+export { chooseAppOpen };
+
+export const test = base.extend<{ keepStartupScreen: boolean; onAppOpen: OnAppOpen | 'default' }>({
   keepStartupScreen: [false, { option: true }],
-  context: async ({ context, keepStartupScreen }, use) => {
+  // Editor workflows start on the new project. 'default' leaves the choice unset, as on a first
+  // launch, which shows the welcome screen.
+  onAppOpen: ['new', { option: true }],
+  context: async ({ context, keepStartupScreen, onAppOpen }, use) => {
+    if (onAppOpen !== 'default') await chooseAppOpen(context, onAppOpen);
     if (!keepStartupScreen) await openEditorAtStartup(context);
     await use(context);
   },

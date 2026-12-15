@@ -2,7 +2,7 @@ import { fillDrawingStrokeWidth } from './drawing-stroke-width';
 import { test, expect } from '@playwright/test';
 import { newProject, type Project } from '../../packages/document/src';
 import { holdGeometry, pendingGeometry, releaseGeometry } from './held-worker';
-import { openEditorAtStartup } from './editor-test';
+import { chooseAppOpen, openEditorAtStartup } from './editor-test';
 
 for (const editor of ["scene","symbol"] as const) {
   test(`rapid queued Pencil strokes stay visible and survive a failed worker in the ${editor}`, async ({ page }) => {
@@ -633,6 +633,7 @@ for (const dpi of [1, 3])
       viewport: { width: 1440, height: 1000 },
       deviceScaleFactor: dpi,
     });
+    await chooseAppOpen(context, 'new');
     await openEditorAtStartup(context);
     const page = await context.newPage();
     try {
