@@ -18,6 +18,9 @@ async function openEditor(page: Page) {
   // The menu is in the page, but inert, behind the start screen.
   await expect(splash).toBeVisible({ timeout: 60_000 });
   await splash.click();
+  // A first launch of the app shows the welcome screen; these tests edit the new project under it.
+  const blank = page.getByRole('button', { name: /^Blank project/ });
+  if (await blank.isVisible()) await blank.click();
   await expect(menu.getByRole('button', { name: 'Window', exact: true })).toBeEnabled();
 }
 const shapes = (page: Page) => page.evaluate(() => {

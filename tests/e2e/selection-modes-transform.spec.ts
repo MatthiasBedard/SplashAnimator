@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { newProject, newLayer, type Project, type Vector } from '../../packages/document/src';
+import { chooseAppOpen } from '../app-open-choice';
 
 // Active layer and Visible layers selection draw a resize, rotate or move the same way:
 // the picked artwork is cached and posed by the drag, and the result is the same.
@@ -75,6 +76,7 @@ for (const drawingMode of ['object', 'merge'] as const)
       const results = [];
       for (const mode of ['active', 'visible'] as const) {
         const page = await browser.newPage({ baseURL: test.info().project.use.baseURL, viewport: test.info().project.use.viewport });
+        await chooseAppOpen(page, 'new');
         const f = await setup(page, mode, drawingMode);
         results.push(await drag(page, f, gesture));
         await page.close();

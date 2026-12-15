@@ -84,7 +84,8 @@ function presentSplash(host: HTMLElement, returnFocus: string) {
 }
 
 async function boot() {
-  const launchSplash = presentSplash(startup, '#drawing-stage');
+  // The welcome screen, when shown, comes before the stage it covers and takes the focus.
+  const launchSplash = presentSplash(startup, '[data-welcome-focus], #drawing-stage');
   try {
     const [{ startEditor }] = await Promise.all([import('./start-editor'), license.initialize()]);
     await startEditor(app);
