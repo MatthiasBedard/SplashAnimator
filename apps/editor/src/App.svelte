@@ -2973,6 +2973,7 @@
     symbolLayers,
     History,
     validateProject,
+    assertProject,
     type Project,
     type SymbolDefinition,
     type Vector,
@@ -3064,6 +3065,7 @@
   import { HistoryCapture } from '../../../packages/document/src/history-storage';
   import { encodeProjectText } from './project-text';
   import { createProjectTextCache } from './project-text-cache.svelte';
+  import { retainedDrawingChecker } from './retained-drawing-check';
   import type { BrushDamage } from '../../../packages/geometry/src/brush-commit';
   import { overlaps } from '../../../packages/geometry/src/bounds-index';
   import { matrix as shapeMatrix } from '../../../packages/geometry/src/affine';
@@ -6212,7 +6214,7 @@
       return true;
     }
     if (result.retainedOverlap) {
-      validateRetainedDrawing(destination, key, result.shapes);
+      await validateRetainedDrawingInBackground(destination, key, result.shapes);
       if (!drawingJobCurrent(owner, revision, stamp)) return false;
     }
     if (merge) {
@@ -6241,7 +6243,24 @@
     const layers = project.layers.includes(layer)
       ? project.layers.map((l) => l === layer ? replacement : l)
       : [...project.layers, replacement];
-    validateProject({ ...project, layers });
+    assertProject({ ...project, layers });
+  }
+  const drawingChecks = retainedDrawingChecker(() => new Worker(new URL('./retained-drawing-worker.ts', import.meta.url),
+    { type: 'module', name: 'Splash drawing check' }));
+  // validateRetainedDrawing for a commit that already waits for a worker: the same check on the
+  // project's text, off this thread. The project may change meanwhile, so callers look again.
+  async function validateRetainedDrawingInBackground(layer: Project['layers'][number], key: ReturnType<typeof keyAt>,
+    artwork: Vector[]) {
+    const at = layer.keys.indexOf(key);
+    if (at < 0 || !project.layers.includes(layer)) return validateRetainedDrawing(layer, key, artwork);
+    validateLiveGraphicData(artwork);
+    let failed: string | undefined;
+    try {
+      failed = await drawingChecks.check({ text: projectRenderSignature, layer: layer.id, key: at, artwork });
+    } catch {
+      return validateRetainedDrawing(layer, key, artwork);
+    }
+    if (failed !== undefined) throw Error(failed);
   }
   type FloatingPaintSelection =
     | { kind: 'objects'; selected: string[]; moved?: string[] }
@@ -6432,7 +6451,7 @@
         ? prepareMatchingFillJoins(resolved, moved, true) : undefined;
       const artwork = joined?.artwork ?? resolved;
       if (artwork.length !== candidates.length || artwork.some((shape, index) => shape !== candidates[index])) {
-        validateRetainedDrawing(layer, key, artwork);
+        await validateRetainedDrawingInBackground(layer, key, artwork);
         if (!current()) return;
         const sameStep = drop.revision === revision || drop.batch?.revision === revision;
         const before = !sameStep || layer.liveMotionSpans?.length
@@ -6624,7 +6643,7 @@
     const current = () => !dropDisposed && drawingJobCurrent(owner, revision, stamp);
     if (!current()) return false;
     if (retainedOverlap) {
-      validateRetainedDrawing(destination, key,
+      await validateRetainedDrawingInBackground(destination, key,
         independent ? [...input.slice(0, at), ...result, ...input.slice(at)] : result);
       if (!current()) return false;
     }
@@ -7926,7 +7945,10 @@
       } else ({ artwork: result, preserved, retainedBoundaries } = await mergeInWorker(input, options));
     }
     if (!drawingJobCurrent(owner, revision, stamp)) return false;
-    if (merge) validateRetainedDrawing(activeLayer, key, result);
+    if (merge) {
+      await validateRetainedDrawingInBackground(activeLayer, key, result);
+      if (!drawingJobCurrent(owner, revision, stamp)) return false;
+    }
     key.shapes = result;
     selected = selection ? nextSelection : [];
     changed(before, mode === 'objects' && merge && !selection ? 'Erase merge drawing' : 'Erase ' + mode);

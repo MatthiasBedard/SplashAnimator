@@ -535,6 +535,11 @@ function validateMultiFramePivot(pivot: Project['multiFramePivot']) {
   );
 }
 export function validateProject(input: unknown): Project {
+  assertProject(input);
+  return clone(input);
+}
+/** validateProject without the copy, for callers that only need to know the project is valid. */
+export function assertProject(input: unknown): asserts input is Project {
   assert(input && typeof input === 'object', 'expected an object');
   const project = input as Project;
   validateSceneCatalog(project);
@@ -546,7 +551,6 @@ export function validateProject(input: unknown): Project {
       if (entry.data) validateDocument(projectWithSceneData(activeOnly, entry.data));
     }
   }
-  return clone(project);
 }
 function validateDocument(input: unknown, references?: Set<string>): void {
   assert(input && typeof input === 'object', 'expected an object');
