@@ -333,19 +333,29 @@ export class HostDocument {
     return resolved;
   }
   /**
-   * Merge a browser edit onto the host's current project (which `publishLocal` has
-   * already shared). Returns the merged project and the operations to broadcast.
-   * `base` is the revision the edit was made against; throws ResendNeeded when a changed
-   * keyframe can no longer be rebuilt from it.
+   * Work out a browser edit on top of the host's current project (which `publishLocal`
+   * has already shared) without taking it yet: `commit` does that once the editor shows
+   * the result. `project` shares everything the edit left alone with `current` and must not
+   * be changed in place; `ops` are the operations to broadcast. `base` is the revision the
+   * edit was made against; throws ResendNeeded when a changed keyframe can no longer be
+   * rebuilt from it.
    */
-  merge(current: Project, ops: readonly SyncOp[], validate: (project: Project) => void, base = this.rev) {
-    const merged = applyOps(current, this.resolve(ops, base));
-    validate(merged);
-    const result = diffProjects(this.shadow, merged, true);
+  prepare(current: Project, ops: readonly SyncOp[], validate: (project: Project) => void, base = this.rev) {
+    const project = applyShared(current, this.resolve(ops, base));
+    validate(project);
+    return { project, ops: diffProjects(this.shadow, project, true) };
+  }
+  /** Take a prepared edit: browsers hear its operations as the next revision. */
+  commit(prepared: { ops: SyncOp[] }) {
     this.rev++;
-    this.shadow = applyShared(this.shadow, result);
-    this.record(result);
-    return { project: merged, ops: result, rev: this.rev };
+    this.shadow = applyShared(this.shadow, prepared.ops);
+    this.record(prepared.ops);
+    return this.rev;
+  }
+  /** `prepare` and `commit` in one step. The merged project is a copy the caller may change. */
+  merge(current: Project, ops: readonly SyncOp[], validate: (project: Project) => void, base = this.rev) {
+    const prepared = this.prepare(current, ops, validate, base);
+    return { project: copy(prepared.project), ops: prepared.ops, rev: this.commit(prepared) };
   }
   reset(project: Project) {
     this.shadow = copy(project);

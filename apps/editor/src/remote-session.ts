@@ -6,11 +6,9 @@
  * last, and broadcasts the result, so every device ends with the same project.
  */
 import type { Project } from '../../../packages/document/src/index';
-import {
-  applyShared, HostDocument, ResendNeeded,
-  type ClientMessage, type HostMessage, type RemoteDocument, type SyncOp,
-} from './remote-sync';
+import { applyShared, type ClientMessage, type HostMessage, type RemoteDocument, type SyncOp } from './remote-sync';
 import { ClientCore, type CoreReply, type CoreRequest } from './remote-client-core';
+import { HostCore, type HostReply, type HostRequest } from './remote-host-core';
 import { inlineBitmapUrls, internBitmapReviver } from '../../../packages/document/src/bitmap-format';
 
 export const REMOTE_FOLDER_PREFIX = 'remote:';
@@ -39,6 +37,97 @@ function fromBase64(text: string) {
 /** `json`: the project's JSON text when the editor already has it (saves making it again). */
 export type SharedDocument = { id: string; name: string; project: Project; json?: string };
 
+/**
+ * Runs a sync core (ClientCore, HostCore) in a background worker, or here where workers
+ * are unavailable.
+ */
+function backgroundCore<Request, Reply extends object>(spawn: () => Worker, inPage: () => { handle(request: Request): Reply }) {
+  let worker: Worker | undefined, core: { handle(request: Request): Reply } | undefined, next = 0, failed = false;
+  const waiting = new Map<number, { resolve: (reply: Reply) => void; reject: (cause: Error) => void }>();
+  const start = () => {
+    if (failed || typeof Worker === 'undefined') { core ??= inPage(); return; }
+    try {
+      worker = spawn();
+    } catch { failed = true; core ??= inPage(); return; }
+    worker.onmessage = (event: MessageEvent<{ id: number; ok: boolean; reply?: Reply; error?: string }>) => {
+      const job = waiting.get(event.data.id);
+      waiting.delete(event.data.id);
+      if (event.data.ok) job?.resolve(event.data.reply ?? ({} as Reply));
+      else job?.reject(Error(event.data.error ?? 'Live sync failed.'));
+    };
+    worker.onerror = event => {
+      event.preventDefault();
+      for (const job of waiting.values()) job.reject(Error('Live sync worker failed.'));
+      waiting.clear();
+      worker?.terminate();
+      worker = undefined;
+    };
+  };
+  return {
+    call(request: Request): Promise<Reply> {
+      if (!worker && !core) start();
+      if (core) { const local = core; return Promise.resolve().then(() => local.handle(request)); }
+      const id = ++next;
+      return new Promise((resolve, reject) => {
+        waiting.set(id, { resolve, reject });
+        worker!.postMessage({ id, request });
+      });
+    },
+    /** Ends the worker; the next call starts over with an empty core. */
+    stop(reason: string) {
+      worker?.terminate();
+      worker = undefined;
+      core = undefined;
+      for (const job of waiting.values()) job.reject(Error(reason));
+      waiting.clear();
+    },
+  };
+}
+
+/** Hands the editor's project text to a background core, once per change. */
+class ProjectTexts {
+  /** The editor's project text the core last saw, by document. */
+  private sent = new Map<string, string>();
+  private made = new WeakMap<object, string>();
+  private bitmaps = new Set<string>();
+  /** `share`: tell the core the data: URLs of bitmaps the editor names by blob: URL. */
+  constructor(private share: (entries: [string, string][]) => void) {}
+
+  /** The editor's JSON of a document: given by the editor, or made once per project object. */
+  private json(doc: SharedDocument) {
+    if (doc.json !== undefined) return doc.json;
+    let text = this.made.get(doc.project);
+    if (text === undefined) this.made.set(doc.project, text = JSON.stringify(doc.project));
+    return text;
+  }
+  /** Whether the core has the document as the editor shows it now. */
+  current(doc: SharedDocument) { return this.sent.get(doc.id) === this.json(doc); }
+  /** Text to send with a request when the editor's project changed since the core last saw it. */
+  changed(doc: SharedDocument) {
+    const json = this.json(doc);
+    if (this.sent.get(doc.id) === json) return undefined;
+    this.sent.set(doc.id, json);
+    if (json.includes('blob:')) {
+      // The core reads bitmaps by data: URL.
+      const entries: [string, string][] = [];
+      for (const url of json.match(/blob:[^"'\s)\\]+/g) ?? []) {
+        if (this.bitmaps.has(url)) continue;
+        const data = inlineBitmapUrls(url);
+        if (data === url) continue;
+        this.bitmaps.add(url);
+        entries.push([url, data]);
+      }
+      if (entries.length) this.share(entries);
+    }
+    return json;
+  }
+  /** The core has to hear this document (or every document) again. */
+  forget(doc?: string) {
+    if (doc === undefined) { this.sent.clear(); this.bitmaps.clear(); }
+    else this.sent.delete(doc);
+  }
+}
+
 /** What the desktop editor gives the host. */
 export type HostEditor = {
   /** Call sync again soon: it had to wait for the editor to settle. */
@@ -48,31 +137,63 @@ export type HostEditor = {
   /** Whether a browser edit can be applied now. */
   canAdopt(): boolean;
   adopt(doc: string, project: Project, label: string): void;
-  validate(project: Project): void;
   save(doc: string): Promise<string | undefined>;
   readAudio(doc: string, path: string): Promise<Uint8Array>;
   changed(status: WebServerStatus): void;
 };
 
-type Edit = Extract<ClientMessage, { t: 'edit' }> & { client: number };
+type HostEvent = { kind: 'connect' | 'disconnect'; client: number } | { kind: 'message'; client: number; message: string };
+/** How the host reaches the web server in the native layer. */
+export type HostTransport = {
+  invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
+  listen(handler: (event: HostEvent) => void): Promise<() => void>;
+};
+const nativeTransport: HostTransport = {
+  async invoke<T>(command: string, args: Record<string, unknown> = {}) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<T>(command, args);
+  },
+  async listen(handler) {
+    const { listen } = await import('@tauri-apps/api/event');
+    return listen<HostEvent>('web-server', ({ payload }) => handler(payload));
+  },
+};
+
+/** A browser's edit waiting for its turn: the message as it arrived, and what orders it. */
+type Edit = { client: number; doc: string; seq: number; ts: number; text: string };
 
 export class RemoteHost {
-  private docs = new Map<string, HostDocument>();
-  /** The editor's project text when its changes were last shared, by document. */
-  private published = new Map<string, string>();
+  /** Comparing, merging and checking projects runs here, off the editor's thread (remote-host-core.ts). */
+  private engine = backgroundCore<HostRequest, HostReply>(
+    () => new Worker(new URL('./remote-host-worker.ts', import.meta.url), { type: 'module', name: 'Splash live sync host' }),
+    () => new HostCore());
+  /** Documents browsers know about. */
+  private known = new Set<string>();
+  private texts = new ProjectTexts(entries => void this.engine.call({ t: 'bitmaps', entries }));
   private queue: Edit[] = [];
+  /** Browsers waiting for their first message, and for a document again. */
+  private greetings: number[] = [];
+  private resyncs: { client: number; doc: string }[] = [];
+  /** Browsers that got their first message from this window. */
+  private welcomed = new Set<number>();
+  /** Browsers were connected before this window loaded: they follow along from snapshots. */
+  private strangers = false;
+  private running = false;
+  private again = false;
   private unlisten: (() => void) | undefined;
   status: WebServerStatus = { running: false, port: 0, urls: [], qrSvg: null, clients: 0 };
 
-  constructor(private editor: HostEditor) {}
+  constructor(private editor: HostEditor, private transport: HostTransport = nativeTransport) {}
 
-  private async invoke<T>(command: string, args: Record<string, unknown> = {}) {
-    const { invoke } = await import('@tauri-apps/api/core');
-    return invoke<T>(command, args);
-  }
+  /** Whether a browser is following the documents. */
+  private get audience() { return this.strangers || this.welcomed.size > 0; }
   /** To one device, or to every device (but `except`) when `client` is omitted. */
+  private sendText(message: string | undefined, client?: number, except?: number) {
+    if (message !== undefined && (client !== undefined || this.audience))
+      void this.transport.invoke('web_server_send', { client: client ?? null, except: except ?? null, message }).catch(console.warn);
+  }
   private send(message: HostMessage, client?: number, except?: number) {
-    void this.invoke('web_server_send', { client: client ?? null, except: except ?? null, message: inlineBitmapUrls(JSON.stringify(message)) }).catch(console.warn);
+    this.sendText(inlineBitmapUrls(JSON.stringify(message)), client, except);
   }
   /**
    * How the device that made an edit hears it was taken: 'note' sends a short
@@ -85,58 +206,63 @@ export class RemoteHost {
   }
 
   async refresh() {
-    this.setStatus(await this.invoke<WebServerStatus>('web_server_status'));
-    if (this.status.running) await this.listen();
+    this.setStatus(await this.transport.invoke<WebServerStatus>('web_server_status'));
+    if (!this.status.running) return;
+    this.strangers = this.status.clients > 0;
+    await this.listen();
   }
 
   async start(port: number, https = false, confirm: 'note' | 'full' = 'note') {
     this.confirm = confirm;
     await this.listen();
-    this.setStatus(await this.invoke<WebServerStatus>('web_server_start', { port, https }));
+    this.setStatus(await this.transport.invoke<WebServerStatus>('web_server_start', { port, https }));
   }
 
   async stop() {
-    this.setStatus(await this.invoke<WebServerStatus>('web_server_stop'));
+    this.setStatus(await this.transport.invoke<WebServerStatus>('web_server_stop'));
     this.unlisten?.();
     this.unlisten = undefined;
-    this.docs.clear();
-    this.published.clear();
+    this.engine.stop('The Web Server stopped.');
+    this.known.clear();
+    this.texts.forget();
     this.queue = [];
+    this.greetings = [];
+    this.resyncs = [];
+    this.welcomed.clear();
+    this.strangers = false;
   }
 
   private async listen() {
     if (this.unlisten) return;
-    const { listen } = await import('@tauri-apps/api/event');
-    type Event = { kind: 'connect' | 'disconnect'; client: number } | { kind: 'message'; client: number; message: string };
-    this.unlisten = await listen<Event>('web-server', ({ payload }) => {
+    this.unlisten = await this.transport.listen(payload => {
       if (payload.kind === 'message') {
-        try { this.receive(payload.client, JSON.parse(payload.message, internBitmapReviver) as ClientMessage); } catch (cause) { console.warn(cause); }
+        try { this.receive(payload.client, payload.message); } catch (cause) { console.warn(cause); }
       } else {
         this.status = { ...this.status, clients: Math.max(0, this.status.clients + (payload.kind === 'connect' ? 1 : -1)) };
+        if (payload.kind === 'disconnect') {
+          this.welcomed.delete(payload.client);
+          this.greetings = this.greetings.filter(client => client !== payload.client);
+          this.resyncs = this.resyncs.filter(entry => entry.client !== payload.client);
+          if (!this.status.clients) this.strangers = false;
+        }
         this.editor.changed(this.status);
       }
     });
   }
 
-  private remoteDocument(doc: SharedDocument): RemoteDocument {
-    let shared = this.docs.get(doc.id);
-    if (!shared) this.docs.set(doc.id, shared = new HostDocument(doc.id, doc.project));
-    shared.publishLocal(doc.project);
-    return { id: doc.id, name: doc.name, rev: shared.rev, project: shared.shared };
-  }
-
-  private receive(client: number, message: ClientMessage) {
+  private receive(client: number, text: string) {
+    // An edit is merged off the editor's thread, from its text; here only what orders it is used.
+    const message = JSON.parse(text) as ClientMessage;
     if (message.t === 'hello') {
-      const documents = this.editor.documents();
-      if (!documents) { setTimeout(() => this.receive(client, message), 250); return; }
-      this.send({ t: 'welcome', you: String(client), documents: documents.map(doc => this.remoteDocument(doc)), active: documents[0]?.id ?? '' }, client);
+      this.greetings.push(client);
+      this.kick();
     } else if (message.t === 'resync') {
-      const doc = this.editor.documents()?.find(entry => entry.id === message.doc);
-      if (doc) this.send({ t: 'snapshot', doc: this.remoteDocument(doc) }, client);
+      this.resyncs.push({ client, doc: message.doc });
+      this.kick();
     } else if (message.t === 'edit') {
-      this.queue.push({ ...message, client });
+      this.queue.push({ client, doc: message.doc, seq: message.seq, ts: message.ts, text });
       this.queue.sort((a, b) => a.ts - b.ts);
-      if (!this.sync()) this.editor.retry();
+      this.kick();
     } else if (message.t === 'save') {
       void this.editor.save(message.doc).then(
         error => this.send({ t: 'saved', doc: message.doc, error }, client),
@@ -148,59 +274,106 @@ export class RemoteHost {
     }
   }
 
+  private kick() {
+    if (!this.sync()) this.editor.retry();
+  }
+
   /**
    * Share local edits and apply waiting browser edits. Call after every editor change.
-   * Returns false when something had to wait for the editor to settle: call again soon.
+   * The work runs in the background; returns false when the editor was busy and something
+   * has to wait for it to settle: call again soon.
    */
   sync(): boolean {
     if (!this.status.running) return true;
+    // With no browser connected there is nobody to tell: the first one to arrive hears everything.
+    if (!this.audience && !this.greetings.length && !this.resyncs.length && !this.queue.length) return true;
+    if (this.running) { this.again = true; return true; }
+    this.running = true;
+    void this.pump().catch(console.warn).finally(() => {
+      this.running = false;
+      if (this.again) { this.again = false; this.kick(); }
+    });
+    return !!this.editor.documents() && (!this.queue.length || this.editor.canAdopt());
+  }
+
+  private async pump() {
     const documents = this.editor.documents();
-    if (!documents) return false;
-    const before = [...this.docs.keys()].join('\u0000');
+    // Mid-stroke the editor shares nothing; everything waits for the next sync.
+    if (!documents) return;
+    const list = () => this.send({ t: 'documents', documents: documents.map(({ id, name }) => ({ id, name })) });
+    // The editor's own changes first: browser edits land on top of them.
+    let listed = false;
     for (const doc of documents) {
-      const shared = this.docs.get(doc.id);
-      if (!shared) {
-        this.send({ t: 'snapshot', doc: this.remoteDocument(doc) });
-        continue;
-      }
-      // Unchanged project text: nothing to share, and no walk over the whole project.
-      if (doc.json !== undefined && this.published.get(doc.id) === doc.json) continue;
-      const ops = shared.publishLocal(doc.project);
-      if (doc.json !== undefined) this.published.set(doc.id, doc.json);
-      if (ops) this.send({ t: 'update', doc: doc.id, rev: shared.rev, ops, origin: 'host' });
+      const json = this.texts.changed(doc);
+      // Unchanged project text: nothing to share, and no work over the whole project.
+      if (json === undefined) continue;
+      const reply = await this.engine.call({ t: 'local', doc: doc.id, name: doc.name, json });
+      if (!this.known.has(doc.id)) { this.known.add(doc.id); listed = true; }
+      this.sendText(reply.message ?? reply.update);
     }
-    for (const id of [...this.docs.keys()]) if (!documents.some(doc => doc.id === id)) { this.docs.delete(id); this.published.delete(id); }
-    if ([...this.docs.keys()].join('\u0000') !== before)
-      this.send({ t: 'documents', documents: documents.map(({ id, name }) => ({ id, name })) });
-    if (!this.queue.length) return true;
-    if (!this.editor.canAdopt()) return false;
+    for (const id of [...this.known]) if (!documents.some(doc => doc.id === id)) {
+      this.known.delete(id);
+      this.texts.forget(id);
+      void this.engine.call({ t: 'close', doc: id });
+      listed = true;
+    }
+    if (listed) list();
+    while (this.greetings.length) {
+      const client = this.greetings.shift()!;
+      const reply = await this.engine.call({ t: 'welcome', you: String(client),
+        documents: documents.map(({ id, name }) => ({ id, name })), active: documents[0]?.id ?? '' });
+      this.sendText(reply.message, client);
+      this.welcomed.add(client);
+    }
+    while (this.resyncs.length) {
+      const { client, doc } = this.resyncs.shift()!;
+      const name = documents.find(entry => entry.id === doc)?.name;
+      if (name !== undefined) this.sendText((await this.engine.call({ t: 'snapshot', doc, name })).message, client);
+    }
     // Earliest first; each edit lands on top of everything before it.
-    const queue = this.queue;
-    this.queue = [];
-    for (const edit of queue) {
+    while (this.queue.length && this.editor.canAdopt()) {
+      const edit = this.queue[0];
+      const taken = () => { this.queue.splice(this.queue.indexOf(edit), 1); };
       const current = this.editor.documents()?.find(doc => doc.id === edit.doc);
-      const shared = this.docs.get(edit.doc);
-      if (!current || !shared) {
-        this.send({ t: 'documents', documents: documents.map(({ id, name }) => ({ id, name })) }, edit.client);
+      if (!current || !this.known.has(edit.doc)) {
+        taken();
+        list();
         continue;
       }
-      try {
-        const before = shared.rev;
-        const merged = shared.merge(current.project, edit.ops, project => this.editor.validate(project), edit.base);
-        this.editor.adopt(edit.doc, merged.project, 'Edit from tablet');
-        const update = { t: 'update', doc: edit.doc, rev: merged.rev, ops: merged.ops, origin: String(edit.client), seq: edit.seq } as const;
-        // The edit landed as sent: its device needs only a note, the others the changes.
-        if (this.confirm === 'note' && edit.base === before && JSON.stringify(merged.ops) === JSON.stringify(edit.ops)) {
-          this.send(update, undefined, edit.client);
-          this.send({ ...update, ops: [], same: 1 }, edit.client);
-        } else this.send(update);
-      } catch (cause) {
-        // A keyframe the PC changed since: the browser sends its edit again with whole keyframes.
-        if (cause instanceof ResendNeeded && !edit.full) { this.send({ t: 'resend', doc: edit.doc, seq: edit.seq }, edit.client); continue; }
-        this.send({ t: 'snapshot', doc: this.remoteDocument(current), reason: `The PC could not apply an edit: ${String(cause)}` }, edit.client);
+      const reply = await this.engine.call({ t: 'edit', client: edit.client, doc: edit.doc, name: current.name, text: edit.text,
+        json: this.texts.changed(current), confirm: this.confirm });
+      this.sendText(reply.update);
+      if (reply.ops !== undefined) {
+        // The merge was worked out on the project the worker last saw. The editor may have
+        // moved on while it ran (a stroke began or landed): then the edit is merged again.
+        const shown = this.editor.canAdopt() ? this.editor.documents()?.find(doc => doc.id === edit.doc) : undefined;
+        if (!shown || !this.texts.current(shown)) {
+          await this.engine.call({ t: 'abort', doc: edit.doc });
+          break;
+        }
+        taken();
+        try {
+          // Only what the edit changed is new: every other object the editor shows stays as it is.
+          this.editor.adopt(edit.doc, applyShared(shown.project, JSON.parse(reply.ops, internBitmapReviver) as SyncOp[]), 'Edit from tablet');
+        } catch (cause) {
+          await this.engine.call({ t: 'abort', doc: edit.doc });
+          this.sendText((await this.engine.call({ t: 'snapshot', doc: edit.doc, name: current.name,
+            reason: `The PC could not apply an edit: ${String(cause)}` })).message, edit.client);
+          continue;
+        }
+        const done = await this.engine.call({ t: 'commit', doc: edit.doc });
+        this.sendText(done.others, undefined, edit.client);
+        this.sendText(done.origin, edit.client);
+        continue;
       }
+      taken();
+      // The worker lost the document (it was restarted): share it again from scratch.
+      if (reply.unknown) { this.known.delete(edit.doc); this.texts.forget(edit.doc); this.again = true; }
+      this.sendText(reply.resend ?? reply.failed, edit.client);
+      this.sendText(reply.others, undefined, edit.client);
+      this.sendText(reply.origin, edit.client);
     }
-    return true;
+    if (this.queue.length) this.editor.retry();
   }
 }
 
@@ -219,12 +392,12 @@ export type ClientEditor = {
 };
 
 /** A connection to the PC: the browser's WebSocket, or the app's native one. */
-type RemoteSocket = {
+export type RemoteSocket = {
   readonly open: boolean;
   send(text: string): void;
   close(): void;
 };
-type SocketEvents = { open(): void; message(text: string): void; close(reason?: string): void };
+export type SocketEvents = { open(): void; message(text: string): void; close(reason?: string): void };
 
 function browserSocket(key: string, events: SocketEvents): RemoteSocket {
   const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/remote/ws?k=${encodeURIComponent(key)}`);
@@ -278,62 +451,22 @@ function nativeSocket(link: string, events: SocketEvents): RemoteSocket {
   };
 }
 
-/** Runs ClientCore in a background worker, or here where workers are unavailable. */
-function syncEngine() {
-  let worker: Worker | undefined, core: ClientCore | undefined, next = 0, failed = false;
-  const waiting = new Map<number, { resolve: (reply: CoreReply) => void; reject: (cause: Error) => void }>();
-  const start = () => {
-    if (failed || typeof Worker === 'undefined') { core ??= new ClientCore(); return; }
-    try {
-      worker = new Worker(new URL('./remote-sync-worker.ts', import.meta.url), { type: 'module', name: 'Splash live sync' });
-    } catch { failed = true; core ??= new ClientCore(); return; }
-    worker.onmessage = (event: MessageEvent<{ id: number; ok: boolean; reply?: CoreReply; error?: string }>) => {
-      const job = waiting.get(event.data.id);
-      waiting.delete(event.data.id);
-      if (event.data.ok) job?.resolve(event.data.reply ?? {});
-      else job?.reject(Error(event.data.error ?? 'Live sync failed.'));
-    };
-    worker.onerror = event => {
-      event.preventDefault();
-      for (const job of waiting.values()) job.reject(Error('Live sync worker failed.'));
-      waiting.clear();
-      worker?.terminate();
-      worker = undefined;
-    };
-  };
-  return {
-    call(request: CoreRequest): Promise<CoreReply> {
-      if (!worker && !core) start();
-      if (core) { const local = core; return Promise.resolve().then(() => local.handle(request)); }
-      const id = ++next;
-      return new Promise((resolve, reject) => {
-        waiting.set(id, { resolve, reject });
-        worker!.postMessage({ id, request });
-      });
-    },
-    stop() {
-      worker?.terminate();
-      worker = undefined;
-      for (const job of waiting.values()) job.reject(Error('Disconnected from the PC.'));
-      waiting.clear();
-    },
-  };
-}
-
 export class RemoteClient {
   private socket: RemoteSocket | undefined;
   private stopped = false;
-  private engine = syncEngine();
+  /** Comparing and parsing projects runs here, off the editor's thread (remote-client-core.ts). */
+  private engine = backgroundCore<CoreRequest, CoreReply>(
+    () => new Worker(new URL('./remote-sync-worker.ts', import.meta.url), { type: 'module', name: 'Splash live sync' }),
+    () => new ClientCore());
   /** Documents the PC shares. */
   private known = new Set<string>();
-  /** The editor's project text the worker last saw, by document. */
-  private sent = new Map<string, string>();
-  private texts = new WeakMap<object, string>();
-  private bitmapsShared = new Set<string>();
+  private texts = new ProjectTexts(entries => void this.engine.call({ t: 'bitmaps', entries }));
   private running = false;
   private again = false;
   /** PC changes the worker took that the editor could not show yet. */
   private adopting: { doc: string; ops: SyncOp[] }[] = [];
+  /** The PC's first message arrived: what it sends now builds on it. */
+  private welcomed = false;
   private updates: { message: Extract<HostMessage, { t: 'update' | 'snapshot' }>; text: string }[] = [];
   private audio = new Map<number, { resolve: (bytes: Uint8Array) => void; reject: (cause: Error) => void }>();
   private nextAudio = 0;
@@ -342,12 +475,15 @@ export class RemoteClient {
   /**
    * `key`: the access key of the page's own link (a browser opened from it).
    * `link`: a whole Web Server link, for the app connecting through its native socket.
+   * `socket`: another way to reach the PC.
    */
-  constructor(private editor: ClientEditor, private target: { key: string } | { link: string }) {}
+  constructor(private editor: ClientEditor,
+    private target: { key: string } | { link: string } | { socket(events: SocketEvents): RemoteSocket }) {}
 
 
   connect() {
     if (this.stopped) return;
+    this.welcomed = false;
     this.editor.connection('connecting');
     let socket: RemoteSocket | undefined = undefined;
     const events: SocketEvents = {
@@ -366,14 +502,15 @@ export class RemoteClient {
         this.retry = Math.min(this.retry * 2, 8000);
       },
     };
-    socket = 'link' in this.target ? nativeSocket(this.target.link, events) : browserSocket(this.target.key, events);
+    socket = 'socket' in this.target ? this.target.socket(events)
+      : 'link' in this.target ? nativeSocket(this.target.link, events) : browserSocket(this.target.key, events);
     this.socket = socket;
   }
 
   /** Close the connection for good. */
   disconnect() {
     this.stopped = true;
-    this.engine.stop();
+    this.engine.stop('Disconnected from the PC.');
     const socket = this.socket;
     this.socket = undefined;
     socket?.close();
@@ -389,9 +526,12 @@ export class RemoteClient {
 
   private receive(text: string) {
     const message = JSON.parse(text, internBitmapReviver) as HostMessage;
+    // Changes the PC sent to everyone before it greeted this device are in its welcome.
+    if (!this.welcomed && (message.t === 'update' || message.t === 'snapshot' || message.t === 'documents' || message.t === 'resend')) return;
     if (message.t === 'welcome') {
+      this.welcomed = true;
       this.known.clear();
-      this.sent.clear();
+      this.texts.forget();
       this.updates = [];
       void this.engine.call({ t: 'host', text });
       message.documents.forEach((doc, i) => {
@@ -403,7 +543,7 @@ export class RemoteClient {
       void this.engine.call({ t: 'host', text });
       for (const id of [...this.known]) if (!message.documents.some(doc => doc.id === id)) {
         this.known.delete(id);
-        this.sent.delete(id);
+        this.texts.forget(id);
         this.editor.close(id);
       }
       for (const doc of message.documents) if (!this.known.has(doc.id)) this.send({ t: 'resync', doc: doc.id });
@@ -423,37 +563,6 @@ export class RemoteClient {
 
   private sendText(text: string | undefined) {
     if (text && this.connected) this.socket!.send(text);
-  }
-
-  /** The editor's JSON of a document: given by the editor, or made once per project object. */
-  private json(doc: SharedDocument) {
-    if (doc.json !== undefined) return doc.json;
-    let text = this.texts.get(doc.project);
-    if (text === undefined) this.texts.set(doc.project, text = JSON.stringify(doc.project));
-    return text;
-  }
-
-  /** Text to send with a request when the editor's project changed since the worker last saw it. */
-  private changedJson(doc: SharedDocument) {
-    const json = this.json(doc);
-    if (this.sent.get(doc.id) === json) return undefined;
-    this.sent.set(doc.id, json);
-    this.shareBitmaps(json);
-    return json;
-  }
-
-  /** The worker reads bitmaps by data: URL; tell it the ones the editor names by blob: URL. */
-  private shareBitmaps(json: string) {
-    if (!json.includes('blob:')) return;
-    const entries: [string, string][] = [];
-    for (const url of json.match(/blob:[^"'\s)\\]+/g) ?? []) {
-      if (this.bitmapsShared.has(url)) continue;
-      const data = inlineBitmapUrls(url);
-      if (data === url) continue;
-      this.bitmapsShared.add(url);
-      entries.push([url, data]);
-    }
-    if (entries.length) void this.engine.call({ t: 'bitmaps', entries });
   }
 
   private kick() {
@@ -492,7 +601,7 @@ export class RemoteClient {
         this.updates.shift();
         await this.engine.call({ t: 'host', text });
         const { doc } = message;
-        this.sent.delete(doc.id);
+        this.texts.forget(doc.id);
         if (this.known.has(doc.id)) this.editor.adopt(doc.id, doc.project, 'Update from PC');
         else { this.known.add(doc.id); this.editor.open(doc, false); }
         if (message.reason) this.editor.connection('connected', message.reason);
@@ -505,7 +614,7 @@ export class RemoteClient {
       const local = documents.find(doc => doc.id === message.doc);
       if (!local) { this.updates.shift(); continue; }
       const mode = this.editor.canAdopt() ? 'receive' : 'settle';
-      const reply = await this.engine.call({ t: 'update', update: message, json: this.changedJson(local), mode });
+      const reply = await this.engine.call({ t: 'update', update: message, json: this.texts.changed(local), mode });
       if (mode === 'settle' && !reply.settled) break;
       this.updates.shift();
       if (reply.ops) {
@@ -522,7 +631,7 @@ export class RemoteClient {
     if (this.adopting.length) return;
     for (const doc of this.editor.documents() ?? []) {
       if (!this.known.has(doc.id)) continue;
-      const json = this.changedJson(doc);
+      const json = this.texts.changed(doc);
       if (json === undefined) continue;
       this.sendText((await this.engine.call({ t: 'local', doc: doc.id, json })).edit);
     }

@@ -7071,7 +7071,6 @@
     documents: sharedDocuments,
     canAdopt: () => !remoteAdoptBlocked(),
     adopt: adoptRemoteProject,
-    validate: validateProject,
     async save(doc) {
       if (doc !== activeDocument) return 'Switch to this project on the PC to save it.';
       if (!projectFolder) return 'This project has not been saved yet. Save it once on the PC.';
