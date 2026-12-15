@@ -3,17 +3,20 @@ export const HISTORY_BYTE_LIMIT = 16 * 1024 * 1024;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-/** Editor-owned JSON captured before an edit and decoded for detached preparation. */
+/**
+ * Editor-owned JSON captured before an edit. Undo keeps the text as it is; the detached
+ * copy for preparing an edit is decoded only when something asks for it.
+ */
 export class HistoryCapture<T> {
   readonly #json: string;
-  readonly snapshot: T;
+  #decoded: { value: T } | undefined;
 
   constructor(json: string) {
-    this.snapshot = JSON.parse(json) as T;
     this.#json = json;
   }
 
   get json() { return this.#json; }
+  get snapshot(): T { return (this.#decoded ??= { value: JSON.parse(this.#json) as T }).value; }
 }
 
 export class HistoryEntry<T> {

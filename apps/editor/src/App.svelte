@@ -2965,7 +2965,7 @@
   import {
     newProject,
     newLayer,
-    clone,
+    clone as cloneValue,
     id,
     keyAt,
     layerFrameCount,
@@ -5290,7 +5290,8 @@
   function recordChange(before: Project | HistoryCapture<Project>, label: string,
     beforeSignature = before instanceof HistoryCapture ? before.json : JSON.stringify(before)) {
     if (beforeSignature === projectRenderSignature) return;
-    history.record(before, label);
+    // The before-image's text exists already: Undo keeps it instead of making it again.
+    history.record(before instanceof HistoryCapture ? before : new HistoryCapture<Project>(beforeSignature), label);
     historyTick++;
     dirty = true;
     status = label;
@@ -6192,15 +6193,16 @@
     }
   }
   async function commitQueuedPencil(owner: DrawingQueueOwner, job: QueuedPencil) {
-    const stamp = projectRenderSignature, before: Project = JSON.parse(stamp), revision = historyTick;
+    const stamp = projectRenderSignature, before = new HistoryCapture<Project>(stamp), revision = historyTick;
     const original = activeLayer;
     const merge = !job.objects;
     const splitLayer = merge
       ? groupScope.length > 0 || original.keys.some(k => k.shapes.some(s => s.kind === 'text' || s.kind === 'symbol' || s.groups?.length))
       : original.drawingMode === 'merge';
-    const destination = splitLayer ? newLayer(merge ? 'Pencil paint' : 'Pencil objects', before.layers) : original;
+    const destination = splitLayer ? newLayer(merge ? 'Pencil paint' : 'Pencil objects', project.layers) : original;
     const key = keyAt(destination, frame);
-    const input = merge && !splitLayer ? keyAt(before.layers.find(l => l.id === owner.layer)!, frame).shapes : [];
+    const input = merge && !splitLayer ? keyArtworkCopy(owner.layer, frame) ??
+      keyAt(before.snapshot.layers.find(l => l.id === owner.layer)!, frame).shapes : [];
     const incoming = !splitLayer && groupScope.length ? { ...job.shape, groups: [...groupScope] } : job.shape;
     const result = await pencilInWorker(input, incoming, job.mode, merge, job.smoothing, job.optimize,
       drawingWorker.take(), job.viewScale);
@@ -6225,7 +6227,7 @@
     }
     if (!merge) insertInScope([result.shape]);
     selected = merge ? [] : [result.shape.id];
-    changed(before, merge ? 'Merge drawing' : 'Draw ' + result.shape.kind, stamp);
+    changed(before, merge ? 'Merge drawing' : 'Draw ' + result.shape.kind);
     if (result.retainedOverlap) status = 'Pencil stroke kept separately. The overlap could not be merged safely.';
     return true;
   }
@@ -6559,7 +6561,6 @@
   }
   async function commitQueuedBrush(owner: DrawingQueueOwner, job: QueuedBrush) {
     const stamp = projectRenderSignature, capture = new HistoryCapture<Project>(stamp);
-    const before = capture.snapshot;
     const scope = [...groupScope], revision = historyTick;
     const original = activeLayer;
     // Recoloring changes the artwork where it is: it follows the layer's drawing mode and never
@@ -6569,22 +6570,25 @@
       ? original.drawingMode === 'merge'
       : original.drawingMode !== 'merge' && (scope.length > 0 || original.keys.some((k) =>
           k.shapes.some((s) => s.kind === 'text' || s.kind === 'symbol' || s.groups?.length)));
-    const destination = splitLayer ? newLayer(objects ? 'Brush objects' : 'Brush paint', before.layers) : original;
+    const destination = splitLayer ? newLayer(objects ? 'Brush objects' : 'Brush paint', project.layers) : original;
     const drawingScope = splitLayer ? [] : scope;
     const key = keyAt(destination, frame);
-    const input = splitLayer ? [] : keyAt(before.layers.find((l) => l.id === owner.layer)!, owner.frame).shapes;
+    // Only the keyframe being painted on is decoded, not the whole project.
+    const input = splitLayer ? [] : keyArtworkCopy(owner.layer, owner.frame) ??
+      keyAt(capture.snapshot.layers.find((l) => l.id === owner.layer)!, owner.frame).shapes;
     const merge = !objects;
     const { mode } = job;
     const clipsArtwork = mode !== 'normal' && mode !== 'behind';
     const independent = !merge && !clipsArtwork;
     const normalMerge = merge && !splitLayer && mode === 'normal';
-    const retainRoots = (normalMerge || !!job.recolor) && !scopedSymbol && !scope.length &&
-      project.layers.every(layer => layer.keys.length === 1) && !project.symbols?.length;
+    // Shapes the stroke leaves alone stay the objects they are, on any keyframe of an animation:
+    // only what the stroke changed is drawn, saved for Undo and shared again.
+    const retainRoots = (normalMerge || !!job.recolor) && !scopedSymbol && !scope.length;
     const backdrop = normalMerge ? brushBackdropView(input) : undefined;
     const region = (normalMerge || !!job.recolor) && retainRoots && !backdrop ? regionBackdropView() : undefined;
     const brush = drawingScope.length ? { ...job.stroke, groups: drawingScope } : job.stroke;
     // Sample all layers: the artwork of the visible layers under this one, near the stroke.
-    const under = job.recolor && job.allLayers ? artworkUnder(before, owner, job.stroke) : undefined;
+    const under = job.recolor && job.allLayers ? artworkUnder(capture.snapshot, owner, job.stroke) : undefined;
     let at = input.length;
     if (mode === 'behind') {
       const first = input.findIndex((s) => inScope(s, drawingScope));
@@ -6643,8 +6647,9 @@
       if (!retainRoots || originalShapes.length !== input.length)
         throw Error('Brush artwork changed before restoring unchanged roots.');
       published = result.slice();
-      const otherRoots = project.layers.length > 1
-        ? new Set(project.layers.filter(layer => layer !== original).flatMap(layer => layer.keys[0].shapes))
+      // A shape object that another keyframe also holds is not kept: this keyframe gets its own.
+      const otherRoots = project.layers.length > 1 || original.keys.length > 1
+        ? new Set(project.layers.flatMap(layer => layer.keys.flatMap(other => other === key ? [] : other.shapes)))
         : undefined;
       for (const { input: source, output } of unchangedRoots) {
         const shape = originalShapes[source];
@@ -6856,10 +6861,11 @@
       ? mergeStrokeCurvesInWorker(input) : mergeInWorker(input);
   }
   async function commitQueuedShape(owner: DrawingQueueOwner, job: QueuedShape) {
-    const stamp = projectRenderSignature, before: Project = JSON.parse(stamp), revision = historyTick;
+    const stamp = projectRenderSignature, before = new HistoryCapture<Project>(stamp), revision = historyTick;
     const key = keyAt(activeLayer, frame), merge = activeLayer.drawingMode === 'merge';
     const shape = groupScope.length ? { ...job.shape, groups: [...groupScope] } : job.shape;
-    const input = merge ? keyAt(before.layers.find(l => l.id === owner.layer)!, frame).shapes : [];
+    const input = merge ? keyArtworkCopy(owner.layer, frame) ??
+      keyAt(before.snapshot.layers.find(l => l.id === owner.layer)!, frame).shapes : [];
     const result = merge || job.smoothPen !== undefined
       ? await shapeInWorker(input, { shape, merge, smoothPen: job.smoothPen, removeCoveredStrokes: job.removeCoveredStrokes })
       : { shapes: [shape] };
@@ -7898,8 +7904,9 @@
     ctx.restore();
   }
   async function commitQueuedErase(owner: DrawingQueueOwner, job: QueuedErase) {
-    const stamp = projectRenderSignature, before: Project = JSON.parse(stamp), revision = historyTick;
-    const key = keyAt(activeLayer, frame), input = keyAt(before.layers.find(l => l.id === owner.layer)!, frame).shapes;
+    const stamp = projectRenderSignature, before = new HistoryCapture<Project>(stamp), revision = historyTick;
+    const key = keyAt(activeLayer, frame), input = keyArtworkCopy(owner.layer, frame) ??
+      keyAt(before.snapshot.layers.find(l => l.id === owner.layer)!, frame).shapes;
     const { mode, trail, radius, selection, smoothing, optimize } = job, merge = activeLayer.drawingMode === 'merge';
     const eligible = (s: Vector) => directMember(s) && (!selection || selection.includes(s.id));
     let result: Vector[], nextSelection: string[] = [], preserved = 0, retainedBoundaries: true | undefined;
@@ -7932,14 +7939,14 @@
     return stagePick(point, editable, 0, editable) ?? stagePick(point, editable, radius, editable);
   }
   async function commitQueuedPaint(owner: DrawingQueueOwner, job: QueuedPaint) {
-    const stamp = projectRenderSignature, before: Project = JSON.parse(stamp), revision = historyTick;
+    const stamp = projectRenderSignature, before = new HistoryCapture<Project>(stamp), revision = historyTick;
     const picked = pickPaintTarget(job.point, job.radius);
     if (picked?.shape.kind === 'symbol') {
       status = 'Break apart the symbol before changing its paint.';
       return true;
     }
     const layer = picked?.layer ?? activeLayer, key = keyAt(layer, frame), merge = layer.drawingMode === 'merge';
-    const input = clone(keyAt(before.layers.find(l => l.id === layer.id)!, frame).shapes);
+    const input = keyArtworkCopy(layer.id, frame) ?? keyAt(before.snapshot.layers.find(l => l.id === layer.id)!, frame).shapes;
     const target = picked && input.find(s => s.id === picked.shape.id);
     let result: Vector[], nextSelection: string[] = [], label: string;
     let fillJoin: ReturnType<typeof joinLayerFills>;
@@ -17943,6 +17950,23 @@
   // Each brush scene root keeps its own JSON, recomputed only when that root changes. Reading
   // the epoch made the signature current, which read every root of the scene.
   const brushRootText = (shape: Vector) => signatureFromRoots ? projectText.lastShapeText(shape) : undefined;
+  /**
+   * A detached copy. The live project is copied from the text the editor keeps for it:
+   * reading the whole reactive project again took most of an edit on a long animation.
+   */
+  function clone<T>(value: T): T {
+    return (value as unknown) === project ? JSON.parse(projectRenderSignature) as T : cloneValue(value);
+  }
+  /**
+   * Detached copies of one keyframe's artwork, from the text the editor keeps for that
+   * keyframe, so preparing a stroke does not decode the rest of the project. Call it right
+   * after reading `projectRenderSignature`, which brings every piece's text up to date.
+   */
+  function keyArtworkCopy(layer: string, at: number): Vector[] | undefined {
+    const source = project.layers.find(row => row.id === layer);
+    const kept = source && signatureFromRoots ? projectText.lastNodeText(keyAt(source, at)) : undefined;
+    return kept === undefined ? undefined : (JSON.parse(kept) as ReturnType<typeof keyAt>).shapes;
+  }
   function paintStageScene(ctx: CanvasRenderingContext2D, alphaOnly = false) {
     setGeometryEpoch(geometryEpoch);
     setGeometryText(brushRootText);

@@ -14,7 +14,8 @@ test('records an already captured before-image without serializing its working c
   history.record(capture, label);
   expect(history.retainedBytes).toBe(budget);
   expect(history.restore(after, false)).toEqual({ project: before, json });
-  expect(() => new HistoryCapture('{broken')).toThrow(SyntaxError);
+  // The copy is decoded when it is first asked for, not when the text is captured.
+  expect(() => new HistoryCapture('{broken').snapshot).toThrow(SyntaxError);
 });
 
 test('history charges UTF-8 snapshot bytes, retains the newest contiguous steps and detaches them', () => {
