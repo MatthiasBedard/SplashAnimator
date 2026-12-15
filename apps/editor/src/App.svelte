@@ -100,6 +100,7 @@
   let viewCache = $state(initialPreferences.viewCache);
   let brushSizeCursor = $state(initialPreferences.brushSizeCursor);
   let samplerZoom = $state(initialPreferences.samplerZoom);
+  let closeColorSelectorOnPick = $state(initialPreferences.closeColorSelectorOnPick);
   let pencilSizeCursor = $state(initialPreferences.pencilSizeCursor);
   let viewSettleDelay = $state(initialPreferences.viewSettleDelay);
   let viewCacheMargin = $state(initialPreferences.viewCacheMargin);
@@ -123,7 +124,7 @@
       pressureOpacity, contactOpacityMinimum, contactOpacityResponse,
       stabilization, brushSmoothing, brushOptimize, pencilSmoothing, pencilOptimize, eraserSmoothing, eraserOptimize, removeCoveredStrokes,
       selectionLayers, selectionGesture, heldFrameMove, selectAllOnKeyframe, autosaveSeconds,
-      viewCache, viewSettleDelay, viewCacheMargin, selectionOutlineCacheFrom, brushSizeCursor, pencilSizeCursor, samplerZoom,
+      viewCache, viewSettleDelay, viewCacheMargin, selectionOutlineCacheFrom, brushSizeCursor, pencilSizeCursor, samplerZoom, closeColorSelectorOnPick,
       importImageSide, importImageFileMiB, undoHistoryMiB, webImageSize: htmlImageSize, webImageQuality: htmlImageQuality,
       webPlayFromDisk: htmlPlayFromDisk, webCompactTweens: htmlCompactTweens, quickMenu: quickMenuLayout, quickMenuShortcuts, quickMenuWrap, toolbar: toolbarLayout,
     });
@@ -19800,7 +19801,7 @@
 
 {#if crossGroupDraft}<CrossLayerGroup project={crossGroupDraft.project} frame={crossGroupDraft.frame} preferred={crossGroupDraft.preferred} selection={crossGroupDraft.selection} maskedLayer={crossGroupDraft.maskedLayer} apply={async(request,admit)=>{await publishCrossLayerChange(request,undefined,admit);}} cancel={dismissCrossLayerGroup}/>{/if}
 <svelte:window onclickcapture={preventDropdownLabelActivation} onpointerdowncapture={(e)=>{if(e.target!==canvas||!e.isPrimary||e.button!==0||e.shiftKey||e.altKey||e.ctrlKey||e.metaKey||tool!=='select'||temporaryHand)flushSelectionFloat();dismissOutsideApplicationMenu(e);}} onkeydowncapture={floatKeyCapture} onwheelcapture={flushSelectionFloat} ondblclickcapture={flushSelectionFloat} onresize={flushSelectionFloat} ondragover={preventFileDropNavigation} ondrop={preventFileDropNavigation} onblur={()=>{flushSelectionFloat();endRegrab();timelineEdit.cancel();endTimelineScrub();spaceHand=false;temporarySelectionHeld=false;hoverShift=false;canvasTouch.end();endCanvasPan();stageDispatch.blurAuthored();cancelHierarchyDrag();}} onkeydown={keyboard} onpaste={pasteCanvasArtwork} onkeyup={(e) => {hoverAlt=e.altKey;hoverShift=e.shiftKey;if(e.key===' ')spaceHand=false;if(!e.ctrlKey&&!e.metaKey)temporarySelectionHeld=false;}} />
-<ColorPickerHost {projectColors} sampleZoom={samplerZoom} />
+<ColorPickerHost {projectColors} sampleZoom={samplerZoom} closeOnPick={closeColorSelectorOnPick} />
 <SamplerLens bind:this={eyedropperLens} at={eyedropperAt && !temporaryHand && !canvasPanButtons && !playing && !preview ? eyedropperAt : null}
   zoom={samplerZoom} hint="Click takes the fill. Right-click takes it as the stroke color." />
 {#if modal === 'symbolButtonPreview' && symbolButtonPreview}
@@ -19849,8 +19850,9 @@
         </label>
         <p class="hint">What the editor shows when the app starts. Last project reopens the project you opened or saved most recently; if it is not there any more, the welcome screen is shown.</p>
         <label>Zoom with the mouse wheel <input type="checkbox" bind:checked={wheelZoomByDefault} /></label>
-        <label title="While the Eyedropper or the color picker's sampler is in use, show an enlarged view of the pixels at the pointer above the color.">Show a zoomed view while sampling colors <input type="checkbox" bind:checked={samplerZoom} /></label>
         <p class="hint">When off, hold Ctrl or Command while scrolling to zoom.</p>
+        <label title="While the Eyedropper or the color picker's sampler is in use, show an enlarged view of the pixels at the pointer above the color.">Show a zoomed view while sampling colors <input type="checkbox" bind:checked={samplerZoom} /></label>
+        <label title="Close the popup after choosing a swatch from Palette or Project colors.">Close color selector on color pick <input type="checkbox" bind:checked={closeColorSelectorOnPick} /></label>
         <label>Minimum canvas zoom (%) <input type="number" step="0.1"
           min={canvasZoomPercent(CANVAS_ZOOM_FLOOR)} max={canvasZoomPercent(maxCanvasZoom)} value={canvasZoomPercent(minCanvasZoom)}
           onchange={e => minCanvasZoom = zoomPreference(e.currentTarget, minCanvasZoom, CANVAS_ZOOM_FLOOR, maxCanvasZoom)} /></label>
