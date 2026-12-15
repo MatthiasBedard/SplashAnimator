@@ -8,6 +8,36 @@ use tauri::{
 
 struct Trees(PluginHandle<Wry>);
 
+#[derive(serde::Deserialize)]
+pub struct CleanupScan {
+    pub entries: crate::project_cleanup::Inventory,
+    pub token: String,
+}
+
+pub fn cleanup_scan(window: &WebviewWindow, root: &Path) -> Result<CleanupScan> {
+    window
+        .state::<Trees>()
+        .0
+        .run_mobile_plugin("cleanupScan", json!({"folder":root}))
+        .map_err(err)
+}
+
+pub fn cleanup_apply(
+    window: &WebviewWindow,
+    root: &Path,
+    token: &str,
+    files: Vec<String>,
+) -> Result<()> {
+    window
+        .state::<Trees>()
+        .0
+        .run_mobile_plugin(
+            "cleanupApply",
+            json!({"folder":root, "token": token, "files": files}),
+        )
+        .map_err(err)
+}
+
 pub fn init() -> TauriPlugin<Wry> {
     Builder::new("project-tree")
         .setup(|app, api| {

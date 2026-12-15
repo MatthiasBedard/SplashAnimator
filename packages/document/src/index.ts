@@ -1394,6 +1394,8 @@ export class History {
 
   get undoLabel() { return this.past.at(-1)?.label; }
   get redoLabel() { return this.future.at(-1)?.label; }
+  get undoCount() { return this.past.length; }
+  get redoCount() { return this.future.length; }
   get retainedBytes() { return historyBytes(this.past) + historyBytes(this.future); }
   get retentionNotice() { return this.notice; }
 

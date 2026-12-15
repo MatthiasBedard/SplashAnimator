@@ -8,6 +8,7 @@ export const desktop = native && !android;
 export async function request<T>(op: string, args: Record<string, unknown> = {}): Promise<T> {
   if (native) {
     const { invoke } = await import('@tauri-apps/api/core');
+    if (op === 'cleanup') return invoke<T>('project_cleanup', args);
     return invoke<T>('project_operation', { request: { op, ...args } });
   }
   const response = await fetch('/api/projects', {

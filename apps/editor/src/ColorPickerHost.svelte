@@ -20,7 +20,11 @@
    * #RRGGBBAA through `pickedPaint`. Each released drag or edited field is one
    * change, like closing the system picker.
    */
-  let { projectColors = () => [], sampleZoom = true }: { projectColors?: () => string[]; sampleZoom?: boolean } = $props();
+  let { projectColors = () => [], sampleZoom = true, closeOnPick = false }: {
+    projectColors?: () => string[];
+    sampleZoom?: boolean;
+    closeOnPick?: boolean;
+  } = $props();
   const MODE_KEY = 'splash-color-picker-mode';
   let popup = $state<HTMLDivElement>();
   let pickerHome: HTMLElement | null = null;
@@ -166,6 +170,7 @@
     hsv = hsvFrom(paintRgb(color), hsv);
     if (withAlpha) alpha = paintAlpha(color);
     commit();
+    if (closeOnPick) popup?.hidePopover();
   }
   /** The well a sample goes to, kept while the picker is closed. */
   let sampling = $state<{ well: HTMLInputElement | null; name: string | null } | null>(null);
@@ -350,13 +355,17 @@
   ontoggle={event => { if (event.newState === 'closed' && !popup?.matches(':popover-open')) { if (dragging) commit(); dragging = false;
     if (popup && pickerHome && popup.parentElement !== pickerHome) pickerHome.appendChild(popup);
     if (!sampling) target?.focus({ preventScroll: true }); target = null; } }}>
-  <div class="modes" role="tablist" aria-label="Color mode">
-    {#each COLOR_MODES as item (item.id)}
-      <button type="button" role="tab" aria-selected={mode === item.id} aria-current={mode === item.id}
-        title={({ hsb: 'Hue, saturation, brightness', rgb: 'Red, green, blue', hsl: 'Hue, saturation, lightness',
-          cmyk: 'Cyan, magenta, yellow, black (for print reference)' })[item.id]}
-        onclick={() => setMode(item.id)}>{item.name}</button>
-    {/each}
+  <div class="picker-header">
+    <div class="modes" role="tablist" aria-label="Color mode">
+      {#each COLOR_MODES as item (item.id)}
+        <button type="button" role="tab" aria-selected={mode === item.id} aria-current={mode === item.id}
+          title={({ hsb: 'Hue, saturation, brightness', rgb: 'Red, green, blue', hsl: 'Hue, saturation, lightness',
+            cmyk: 'Cyan, magenta, yellow, black (for print reference)' })[item.id]}
+          onclick={() => setMode(item.id)}>{item.name}</button>
+      {/each}
+    </div>
+    <button type="button" class="close-picker" aria-label="Close color picker" title="Close color picker (Esc)"
+      onclick={() => popup?.hidePopover()}>×</button>
   </div>
   {#if mode === 'hsb'}
     <div class="field" role="slider" tabindex="0" aria-label="Saturation and brightness"
@@ -442,6 +451,12 @@
     box-shadow: 0 10px 28px #0008; font-size: 12px; }
   .color-picker:popover-open { display: grid; gap: 8px; }
   .color-picker.wide { width: 312px; }
+  .picker-header { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px;
+    position: sticky; top: -10px; z-index: 1; margin-top: -6px; padding-top: 6px; background: inherit; }
+  .close-picker { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0;
+    border-radius: 4px; background: transparent; color: inherit; font-size: 18px; line-height: 1; }
+  .close-picker:hover, .close-picker:focus-visible { background: #3a3f50; color: white; }
+  @media (pointer: coarse) { .close-picker { width: 36px; height: 36px; } }
   .modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; padding: 2px; border-radius: 4px; background: #181a21; }
   .modes button { padding: 3px 0; border: 0; border-radius: 3px; background: none; color: inherit; font-size: 11px; }
   .modes button[aria-selected='true'] { background: #3a3f50; color: #fff; }

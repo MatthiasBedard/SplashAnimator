@@ -7,6 +7,7 @@ use tauri::Manager;
 #[cfg(desktop)]
 mod audio_export;
 mod audio_storage;
+mod project_cleanup;
 #[cfg(target_os = "android")]
 mod android_tree;
 #[cfg(desktop)]
@@ -859,7 +860,7 @@ pub fn run() {
             window.state::<script_playback::ScriptPlayback>().clear();
         }
     }).manage(Projects::default()).manage(native_ffmpeg::FFmpeg::default()).manage(web_server::WebServer::default()).manage(remote_client::RemoteClient::default()).invoke_handler({
-        let route: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![script_panel_window, frame_picker_window, documentation_window, script_playback::open_script_playback, project_operation, export_file::save_script_preview, export_file::save_image_export, audio_export::export_audio_file, audio_storage::project_audio_read, audio_storage::project_audio_write, audio_storage::project_audio_read_chunk, audio_storage::project_audio_begin_upload, audio_storage::project_audio_write_chunk, audio_storage::project_audio_finish_upload, audio_storage::project_audio_abort_upload, font_catalog::installed_font_families, read_license, write_license, desktop_plugins::desktop_plugins_discover, desktop_plugins::desktop_plugins_choose_folder, desktop_themes::desktop_theme_catalog, desktop_themes::desktop_theme_choose_folder, desktop_themes::desktop_theme_select, known_colors::desktop_known_colors, encoder_update::encoder_installed, encoder_update::encoder_check, encoder_update::encoder_install, desktop_update::desktop_update_check, desktop_update::desktop_update_download, desktop_update::desktop_update_install, native_ffmpeg::ffmpeg_choose, native_ffmpeg::ffmpeg_choose_capture, native_ffmpeg::ffmpeg_push_frame, native_ffmpeg::ffmpeg_push_audio, native_ffmpeg::ffmpeg_encode, native_ffmpeg::ffmpeg_publish, native_ffmpeg::ffmpeg_cancel, web_server::web_server_status, web_server::web_server_start, web_server::web_server_stop, web_server::web_server_send, remote_client::remote_client_connect, remote_client::remote_client_send, remote_client::remote_client_close];
+        let route: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![script_panel_window, frame_picker_window, documentation_window, script_playback::open_script_playback, project_operation, project_cleanup::project_cleanup, export_file::save_script_preview, export_file::save_image_export, audio_export::export_audio_file, audio_storage::project_audio_read, audio_storage::project_audio_write, audio_storage::project_audio_read_chunk, audio_storage::project_audio_begin_upload, audio_storage::project_audio_write_chunk, audio_storage::project_audio_finish_upload, audio_storage::project_audio_abort_upload, font_catalog::installed_font_families, read_license, write_license, desktop_plugins::desktop_plugins_discover, desktop_plugins::desktop_plugins_choose_folder, desktop_themes::desktop_theme_catalog, desktop_themes::desktop_theme_choose_folder, desktop_themes::desktop_theme_select, known_colors::desktop_known_colors, encoder_update::encoder_installed, encoder_update::encoder_check, encoder_update::encoder_install, desktop_update::desktop_update_check, desktop_update::desktop_update_download, desktop_update::desktop_update_install, native_ffmpeg::ffmpeg_choose, native_ffmpeg::ffmpeg_choose_capture, native_ffmpeg::ffmpeg_push_frame, native_ffmpeg::ffmpeg_push_audio, native_ffmpeg::ffmpeg_encode, native_ffmpeg::ffmpeg_publish, native_ffmpeg::ffmpeg_cancel, web_server::web_server_status, web_server::web_server_start, web_server::web_server_stop, web_server::web_server_send, remote_client::remote_client_connect, remote_client::remote_client_send, remote_client::remote_client_close];
         move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
             if invoke.message.webview().label() == script_playback::LABEL {
                 invoke.resolver.reject("Script Preview has no access to editor commands.");
@@ -882,6 +883,7 @@ pub fn run() {
         .manage(remote_client::RemoteClient::default())
         .invoke_handler(tauri::generate_handler![
             project_operation,
+            project_cleanup::project_cleanup,
             remote_client::remote_client_connect,
             remote_client::remote_client_send,
             remote_client::remote_client_close,
