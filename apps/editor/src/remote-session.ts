@@ -10,6 +10,7 @@ import { applyShared, type ClientMessage, type HostMessage, type RemoteDocument,
 import { ClientCore, type CoreReply, type CoreRequest } from './remote-client-core';
 import { HostCore, type HostReply, type HostRequest } from './remote-host-core';
 import { inlineBitmapUrls, internBitmapReviver } from '../../../packages/document/src/bitmap-format';
+import { sealGeometry } from '../../../packages/document/src/sealed-geometry';
 
 export const REMOTE_FOLDER_PREFIX = 'remote:';
 export const remoteFolder = (doc: string) => REMOTE_FOLDER_PREFIX + doc;
@@ -178,6 +179,10 @@ export class RemoteHost {
   private welcomed = new Set<number>();
   /** Browsers were connected before this window loaded: they follow along from snapshots. */
   private strangers = false;
+  /** Browsers of a build that does not read packed operations. */
+  private plain = new Set<number>();
+  /** Whether what goes to browsers can be packed (`packOps`): every one of them reads it. */
+  private get pack() { return !this.strangers && !this.plain.size; }
   private running = false;
   private again = false;
   private unlisten: (() => void) | undefined;
@@ -229,6 +234,7 @@ export class RemoteHost {
     this.greetings = [];
     this.resyncs = [];
     this.welcomed.clear();
+    this.plain.clear();
     this.strangers = false;
   }
 
@@ -241,6 +247,7 @@ export class RemoteHost {
         this.status = { ...this.status, clients: Math.max(0, this.status.clients + (payload.kind === 'connect' ? 1 : -1)) };
         if (payload.kind === 'disconnect') {
           this.welcomed.delete(payload.client);
+          this.plain.delete(payload.client);
           this.greetings = this.greetings.filter(client => client !== payload.client);
           this.resyncs = this.resyncs.filter(entry => entry.client !== payload.client);
           if (!this.status.clients) this.strangers = false;
@@ -254,6 +261,8 @@ export class RemoteHost {
     // An edit is merged off the editor's thread, from its text; here only what orders it is used.
     const message = JSON.parse(text) as ClientMessage;
     if (message.t === 'hello') {
+      if (message.delta === 1) this.plain.delete(client);
+      else this.plain.add(client);
       this.greetings.push(client);
       this.kick();
     } else if (message.t === 'resync') {
@@ -307,7 +316,7 @@ export class RemoteHost {
       const json = this.texts.changed(doc);
       // Unchanged project text: nothing to share, and no work over the whole project.
       if (json === undefined) continue;
-      const reply = await this.engine.call({ t: 'local', doc: doc.id, name: doc.name, json });
+      const reply = await this.engine.call({ t: 'local', doc: doc.id, name: doc.name, json, pack: this.pack });
       if (!this.known.has(doc.id)) { this.known.add(doc.id); listed = true; }
       this.sendText(reply.message ?? reply.update);
     }
@@ -341,7 +350,7 @@ export class RemoteHost {
         continue;
       }
       const reply = await this.engine.call({ t: 'edit', client: edit.client, doc: edit.doc, name: current.name, text: edit.text,
-        json: this.texts.changed(current), confirm: this.confirm });
+        json: this.texts.changed(current), confirm: this.confirm, pack: this.pack });
       this.sendText(reply.update);
       if (reply.ops !== undefined) {
         // The merge was worked out on the project the worker last saw. The editor may have
@@ -354,7 +363,7 @@ export class RemoteHost {
         taken();
         try {
           // Only what the edit changed is new: every other object the editor shows stays as it is.
-          this.editor.adopt(edit.doc, applyShared(shown.project, JSON.parse(reply.ops, internBitmapReviver) as SyncOp[]), 'Edit from tablet');
+          this.editor.adopt(edit.doc, applyShared(shown.project, sealGeometry(JSON.parse(reply.ops, internBitmapReviver) as SyncOp[])), 'Edit from tablet');
         } catch (cause) {
           await this.engine.call({ t: 'abort', doc: edit.doc });
           this.sendText((await this.engine.call({ t: 'snapshot', doc: edit.doc, name: current.name,
@@ -487,7 +496,7 @@ export class RemoteClient {
     this.editor.connection('connecting');
     let socket: RemoteSocket | undefined = undefined;
     const events: SocketEvents = {
-      open: () => { this.retry = 500; socket?.send(JSON.stringify({ t: 'hello', client: '' } satisfies ClientMessage)); },
+      open: () => { this.retry = 500; socket?.send(JSON.stringify({ t: 'hello', client: '', delta: 1 } satisfies ClientMessage)); },
       message: text => {
         try { this.receive(text); } catch (cause) { console.warn(cause); }
       },
@@ -617,10 +626,12 @@ export class RemoteClient {
       const reply = await this.engine.call({ t: 'update', update: message, json: this.texts.changed(local), mode });
       if (mode === 'settle' && !reply.settled) break;
       this.updates.shift();
+      // The update did not fit what this device holds: the PC's snapshot puts it right.
+      if (reply.resync) this.send({ t: 'resync', doc: message.doc });
       if (reply.ops) {
         // Small changes on top of what the editor shows now; the next sync shares anything newer.
         // The editor may have started a stroke while the worker ran: then they wait.
-        const ops = JSON.parse(reply.ops, internBitmapReviver) as SyncOp[];
+        const ops = sealGeometry(JSON.parse(reply.ops, internBitmapReviver) as SyncOp[]);
         const current = this.editor.canAdopt() ? find(message.doc) : undefined;
         if (current) this.editor.adopt(message.doc, applyShared(current.project, ops), 'Update from PC');
         else this.adopting.push({ doc: message.doc, ops });
