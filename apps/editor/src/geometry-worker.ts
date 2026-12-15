@@ -3,6 +3,7 @@ import type { BrushCommit, BrushPreparation, BrushRootReference } from '../../..
 import type { BitmapTraceOptions, BitmapTracePaint, BitmapTraceRaster } from '../../../packages/geometry/src/bitmap-trace';
 import type { preparePencilDrawing, PencilWorkerReply } from '../../../packages/geometry/src/pencil-drawing';
 import { validateDetachedLiveGraphicData } from '../../../packages/document/src/live-motion';
+import { sealGeometry } from '../../../packages/document/src/sealed-geometry';
 import type { prepareShapeDrawing, ShapeDrawing } from '../../../packages/geometry/src/shape-drawing';
 import { canMergeDroppedStroke, type StrokeDropMerge } from '../../../packages/geometry/src/stroke-drop';
 import { mergeControlBounds } from '../../../packages/geometry/src/merge';
@@ -676,7 +677,8 @@ function geometryRequest<T>(request: unknown, signal?: AbortSignal, preparedWork
       if (event.data.error) reject(new Error(event.data.error));
       else if (event.data.result === undefined)
         reject(new Error('Geometry worker returned no result.'));
-      else resolve(event.data.result);
+      // Artwork from the worker is new: its point lists are sealed before the editor holds them.
+      else resolve(sealGeometry(event.data.result));
     };
     worker.onerror = () =>
       fail(new Error('Geometry worker failed; the original drawing is unchanged.'));

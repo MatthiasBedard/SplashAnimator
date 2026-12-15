@@ -36,3 +36,9 @@ test('one edit turns only the shapes it changed into text again, however long th
     expect(counts).toMatchObject({ stroke: 1, adopted: 1, moved: 1 });
   }
 });
+
+test('sealed point lists are read as plain data inside the reactive project and cannot change in place', () => {
+  const results = fixture.sealedGeometryInState();
+  expect(Object.entries(results).filter(([, ok]) => !ok).map(([label]) => label)).toEqual([]);
+  expect(Object.keys(results).length).toBeGreaterThan(8);
+});

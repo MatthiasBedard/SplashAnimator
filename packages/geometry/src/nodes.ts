@@ -1,4 +1,4 @@
-import { clone, id } from '@splash/document';
+import { clone, editableGeometry, id } from '@splash/document';
 import { strokeStyleKey } from '../../document/src/stroke-style';
 import { matrix, mapPoint, inversePoint } from './affine';
 import type { Point } from '@splash/document';
@@ -10,6 +10,8 @@ export function moveAnchors(
   dx: number,
   dy: number,
 ) {
+  // These editors change the shape's points in place: a sealed list is made ordinary first.
+  editableGeometry(target);
   const nodes = target.contours?.flat() ?? target.nodes ?? target.points;
   const bases = original.contours?.flat() ?? original.nodes ?? original.points;
   for (const i of new Set(indices)) {
@@ -32,6 +34,7 @@ export function moveTangent(
   point: Point,
   independent = false,
 ) {
+  editableGeometry(target);
   const node = (target.contours?.flat() ?? target.nodes ?? target.points)[index] as BezierNode;
   const base = (original.contours?.flat() ?? original.nodes ?? original.points)[
     index
@@ -62,6 +65,7 @@ export function moveTangent(
 }
 
 export function deleteAnchors(s: Vector, indices: number[]): boolean {
+  editableGeometry(s);
   const all = s.contours?.flat() ?? s.nodes ?? s.points;
   const selected = new Set(indices.map((i) => all[i]).filter(Boolean));
   const lists = s.contours ?? [s.nodes ?? s.points];
@@ -106,6 +110,7 @@ function anchorList(s: Vector, index: number) {
 }
 /** Convert selected anchors without moving anchors or touching other rings. */
 export function convertAnchors(s: Vector, indices: number[], mode: 'smooth' | 'corner') {
+  editableGeometry(s);
   for (const selected of new Set(indices)) {
     const list = anchorList(s, selected);
     if (!list || list.nodes.length < 2) continue;
@@ -140,6 +145,7 @@ export function convertAnchors(s: Vector, indices: number[], mode: 'smooth' | 'c
 
 /** De Casteljau split of the outgoing cubic, retaining the exact geometric curve. */
 export function insertAnchor(s: Vector, index: number, t = 0.5): number | undefined {
+  editableGeometry(s);
   const list = anchorList(s, index);
   const total = s.contours?.reduce((n, ring) => n + ring.length, 0) ?? s.nodes?.length ?? 0;
   if (
@@ -306,6 +312,7 @@ export function joinBezier(a: Vector, b: Vector): Vector | undefined {
 /** Inverse De Casteljau for a redundant join. Keep the endpoints and verify the other five
  * split controls in stage space before mutation; arbitrary joins and stationary cusps are rejected. */
 export function dissolveAnchor(s: Vector, selected: number): boolean {
+  editableGeometry(s);
   const list = anchorList(s, selected);
   if (!list || list.nodes.length <= (list.closed ? 3 : 2)) return false;
   const { nodes, index, closed } = list;
