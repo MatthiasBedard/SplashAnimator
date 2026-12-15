@@ -4,6 +4,7 @@ import { flushSync } from 'svelte';
 import { encodeProjectText } from '../../apps/editor/src/project-text';
 import { createProjectTextCache } from '../../apps/editor/src/project-text-cache.svelte';
 import { applyShared, type SyncOp } from '../../apps/editor/src/remote-sync';
+import { editableGeometry, isSealedGeometry, sealGeometry } from '../../packages/document/src/sealed-geometry';
 
 type Shape = { id: string; kind: string; points: { x: number; y: number }[] };
 const shape = (id: string): Shape => ({ id, kind: 'polygon', points: [{ x: 1, y: 2 }] });
@@ -107,4 +108,57 @@ export function shapesSerializedPerEdit(keys: number, perKey: number) {
   project.layers[0].keys[0].shapes[0].points[0].x = 5;
   const moved = shapesSerialized(() => void text);
   return { first, stroke, adopted, moved, exact: strokeExact && adoptedExact && exact() };
+}
+
+/**
+ * Sealed point lists inside the reactive project: read as plain data, replaced like any
+ * value, and never changed in place.
+ */
+export function sealedGeometryInState() {
+  const outline = () => [[{ x: 0, y: 0 }, { x: 4, y: 0, out: { x: 5, y: 1 } }, { x: 4, y: 3 }]];
+  // Small shapes are sealed too here: the threshold is not what is tested.
+  const sealedShape = (id: string) => sealGeometry({
+    id, kind: 'polygon', x: 0, y: 0, strokeWidth: 0, points: [{ x: 1, y: 2 }], contours: outline(),
+  }, 0);
+  const first = sealedShape('a'), plainText = JSON.stringify(first);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const project = $state<any>({ name: 'p', assets: [], layers: [{ id: 'l', keys: [{ frame: 0, shapes: [first] }] }] });
+  const { cache } = createProjectTextCache();
+  const text = $derived.by(() => encodeProjectText(project, cache) ?? 'native');
+  const exact = () => text !== 'native' && text === JSON.stringify($state.snapshot(project));
+  const results: Record<string, boolean> = {};
+  const held = project.layers[0].keys[0].shapes[0];
+  results['its rings and points are read as the plain data they are'] = held.contours[0] === first.contours[0] && held.points[0] === first.points[0];
+  results['and seen as sealed through the state'] = isSealedGeometry(held.contours) && isSealedGeometry(held.points) && !isSealedGeometry(project.layers);
+  results['the text is exact'] = exact() && text.includes(plainText);
+  const throws = (write: () => void) => { try { write(); return false; } catch (error) { return error instanceof TypeError; } };
+  results['a point cannot be moved in place'] = throws(() => { held.contours[0][0].x = 9; }) && throws(() => { held.points[0].x = 9; }) &&
+    throws(() => { held.contours[0][1].out.x = 9; }) && throws(() => { held.contours[0] = []; });
+  results['a rejected write changed nothing'] = exact() && JSON.stringify($state.snapshot(held)) === plainText;
+  held.x = 7;
+  results['a field of the shape still changes in place'] = exact() && text.includes('"x":7');
+  held.contours = sealGeometry({ id: 'n', kind: 'polygon', strokeWidth: 0, contours: [[{ x: 8, y: 8 }, { x: 9, y: 8 }, { x: 9, y: 9 }]] }, 0).contours;
+  results['an outline is replaced by another'] = exact() && text.includes('"x":8,"y":8');
+  project.layers[0].keys[0].shapes = [held, sealedShape('b')];
+  results['a sealed shape joins the keyframe'] = exact() && text.includes('"id":"b"');
+  // A copy is ordinary data again: this is how tools edit points.
+  const copy = JSON.parse(JSON.stringify($state.snapshot(held)));
+  copy.contours[0][0].x = 42;
+  project.layers[0].keys[0].shapes = [copy];
+  results['a copy can be edited and put back'] = exact() && text.includes('"x":42');
+  project.layers[0].keys[0].shapes[0].contours[0][0].x = 43;
+  results['and an unsealed shape still changes in place'] = exact() && text.includes('"x":43');
+  // An in-place editor first makes a sealed shape's lists ordinary; then every kind of write is tracked.
+  const sealed = sealedShape('e');
+  project.layers[0].keys[0].shapes = [sealed];
+  const live = project.layers[0].keys[0].shapes[0];
+  results['before'] = exact() && isSealedGeometry(live.contours);
+  editableGeometry(live);
+  results['made editable, it reads the same'] = exact() && !isSealedGeometry(live.contours) && !isSealedGeometry(live.points);
+  live.contours[0][0].x = 51;
+  live.contours[0].push({ x: 52, y: 52 });
+  live.points.splice(0, 1, { x: 53, y: 53 }, { x: 54, y: 54 });
+  results['and takes moved, added and removed points'] = exact() && ['"x":51', '"x":52', '"x":53', '"x":54'].every(part => text.includes(part));
+  results['the sealed original is untouched'] = JSON.stringify(sealed) !== JSON.stringify($state.snapshot(live)) && sealed.contours[0].length === 3;
+  return results;
 }

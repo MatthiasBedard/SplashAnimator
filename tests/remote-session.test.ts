@@ -142,13 +142,22 @@ function network() {
       return Promise.resolve(() => { deliver = undefined; });
     },
   };
-  const socket = (events: SocketEvents): RemoteSocket => {
+  /** `older`: a browser of a build from before packed operations; it neither offers nor hears of them. */
+  const socket = (events: SocketEvents, older = false): RemoteSocket => {
     const id = ++next;
     let open = false;
-    later(() => { sockets.set(id, events); open = true; deliver?.({ kind: 'connect', client: id }); events.open(); });
+    const without = (text: string) => {
+      const message = JSON.parse(text) as { t: string; delta?: 1 };
+      if (message.t !== 'hello' && message.t !== 'welcome') return text;
+      delete message.delta;
+      return JSON.stringify(message);
+    };
+    const heard: SocketEvents = older ? { ...events, message: text => events.message(without(text)) } : events;
+    later(() => { sockets.set(id, heard); open = true; deliver?.({ kind: 'connect', client: id }); events.open(); });
     return {
       get open() { return open; },
-      send(text) {
+      send(sent) {
+        const text = older ? without(sent) : sent;
         wire.push({ from: id, ...(JSON.parse(text) as ClientMessage) });
         later(() => { deliver?.({ kind: 'message', client: id, message: text }); hooks.received?.(); });
       },
@@ -158,8 +167,8 @@ function network() {
   return { transport, socket, wire, hooks };
 }
 
-/** The PC sharing `start`, and `tablets` browsers that opened it. */
-async function session(start: Project, tablets = 1) {
+/** The PC sharing `start`, and `tablets` browsers that opened it; the last `older` of them run an older build. */
+async function session(start: Project, tablets = 1, older = 0) {
   const net = network();
   const pc = editor(start);
   const hostEditor: HostEditor = {
@@ -169,7 +178,7 @@ async function session(start: Project, tablets = 1) {
   pc.state.sync = () => host.sync();
   await host.start(1);
   host.sync();
-  const devices = Array.from({ length: tablets }, () => {
+  const devices = Array.from({ length: tablets }, (_, at) => {
     const tablet = editor(undefined);
     const clientEditor: ClientEditor = {
       ...tablet.shared,
@@ -177,7 +186,7 @@ async function session(start: Project, tablets = 1) {
       close() { tablet.state.project = undefined; },
       connection() {}, saved() {},
     };
-    const client = new RemoteClient(clientEditor, { socket: net.socket });
+    const client = new RemoteClient(clientEditor, { socket: events => net.socket(events, at >= tablets - older) });
     tablet.state.sync = () => client.sync();
     client.connect();
     return tablet;
@@ -330,6 +339,75 @@ describe('live sync between the PC and tablets', () => {
   });
 });
 
+describe('a stroke into a large paint shape', () => {
+  const outline = (count: number, seed = 1) => Array.from({ length: count }, (_, i) => ({
+    x: Math.round(Math.sin(i * 0.37 + seed) * 4000) / 10 + i, y: Math.round(Math.cos(i * 0.21 + seed) * 4000) / 10 - i,
+  }));
+  const paint = (id: string, points: { x: number; y: number }[]): Vector => ({ ...shape(id), contours: [points] });
+  /** The keyframe at frame 4 holds one large merged paint shape, as after many strokes. */
+  const painted = () => {
+    const project = animation();
+    key(project, 4).shapes.push(paint('m0', outline(3000)));
+    return project;
+  };
+  /** A stroke merges into the paint: the shape comes back under a new id with a little more outline. */
+  const stroke = (project: Project, to: string, seed: number) => {
+    const shapes = key(project, 4).shapes, old = shapes.find(item => item.id.startsWith('m'))!, points = old.contours![0];
+    shapes[shapes.indexOf(old)] = paint(to, [...points.slice(0, 1200), ...outline(40, seed), ...points.slice(1230)]);
+  };
+  const sizes = (wire: Awaited<ReturnType<typeof session>>['net']['wire']) => wire.map(message => JSON.stringify(message).length);
+
+  it('travels as what the stroke added, from a tablet and from the PC, and every device ends up the same', async () => {
+    const { net, pc, tablets } = await session(painted(), 2);
+    const whole = JSON.stringify(key(pc.plain(), 4)).length;
+    expect(whole).toBeGreaterThan(40_000);
+    net.wire.length = 0;
+    for (let i = 1; i <= 4; i++) {
+      tablets[0].edit(project => stroke(project, `m${i}`, i));
+      await quiet();
+    }
+    pc.edit(project => stroke(project, 'm5', 5));
+    await quiet();
+    tablets[1].edit(project => stroke(project, 'm6', 6));
+    await quiet();
+    // Six strokes: no message came near the size of the shape they went into.
+    expect(net.wire.filter(message => message.t === 'edit').length).toBe(5);
+    expect(net.wire.some(message => message.t === 'resend' || message.t === 'snapshot' || message.t === 'resync')).toBe(false);
+    expect(Math.max(...sizes(net.wire))).toBeLessThan(whole / 8);
+    const end = pc.plain();
+    expect(ids(end, 4)).toContain('m6');
+    expect(key(end, 4).shapes.at(-1)!.contours![0].length).toBe(3000 + 6 * 10);
+    expect(tablets[0].plain()).toEqual(end);
+    expect(tablets[1].plain()).toEqual(end);
+  });
+
+  it('is sent whole by the PC while a browser of an older build is connected, and by that browser', async () => {
+    const { net, pc, tablets } = await session(painted(), 2, 1);
+    const whole = JSON.stringify(key(pc.plain(), 4)).length;
+    net.wire.length = 0;
+    // The newer tablet packs what it sends; what the PC passes on must be readable by the older one.
+    tablets[0].edit(project => stroke(project, 'm1', 1));
+    await quiet();
+    pc.edit(project => stroke(project, 'm2', 2));
+    await quiet();
+    // The older tablet sends whole values, as it always did.
+    tablets[1].edit(project => stroke(project, 'm3', 3));
+    await quiet();
+    const fromPc = net.wire.filter(message => 'to' in message && message.t === 'update' && !('same' in message && message.same));
+    expect(fromPc.length).toBe(3);
+    for (const message of fromPc) {
+      expect(JSON.stringify(message)).not.toContain('"c":');
+      expect(JSON.stringify(message).length).toBeGreaterThan(whole / 2);
+    }
+    const edits = net.wire.filter(message => message.t === 'edit').map(message => JSON.stringify(message));
+    expect(edits[0]).toContain('"c":');
+    expect(edits[1]).not.toContain('"c":');
+    expect(tablets[0].plain()).toEqual(pc.plain());
+    expect(tablets[1].plain()).toEqual(pc.plain());
+    expect(ids(pc.plain(), 4)).toContain('m3');
+  });
+});
+
 describe('what one stroke costs the editor\'s thread', () => {
   // Every object of the editor's project that live sync reads is recorded. Work on the whole
   // project (comparing, copying, checking) would read all of them.
@@ -392,5 +470,51 @@ describe('what one stroke costs the editor\'s thread', () => {
       return pc.watch.read.size;
     };
     expect(await reads(500)).toBe(await reads(5));
+  });
+});
+
+describe('Insert Frame and Remove Frame', () => {
+  const sizes = (wire: Awaited<ReturnType<typeof session>>['net']['wire']) => wire.map(message => JSON.stringify(message).length);
+  /** Insert Frame at frame 2: the keyframes at 4 and 8 move one frame on. */
+  const shift = (by: number) => (project: Project) => {
+    for (const item of project.layers[0].keys) if (item.frame > 2) item.frame += by;
+  };
+
+  it('travel as frame numbers, and the other device keeps the artwork it has', async () => {
+    const { net, pc, tablets } = await session(animation(400), 2);
+    const whole = JSON.stringify(key(pc.plain(), 4)).length;
+    expect(whole).toBeGreaterThan(60_000);
+    net.wire.length = 0;
+    const kept = pc.watch.unwatched(() => pc.state.project!.layers[0].keys.map(item => item.shapes));
+    tablets[0].edit(shift(1));
+    await quiet();
+    expect(Math.max(...sizes(net.wire))).toBeLessThan(500);
+    expect(pc.plain().layers[0].keys.map(item => item.frame)).toEqual([0, 5, 9]);
+    // The PC shows the shifted keyframes with the shapes it already held.
+    pc.watch.unwatched(() => pc.state.project!.layers[0].keys.forEach((item, i) => expect(item.shapes).toBe(kept[i])));
+    expect(tablets[1].plain()).toEqual(pc.plain());
+    // Remove Frame on the PC brings them back, on both tablets.
+    pc.edit(shift(-1));
+    await quiet();
+    expect(Math.max(...sizes(net.wire))).toBeLessThan(500);
+    expect(net.wire.some(message => message.t === 'resend' || message.t === 'snapshot' || message.t === 'resync')).toBe(false);
+    expect(tablets[0].plain().layers[0].keys.map(item => item.frame)).toEqual([0, 4, 8]);
+    expect(tablets[0].plain()).toEqual(pc.plain());
+    expect(tablets[1].plain()).toEqual(pc.plain());
+  });
+
+  it('are sent as whole keyframes while a browser of an older build is connected', async () => {
+    const { net, pc, tablets } = await session(animation(400), 2, 1);
+    const whole = JSON.stringify(key(pc.plain(), 4)).length;
+    net.wire.length = 0;
+    pc.edit(shift(1));
+    await quiet();
+    tablets[1].edit(shift(1));
+    await quiet();
+    expect(net.wire.every(message => !JSON.stringify(message).includes('"m":'))).toBe(true);
+    expect(Math.max(...sizes(net.wire))).toBeGreaterThan(whole);
+    expect(pc.plain().layers[0].keys.map(item => item.frame)).toEqual([0, 6, 10]);
+    expect(tablets[0].plain()).toEqual(pc.plain());
+    expect(tablets[1].plain()).toEqual(pc.plain());
   });
 });

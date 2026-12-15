@@ -12,6 +12,7 @@ import { resolveGuideArtwork, type LiveColorKey, type LiveNumericKey, validateLi
 export type { LiveMotionSpan } from './live-motion';
 import { isPaintColor } from './paint-color';
 export * from './paint-color';
+export * from './sealed-geometry';
 import type { MotionContourCorrespondence } from './motion-contour';
 import { validateMotionGradientStops, type MotionGradientStops } from './motion-gradient';
 import { validateMotionEase, type MotionEase } from './motion-ease';
