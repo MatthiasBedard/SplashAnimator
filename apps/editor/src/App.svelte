@@ -3062,7 +3062,8 @@
   import { mergeEditedPiecesInWorker, pencilInWorker, shapeInWorker, eraseObjectsInWorker, rebuildCurrentLayerInWorker, mergeSelectedArtworkInWorker, mergeStrokeCurvesInWorker, mergeInWorker, brushInWorker, selectPaintRegionInWorker, deletePaintRegionInWorker, splitPaintRegionInWorker, fitContoursInWorker, smoothSelectionInWorker, touchingLinesInWorker, connectedStrokesInWorker } from './geometry-worker';
   import { createDrawingWorkerPreparation } from './geometry-worker';
   import { HistoryCapture } from '../../../packages/document/src/history-storage';
-  import { encodeBrushScene } from './brush-scene-json';
+  import { encodeProjectText } from './project-text';
+  import { createProjectTextCache } from './project-text-cache.svelte';
   import type { BrushDamage } from '../../../packages/geometry/src/brush-commit';
   import { overlaps } from '../../../packages/geometry/src/bounds-index';
   import { matrix as shapeMatrix } from '../../../packages/geometry/src/affine';
@@ -3845,7 +3846,6 @@
     gesture: EditorGesture | null = null;
   type QueuedBrush = { kind: 'brush'; stroke: Vector; amount: number; optimize: boolean; mode: BrushPaintMode; recolor?: BrushRecolor; label?: string; allLayers?: boolean; objects: boolean; selected: string[]; removeCoveredStrokes: boolean; viewScale: number };
   const drawingWorker = createDrawingWorkerPreparation();
-  const brushSignatureSources = new WeakSet<Project>();
   // A recent, bounded before-image can be decoded after reactive release
   // updates. Larger or edited sources and queued followers still yield a task.
   const quickBrushSource = new WeakMap<Project, number>();
@@ -6666,7 +6666,6 @@
     if (merge) destination.drawingMode = 'merge';
     if (independent) key.shapes.splice(at, 0, ...result);
     else key.shapes = published;
-    if (retainRoots) cacheBrushSceneRoots(project, independent ? undefined : { key, published });
     if (splitLayer) enterDrawingLayer(owner, destination);
     if (merge) selected = [];
     else if (mode !== 'selection' && mode !== 'recolor') {
@@ -7296,7 +7295,6 @@
     gesture = null;
     crossLayerMode=false;crossLayerPolicy++;
     project = p;
-    cacheBrushSceneRoots(project);
     multiPivotX = p.multiFramePivot?.x ?? 0;
     multiPivotY = p.multiFramePivot?.y ?? 0;
     layerId = p.layers[0].id;
@@ -17138,42 +17136,17 @@
     } }, e, performance.now());
   }
   const stageMasks = $derived(authoringLayerMasks(project.layers, project.layerMasks));
-  class BrushRootJson {
-    readonly shape: Vector;
-    /** The text as of its last computation; read without reactive tracking. */
-    last: string | undefined;
-    readonly text = $derived.by(() => this.last = JSON.stringify(this.shape));
-    constructor(shape: Vector) { this.shape = shape; }
-  }
-  const brushRootJson = new WeakMap<Vector, BrushRootJson>();
-  function cacheBrushSceneRoots(scene: Project, change?: { key: Project['layers'][number]['keys'][number]; published: readonly Vector[] }) {
-    if (scene.symbols?.length || !scene.layers.every(layer => layer.keys.length === 1)) return;
-    if (change && brushSignatureSources.has(scene) && change.key.shapes.length === change.published.length) {
-      // Only the roots this stroke made are new: the kept ones are the same objects, already
-      // cached. Reading every root through the reactive project cost more than the stroke.
-      for (let i = 0; i < change.published.length; i++) {
-        if (brushRootJson.has(change.published[i])) continue;
-        const shape = change.key.shapes[i];
-        if (!brushRootJson.has(shape)) brushRootJson.set(shape, new BrushRootJson(shape));
-      }
-      return;
-    }
-    // Create these outside the scene's reactive evaluation. Each root owns
-    // its encoded value independently of whichever consumer reads it first.
-    for (const layer of scene.layers)
-      for (const shape of layer.keys[0].shapes)
-        if (!brushRootJson.has(shape)) brushRootJson.set(shape, new BrushRootJson(shape));
-    brushSignatureSources.add(scene);
-  }
-  function encodeBrushRoot(shape: Vector) {
-    return brushRootJson.get(shape)?.text ?? JSON.stringify(shape);
-  }
+  // The project's JSON text is kept in pieces: every shape, keyframe, layer, symbol and scene
+  // owns the text of what it holds, and re-reads only what an edit changed (project-text.ts).
+  // Serializing the whole project after every stroke, through the reactive state, froze a
+  // tablet for over a second once a project had a few keyframes of artwork.
+  const projectText = createProjectTextCache();
   // Whether the latest signature read every root's own text, so each root's `last` is current.
   let signatureFromRoots = false;
   const projectRenderSignature = $derived.by(() => {
-    const roots = brushSignatureSources.has(project) ? encodeBrushScene(project, encodeBrushRoot) : undefined;
-    signatureFromRoots = roots !== undefined;
-    return roots ?? JSON.stringify(project);
+    const pieces = encodeProjectText(project, projectText.cache);
+    signatureFromRoots = pieces !== undefined;
+    return pieces ?? JSON.stringify(project);
   });
   // A new token each time the document's content changes. Repaints of an unchanged document
   // (pan, zoom, hover) reuse each shape's compiled path instead of re-checking its geometry,
@@ -17970,7 +17943,7 @@
   }
   // Each brush scene root keeps its own JSON, recomputed only when that root changes. Reading
   // the epoch made the signature current, which read every root of the scene.
-  const brushRootText = (shape: Vector) => signatureFromRoots ? brushRootJson.get(shape)?.last : undefined;
+  const brushRootText = (shape: Vector) => signatureFromRoots ? projectText.lastShapeText(shape) : undefined;
   function paintStageScene(ctx: CanvasRenderingContext2D, alphaOnly = false) {
     setGeometryEpoch(geometryEpoch);
     setGeometryText(brushRootText);
