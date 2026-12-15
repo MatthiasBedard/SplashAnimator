@@ -102,6 +102,7 @@
   let pencilSizeCursor = $state(initialPreferences.pencilSizeCursor);
   let viewSettleDelay = $state(initialPreferences.viewSettleDelay);
   let viewCacheMargin = $state(initialPreferences.viewCacheMargin);
+  let brushPreviewScale = $state(initialPreferences.brushPreviewScale);
   let selectionOutlineCacheFrom = $state(initialPreferences.selectionOutlineCacheFrom);
   let importImageSide = $state(initialPreferences.importImageSide);
   let importImageFileMiB = $state(initialPreferences.importImageFileMiB);
@@ -122,7 +123,7 @@
       pressureOpacity, contactOpacityMinimum, contactOpacityResponse,
       stabilization, brushSmoothing, brushOptimize, pencilSmoothing, pencilOptimize, eraserSmoothing, eraserOptimize, removeCoveredStrokes,
       selectionLayers, selectionGesture, heldFrameMove, selectAllOnKeyframe, autosaveSeconds,
-      viewCache, viewSettleDelay, viewCacheMargin, selectionOutlineCacheFrom, brushSizeCursor, pencilSizeCursor, samplerZoom,
+      viewCache, viewSettleDelay, viewCacheMargin, brushPreviewScale, selectionOutlineCacheFrom, brushSizeCursor, pencilSizeCursor, samplerZoom,
       importImageSide, importImageFileMiB, undoHistoryMiB, webImageSize: htmlImageSize, webImageQuality: htmlImageQuality,
       webPlayFromDisk: htmlPlayFromDisk, webCompactTweens: htmlCompactTweens, quickMenu: quickMenuLayout, quickMenuShortcuts, quickMenuWrap, toolbar: toolbarLayout,
     });
@@ -18249,6 +18250,7 @@
     else for (const track of layerArtwork) paintTrack(ctx,track,alphaOnly);
   }
   const brushPreview = new BrushPreview(() => render());
+  $effect(() => { brushPreview.scale = brushPreviewScale; });
   const brushMaskBackdrop = new StageBackdrop();
   let brushMaskOwner: NonNullable<SymbolEditScope['stage']>['enclosingMask'];
   function clearBrushMaskBackdrop() {
@@ -19868,6 +19870,14 @@
           min={SELECTION_OUTLINE_CACHE_MIN} max={SELECTION_OUTLINE_CACHE_MAX} value={selectionOutlineCacheFrom} disabled={!viewCache}
           onchange={e => selectionOutlineCacheFrom = integerPreference(e.currentTarget, selectionOutlineCacheFrom)} /></label>
         <p class="hint">Large selections draw their outlines once and move them with the view.</p>
+        <label>Brush preview while drawing
+          <select aria-label="Brush preview resolution" bind:value={brushPreviewScale}>
+            <option value={1}>Full resolution</option>
+            <option value={0.5}>Half resolution</option>
+            <option value={0.25}>Quarter resolution</option>
+          </select>
+        </label>
+        <p class="hint">Lower resolutions draw the paint under the pen with fewer pixels, which can keep Brush strokes smooth on tablets with dense screens. The paint looks softer until you lift the pen; the finished paint is always sharp.</p>
         <label>Undo history memory per document (MiB) <input aria-label="Undo history memory" type="number" step="1"
           min={UNDO_HISTORY_MIB_MIN} max={UNDO_HISTORY_MIB_MAX} value={undoHistoryMiB}
           onchange={e => undoHistoryMiB = integerPreference(e.currentTarget, undoHistoryMiB)} /></label>
@@ -19887,7 +19897,8 @@
         <p class="hint">Imported files up to this size are kept exactly as they are. Larger files are re-encoded, and scaled down until they fit. The most a project can hold is {IMPORT_IMAGE_FILE_MAX} MiB per image.</p>
         <button type="button" onclick={() => {
           viewCache = editorPreferenceDefaults.viewCache; viewSettleDelay = editorPreferenceDefaults.viewSettleDelay;
-          viewCacheMargin = editorPreferenceDefaults.viewCacheMargin; selectionOutlineCacheFrom = editorPreferenceDefaults.selectionOutlineCacheFrom;
+          viewCacheMargin = editorPreferenceDefaults.viewCacheMargin; brushPreviewScale = editorPreferenceDefaults.brushPreviewScale;
+          selectionOutlineCacheFrom = editorPreferenceDefaults.selectionOutlineCacheFrom;
           undoHistoryMiB = editorPreferenceDefaults.undoHistoryMiB; importImageSide = editorPreferenceDefaults.importImageSide;
           importImageFileMiB = editorPreferenceDefaults.importImageFileMiB;
         }}>Restore defaults</button>
