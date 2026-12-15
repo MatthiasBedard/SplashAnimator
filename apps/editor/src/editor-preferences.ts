@@ -1,4 +1,5 @@
 import { MAX_BLUR_RADIUS } from '../../../packages/document/src/blur';
+import { BRUSH_PREVIEW_SCALES, type BrushPreviewScale } from '../../../packages/stage/src/brush-preview';
 import type { WebImageQuality, WebImageSize } from './export-images';
 import { normalizeToolbarLayout, TOOLBAR_DEFAULTS } from './toolbar-layout';
 import { normalizeQuickMenu, normalizeQuickMenuShortcuts, QUICK_MENU_SHORTCUT_DEFAULTS, type QuickMenuLayout } from './quick-menu';
@@ -96,6 +97,8 @@ export function preferenceDefaults(mobile: boolean) { return {
   viewSettleDelay: 150,
   // Megapixels drawn around the view so a pan can reuse them.
   viewCacheMargin: 24,
+  // The Brush's live paint is drawn at this share of the screen's resolution per side; the finished paint is exact.
+  brushPreviewScale: 1 as BrushPreviewScale,
   // From this many selected items, their outlines are drawn once and reused while the view moves.
   selectionOutlineCacheFrom: 64,
   // Imported images larger than this many pixels on a side are scaled down to it.
@@ -167,6 +170,8 @@ export function normalizeEditorPreferences(value: unknown, defaults: EditorPrefe
     viewCache: enabled('viewCache'),
     viewSettleDelay: Math.round(number('viewSettleDelay', VIEW_SETTLE_DELAY_MIN, VIEW_SETTLE_DELAY_MAX)),
     viewCacheMargin: Math.round(number('viewCacheMargin', VIEW_CACHE_MARGIN_MIN, VIEW_CACHE_MARGIN_MAX)),
+    brushPreviewScale: (BRUSH_PREVIEW_SCALES as readonly unknown[]).includes(data.brushPreviewScale)
+      ? data.brushPreviewScale as BrushPreviewScale : defaults.brushPreviewScale,
     selectionOutlineCacheFrom: Math.round(number('selectionOutlineCacheFrom', SELECTION_OUTLINE_CACHE_MIN, SELECTION_OUTLINE_CACHE_MAX)),
     importImageSide: (IMPORT_IMAGE_SIDES as readonly unknown[]).includes(data.importImageSide) ? data.importImageSide as number : defaults.importImageSide,
     importImageFileMiB: Math.round(number('importImageFileMiB', IMPORT_IMAGE_FILE_MIN, IMPORT_IMAGE_FILE_MAX)),

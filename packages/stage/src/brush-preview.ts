@@ -3,6 +3,10 @@ import { brushOpacitySegment, brushPreviewParts, type BrushOpacityPart, type Com
 
 const PRESSURE_READ_TILE = 512;
 
+/** Live preview resolution, as a share of the stage's device pixels per side. */
+export const BRUSH_PREVIEW_SCALES = [1, 0.5, 0.25] as const;
+export type BrushPreviewScale = (typeof BRUSH_PREVIEW_SCALES)[number];
+
 type PaintBounds = { x: number; y: number; r: number; b: number };
 type PressurePath = Pick<BrushOpacityPart, 'from' | 'to'> & { path: Path2D };
 
@@ -62,8 +66,8 @@ class BrushRaster {
     if (bandArea <= area / 2) return this.bands.values();
   }
 
-  private compositePaint(ctx: CanvasRenderingContext2D, bounds: PaintBounds) {
-    const bands = this.sparseBands(bounds);
+  private compositePaint(ctx: CanvasRenderingContext2D, bounds: PaintBounds, whole: boolean) {
+    const bands = whole ? undefined : this.sparseBands(bounds);
     if (this.compact && !bands) {
       ctx.drawImage(this.colored!, bounds.x, bounds.y);
       return;
@@ -102,8 +106,14 @@ class BrushRaster {
     }
   }
 
-  draw(ctx: CanvasRenderingContext2D, brush: Vector, budget: { samples: number; parts: number }, released: boolean) {
-    const transform = ctx.getTransform();
+  /** `scale` < 1 paints the preview into a smaller bitmap that is stretched over the stage.
+   * Bounds, bands and the compact tile are all in that bitmap's pixels. */
+  draw(ctx: CanvasRenderingContext2D, brush: Vector, budget: { samples: number; parts: number }, released: boolean,
+    scale: BrushPreviewScale = 1) {
+    const view = ctx.getTransform();
+    const transform = scale === 1 ? view : {
+      a: view.a * scale, b: view.b * scale, c: view.c * scale, d: view.d * scale, e: view.e * scale, f: view.f * scale,
+    };
     const pressurePaint = !!brush.brush?.opacityProfile;
     const key = JSON.stringify([
       brush.id,
@@ -115,6 +125,7 @@ class BrushRaster {
       brush.strokeWidth,
       ctx.canvas.width,
       ctx.canvas.height,
+      scale,
       transform.a,
       transform.b,
       transform.c,
@@ -129,8 +140,8 @@ class BrushRaster {
       this.mask = document.createElement('canvas');
       this.colored = document.createElement('canvas');
       for (const canvas of [this.mask, this.colored]) {
-        canvas.width = ctx.canvas.width;
-        canvas.height = ctx.canvas.height;
+        canvas.width = Math.max(1, Math.ceil(ctx.canvas.width * scale));
+        canvas.height = Math.max(1, Math.ceil(ctx.canvas.height * scale));
       }
       // The fresh color surface has no older pixels to recolor.
       this.fill = brush.fill;
@@ -294,12 +305,13 @@ class BrushRaster {
       }
     }
     ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.setTransform(1 / scale, 0, 0, 1 / scale, 0, 0);
     ctx.globalAlpha *= brush.opacity ?? 1;
     if (this.colored) {
       const bounds = this.bounds;
       if (bounds && !this.unbounded && ctx.globalCompositeOperation === 'source-over') {
-        this.compositePaint(ctx, bounds);
+        // A stretched band would blur its edges into the next band: a scaled preview draws its paint in one rectangle.
+        this.compositePaint(ctx, bounds, scale !== 1);
       } else if (this.compact && bounds) {
         ctx.drawImage(this.colored, bounds.x, bounds.y);
       } else {
@@ -318,6 +330,8 @@ export class BrushPreview {
   private frame: number | undefined;
   private budget = { samples: 256, parts: 1024 };
   private repaint = false;
+  /** Preference: live preview resolution. Finished paint is unaffected. */
+  scale: BrushPreviewScale = 1;
 
   constructor(private readonly paint?: () => void) {}
 
@@ -377,7 +391,7 @@ export class BrushPreview {
         raster = new BrushRaster();
         this.rasters.set(brush.id, raster);
       }
-      pending = raster.draw(ctx, brush, this.budget, brush !== active) || pending;
+      pending = raster.draw(ctx, brush, this.budget, brush !== active, this.scale) || pending;
     }
     if (pending || this.budget.parts !== before) this.schedule(pending);
   }

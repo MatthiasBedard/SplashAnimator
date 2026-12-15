@@ -543,3 +543,24 @@ test.each([
     expect([...brushPreviewParts(s)].flat()).toEqual(commands);
   },
 );
+
+test('a lower preview resolution paints a smaller bitmap and stretches its painted bounds over the stage', () => {
+  const f = fixture();
+  f.cache.scale = 0.5;
+  f.brush.points = [{ x: 100, y: 100 }, { x: 300, y: 200 }];
+  f.draw();
+  const [mask] = f.contexts;
+  expect(mask.setTransform).toHaveBeenCalledWith({ a: 0.5, b: 0, c: 0, d: 0.5, e: 0, f: 0 });
+  // One stretched rectangle, in the half-size bitmap's pixels (the mock reports bounds unscaled).
+  expect(f.target.setTransform).toHaveBeenLastCalledWith(2, 0, 0, 2, 0, 0);
+  expect(f.target.drawImage).toHaveBeenCalledTimes(1);
+  const [source, sx, sy, sw, sh, dx, dy, dw, dh] = f.target.drawImage.mock.calls[0];
+  expect([source.width, source.height]).toEqual([400, 300]);
+  expect([sx, sy, sw, sh]).toEqual([dx, dy, dw, dh]);
+  // Changing the preference starts a new bitmap at the new size.
+  f.cache.scale = 1;
+  f.draw();
+  expect(f.contexts).toHaveLength(4);
+  const [full] = f.target.drawImage.mock.lastCall!;
+  expect([full.width, full.height]).toEqual([800, 600]);
+});
