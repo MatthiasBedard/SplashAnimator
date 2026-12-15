@@ -20,15 +20,25 @@ async function openEditor(page: Page) {
   await splash.click();
   await expect(menu.getByRole('button', { name: 'Window', exact: true })).toBeEnabled();
 }
-const shapes = (page: Page) => page.evaluate(() => {
-  const saved = localStorage.getItem('splash-recovery-v1');
-  return saved ? (JSON.parse(saved).project as Project).layers[0].keys[0].shapes.length : 0;
-});
-const project = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
-const layerNames = (page: Page) => page.evaluate(() => {
-  const saved = localStorage.getItem('splash-recovery-v1');
-  return saved ? (JSON.parse(saved).project as Project).layers.map(layer => layer.name) : [];
-});
+// The PC keeps a recovery copy of its project. A browser stores none of a PC project, so the
+// test reads the project text the browser last gave its live sync worker (`watchProject`).
+type Shown = { shownProject?: string };
+async function watchProject(page: Page) {
+  await page.addInitScript(() => {
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (this: Worker, message: { request?: { json?: unknown } }, ...rest: unknown[]) {
+      if (typeof message?.request?.json === 'string') (window as unknown as Shown).shownProject = message.request.json;
+      return (post as (...args: unknown[]) => void).call(this, message, ...rest);
+    } as typeof post;
+  });
+}
+const saved = () => {
+  const shown = (window as unknown as { shownProject?: string }).shownProject;
+  return shown ? `{"project":${shown}}` : localStorage.getItem('splash-recovery-v1');
+};
+const shapes = (page: Page) => page.evaluate(`(() => { const saved = (${String(saved)})(); return saved ? JSON.parse(saved).project.layers[0].keys[0].shapes.length : 0; })()`) as Promise<number>;
+const project = (page: Page) => page.evaluate(`JSON.parse((${String(saved)})()).project`) as Promise<Project>;
+const layerNames = (page: Page) => page.evaluate(`(() => { const saved = (${String(saved)})(); return saved ? JSON.parse(saved).project.layers.map(layer => layer.name) : []; })()`) as Promise<string[]>;
 async function drawRectangle(page: Page, x: number) {
   await page.getByRole('button', { name: 'Rectangle', exact: true }).click();
   const box = (await page.getByLabel('Drawing stage', { exact: true }).boundingBox())!;
@@ -77,6 +87,7 @@ test('a browser on the LAN edits the open project live, both ways', async ({ pla
 
     // A link without the key cannot join.
     const page = await tablet.newPage({ viewport: { width: 1280, height: 860 } });
+    await watchProject(page);
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(String(error)));
     await page.goto(url);
@@ -90,6 +101,8 @@ test('a browser on the LAN edits the open project live, both ways', async ({ pla
     await expect.poll(() => shapes(page)).toBeGreaterThan(0);
     const drawn = await shapes(page);
     await expect.poll(() => shapes(pc), { timeout: 15_000 }).toBe(drawn);
+    // The PC keeps the recovery of its project; the browser stores no copy after its edit.
+    expect(await page.evaluate(() => localStorage.getItem('splash-recovery-v1'))).toBeNull();
     // PC → tablet
     await drawRectangle(pc, 80);
     await expect.poll(() => shapes(pc)).toBeGreaterThan(drawn);

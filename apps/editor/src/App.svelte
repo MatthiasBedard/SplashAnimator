@@ -5168,14 +5168,17 @@
     status = 'Editing ' + scope.session.definition.name;
   }
   function writeProjectRecovery(value: string) {
-    if (!scopedSymbol && !exportScope) cacheDocumentRecovery(packDocumentRecovery(value, parkedRecovery()), reportRecoveryWriteFailure);
+    if (scopedSymbol || exportScope) return;
+    // A Web Server browser never offers a PC project for recovery (the PC keeps it), so it
+    // does not store one: writing the whole project after every edit only blocked the tablet.
+    cacheDocumentRecovery(packDocumentRecovery(remoteDocumentOf(projectFolder) ? null : value, parkedRecovery()), reportRecoveryWriteFailure);
   }
   function reportRecoveryWriteFailure() {
     status = 'Recovery cache is full; save the project folder.';
   }
   function parkedRecovery(): EditorRecovery[] {
     return [
-      ...openDocuments.flatMap(({ state }) => state?.dirty
+      ...openDocuments.flatMap(({ state }) => state?.dirty && !remoteDocumentOf(state.projectFolder)
         ? [{ project: state.project, folder: state.projectFolder, manifest: state.manifest }] : []),
       ...(recovery ? [recovery] : []), ...recoveryQueue,
     ];
@@ -5183,7 +5186,7 @@
   function refreshDocumentRecovery() {
     if (scopedSymbol || exportScope) return;
     try {
-      const snapshot = dirty ? JSON.stringify({ project, folder: projectFolder, manifest }) : null;
+      const snapshot = dirty && !remoteDocumentOf(projectFolder) ? JSON.stringify({ project, folder: projectFolder, manifest }) : null;
       cacheDocumentRecovery(packDocumentRecovery(snapshot, parkedRecovery()), reportRecoveryWriteFailure);
     } catch {
       status = 'Recovery cache is full; save the project folders.';
