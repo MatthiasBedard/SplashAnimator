@@ -22,6 +22,7 @@
   import EncoderSourcePreference from './EncoderSourcePreference.svelte';
   import UpdateDialog from './UpdateDialog.svelte';
   import ProjectFileDialog from './ProjectFileDialog.svelte';
+  import ProjectCleanup from './ProjectCleanup.svelte';
   import WelcomeScreen from './WelcomeScreen.svelte';
   import { ON_APP_OPEN_CHOICES, loadOnAppOpen, resolveAppOpen, saveOnAppOpen } from './app-open';
   import { PROJECT_TEMPLATES, applyProjectTemplate, templateSummary, type ProjectTemplate } from './project-templates';
@@ -3696,7 +3697,7 @@
     frameStart = $state(0),
     layerStart = $state(0);
   let menu = $state(''),
-    modal = $state<'closeDocument' | 'save' | 'open' | 'link' | 'help' | 'scenes' | 'preferences' | 'programCheck' | 'movieClipPreview' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'scriptPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | 'symbolButtonPreview' | 'libraryOpus' | 'audioImport' | 'fontImport' | 'ffmpegExport' | 'layerProperties' | 'timelineFolder' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
+    modal = $state<'closeDocument' | 'cleanup' | 'save' | 'open' | 'link' | 'help' | 'scenes' | 'preferences' | 'programCheck' | 'movieClipPreview' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'scriptPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | 'symbolButtonPreview' | 'libraryOpus' | 'audioImport' | 'fontImport' | 'ffmpegExport' | 'layerProperties' | 'timelineFolder' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
     saveName = $state('Untitled'),
     folders = $state<string[]>([]);
   type ApplicationMenu = (typeof applicationMenuNames)[number];
@@ -7060,7 +7061,7 @@
   }
   /** Edits from another device wait only for what is mid-flight here, not for dialogs or symbol editing. */
   function remoteAdoptBlocked() {
-    return !!(busy || gesture || pendingDrawingJobs || penDraft || timelineDrag || workspacePreview || hierarchyDrag ||
+    return !!(modal === 'cleanup' || busy || gesture || pendingDrawingJobs || penDraft || timelineDrag || workspacePreview || hierarchyDrag ||
       stageText || playing || preview || timelineAudio || exportScope || (symbolEditing && !scopedSymbol) || panelOpen ||
       liveCurveConfig || libraryProperties || libraryMoving || systemCopyPending || systemPastePending || publishingSymbolTimeline);
   }
@@ -15115,6 +15116,45 @@
     void restoreFileCommandFocus(origin, opened ? projectFolder : undefined);
   }
 
+  let cleanupTarget = $state.raw<{
+    owner: string; history: History; tick: number; folder: string | null; revision: string | null;
+  }>();
+  async function openProjectCleanup() {
+    if (documentActionBlocked() || remoteDocumentOf(projectFolder)) return;
+    fileDialogOrigin = fileCommandOrigin();
+    menu = '';
+    busy = true;
+    try {
+      if (autosaveJob) await autosaveJob;
+      cleanupTarget = {
+        owner: activeDocument, history, tick: historyTick, folder: projectFolder,
+        revision: manifest ? JSON.parse(manifest).revision : null,
+      };
+      modal = 'cleanup';
+    } catch (e) { error = String(e); }
+    finally { busy = false; }
+  }
+  function closeProjectCleanup() {
+    cleanupTarget = undefined;
+    closeProjectFileDialog();
+  }
+  async function applyProjectCleanup(undo: boolean, cleanup: { stamp: string; keep: number; unused: boolean } | null, message: string) {
+    const target = cleanupTarget;
+    if (!target || modal !== 'cleanup' || busy || autosaveJob || target.owner !== activeDocument ||
+        history !== target.history || historyTick !== target.tick || projectFolder !== target.folder)
+      throw Error('The open project changed. Reopen Cleanup Project.');
+    busy = true;
+    try {
+      if (cleanup) await request('cleanup', { project: target.folder, revision: target.revision, cleanup });
+      if (undo) {
+        target.history.clear();
+        historyTick++;
+      }
+      status = message;
+      closeProjectCleanup();
+    } finally { busy = false; }
+  }
+
   async function openDialog() {
     if (documentActionBlocked()) return;
     const origin = fileCommandOrigin();
@@ -20206,6 +20246,7 @@
                 disabled={busy || !!scopedSymbol || !license.savingAllowed}
                 onclick={() => saveAs()}>Save As / duplicate…{#if shortcutLabel('saveAs')} <kbd aria-hidden="true">{shortcutLabel('saveAs')}</kbd>{/if}</button
               >
+              <button disabled={documentActionBlocked() || !!remoteDocumentOf(projectFolder)} onclick={openProjectCleanup}>Cleanup Project…</button>
               <hr />
               <button disabled={!canImportAudioFromFile('library')} onclick={()=>openFileAudioImport('library')}>Import audio to Library…</button>
               <button disabled={!canImportAudioFromFile('timeline')} onclick={()=>openFileAudioImport('timeline')}>Import audio to timeline…</button>
@@ -22864,6 +22905,10 @@
   </PopupWindow>
 {/if}
 {#if modal==='ffmpegExport'&&ffmpegConfig}{#key ffmpegConfig.id}<FFmpegExport save={ffmpegConfig.save} finalizing={ffmpegFinalizing} assets={ffmpegConfig.assets} automatic={ffmpegConfig.automatic} summary={ffmpegConfig.summary} working={!!ffmpegJob} message={status} failure={ffmpegFailure} start={downloadFFmpeg} cancel={()=>ffmpegJob?.abort()} close={ffmpegCloseFor(ffmpegConfig.id)}/>{/key}
+{:else if modal==='cleanup' && cleanupTarget}
+  <ProjectCleanup name={project.name} folder={cleanupTarget.folder} revision={cleanupTarget.revision}
+    undoCount={history.undoCount} redoCount={history.redoCount} retainedBytes={history.retainedBytes}
+    apply={applyProjectCleanup} close={closeProjectCleanup}/>
 {:else if modal==='open'||modal==='save'||modal==='link'}
   <ProjectFileDialog kind={modal} bind:name={saveName} {folders} {desktop} {android} copy={!!projectFolder}
     {busy} {error} save={external=>save(true,external)} browse={()=>open(null)} open={modal==='link'?linkProject:open} close={()=>closeProjectFileDialog()}/>

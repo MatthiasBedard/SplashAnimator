@@ -20,6 +20,15 @@ The Android editor keeps a temporary working copy of the current revision, its a
 
 Projects with a `.splash` directory use `.splash/autosaves/latest.json`. Android uses `splash-autosaves/latest.json` for provider folders without that directory to accommodate providers that restrict hidden names. Script contents can be edited in external projects. Manage script folders, renames and deletions in the app library or on the drive with the project closed.
 
+## Cleanup Project
+
+Choose **File → Cleanup Project…** to preview cleanup for the active tab. All options start unchecked. Clearing Undo and Redo frees memory and leaves the open drawing intact. Saved projects also offer two disk cleanup options.
+
+- **Recovery history** removes older `previous-*.json` manifests and the generated files only those revisions need. You can keep a number of recent revisions or delete all previous revisions. The current save, latest autosave and files shared with any retained revision stay in place.
+- **Unused project files** removes unreferenced Splash-generated scene, catalog, timeline and vector JSON files older than one hour. Imported assets, scripts, exports and unknown files stay in place.
+
+Check the dates and space estimate under **Review cleanup…**. Back up the folder first if you may need an older revision. Cleanup is permanent. Avoid concurrent edits on another device. The editor checks the preview again before deleting files and stops if it finds an interrupted Android save backup. If a drive disconnects mid-cleanup, reconnect and scan again to see what remains.
+
 ## Historical format changes
 
 The sections below record historical format changes. They describe older checkpoints, including fields and migrations that no longer exist.
@@ -141,7 +150,7 @@ New/Save As create destinations exclusively. Save As copies all existing files, 
 
 Current migrations accept the internal flat schema-0 prototype and schema-1/schema-2/schema-3/schema-4/schema-5/schema-6/schema-7/schema-8 flat/directory projects, retaining IDs, geometry and asset references. Saving writes schema 9; migration does not rewrite asset bytes. Physical migration roundtrips are tested. There is no released schema-0 directory format. Future versions fail closed and must add explicit migration tests. JSON files are limited to 32 MiB by adapters. Validation bounds stage size, fps, duration, layer count, path points and geometry. The renderer still needs stress testing for adversarial complexity within those limits.
 
-Recommended project Git ignores: `.splash/cache/`, `.splash/autosaves/`, `*.lock`, `*.tmp`. Track the manifest and referenced revision files. Garbage collection/compaction needs a later transactional design. Keep generated HTML/video/app exports outside `.spl`.
+Recommended project Git ignores: `.splash/cache/`, `.splash/autosaves/`, `*.lock`, `*.tmp`. Track the manifest and referenced revision files. Keep generated HTML/video/app exports outside `.spl`.
 
 Optional `groups` on each vector stores up to 32 outer-to-inner group IDs. Members occupy contiguous stacking spans with consistent ancestry within a keyframe. Group coordinates are layer coordinates; no extra renderer transform is needed. Copy/duplicate remaps groups together; held/copied keyframes preserve identity. Older schema-2 builds do not implement group interaction and should not be used to edit grouped projects.
 

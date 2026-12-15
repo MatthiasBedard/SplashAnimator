@@ -163,6 +163,21 @@ class ProjectTreePlugin(private val host: Activity) : Plugin(host) {
     }
 
     @Command
+    fun cleanupScan(invoke: Invoke) = run(invoke) {
+        val project = projects[invoke.getArgs().getString("folder")] ?: error("Reopen the project.")
+        project.cleanupScan()
+    }
+
+    @Command
+    fun cleanupApply(invoke: Invoke) = run(invoke) {
+        val args = invoke.getArgs()
+        val project = projects[args.getString("folder")] ?: error("Reopen the project.")
+        val files = args.getJSONArray("files")
+        project.cleanupApply(args.getString("token"), (0 until files.length()).map { files.getString(it) })
+        null
+    }
+
+    @Command
     fun release(invoke: Invoke) = run(invoke) {
         projects.remove(invoke.getArgs().getString("folder"))?.let {
             it.folder.parentFile?.deleteRecursively()
@@ -176,7 +191,7 @@ class ProjectTreePlugin(private val host: Activity) : Plugin(host) {
     }
 }
 
-private data class Entry(val uri: Uri, val directory: Boolean)
+private data class Entry(val uri: Uri, val directory: Boolean, val size: Long = 0, val modified: Long = 0)
 
 private class Drive(private val resolver: ContentResolver, private val tree: Uri) {
     private val listings = mutableMapOf<Uri, MutableMap<String, Entry>>()
@@ -190,10 +205,11 @@ private class Drive(private val resolver: ContentResolver, private val tree: Uri
         error("Cannot read the selected folder. Check your connection and try again.")
     }
 
-    fun children(parent: Uri): Map<String, Entry> = listings.getOrPut(parent) {
+    fun children(parent: Uri, details: Boolean = false): Map<String, Entry> = listings.getOrPut(parent) {
         val result = mutableMapOf<String, Entry>()
         val uri = Docs.buildChildDocumentsUriUsingTree(tree, Docs.getDocumentId(parent))
-        val fields = arrayOf(Doc.COLUMN_DOCUMENT_ID, Doc.COLUMN_DISPLAY_NAME, Doc.COLUMN_MIME_TYPE)
+        var fields = arrayOf(Doc.COLUMN_DOCUMENT_ID, Doc.COLUMN_DISPLAY_NAME, Doc.COLUMN_MIME_TYPE)
+        if (details) fields += arrayOf(Doc.COLUMN_SIZE, Doc.COLUMN_LAST_MODIFIED)
         val cursor = resolver.query(uri, fields, null, null, null) ?: error("Drive unavailable.")
         cursor.use {
             check(!it.extras.getBoolean(Docs.EXTRA_LOADING) && !it.extras.containsKey(Docs.EXTRA_ERROR)) {
@@ -202,7 +218,10 @@ private class Drive(private val resolver: ContentResolver, private val tree: Uri
             while (it.moveToNext()) {
                 val child = Docs.buildDocumentUriUsingTree(tree, it.getString(0))
                 val name = it.getString(1)
-                require(result.put(name, Entry(child, it.getString(2) == Doc.MIME_TYPE_DIR)) == null) {
+                val entry = Entry(child, it.getString(2) == Doc.MIME_TYPE_DIR,
+                    if (details && !it.isNull(3)) it.getLong(3) else 0,
+                    if (details && !it.isNull(4)) it.getLong(4) else 0)
+                require(result.put(name, entry) == null) {
                     "Ambiguous name on drive: $name"
                 }
             }
@@ -221,6 +240,10 @@ private class Drive(private val resolver: ContentResolver, private val tree: Uri
     }
 
     fun input(uri: Uri): InputStream = resolver.openInputStream(uri) ?: error("Cannot read the drive.")
+
+    fun remove(entry: Entry) {
+        check(!entry.directory && Docs.deleteDocument(resolver, entry.uri)) { "The drive refused to delete a file." }
+    }
 
     fun matches(uri: Uri, file: File): Boolean {
         fun digest(stream: InputStream): ByteArray {
@@ -311,6 +334,77 @@ private class ProjectTree(
 ) {
     private val synced = mutableSetOf<String>()
     private val segment = Regex("[A-Za-z0-9_.-]+")
+
+    // Historical files live on the provider, not in the temporary working copy.
+    // Send only manifest references and file metadata to the shared Rust planner.
+    fun cleanupScan(files: MutableMap<String, Entry> = mutableMapOf()): JSObject {
+        drive.refresh()
+        val result = JSObject()
+        val identities = mutableSetOf<Uri>()
+        val top = drive.children(root, true)
+        // Some network providers hide dot folders. With no visible recovery
+        // location we cannot distinguish old components from backup data.
+        val recoveryVisible = ".splash" in top || "splash-autosaves" in top
+        for (dir in listOf("", ".splash/autosaves", "splash-autosaves", "vectors", "scenes", "timelines")) {
+            val location = if (dir.isEmpty()) root else parent("$dir/file", false) ?: continue
+            for ((name, entry) in drive.children(location, true).toSortedMap()) {
+                val path = if (dir.isEmpty()) name else "$dir/$name"
+                if (path == "project.json.lock" || path == "$AUTOSAVE.lock" ||
+                    path == "splash-autosaves/latest.json.lock") error("Another editor is saving.")
+                if (name.startsWith("splash-") && name.endsWith(".bak"))
+                    error("An interrupted save left a backup. Check it before cleanup.")
+                if (!name.endsWith(".json")) continue
+                val manifest = path == MANIFEST || path == AUTOSAVE || path == "splash-autosaves/latest.json" ||
+                    path.startsWith(".splash/autosaves/previous-")
+                if (!segment.matches(name)) {
+                    check(!manifest) { "Unexpected recovery file name." }
+                    continue
+                }
+                if (!manifest && dir !in listOf("vectors", "scenes", "timelines")) continue
+                check(!entry.directory && identities.add(entry.uri)) { "Ambiguous project file on drive." }
+                val item = JSObject().put("size", entry.size.coerceAtLeast(0))
+                    .put("modified", if (recoveryVisible) entry.modified.coerceAtLeast(0) else 0L)
+                    .put("identity", entry.uri.toString())
+                if (manifest) {
+                    val text = drive.input(entry.uri).bufferedReader().use { reader ->
+                        val buffer = CharArray(8192)
+                        buildString {
+                            while (true) {
+                                val n = reader.read(buffer)
+                                if (n < 0) break
+                                check(length + n <= 32 * 1024 * 1024) { "Project manifest too large." }
+                                append(buffer, 0, n)
+                            }
+                        }
+                    }
+                    val keys = arrayOf("format", "revision", "savedAt", "scene", "sceneCatalog", "timeline", "vectors")
+                    item.put("manifest", JSONObject(JSONObject(text), keys))
+                    item.put("digest", digest(text))
+                }
+                result.put(path, item)
+                files[path] = entry
+            }
+        }
+        return JSObject().apply {
+            put("entries", result)
+            put("token", digest(result.toString()))
+        }
+    }
+
+    private fun digest(text: String) = android.util.Base64.encodeToString(
+        MessageDigest.getInstance("SHA-256").digest(text.toByteArray()), android.util.Base64.NO_WRAP)
+
+    fun cleanupApply(token: String, names: List<String>) {
+        val files = mutableMapOf<String, Entry>()
+        check(token == cleanupScan(files).getString("token")) { "Project changed. Scan again." }
+        for (path in names) {
+            check(path.startsWith(".splash/autosaves/previous-") ||
+                path.substringBefore('/') in listOf("vectors", "scenes", "timelines"))
+            drive.remove(files.getValue(path))
+            synced.remove(path)
+        }
+        drive.refresh()
+    }
 
     private fun local(path: String): File {
         require(path.split('/').all { segment.matches(it) && it != "." && it != ".." }) {

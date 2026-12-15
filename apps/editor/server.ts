@@ -1,5 +1,6 @@
 import type { Plugin } from 'vite';
 import {audioAssetHandler} from './audio-server';
+import { cleanupProject, type CleanupChoice } from '../../packages/document/src/node-cleanup';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import {
@@ -51,6 +52,8 @@ export function projectServer(): Plugin {
             expected: string | null;
             source: string;
             directory?: boolean;
+            revision: string;
+            cleanup?: CleanupChoice;
           };
           await fs.mkdir(root, { recursive: true });
           let result: unknown;
@@ -63,6 +66,9 @@ export function projectServer(): Plugin {
             const store = new NodeDirectoryStore(project);
             await store.resolve('project.json');
             switch (q.op) {
+              case 'cleanup':
+                result = await cleanupProject(store, q.revision, q.cleanup);
+                break;
               case 'create':
                 await createDirectory(project);
                 firstSaves.set(q.project, await fs.lstat(project, { bigint: true }));
