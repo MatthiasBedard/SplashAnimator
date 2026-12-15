@@ -19,6 +19,20 @@ export function recentProjectFolderName(folder: string) {
   return folder.split(/[\\/]/).filter(Boolean).pop() ?? folder;
 }
 
+/** Provider selections have a stable, drive-specific identity. Never fall back
+ * to opening a same-named project in the private library. */
+export function androidProjectSelection(folder: string | null) {
+  if (!folder) return { external: true };
+  if (folder.includes('/project-trees/')) return { external: true, project: folder };
+  return { project: recentProjectFolderName(folder) };
+}
+
+export function recentProjectLocation(folder: string, android: boolean) {
+  if (!android) return folder;
+  const location = androidProjectSelection(folder).external ? 'Device or network drive' : 'App library';
+  return `${location} · ${recentProjectFolderName(folder)}`;
+}
+
 /** Drops malformed entries and repeated folders and keeps the first RECENT_PROJECTS_LIMIT. The
  * list is kept in the order it was written, which is newest first. */
 export function normalizeRecentProjects(value: unknown): RecentProject[] {

@@ -6,6 +6,22 @@ Remembered motion recipes (`motionSpans`), root opacity bindings (`opacityBindin
 
 [Camera and depth settings](CAMERA.md) are optional schema 82 fields. Each scene can have a `camera` pose. A layer may carry `cameraLayer: true` or opt out of the projection with `detached: true`. Its timeline keys may carry `spatial` with a camera pose or depth settings and an `interpolate` flag. Camera keys have empty artwork. A blank camera key has no camera pose. Individual symbol placements can store `depth` in the vector table. No spatial data is required for a 2D document. Older editors that write only the original key fields can discard these settings when saving.
 
+## Android project locations
+
+Use **File → Open .spl folder…** to open an app-library project or select **Browse device or network drive…**. In Android's picker, enter the `.spl` folder containing `project.json` and choose **Use this folder**. Allow access when prompted.
+
+For a network share, connect to it first in an Android file provider that supports [folder selection](https://developer.android.com/training/data-storage/shared/documents-files). Select that provider in the picker's side menu. Splash Animator uses the provider's connection and credentials. A file manager that only shows shares inside its own app won't appear here.
+
+**Save** updates the selected project. **Save As / duplicate…** lets you save to the app library or choose a parent folder on a device or drive. Use a new name if a folder with that name already exists. The provider must support reading, writing and renaming files. If the drive is read-only or unavailable, use Save As to keep a copy in the app library.
+
+**Recent projects** and **Last project** reopen the selected folder when Android lets Splash Animator retain access. If permission expires, use **Open project… → Browse device or network drive…** to choose it again. Removing a recent entry releases its saved permission when no other open or recent project uses that grant.
+
+The Android editor keeps a temporary working copy of the current revision, its assets, scripts, settings and recovery data. Allow enough free space on the device. It writes components before replacing the manifest and checks for changes to the manifest before each replacement. Avoid simultaneous edits from another device. Providers cannot guarantee atomic replacement across a disconnect. If a save reports an interrupted replacement, check for the named `splash-*.bak` file alongside the manifest before reopening.
+
+Projects with a `.splash` directory use `.splash/autosaves/latest.json`. Android uses `splash-autosaves/latest.json` for provider folders without that directory to accommodate providers that restrict hidden names. Script contents can be edited in external projects. Manage script folders, renames and deletions in the app library or on the drive with the project closed.
+
+## Historical format changes
+
 The sections below record historical format changes. They describe older checkpoints, including fields and migrations that no longer exist.
 
 ## Schema 59: persistent symbol base-track preferences

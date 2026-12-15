@@ -25,7 +25,7 @@
   import WelcomeScreen from './WelcomeScreen.svelte';
   import { ON_APP_OPEN_CHOICES, loadOnAppOpen, resolveAppOpen, saveOnAppOpen } from './app-open';
   import { PROJECT_TEMPLATES, applyProjectTemplate, templateSummary, type ProjectTemplate } from './project-templates';
-  import { forgetRecentProject, loadRecentProjects, recentProjectFolderName, rememberRecentProject, updateRecentProjects,
+  import { androidProjectSelection, forgetRecentProject, loadRecentProjects, rememberRecentProject, updateRecentProjects,
     type RecentProject } from './recent-projects';
   import SceneManager from './SceneManager.svelte';
   import { changeProjectScenes, projectSceneData, projectScenes, type SceneCommand } from '../../../packages/document/src/scenes';
@@ -7192,13 +7192,20 @@
   let welcomeNotice = $state('');
   // Recent folders that could not be opened in this session, with the reason.
   let unavailableRecent = $state.raw<Record<string, string>>({});
+  function syncAndroidRecents() {
+    if (android) void request('recent', { folders: recentProjects.map(entry => entry.folder) }).catch(() => {
+      status = 'To reopen this project, choose its folder again with Browse.';
+    });
+  }
   function rememberProject(folder: string, name: string) {
     if (remoteDocumentOf(folder)) return;
     recentProjects = updateRecentProjects(localStorage, list => rememberRecentProject(list, { folder, name }, Date.now()));
+    syncAndroidRecents();
     if (folder in unavailableRecent) unavailableRecent = Object.fromEntries(Object.entries(unavailableRecent).filter(([key]) => key !== folder));
   }
   function forgetProject(entry: RecentProject) {
     recentProjects = updateRecentProjects(localStorage, list => forgetRecentProject(list, entry.folder));
+    syncAndroidRecents();
   }
   async function leaveWelcome() {
     welcomeOpen = false;
@@ -7236,7 +7243,7 @@
         // The desktop app only opens folders the user chose. This one was chosen when it was
         // opened or saved before, so it is registered again by its saved path.
         folder = await request<string>('link', { project: folder });
-      } else if (android) folder = recentProjectFolderName(folder); // open() selects it from the app's projects by name
+      }
       error = '';
       opened = await open(folder, true);
       if (desktop && !tabForFolder(folder)) releaseNativeFolder(folder);
@@ -15131,14 +15138,15 @@
       if (modal !== 'open') void restoreFileCommandFocus(opened ? canvas : origin, opened ? projectFolder : undefined);
     }
   }
-  async function open(folder: string, fromPicker = false) {
+  async function open(folder: string | null, fromPicker = false) {
     if (scopedSymbol || (busy && !fromPicker)) return false;
     busy = true;
     try {
       if (android) {
         await nativeFolderReleases;
-        folder = await request<string>('select', { project: folder });
+        folder = await request<string | null>('select', androidProjectSelection(folder));
       }
+      if (!folder) return false;
       const existing = tabForFolder(folder);
       if (existing) {
         if (existing.id !== activeDocument) switchDocument(existing.id);
@@ -15179,7 +15187,7 @@
       error = String(e);
       return false;
     } finally {
-      if (android && !tabForFolder(folder)) releaseNativeFolder(folder);
+      if (android && folder && !tabForFolder(folder)) releaseNativeFolder(folder);
       busy = false;
     }
   }
@@ -15191,7 +15199,7 @@
     saveName = projectFolder ? `${project.name} copy` : project.name;
     modal = 'save';
   }
-  async function save(as = false) {
+  async function save(as = false, external = false) {
     if (scopedSymbol) { leaveSymbolScene(true); return; }
     if (remoteClient && remoteDocumentOf(projectFolder)) {
       menu = '';
@@ -15201,7 +15209,7 @@
       return;
     }
     if (!canPublishOutput()) return;
-    if (closeAfterSave === activeDocument && finishPaintSelectionBefore(() => { void save(as); })) return;
+    if (closeAfterSave === activeDocument && finishPaintSelectionBefore(() => { void save(as, external); })) return;
     const origin = fileCommandOrigin();
     if (penDraft) await finishPen();
     menu = '';
@@ -15228,14 +15236,16 @@
         if (!/^[a-zA-Z0-9][a-zA-Z0-9 _-]{0,80}$/.test(saveName))
           throw new Error('Use 1–81 letters, numbers, spaces, - or _ for the folder name.');
         const pending = pendingFirstSaves.get(owner);
-        if (!originalFolder && pending?.name === saveName) folder = pending.folder;
+        if (!external && !originalFolder && pending?.name === saveName) folder = pending.folder;
         else {
           releasePendingFirstSave(owner);
+          if (external) await nativeFolderReleases;
           folder = await request<string | null>(originalFolder ? 'duplicate' : 'create', {
             project: `${saveName}.spl`,
             source: originalFolder,
+            ...(external && { external: true }),
           });
-          if (!originalFolder && folder) pendingFirstSaves.set(owner, { name: saveName, folder });
+          if (!external && !originalFolder && folder) pendingFirstSaves.set(owner, { name: saveName, folder });
         }
         if (!folder) return;
         snapshot.name = saveName;
@@ -15294,6 +15304,7 @@
       error = String(e);
     } finally {
       busy = false;
+      if (external && folder && folder !== originalFolder && folder !== projectFolder) releaseNativeFolder(folder);
       if (saved && closeAfterSave === owner) { closeAfterSave = null; finishDocumentClose(owner); }
     }
   }
@@ -15345,7 +15356,7 @@
         throw Error('Save or close this folder’s open tab before recovering an older copy.');
       if ((desktop || android) && r.folder && !existing) {
         await nativeFolderReleases;
-        const selectedFolder = await request<string | null>('select', android ? { project: r.folder.split('/').at(-1) } : undefined);
+        const selectedFolder = await request<string | null>('select', android ? androidProjectSelection(r.folder) : undefined);
         if (!selectedFolder) return;
         if (selectedFolder !== r.folder) {
           if (!tabForFolder(selectedFolder)) releaseNativeFolder(selectedFolder);
@@ -20604,7 +20615,7 @@
     </div>{/if}
   <main class="editor" class:welcome-open={welcomeOpen} class:inspector-left={inspectorLeft} class:inspector-collapsed={panelLayout.sidebarVisible && inspectorCollapsed} aria-label={scopedSymbol ? 'Symbol editing workspace' : undefined} bind:this={workspaceEditor} style:--tools-width={`${workspace.tools}px`} style:--inspector-width={`${workspace.inspector}px`} style:--timeline-height={`${workspace.timeline}px`} style:--timeline-content-height={`${workspace.timelineContent}px`} inert={foregroundBusy}>
     {#if welcomeOpen}
-      <WelcomeScreen templates={PROJECT_TEMPLATES} blankSummary={templateSummary(project)} recent={recentProjects}
+      <WelcomeScreen {android} templates={PROJECT_TEMPLATES} blankSummary={templateSummary(project)} recent={recentProjects}
         unavailable={unavailableRecent} notice={welcomeNotice} busy={busy || !!modal}
         start={startFromTemplate} startBlank={() => void leaveWelcome()} openProject={() => void openDialog()}
         openRecent={entry => void openRecentProject(entry)} forget={forgetProject} preferences={openPreferences} />
@@ -22851,8 +22862,8 @@
 {/if}
 {#if modal==='ffmpegExport'&&ffmpegConfig}{#key ffmpegConfig.id}<FFmpegExport save={ffmpegConfig.save} finalizing={ffmpegFinalizing} assets={ffmpegConfig.assets} automatic={ffmpegConfig.automatic} summary={ffmpegConfig.summary} working={!!ffmpegJob} message={status} failure={ffmpegFailure} start={downloadFFmpeg} cancel={()=>ffmpegJob?.abort()} close={ffmpegCloseFor(ffmpegConfig.id)}/>{/key}
 {:else if modal==='open'||modal==='save'||modal==='link'}
-  <ProjectFileDialog kind={modal} bind:name={saveName} {folders} {desktop} copy={!!projectFolder}
-    {busy} {error} save={()=>save(true)} open={modal==='link'?linkProject:open} close={()=>closeProjectFileDialog()}/>
+  <ProjectFileDialog kind={modal} bind:name={saveName} {folders} {desktop} {android} copy={!!projectFolder}
+    {busy} {error} save={external=>save(true,external)} browse={()=>open(null)} open={modal==='link'?linkProject:open} close={()=>closeProjectFileDialog()}/>
 {:else if modal==='programCheck'}
   <ScriptProgramCheck config={scriptProgramSnapshot.config} sources={scriptProgramSnapshot.sources} openSource={openProgramDiagnostic} dismiss={dismissScriptDialog} />
 {:else if modal==='closeDocument' && closeDocumentPrompt}

@@ -4,7 +4,7 @@ import { ON_APP_OPEN_CHOICES, ON_APP_OPEN_KEY, loadOnAppOpen, normalizeOnAppOpen
   from '../apps/editor/src/app-open';
 import { PROJECT_TEMPLATES, applyProjectTemplate, templateSummary } from '../apps/editor/src/project-templates';
 import { RECENT_PROJECTS_KEY, RECENT_PROJECTS_LIMIT, forgetRecentProject, loadRecentProjects, normalizeRecentProjects,
-  recentProjectFolderName, rememberRecentProject, updateRecentProjects, type RecentProject } from '../apps/editor/src/recent-projects';
+  androidProjectSelection, recentProjectFolderName, recentProjectLocation, rememberRecentProject, updateRecentProjects, type RecentProject } from '../apps/editor/src/recent-projects';
 
 function memoryStorage(initial: Record<string, string> = {}) {
   const values = new Map(Object.entries(initial));
@@ -14,6 +14,21 @@ function memoryStorage(initial: Record<string, string> = {}) {
   };
 }
 const recent = (folder: string, at: number, name = folder.replace(/\.spl$/, '')): RecentProject => ({ folder, name, at });
+
+it('distinguishes same-named Android projects across the library and two drives', () => {
+  const local = '/data/files/projects/Robot.spl';
+  const drive = '/data/cache/project-trees/one/Robot.spl';
+  const other = '/data/cache/project-trees/two/Robot.spl';
+  expect(androidProjectSelection(null)).toEqual({ external: true });
+  expect(androidProjectSelection(local)).toEqual({ project: 'Robot.spl' });
+  expect(androidProjectSelection('Robot.spl')).toEqual({ project: 'Robot.spl' });
+  for (const folder of [drive, other]) {
+    expect(androidProjectSelection(folder)).toEqual({ external: true, project: folder });
+    expect(recentProjectLocation(folder, true)).toBe('Device or network drive · Robot.spl');
+  }
+  expect(recentProjectLocation(local, true)).toBe('App library · Robot.spl');
+  expect(recentProjectLocation(drive, false)).toBe(drive);
+});
 
 describe('On app open', () => {
   it('offers Welcome screen, New project and Last project, with Welcome screen as the default', () => {

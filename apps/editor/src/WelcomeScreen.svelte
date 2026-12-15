@@ -1,11 +1,11 @@
 <script lang="ts">
   import { templateSummary, type ProjectTemplate } from './project-templates';
-  import type { RecentProject } from './recent-projects';
+  import { recentProjectLocation, type RecentProject } from './recent-projects';
 
   // Shown in the workspace when the app opens (Preferences > General > On app open), in place
   // of the untouched new project underneath. Every action here ends by closing it.
   let {
-    templates, blankSummary, recent, unavailable, notice, busy,
+    templates, blankSummary, recent, unavailable, notice, busy, android,
     start, startBlank, openProject, openRecent, forget, preferences,
   }: {
     templates: readonly ProjectTemplate[];
@@ -16,6 +16,7 @@
     unavailable: Readonly<Record<string, string>>;
     notice: string;
     busy: boolean;
+    android: boolean;
     start: (template: ProjectTemplate) => void;
     startBlank: () => void;
     openProject: () => void;
@@ -73,7 +74,7 @@
                   <span class="file-dot" aria-hidden="true"></span>
                   <span class="welcome-recent-text">
                     <strong>{project.name}</strong>
-                    <span class="welcome-detail">{project.folder}</span>
+                    <span class="welcome-detail">{recentProjectLocation(project.folder, android)}</span>
                   </span>
                   {#if project.at}<time class="welcome-detail" datetime={new Date(project.at).toISOString()}>{edited.format(project.at)}</time>{/if}
                 </button>

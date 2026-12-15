@@ -7,6 +7,8 @@ use tauri::Manager;
 #[cfg(desktop)]
 mod audio_export;
 mod audio_storage;
+#[cfg(target_os = "android")]
+mod android_tree;
 #[cfg(desktop)]
 mod export_file;
 #[cfg(desktop)]
@@ -81,6 +83,10 @@ impl AuthorizedFolder {
 }
 #[derive(Deserialize)]
 struct Request {
+    #[cfg(target_os = "android")]
+    external: Option<bool>,
+    #[cfg(target_os = "android")]
+    folders: Option<Vec<String>>,
     op: String, project: Option<String>, source: Option<String>, directory: Option<bool>,
     path: Option<String>, content: Option<String>, expected: Option<String>,
     #[cfg(desktop)]
@@ -271,7 +277,7 @@ struct CommitReceipt {
 
 #[cfg(test)]
 fn commit(root: &Path, target: &str, content: &str, expected: Option<&str>) -> Result<CommitReceipt> {
-    commit_with_publish_check(root, target, content, expected, || Ok(()))
+    commit_with_publish_check(root, target, content, expected, |_| Ok(()))
 }
 
 fn commit_with_publish_check(
@@ -279,7 +285,7 @@ fn commit_with_publish_check(
     target: &str,
     content: &str,
     expected: Option<&str>,
-    before_publish: impl FnOnce() -> Result<()>,
+    before_publish: impl FnOnce(&Path) -> Result<()>,
 ) -> Result<CommitReceipt> {
     commit_with_receipt(root, target, content, expected, before_publish, |parent, identity| {
         #[cfg(feature = "native-project-test")]
@@ -295,7 +301,7 @@ fn commit_with_receipt(
     target: &str,
     content: &str,
     expected: Option<&str>,
-    before_publish: impl FnOnce() -> Result<()>,
+    before_publish: impl FnOnce(&Path) -> Result<()>,
     finish_publication: impl FnOnce(&Path, &same_file::Handle) -> std::io::Result<()>,
 ) -> Result<CommitReceipt> {
     if !script_path(target) && target != "project.json" && target != ".splash/autosaves/latest.json" { return Err("Invalid commit target".into()); }
@@ -339,7 +345,7 @@ fn commit_with_receipt(
         stage_identity = Some(identity);
         write_synced_content(&mut stage, content)?;
         drop(stage);
-        before_publish()?;
+        before_publish(&temp)?;
         check_current()?;
         check_directories()?;
         if !lock.is_current() {
@@ -438,8 +444,9 @@ fn mobile_project_names(root: &Path) -> Result<Vec<String>> {
     Ok(projects)
 }
 
-// New access comes from the desktop picker or the app's mobile project library.
-#[tauri::command]
+// Android's folder picker returns through an Activity callback on the UI thread.
+#[cfg_attr(target_os = "android", tauri::command(async))]
+#[cfg_attr(not(target_os = "android"), tauri::command)]
 fn project_operation(request: Request, state: tauri::State<Projects>, window: tauri::WebviewWindow) -> Result<Value> {
     #[cfg(mobile)]
     audio_storage::main_editor(&window)?;
@@ -483,7 +490,13 @@ fn project_operation(request: Request, state: tauri::State<Projects>, window: ta
             })?;
             return Ok(json!(folder.as_deref().map(|path| path.to_string_lossy())));
         }
-        "release" => { release_folder(&state, required(&q.project)?)?; return Ok(Value::Null); }
+        "release" => {
+            let path = required(&q.project)?;
+            release_folder(&state, path)?;
+            #[cfg(target_os = "android")]
+            android_tree::release(&window, Path::new(path))?;
+            return Ok(Value::Null);
+        }
         #[cfg(desktop)]
         "select" => { let Some(folder) = project_dialog(&window, "Open a .spl project folder", "SPLASH_NATIVE_PROJECT_OPEN_FOLDER").pick_folder() else { return Ok(Value::Null) }; return Ok(json!(register(&state, folder)?)); }
         // A project's Library can link other .spl projects the user chose with "Link project".
@@ -496,12 +509,22 @@ fn project_operation(request: Request, state: tauri::State<Projects>, window: ta
             if !valid_project_name(name) { return Err("Invalid project folder name".into()); }
             return Ok(json!(register(&state, mobile_projects(&window)?.join(name))?));
         }
+        #[cfg(target_os = "android")]
+        "recent" => {
+            android_tree::recent(&window, q.folders.ok_or("Missing recent projects")?)?;
+            return Ok(Value::Null);
+        }
         #[cfg(mobile)]
         "list" => {
             return Ok(json!(mobile_project_names(&mobile_projects(&window)?)?));
         }
         #[cfg(mobile)]
         "select" => {
+            #[cfg(target_os = "android")]
+            if q.external == Some(true) {
+                let Some(folder) = android_tree::pick(&window, None, q.project.as_deref())? else { return Ok(Value::Null) };
+                return Ok(json!(register(&state, folder)?));
+            }
             let name = required(&q.project)?;
             if !valid_project_name(name) { return Err("Invalid project folder name".into()); }
             return Ok(json!(register(&state, mobile_projects(&window)?.join(name))?));
@@ -511,13 +534,18 @@ fn project_operation(request: Request, state: tauri::State<Projects>, window: ta
             if !valid_project_name(name) { return Err("Invalid project folder name".into()); }
             #[cfg(desktop)]
             let Some(parent) = project_dialog(&window, "Choose parent folder for new .spl project", "SPLASH_NATIVE_PROJECT_SAVE_FOLDER").pick_folder() else { return Ok(Value::Null) };
-            #[cfg(mobile)]
-            let parent = mobile_projects(&window)?;
             let original = if q.op == "duplicate" {
                 Some(authorized(&state, required(&q.source)?)?)
             } else {
                 None
             };
+            #[cfg(target_os = "android")]
+            let parent = if q.external == Some(true) {
+                let Some(folder) = android_tree::pick(&window, Some(name), None)? else { return Ok(Value::Null) };
+                folder.parent().ok_or("Missing project folder")?.to_owned()
+            } else { mobile_projects(&window)? };
+            #[cfg(target_os = "ios")]
+            let parent = mobile_projects(&window)?;
             no_links(&parent)?;
             if let Some(original) = &original {
                 original.verify()?;
@@ -549,6 +577,10 @@ fn project_operation(request: Request, state: tauri::State<Projects>, window: ta
     match q.op.as_str() {
         "scriptEntry" => {
             folder.verify()?;
+            #[cfg(target_os = "android")]
+            if android_tree::external(root) {
+                return Err("Manage script folders, renames and deletions in the app library or on the drive.".into());
+            }
             script_entry(root, name, required(&q.content)?, q.directory.unwrap_or(false), q.source.as_deref(), q.expected.as_deref())?;
             Ok(Value::Null)
         },
@@ -582,7 +614,7 @@ fn project_operation(request: Request, state: tauri::State<Projects>, window: ta
         },
         "commit" => {
             let content = required(&q.content)?;
-            let receipt = commit_with_publish_check(root, name, content, q.expected.as_deref(), || {
+            let receipt = commit_with_publish_check(root, name, content, q.expected.as_deref(), |_stage| {
                 folder.verify()?;
                 // On Unix a component can have been renamed successfully before its
                 // directory flush failed. Retry may reuse that file without rewriting it.
@@ -598,6 +630,10 @@ fn project_operation(request: Request, state: tauri::State<Projects>, window: ta
                         save_publication::sync_publication(path, identity)
                     })?;
                     folder.verify()?;
+                }
+                #[cfg(target_os = "android")]
+                if android_tree::external(root) {
+                    android_tree::publish(&window, root, name, _stage)?;
                 }
                 Ok(())
             })?;
@@ -837,7 +873,10 @@ pub fn run() {
 #[cfg(mobile)]
 #[tauri::mobile_entry_point]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(android_tree::init());
+    builder
         .plugin(tauri_plugin_barcode_scanner::init())
         .manage(Projects::default())
         .manage(remote_client::RemoteClient::default())
@@ -942,6 +981,24 @@ mod tests {
         }
     }
     #[test]
+    fn interrupted_provider_publication_keeps_the_open_revision_retryable() {
+        let temp = test_tempdir().unwrap();
+        let root = temp.path();
+        for target in ["project.json", ".splash/autosaves/latest.json", "scripts/main.ts"] {
+            commit(root, target, "prior", None).unwrap();
+            let publish = |stage: &Path| {
+                assert_eq!(read(stage)?, "pending");
+                assert_eq!(read(&root.join(target))?, "prior");
+                Err("drive disconnected".into())
+            };
+            let result = commit_with_publish_check(root, target, "pending", Some("prior"), publish);
+            assert_eq!(result.unwrap_err(), "drive disconnected");
+            assert_eq!(read(&root.join(target)).unwrap(), "prior");
+            commit(root, target, "retry", Some("prior")).unwrap();
+        }
+    }
+
+    #[test]
     fn native_save_rechecks_manifest_after_staging() {
         let temp = crate::test_tempdir().unwrap();
         let root = temp.path();
@@ -951,7 +1008,7 @@ mod tests {
         commit(root, "project.json", "baseline", None).unwrap();
         fs::write(&unrelated, "user artwork").unwrap();
 
-        let result = commit_with_publish_check(root, "project.json", "draft", Some("baseline"), || {
+        let result = commit_with_publish_check(root, "project.json", "draft", Some("baseline"), |_| {
             assert!(lock.is_file());
             assert!(fs::read_dir(root).unwrap().flatten().any(|item| {
                 item.path().extension().and_then(|ext| ext.to_str()) == Some("tmp")
@@ -1013,7 +1070,7 @@ mod tests {
         commit(&root, "project.json", "same manifest", None).unwrap();
 
         let mut move_error = None;
-        let result = commit_with_publish_check(&root, "project.json", "draft", Some("same manifest"), || {
+        let result = commit_with_publish_check(&root, "project.json", "draft", Some("same manifest"), |_| {
             if let Err(error) = fs::rename(&root, &parked) {
                 move_error = Some(error);
                 return Err("The running save prevented moving the fixture folder.".into());
@@ -1040,7 +1097,7 @@ mod tests {
     fn native_save_has_a_live_process_fixture() {
         let Some(root) = std::env::var_os("SPLASH_TEST_NATIVE_SAVE_WRITER") else { return };
         let root = PathBuf::from(root);
-        let _ = commit_with_publish_check(&root, "project.json", "interrupted draft", Some("baseline"), || {
+        let _ = commit_with_publish_check(&root, "project.json", "interrupted draft", Some("baseline"), |_| {
             fs::write(root.join("writer-ready"), "staged").map_err(err)?;
             std::thread::sleep(std::time::Duration::from_secs(30));
             Err("Fixture writer timed out.".into())
@@ -1164,7 +1221,7 @@ mod tests {
         commit(root, target, "baseline", None).unwrap();
 
         let mut move_error = None;
-        let result = commit_with_publish_check(root, target, "draft", Some("baseline"), || {
+        let result = commit_with_publish_check(root, target, "draft", Some("baseline"), |_| {
             if let Err(error) = fs::rename(root.join(".splash"), &parked) {
                 move_error = Some(error);
                 return Err("The running save prevented moving the fixture directory.".into());
@@ -1202,7 +1259,7 @@ mod tests {
             commit(root, target, "baseline", None).unwrap();
 
             let mut substituted = None;
-            let result = commit_with_publish_check(root, target, "draft", Some("baseline"), || {
+            let result = commit_with_publish_check(root, target, "draft", Some("baseline"), |_| {
                 let path = if replace_lock {
                     root.join("project.json.lock")
                 } else {
@@ -1239,7 +1296,7 @@ mod tests {
         let root = temp.path();
         let file = root.join("project.json");
         commit(root, "project.json", "baseline", None).unwrap();
-        let receipt = commit_with_receipt(root, "project.json", "written", Some("baseline"), || Ok(()), |parent, _| {
+        let receipt = commit_with_receipt(root, "project.json", "written", Some("baseline"), |_| Ok(()), |parent, _| {
             assert_eq!(parent, root);
             assert_eq!(read(&file).unwrap(), "written");
             Err(std::io::Error::other("fixture flush failure"))
