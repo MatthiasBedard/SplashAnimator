@@ -1,4 +1,4 @@
-import { test, expect } from 'vitest';
+import { test, expect, vi } from 'vitest';
 import { History, newProject } from '../packages/document/src';
 import { appendHistory, HistoryCapture, HistoryEntry, historyBytes, moveHistory } from '../packages/document/src/history-storage';
 
@@ -104,4 +104,33 @@ test('symbol-local history applies one byte ceiling across both sides', () => {
   expect(step.destination[0].read()).toEqual(d.read());
   const large = new HistoryEntry({ frame: 4, layerId: 'E', definition: 'e'.repeat(500) });
   expect(moveHistory([a, b], [c], large, limit)).toEqual({ source: [a], destination: [] });
+});
+
+test('a Latin-1 before-image keeps the captured text itself and is charged per character', () => {
+  const before = newProject('Café crème'), after = newProject('After');
+  const json = JSON.stringify(before);
+  const encode = vi.spyOn(TextEncoder.prototype, 'encode');
+  try {
+    const history = new History(json.length + 'Pinceau'.length * 2);
+    history.record(new HistoryCapture<typeof before>(json), 'Pinceau');
+    expect(encode).not.toHaveBeenCalled();
+    expect(history.retainedBytes).toBe(json.length + 'Pinceau'.length * 2);
+    const restored = history.restore(after, false)!;
+    // The very string the editor captured comes back for recovery.
+    expect(restored.json).toBe(json);
+    expect(restored.project).toEqual(before);
+    expect(history.restore(restored.project, true)).toEqual({ project: after, json: JSON.stringify(after) });
+  } finally {
+    encode.mockRestore();
+  }
+});
+
+test('one character outside Latin-1 keeps the compact UTF-8 copy and its byte charge', () => {
+  const wide = newProject('Ā'), latin = newProject('ÿ');
+  const wideJson = JSON.stringify(wide), latinJson = JSON.stringify(latin);
+  expect(new HistoryEntry(wide).bytes).toBe(new TextEncoder().encode(wideJson).byteLength);
+  expect(new HistoryEntry(wide).bytes).toBe(wideJson.length + 1);
+  expect(new HistoryEntry(latin).bytes).toBe(latinJson.length);
+  expect(new HistoryEntry(wide).readJson()).toBe(wideJson);
+  expect(new HistoryEntry(latin).readJson()).toBe(latinJson);
 });

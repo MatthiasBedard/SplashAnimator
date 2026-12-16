@@ -23,6 +23,8 @@ export const IMPORT_IMAGE_FILE_MIN = 1;
 export const IMPORT_IMAGE_FILE_MAX = 64;
 export const UNDO_HISTORY_MIB_MIN = 4;
 export const UNDO_HISTORY_MIB_MAX = 512;
+export const UNDO_HISTORY_STEPS_MIN = 1;
+export const UNDO_HISTORY_STEPS_MAX = 1000;
 /** The Android and iOS apps; their defaults suit a phone or tablet held in the hand. */
 export const mobilePlatform = ['android', 'ios'].includes(String(import.meta.env?.TAURI_ENV_PLATFORM ?? ''));
 export function preferenceDefaults(mobile: boolean) { return {
@@ -104,6 +106,7 @@ export function preferenceDefaults(mobile: boolean) { return {
   importImageFileMiB: 64,
   // Memory for Undo and Redo steps of each open document.
   undoHistoryMiB: 16,
+  undoHistorySteps: 100,
   // The HTML export's image size and compression, as last chosen.
   webImageSize: 'original' as WebImageSize,
   webImageQuality: 'original' as WebImageQuality,
@@ -171,6 +174,7 @@ export function normalizeEditorPreferences(value: unknown, defaults: EditorPrefe
     importImageSide: (IMPORT_IMAGE_SIDES as readonly unknown[]).includes(data.importImageSide) ? data.importImageSide as number : defaults.importImageSide,
     importImageFileMiB: Math.round(number('importImageFileMiB', IMPORT_IMAGE_FILE_MIN, IMPORT_IMAGE_FILE_MAX)),
     undoHistoryMiB: Math.round(number('undoHistoryMiB', UNDO_HISTORY_MIB_MIN, UNDO_HISTORY_MIB_MAX)),
+    undoHistorySteps: Math.round(number('undoHistorySteps', UNDO_HISTORY_STEPS_MIN, UNDO_HISTORY_STEPS_MAX)),
     webImageSize: (['original', '4096', '2048', '1024'] as unknown[]).includes(data.webImageSize) ? data.webImageSize! : defaults.webImageSize,
     webImageQuality: (['original', 'high', 'medium', 'low'] as unknown[]).includes(data.webImageQuality) ? data.webImageQuality! : defaults.webImageQuality,
     webPlayFromDisk: enabled('webPlayFromDisk'),
