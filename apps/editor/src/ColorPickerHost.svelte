@@ -433,6 +433,9 @@
   :global(html.sampling-color), :global(html.sampling-color *) { cursor: crosshair !important; }
   :global(html.carrying-color), :global(html.carrying-color *) { cursor: grabbing !important; user-select: none !important; }
   :global(input[type='color'].color-drop-target) { outline: 2px dashed #1f8fff; outline-offset: 2px; }
+  /* A finger or a pen that starts on a color carries it. Without this the browser takes the drag
+     as a scroll and cancels the press (the panel still scrolls from anywhere beside the colors). */
+  :global(input[type='color']), :global([data-color]) { touch-action: none; }
   .carried-color { position: fixed; inset: auto; margin: 0; padding: 0; width: 22px; height: 22px; overflow: hidden;
     border: 2px solid #fff; border-radius: 4px; box-shadow: 0 2px 8px #000a; pointer-events: none;
     background: repeating-conic-gradient(#bbb 0 25%, #fff 0 50%) 0 0 / 8px 8px; }

@@ -149,7 +149,7 @@ export function normalizeEditorPreferences(value: unknown, defaults: EditorPrefe
     pressureOpacity: data.pressureOpacity === 'initial' || data.pressureOpacity === 'continuous' ? data.pressureOpacity : 'off',
     contactOpacityMinimum: number('contactOpacityMinimum', 0, 100),
     contactOpacityResponse: number('contactOpacityResponse', 0.25, 4),
-    minimumSize: number('minimumSize', 0.05, 0.5),
+    minimumSize: number('minimumSize', 0.01, 1),
     brushResponse: number('brushResponse', 0.25, 4), tiltNib: enabled('tiltNib'), twistNib: enabled('twistNib'),
     brushScreenSize: enabled('brushScreenSize'), brushSize: number('brushSize', 1, 200),
     stabilization: number('stabilization', 0, 100), brushSmoothing: number('brushSmoothing', 0, 200),

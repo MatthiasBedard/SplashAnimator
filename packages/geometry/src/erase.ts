@@ -4,7 +4,7 @@ import { paintRegionBounds } from './paint-region-transform';
 import { mayIntersectPaint, vectorPolygons, contains } from './merge';
 import { worldStrokePolygons, polygonVectors } from './strokes';
 import { hasRestorableFillCurves, OVERLAY_CURVE_TOLERANCE, restoreClippedFillCurves } from './clip-fill-curves';
-import { smoothBrushSamples } from './pressure';
+import { brushNib, smoothBrushSamples } from './pressure';
 import { curveFitWork, fitPolyline, splitCubic, type Cubic } from './curve-fit';
 import { expandStrokeMask, isEditableInk, prepareStrokeCut } from './stroke-cut';
 import { mergeEditedPieces } from './merge-selection';
@@ -98,8 +98,24 @@ export type VectorEraseRequest = {
   smoothing?: number;
   /** Fit the eraser's outline with curves, so cut edges are smooth curves instead of many points. */
   optimize?: boolean;
+  /** Pen pressure sets the eraser's size as it sets the Brush's. Absent: the eraser keeps its size. */
+  pressure?: ErasePressure;
 };
-type EraseFinish = Pick<VectorEraseRequest, 'smoothing' | 'optimize'>;
+/** The lightest touch erases at `minimum` of the size (0 to 1); `response` bends the curve between, 1 being linear. */
+export type ErasePressure = { minimum: number; response: number };
+type EraseFinish = Pick<VectorEraseRequest, 'smoothing' | 'optimize' | 'pressure'>;
+
+function eraserNib(radius: number, pressure: ErasePressure | undefined): Pick<Vector, 'strokeWidth' | 'brush'> {
+  if (pressure && !(pressure.minimum > 0 && pressure.minimum <= 1 && pressure.response >= 0.25 && pressure.response <= 4))
+    throw new Error('Invalid eraser pressure');
+  return { strokeWidth: radius * 2, brush: pressure
+    ? { pressure: true, minimum: pressure.minimum, response: pressure.response, aspect: 1, tilt: false, angle: 0 }
+    : { pressure: false, minimum: 1, aspect: 1, tilt: false, angle: 0 } };
+}
+/** How far the eraser reaches around one point of its trail. */
+export function eraserRadiusAt(point: Point, radius: number, pressure?: ErasePressure): number {
+  return pressure ? brushNib(eraserNib(radius, pressure), point).rx : radius;
+}
 
 export type VectorEraseResult = { artwork: Vector[]; preserved: number; retainedBoundaries?: true };
 
@@ -117,12 +133,12 @@ export function prepareVectorErase(
 }
 
 export function prepareEraseDrawing(shapes: Vector[], request: VectorEraseRequest): VectorEraseResult {
-  const { trail, radius, mode, eligible, merge, smoothing, optimize } = request;
+  const { trail, radius, mode, eligible, merge, smoothing, optimize, pressure } = request;
   if (merge && !eligible && (mode === 'all' || mode === 'fills')) {
     const painted = eraseLikeBrush(shapes, request);
     if (painted) return painted;
   }
-  const result = prepareVectorErase(shapes, trail, radius, mode, eligible, { smoothing, optimize });
+  const result = prepareVectorErase(shapes, trail, radius, mode, eligible, { smoothing, optimize, pressure });
   // A partial erase already has complete replacement pieces in source order.
   // Rebuilding a connected face could reach a protected original outside the cut.
   if (!merge || result.preserved) return result;
@@ -205,8 +221,8 @@ function planarFillCut(s: Vector, { color, paint }: EraserPaint): Vector[] | und
   return kept;
 }
 function eraseLikeBrush(shapes: Vector[], request: VectorEraseRequest): VectorEraseResult | undefined {
-  const { trail, radius, mode, smoothing, optimize } = request;
-  const footprint = eraserFootprint(trail, radius, { smoothing, optimize });
+  const { trail, radius, mode, smoothing, optimize, pressure } = request;
+  const footprint = eraserFootprint(trail, radius, { smoothing, optimize, pressure });
   const eraser = footprintPaint(footprint.pieces, shapes);
   if (!eraser) return { artwork: shapes, preserved: 0 };
   const { color, paint } = eraser;
@@ -226,14 +242,14 @@ function eraseLikeBrush(shapes: Vector[], request: VectorEraseRequest): VectorEr
   const objectIds = new Set(objects);
   let preserved = 0;
   if (objects.length) {
-    const cut = prepareVectorErase(artwork, trail, radius, mode, objects, { smoothing, optimize });
+    const cut = prepareVectorErase(artwork, trail, radius, mode, objects, { smoothing, optimize, pressure });
     preserved += cut.preserved;
     artwork = cut.artwork;
   }
   if (mode === 'all') {
     const lines = artwork.filter(shape => shape.strokeWidth > 0 && !objectIds.has(shape.id)).map(shape => shape.id);
     if (lines.length) {
-      const cut = prepareVectorErase(artwork, trail, radius, 'strokes', lines, { smoothing, optimize });
+      const cut = prepareVectorErase(artwork, trail, radius, 'strokes', lines, { smoothing, optimize, pressure });
       preserved += cut.preserved;
       artwork = cut.artwork;
     }
@@ -249,13 +265,15 @@ function eraserFootprint(trail: Point[], radius: number, finish: EraseFinish) {
   if (smoothing > 0 && trail.length > 2) trail = smoothBrushSamples(trail, smoothing);
   const cutter: Vector = {
     id: id(), kind: 'brush', x: 0, y: 0, width: 0, height: 0, rotation: 0,
-    fill: '#000000', stroke: '#000000', strokeWidth: radius * 2, points: trail,
-    brush: { pressure: false, minimum: 1, aspect: 1, tilt: false, angle: 0 },
+    fill: '#000000', stroke: '#000000', points: trail, ...eraserNib(radius, finish.pressure),
   };
   // A drag that wobbles back over itself leaves specks inside its outline, smaller than the
   // eraser. They are not islands anyone meant to keep, and fitting curves around them fails,
   // which left the outline as hundreds of points, so the eraser removes them too.
-  const speck = radius * radius;
+  // With pen pressure the eraser is as small as its lightest touch.
+  let narrowest = radius;
+  if (finish.pressure) for (const point of trail) narrowest = Math.min(narrowest, eraserRadiusAt(point, radius, finish.pressure));
+  const speck = narrowest * narrowest;
   let clip = vectorPolygons(cutter).map(([outer, ...holes]) => [outer, ...holes.filter(hole => Math.abs(ringArea(hole)) >= speck)]);
   const paint: Vector = { ...cutter, id: id(), kind: 'polygon', strokeWidth: 0, points: [], brush: undefined };
   let pieces = clip.length ? polygonVectors(paint, clip, true) : [];

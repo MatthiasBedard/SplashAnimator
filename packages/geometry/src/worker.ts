@@ -14,7 +14,7 @@ import { planarMergeLayer, planarBucket } from './planar-merge';
 import { validateDetachedLiveGraphicData } from '../../document/src/live-motion';
 import { partitionInkOverPaint, partitionJoinedPaint } from './ink-paint-cut';
 import { planVacatedInkHealing } from './join-recolored-fills';
-import { prepareEraseDrawing, type VectorEraseRequest } from './erase';
+import { eraserRadiusAt, prepareEraseDrawing, type ErasePressure, type VectorEraseRequest } from './erase';
 import { hit } from './index';
 import { prepareWorkerShapeDrawing, type ShapeDrawing } from './shape-drawing';
 import { traceBitmapRaster, type BitmapTraceOptions, type BitmapTraceRaster } from './bitmap-trace';
@@ -56,7 +56,7 @@ self.onmessage = (
     brushDisplayPadding?: number;
     brushRetainRoots?: true;
     shapeDrawing?: ShapeDrawing;
-    eraseObjects?: { trail: Point[]; radius: number; eligible: string[] };
+    eraseObjects?: { trail: Point[]; radius: number; eligible: string[]; pressure?: ErasePressure };
     fit?: { selected: string[]; tolerance: number };
     clip?: PaintClip;
     convert?: string[];
@@ -239,16 +239,17 @@ self.onmessage = (
       return;
     }
     if (event.data.eraseObjects) {
-      const { trail, radius, eligible } = event.data.eraseObjects;
+      const { trail, radius, eligible, pressure } = event.data.eraseObjects;
       const ids = new Set(eligible);
+      // With pen pressure the eraser reaches as far as it was pressed at each point.
       const segments = trail.map((to, index) => {
-        const from = trail[index - 1] ?? to;
-        const count = Math.max(1, Math.min(4096, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / Math.max(1, radius / 2))));
-        return { from, dx: to.x - from.x, dy: to.y - from.y, count };
+        const from = trail[index - 1] ?? to, reach = eraserRadiusAt(from, radius, pressure), grow = eraserRadiusAt(to, radius, pressure) - reach;
+        const count = Math.max(1, Math.min(4096, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / Math.max(1, Math.min(reach, reach + grow) / 2))));
+        return { from, dx: to.x - from.x, dy: to.y - from.y, count, reach, grow };
       });
-      const result = shapes.filter(shape => !ids.has(shape.id) || !segments.some(({ from, dx, dy, count }) => {
+      const result = shapes.filter(shape => !ids.has(shape.id) || !segments.some(({ from, dx, dy, count, reach, grow }) => {
         for (let i = 0; i <= count; i++)
-          if (hit(shape, { x: from.x + dx * i / count, y: from.y + dy * i / count }, radius)) return true;
+          if (hit(shape, { x: from.x + dx * i / count, y: from.y + dy * i / count }, reach + grow * i / count)) return true;
         return false;
       }));
       self.postMessage({ id, result });

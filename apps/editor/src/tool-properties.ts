@@ -177,12 +177,11 @@ export const TOOL_PROPERTY_DEFS = {
   },
   pressureSize: {
     type: 'bool', label: 'Pressure controls size', group: pressure,
-    tooltip: 'Press harder for a wider stroke. A mouse always paints at full size.',
+    tooltip: 'Press harder for a wider stroke, or a wider cut with the Eraser. A mouse and a finger always work at full size. The Brush and the Eraser share the pen pressure settings.',
   },
   minimumSize: {
-    type: 'choice', label: 'Minimum size', ariaLabel: 'Minimum brush size', group: pressure,
-    tooltip: 'Width of the lightest touch, as a share of the brush size.',
-    options: [{ value: 0.05, label: '5%' }, { value: 0.1, label: '10%' }, { value: 0.25, label: '25%' }, { value: 0.5, label: '50%' }],
+    type: 'int', label: 'Minimum size', ariaLabel: 'Minimum brush size', unit: '%', min: 1, max: 100, default: 10, group: pressure, live: true,
+    tooltip: 'Width of the lightest touch, as a share of the size. 100 turns pressure off.',
   },
   pressureResponse: {
     type: 'number', label: 'Response', ariaLabel: 'New brush pressure response', min: 0.25, max: 4, step: 0.25, default: 1,
@@ -335,7 +334,7 @@ export const TOOL_PROPERTIES = {
   bucket: ['bucketGap', 'lockFill'],
   ink: ['inkScope', 'strokeWidth'],
   eyedropper: ['eyedropperSource', 'keepSampling'],
-  eraser: ['eraserSize', 'eraserMode', 'eraserSelectedOnly', 'eraserSimplify', 'eraserOptimize'],
+  eraser: ['eraserSize', 'eraserMode', 'eraserSelectedOnly', 'eraserSimplify', 'eraserOptimize', 'pressureSize', 'minimumSize', 'pressureResponse'],
   hand: ['fitStage'],
   zoom: ['zoom', 'fitStage'],
   gradient: [],

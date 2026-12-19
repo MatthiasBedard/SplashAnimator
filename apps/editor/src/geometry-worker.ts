@@ -1,4 +1,4 @@
-import type { VectorEraseRequest, VectorEraseResult } from '../../../packages/geometry/src/erase';
+import type { ErasePressure, VectorEraseRequest, VectorEraseResult } from '../../../packages/geometry/src/erase';
 import type { BrushCommit, BrushPreparation, BrushRootReference } from '../../../packages/geometry/src/brush-commit';
 import type { BitmapTraceOptions, BitmapTracePaint, BitmapTraceRaster } from '../../../packages/geometry/src/bitmap-trace';
 import type { preparePencilDrawing, PencilWorkerReply } from '../../../packages/geometry/src/pencil-drawing';
@@ -564,8 +564,8 @@ export function mergeInWorker(
     clip,
   });
 }
-export function eraseObjectsInWorker(shapes: Vector[], trail: Point[], radius: number, eligible: string[]) {
-  return geometryRequest<Vector[]>({ id: 1, shapes, eraseObjects: { trail, radius, eligible } });
+export function eraseObjectsInWorker(shapes: Vector[], trail: Point[], radius: number, eligible: string[], pressure?: ErasePressure) {
+  return geometryRequest<Vector[]>({ id: 1, shapes, eraseObjects: { trail, radius, eligible, ...(pressure ? { pressure } : {}) } });
 }
 export function shapeInWorker(shapes: Vector[], shapeDrawing: ShapeDrawing) {
   return geometryRequest<ReturnType<typeof prepareShapeDrawing>>({ id: 1, shapes, shapeDrawing });

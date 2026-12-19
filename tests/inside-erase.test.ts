@@ -332,3 +332,36 @@ describe('a long eraser drag', () => {
       expect(artwork.some(s => hit(s, p, 0))).toBe(false);
   });
 });
+describe('eraser pen pressure', () => {
+  const fill = (): Vector => ({ ...box(), width: 400, height: 200, strokeWidth: 0 });
+  // A straight drag through the middle: pressed lightly on the left half and firmly on the right.
+  const trail = Array.from({ length: 81 }, (_, i) => ({ x: 40 + i * 4, y: 100, pressure: i < 40 ? 0 : 1 }));
+  const painted = (artwork: Vector[], x: number, y: number) => artwork.some(s => hit(s, { x, y }, 0));
+  it('cuts as wide as the pen presses, down to the minimum size', () => {
+    for (const merge of [false, true]) {
+      const shape = merge ? { ...fill(), drawingMode: 'merge' } as Vector : fill();
+      const { artwork } = prepareEraseDrawing([shape], { trail, radius: 20, mode: 'all', merge, pressure: { minimum: 0.25, response: 1 } });
+      // Lightly: a quarter of the size, 5 either side.
+      expect([painted(artwork, 100, 100), painted(artwork, 100, 103), painted(artwork, 100, 108), painted(artwork, 100, 115)]).toEqual([false, false, true, true]);
+      // Firmly: the whole size, 20 either side.
+      expect([painted(artwork, 300, 100), painted(artwork, 300, 115), painted(artwork, 300, 118), painted(artwork, 300, 124)]).toEqual([false, false, false, true]);
+    }
+  });
+  it('keeps its size without the setting, and for a mouse or a finger', () => {
+    const off = prepareEraseDrawing([fill()], { trail, radius: 20, mode: 'all', merge: false }).artwork;
+    expect([painted(off, 100, 115), painted(off, 100, 124)]).toEqual([false, true]);
+    // A mouse reports no pressure at all.
+    const mouse = prepareEraseDrawing([fill()], { trail: trail.map(({ x, y }) => ({ x, y })), radius: 20, mode: 'all', merge: false, pressure: { minimum: 0.25, response: 1 } }).artwork;
+    expect([painted(mouse, 100, 115), painted(mouse, 100, 124)]).toEqual([false, true]);
+  });
+  it('follows the response curve and refuses settings out of range', () => {
+    const half = trail.map(p => ({ ...p, pressure: 0.5 }));
+    const cut = (response: number) => prepareEraseDrawing([fill()], { trail: half, radius: 20, mode: 'all', merge: false, pressure: { minimum: 0.1, response } }).artwork;
+    // Half pressure: 11 either side when linear, 5.6 when firm (response 2), 14.7 when soft (0.5).
+    expect([painted(cut(1), 200, 109), painted(cut(1), 200, 113)]).toEqual([false, true]);
+    expect([painted(cut(2), 200, 104), painted(cut(2), 200, 108)]).toEqual([false, true]);
+    expect([painted(cut(0.5), 200, 113), painted(cut(0.5), 200, 117)]).toEqual([false, true]);
+    expect(() => cut(9)).toThrow('Invalid eraser pressure');
+    expect(() => prepareEraseDrawing([fill()], { trail, radius: 20, mode: 'all', merge: false, pressure: { minimum: 0, response: 1 } })).toThrow('Invalid eraser pressure');
+  });
+});

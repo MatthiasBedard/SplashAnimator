@@ -3107,6 +3107,7 @@
     reversePressure,
     editPressureSample,
   } from '../../../packages/geometry/src/pressure';
+  import { eraserRadiusAt, type ErasePressure } from '../../../packages/geometry/src/erase';
   let pressureSample = $state(1),
     profileStart = $state(0),
     profileMiddle = $state(100),
@@ -3173,12 +3174,15 @@
   let quickMenuWrap = $state(initialPreferences.quickMenuWrap);
   let longPressTimeline = $state(initialPreferences.longPressTimeline);
   let longPressCanvas = $state(initialPreferences.longPressCanvas);
-  // Press and hold opens the context menu in the timeline and, when turned on, on the canvas.
+  // Press and hold with a finger or a pen opens the context menu wherever a right-click does.
   $effect(() => installLongPress(window, {
-    accept: target => {
-      if (longPressCanvas && target === canvas) return target;
-      const timeline = longPressTimeline ? target.closest('section.timeline') : null;
-      return timeline ? target : null;
+    accept: (target, pointer) => {
+      // Holding still is part of drawing, so on the canvas only the Selection tools do it unasked.
+      // A pen never does with the other tools: it draws, and has its side button.
+      if (target === canvas) return (longPressCanvas && pointer === 'touch') || tool === 'select' || tool === 'subselect' ? 'gesture' : null;
+      if (target.closest('section.timeline')) return longPressTimeline ? 'gesture' : null;
+      // Text fields keep the system's own press and hold, and an open menu is not pressed for another.
+      return target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),.monaco-editor,[role="menu"]') ? null : 'menu';
     },
   }));
   let toolbarLayout = $state.raw(initialPreferences.toolbar);
@@ -3875,7 +3879,7 @@
   onDestroy(drawingWorker.cancel);
   type QueuedPencil = { kind: 'pencil'; shape: Vector; objects: boolean; strokeGradient?: Gradient } & NonNullable<EditorGesture['pencilFilter']>;
   type QueuedShape = { kind: 'shape'; shape: Vector; smoothPen?: boolean; removeCoveredStrokes: boolean };
-  type QueuedErase = { kind: 'erase'; trail: Point[]; radius: number; mode: typeof eraserMode; selection?: string[]; smoothing: number; optimize: boolean };
+  type QueuedErase = { kind: 'erase'; trail: Point[]; radius: number; mode: typeof eraserMode; selection?: string[]; smoothing: number; optimize: boolean; pressure?: ErasePressure };
   type QueuedPaint = { kind: 'paint'; tool: 'bucket' | 'ink'; point: Point; radius: number;
     fill: string; stroke: string; width: number; gap: number; inkScope: typeof inkScope;
     /** Current Color panel gradients and Lock Fill, captured when the click is queued. */
@@ -7427,7 +7431,7 @@
     return sampleEditorPointer(
       e,
       stagePointer(e, r),
-      draft?.points.at(-1),
+      draft?.points.at(-1) ?? eraserTrail.at(-1),
     );
   }
   /** Axis snapping to guides, grid and (optionally) object bounds. Freehand
@@ -7925,12 +7929,17 @@
       radius: Math.max(1, Math.min(200, Number(eraserSize) || 24)) / 2,
       smoothing: Math.max(0, Math.min(2, (Number(eraserSmoothing) || 0) / 100)),
       optimize: !!eraserOptimize,
+      // The pen settings are the Brush's own: one pen, one feel.
+      ...(pressureSize ? { pressure: {
+        minimum: Math.max(0.01, Math.min(1, Number(minimumSize) || 0.1)),
+        response: Math.max(0.25, Math.min(4, Number(brushResponse) || 1)),
+      } } : {}),
       ...(eraserSelectedOnly ? { selection: [...selected] } : {}),
     };
     eraserTrail = [p];
     gesture = { before, start: p, last: p, kind: 'erase', basePan: pan };
   }
-  function paintEraserTrail(ctx: CanvasRenderingContext2D, trail: Point[], radius: number) {
+  function paintEraserTrail(ctx: CanvasRenderingContext2D, trail: Point[], radius: number, pressure?: ErasePressure) {
     ctx.save();
     ctx.globalAlpha = 0.45;
     ctx.strokeStyle = ctx.fillStyle = '#f8d7f8';
@@ -7938,24 +7947,47 @@
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(trail[0].x, trail[0].y);
-    if (trail.length === 1) ctx.lineTo(trail[0].x, trail[0].y);
-    else for (const p of trail.slice(1)) ctx.lineTo(p.x, p.y);
-    ctx.stroke();
+    if (pressure) {
+      // One shape for the whole trail, so places it crosses twice are no darker: a disc at each
+      // point as wide as the pen pressed there, and the band between two neighbours.
+      let from = trail[0], reach = eraserRadiusAt(from, radius, pressure);
+      ctx.arc(from.x, from.y, reach, 0, Math.PI * 2);
+      for (const to of trail.slice(1)) {
+        const next = eraserRadiusAt(to, radius, pressure), length = Math.hypot(to.x - from.x, to.y - from.y);
+        if (length > 0) {
+          const nx = (from.y - to.y) / length, ny = (to.x - from.x) / length;
+          // Wound the way the discs are, or the two would cancel where they overlap.
+          ctx.moveTo(from.x + nx * reach, from.y + ny * reach);
+          ctx.lineTo(from.x - nx * reach, from.y - ny * reach);
+          ctx.lineTo(to.x - nx * next, to.y - ny * next);
+          ctx.lineTo(to.x + nx * next, to.y + ny * next);
+          ctx.closePath();
+        }
+        ctx.moveTo(to.x + next, to.y);
+        ctx.arc(to.x, to.y, next, 0, Math.PI * 2);
+        from = to; reach = next;
+      }
+      ctx.fill('nonzero');
+    } else {
+      ctx.moveTo(trail[0].x, trail[0].y);
+      if (trail.length === 1) ctx.lineTo(trail[0].x, trail[0].y);
+      else for (const p of trail.slice(1)) ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+    }
     ctx.restore();
   }
   async function commitQueuedErase(owner: DrawingQueueOwner, job: QueuedErase) {
     const stamp = projectRenderSignature, before: Project = JSON.parse(stamp), revision = historyTick;
     const key = keyAt(activeLayer, frame), input = keyAt(before.layers.find(l => l.id === owner.layer)!, frame).shapes;
-    const { mode, trail, radius, selection, smoothing, optimize } = job, merge = activeLayer.drawingMode === 'merge';
+    const { mode, trail, radius, selection, smoothing, optimize, pressure } = job, merge = activeLayer.drawingMode === 'merge';
     const eligible = (s: Vector) => directMember(s) && (!selection || selection.includes(s.id));
     let result: Vector[], nextSelection: string[] = [], preserved = 0, retainedBoundaries: true | undefined;
     if (mode === 'objects') {
-      result = await eraseObjectsInWorker(input, trail, radius, input.filter(eligible).map(s => s.id));
+      result = await eraseObjectsInWorker(input, trail, radius, input.filter(eligible).map(s => s.id), pressure);
       if (merge && !selection && result.length !== input.length) result = (await mergeEditedPiecesInWorker(result, [])).artwork;
       nextSelection = result.filter(s => selection?.includes(s.id)).map(s => s.id);
     } else {
-      const options = { trail, radius, mode, merge, smoothing, optimize };
+      const options = { trail, radius, mode, merge, smoothing, optimize, ...(pressure ? { pressure } : {}) };
       if (mode === 'inside' || selection || input.some(s => s.groups?.length)) {
         const ids = input.filter(eligible).map(shape => shape.id);
         const allowed = new Set(ids);
@@ -18752,8 +18784,8 @@
       ctx.setLineDash([]);
       }
     }
-    for (const job of drawingQueue) if (job.kind === 'erase') paintEraserTrail(ctx, job.trail, job.radius);
-    if (eraseSettings && eraserTrail.length) paintEraserTrail(ctx, eraserTrail, eraseSettings.radius);
+    for (const job of drawingQueue) if (job.kind === 'erase') paintEraserTrail(ctx, job.trail, job.radius, job.pressure);
+    if (eraseSettings && eraserTrail.length) paintEraserTrail(ctx, eraserTrail, eraseSettings.radius, eraseSettings.pressure);
     if (tool === 'pen' && !penDraft && hover && !gesture && !temporarySelectionCursor) {
       const pickup = pickupPen(hover, hoverAlt);
       if (pickup) {
@@ -19383,7 +19415,7 @@
       case 'brushSimplify': return brushSmoothing;
       case 'brushOptimize': return brushOptimize;
       case 'pressureSize': return pressureSize;
-      case 'minimumSize': return minimumSize;
+      case 'minimumSize': return Math.round(minimumSize * 100);
       case 'pressureResponse': return brushResponse;
       case 'tiltNib': return tiltNib;
       case 'twistNib': return twistNib;
@@ -19448,7 +19480,7 @@
       case 'brushSimplify': brushSmoothing = number; break;
       case 'brushOptimize': brushOptimize = on; break;
       case 'pressureSize': pressureSize = on; break;
-      case 'minimumSize': minimumSize = number; break;
+      case 'minimumSize': minimumSize = Math.max(1, Math.min(100, Math.round(number))) / 100; break;
       case 'pressureResponse': brushResponse = number; break;
       case 'tiltNib': tiltNib = on; break;
       case 'twistNib': twistNib = on; break;
@@ -19698,19 +19730,17 @@
         </label>
         <p class="hint">Pinch around the midpoint of two fingers. A pen can draw while one-finger touch is set to pan.
           With Use selected tool, a second finger ends the stroke and pans and zooms instead.</p>
-        <label title="Hold a finger still on a layer or frame to open its menu, as a right-click does.">Press and hold in the timeline opens the context menu <input type="checkbox" bind:checked={longPressTimeline} /></label>
-        <label title="Hold a finger still on the canvas to open its menu. Off by default, since holding still can be part of drawing.">Press and hold on the canvas opens the context menu <input type="checkbox" bind:checked={longPressCanvas} /></label>
+        <label title="Hold a finger or a pen still on a layer or frame to open its menu, as a right-click does. In the other panels press and hold always opens the menu.">Press and hold in the timeline opens the context menu <input type="checkbox" bind:checked={longPressTimeline} /></label>
+        <label title="Hold a finger still on the canvas to open its menu, whatever the tool. Off by default, since holding still can be part of drawing. With the Selection and Subselection tools a finger or a pen held still always opens it.">Press and hold on the canvas opens the context menu with every tool <input type="checkbox" bind:checked={longPressCanvas} /></label>
         <label>Keep app clear of system bars <input type="checkbox" bind:checked={avoidSystemBars} /></label>
         <p class="hint">On phones and tablets, keeps the menus and timeline out from under the status bar and the navigation buttons. Turn off to use the whole screen.</p>
       </div>
     {/snippet}
     {#snippet pen()}
       <div class="preference-fields">
-        <label>Pressure controls size <input type="checkbox" bind:checked={pressureSize} /></label>
-        <label>Minimum brush size
-          <select bind:value={minimumSize}><option value={0.05}>5%</option><option value={0.1}>10%</option>
-            <option value={0.25}>25%</option><option value={0.5}>50%</option></select>
-        </label>
+        <label title="Press harder for a wider stroke with the Brush, and a wider cut with the Eraser.">Pressure controls size <input type="checkbox" bind:checked={pressureSize} /></label>
+        <label title="Width of the lightest touch, as a share of the size. The Brush and the Eraser share it.">Minimum size (%) <input type="number" min="1" max="100" step="1" value={Math.round(minimumSize * 100)}
+          onchange={e => minimumSize = Math.round(preferenceNumber(e.currentTarget, Math.round(minimumSize * 100), 1, 100)) / 100} /></label>
         <label>Pressure response <input type="number" min="0.25" max="4" step="0.25" value={brushResponse}
           onchange={e => brushResponse = preferenceNumber(e.currentTarget, brushResponse, 0.25, 4)} /></label>
         <label>Tilt controls nib <input type="checkbox" bind:checked={tiltNib} /></label>
