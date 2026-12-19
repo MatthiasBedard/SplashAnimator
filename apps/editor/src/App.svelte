@@ -207,7 +207,7 @@
   import {createLiveMotionSpanSampler,prepareCreateLiveMotionSpans,prepareRemoveLiveMotionSpans,prepareUpdateLiveMotionSpans,type RemoveLiveMotionRequest,type UpdateLiveMotionRequest} from '../../../packages/animation/src/live-motion';
   import {validateLiveMotionData,validateLiveGraphicData} from '../../../packages/document/src/live-motion';
   import {createLatestFrameTask} from './latest-frame-task';
-  import type {EditorAudioPreviewConfig,EditorPenSource,EditorRecovery,EditorHierarchyDrag,EditorScriptProgramSnapshot,EditorContextMenu,EditorTimelineDrag,SymbolEditingSession,EditorGesture,PNGSavePicker} from './editor-state-types';
+  import type {EditorAudioPreviewConfig,EditorPenSource,EditorRecovery,EditorHierarchyDrag,EditorContextMenu,EditorTimelineDrag,SymbolEditingSession,EditorGesture,PNGSavePicker} from './editor-state-types';
   import { cacheDocumentRecovery, encodeDocumentRecovery, isDiscardedAutosave, packDocumentRecovery, readCachedDocumentRecovery, rememberDiscardedAutosave } from './document-recovery';
   import HierarchyPlacement, {type HierarchyTarget} from './HierarchyPlacement.svelte';
   import {hasAudioPlaybackWindow,setAudioClips,setAudioMix,type Asset,type AudioClip,type ButtonSoundState,setFrameScript} from '../../../packages/document/src';
@@ -1011,7 +1011,6 @@
       modal='audioPreview';menu='';
     }catch(cause){error=String(cause);}
   }
-  import ScriptPreview from "./ScriptPreview.svelte";
   import LiveMotionPreview from "./LiveMotionPreview.svelte";
   import LiveMotionSplit from "./LiveMotionSplit.svelte";
   import LiveGroupMotionSplit from './LiveGroupMotionSplit.svelte';
@@ -1029,6 +1028,11 @@
   import { defaultOpusBitrate, opusBitratePresets } from '../../../packages/export-video/src/opus-presets';
   import { defaultMp4AudioBitrate, mp4AudioBitrates } from '../../../packages/export-video/src/aac-presets';
   import ScriptProgramCheck from "./ScriptProgramCheck.svelte";
+  import MovieExport from './MovieExport.svelte';
+  import { movieExport, networkPlaces } from './movie-export.svelte';
+  import TestMovieWindow from './TestMovieWindow.svelte';
+  import type {ProjectScriptInfo} from './script-context';
+  import type {ScriptPlace} from '../../../packages/player/src/compile/scripts';
   import {emptyWorkspace, frameScriptPath, frameScriptStarter, sceneFrameScriptPath, type ScriptWorkspace, type FileOperation, type FrameScriptFile} from './script-workspace';
   import { captureSymbolFrameSources } from '../../../packages/document/src/symbol-frame-sources';
   import {isScriptPath} from '../../../packages/document/src/script-path';
@@ -1043,7 +1047,7 @@
   import { FramePickerController } from './frame-picker-controller';
   import { openFramePickerWindow, toolWindowPlace, type FramePickerWindowState } from './frame-picker-window';
 
-  let scriptDraft=$state("const count = state.count;\nstate.count = typeof count === \"number\" ? count + 1 : 1;\ntimeline.stop();");
+  let scriptDraft=$state("trace('Hello from Splash!');\n");
   import MotionNodeHints from './MotionNodeHints.svelte';
   import { parseMotionNodeHints } from '../../../packages/animation/src/motion-resample';
   import { parseMotionGradientPairs } from "../../../packages/animation/src/motion-frames";
@@ -1060,6 +1064,7 @@
   import { prepareTwoBoneKey, prepareTwoBoneSpan, type BoneEdit, type BoneSpanEdit } from '../../../packages/geometry/src/two-bone-ik';
   import TwoBoneControls from './TwoBoneControls.svelte';
   import type { ArmaturePose } from '../../../packages/document/src';
+  import { changedClickAction, clickActionProblem, type ClickAction } from '../../../packages/document/src/click-action';
   import { armatureSpan, boneIndex, poseAt, solveAim, solveForward, solveReach, posedArtwork } from '../../../packages/geometry/src/armature';
   import { addChildBone, clearPose, createArmature, deleteBone, reconcileArmatures, setBoneSettings, setPose, setPoseCurve, setPoseEase } from '../../../packages/geometry/src/armature-edit';
   import { boneGrip, drawArmature, drawBoneDraft, hitBone, type BoneHit } from './bone-tool';
@@ -2075,6 +2080,16 @@
       else delete instance.instanceName;
     });
   }
+  /** What a click on the instance does in the playing movie, without a script. `null` takes the action away. */
+  function changeClickAction(instance: Vector, change: Partial<ClickAction> | null) {
+    const next = change ? changedClickAction(instance.clickAction, change) : undefined, problem = next && clickActionProblem(next);
+    if (problem) { error = problem; return; }
+    if (JSON.stringify(next) === JSON.stringify(instance.clickAction)) return;
+    editSymbolPlacement(instance, 'Change click action', instance => {
+      if (next) instance.clickAction = { ...next };
+      else delete instance.clickAction;
+    });
+  }
   function swapSymbolInstance(instance: Vector, symbolId: string) {
     if (symbolId === instance.symbolId || !project.symbols?.some(definition => definition.id === symbolId)) return;
     editSymbolInstance(instance, 'Swap symbol instance', (instance, _layer, document) => {
@@ -2917,7 +2932,7 @@
   import { decodeBitmap, setBitmapImportLimits } from './bitmap';
   import { bitmapDataUrlFormat, bitmapFileExtension, inlineBitmapUrls } from '../../../packages/document/src/bitmap-format';
   import { prepareWebImages, type WebImageQuality, type WebImageSize } from './export-images';
-  import { webFolderName } from './export-web-folder';
+  import { publishWebFolder, webFolderName } from './export-web-folder';
   import { decodeSvg, isSvgFile } from './svg-import';
   import { canvasClipboardContent, decodeClipboardImage, prepareClipboardPng, readCanvasClipboard, readClipboardPng, writeClipboardPng, type CanvasClipboardContent } from './system-clipboard';
   import { decodeClipboardArtwork, encodeClipboardArtwork } from './artwork-clipboard';
@@ -3688,7 +3703,7 @@
     frameStart = $state(0),
     layerStart = $state(0);
   let menu = $state(''),
-    modal = $state<'closeDocument' | 'save' | 'open' | 'link' | 'help' | 'scenes' | 'preferences' | 'programCheck' | 'movieClipPreview' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'scriptPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | 'symbolButtonPreview' | 'libraryOpus' | 'audioImport' | 'fontImport' | 'ffmpegExport' | 'layerProperties' | 'timelineFolder' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
+    modal = $state<'closeDocument' | 'save' | 'open' | 'link' | 'help' | 'scenes' | 'preferences' | 'programCheck' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | 'symbolButtonPreview' | 'libraryOpus' | 'audioImport' | 'fontImport' | 'ffmpegExport' | 'layerProperties' | 'timelineFolder' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
     saveName = $state('Untitled'),
     folders = $state<string[]>([]);
   type ApplicationMenu = (typeof applicationMenuNames)[number];
@@ -5301,84 +5316,64 @@
   let frameSourceProject:Project|undefined,frameSourceOriginal=$state<string>();
   let frameSourceLayer = '';
   let frameSourceHistory: typeof history | undefined;
-  let scriptProgramSnapshot=$state<EditorScriptProgramSnapshot>({config:{duration:1,fps:24,seed:0},sources:[]});
-  let scriptProgramProject:Project|undefined;
-  let scriptArtwork=$state<Project|undefined>();
-  let validateSceneScriptPreview=$state<()=>void>(()=>{throw Error('No scene script preview is open.');});
-  let scriptAudioLoader=$state<import('./script-sound-preview').ScriptSoundLoader>();
   function openProgramCheck(){
     if(gesture||busy)return;
-    playing=false;scriptProgramProject=project;scriptPreviewSource=undefined;
-    scriptProgramSnapshot={config:{duration:project.duration,fps:project.fps,seed:0,
-      ...(project.frameLabels ? {frameLabels:clone(project.frameLabels)} : {})},sources:clone(project.frameScripts??[])};
-    modal='programCheck';menu='';
+    playing=false;modal='programCheck';menu='';
   }
   function dismissScriptDialog(){
     modal=null;
     void tick().then(()=>{if(!modal)applicationMenuTrigger('Control')?.focus({preventScroll:true});});
   }
-  // A preview opened inside a symbol plays the whole movie with the symbol's draft.
-  let scriptPreviewSource:{revision:number;scope:SymbolEditScope}|undefined;
-  function validateProgramSnapshot(){
-    if(modal==='scriptPreview'&&scriptPreviewSource){
-      if(project!==scriptProgramProject||historyTick!==scriptPreviewSource.revision||scopedSymbol!==scriptPreviewSource.scope)
-        throw new Error('Saved sources changed. Close and reopen this panel.');
-      return;
-    }
-    if((modal==='scriptPreview'&&JSON.stringify(project)!==JSON.stringify(scriptArtwork))||project!==scriptProgramProject||project.duration!==scriptProgramSnapshot.config.duration||project.fps!==scriptProgramSnapshot.config.fps||
-      JSON.stringify(project.frameScripts??[])!==JSON.stringify(scriptProgramSnapshot.sources)||
-      JSON.stringify(project.frameLabels??[])!==JSON.stringify(scriptProgramSnapshot.config.frameLabels??[]))
-      throw new Error('Saved sources changed. Close and reopen this panel.');
+  async function checkScripts(){
+    const [{language},{scriptInfo}]=await Promise.all([import('../../../packages/player/src/language/client'),import('../../../packages/player/src/language/info')]);
+    const {project:movie,files}=await movieSources(new AbortController().signal),release=language.use();
+    try{language.project(scriptInfo(movie,files));return(await language.request({kind:'check'})).problems;}finally{release();}
   }
-  function openProgramDiagnostic(target:number,location?:{line:number;column:number}){
-    validateProgramSnapshot();
-    if(modal==='scriptPreview'&&scriptPreviewSource)throw new Error('Return to the scene to edit the main timeline’s frame scripts.');
-    openFrameSource(target,location);
+  let testedMovie=$state.raw<{movie:import('../../../packages/player/src/test/window').TestMovie;saved:Record<string,string>;keep:(saved:Record<string,string>)=>void}>();
+  /** Everything a movie is made of, with script files as their tabs show them. */
+  async function movieSources(signal:AbortSignal){
+    const files=await scriptFiles(),folder=timelineAudioFolder,chosen=htmlAudioFiles,store=folder?audioDirectory(folder):undefined;
+    for(const tab of scriptSessionView.workspace.tabs)if(tab.path.startsWith('scripts/'))files[tab.path.slice('scripts/'.length)]=tab.text;
+    return {files,signal,project:structuredClone($state.snapshot(scriptPlaybackProject())) as Project,
+      readSound:async(path:string,signal:AbortSignal)=>{
+        if(chosen[path])return chosen[path];
+        if(!store)throw Error(`Choose the WAV for ${path}.`);
+        return new Blob([new Uint8Array(await store.readAudio(path,signal))],{type:'audio/wav'});
+      }};
   }
-  let movieClipPreviewHTML=$state('');
-  function closeMovieClipPreview(){movieClipPreviewHTML='';modal=null;}
-  async function previewMovieClipScripts(){
-    if(desktop){await openNativeScriptPlayback();return;}
-    if(busy||gesture)return;
-    const original=project,revision=historyTick,job=new AbortController();
-    const active=()=>{if(project!==original||historyTick!==revision)throw Error('Movie Clip preview source changed.');};
+  const clicks=(layers:Project['layers']|undefined)=>!!layers?.some(l=>l.keys.some(k=>k.shapes.some(s=>s.clickAction)));
+  /** Scripts, or instances with an "On click" action: both need the Splash player. A class file with only comments, like the one a new project folder starts with, is no script. */
+  const hasScripts=(movie:Project,files:Record<string,string>)=>Object.values(files).some(text=>text.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm,'').trim())||[...projectSceneData(movie)].some(s=>s.frameScripts?.length||clicks(s.layers))||
+    !!movie.symbols?.some(s=>s.scriptClass||s.timeline?.frameScripts?.length||clicks(symbolLayers(s)));
+  /** Test Movie for a movie with scripts. Returns false when it has none. */
+  async function testScriptedMovie(){
+    if(busy||gesture)return true;
+    await scriptPanel?.flush();
+    const job=new AbortController();
     busy=true;menu='';error='';
     try{
-      const movie=structuredClone($state.snapshot(scriptPlaybackProject()));
-      const {buildInteractiveScriptHTML}=await import('./standalone-script-export');
-      movieClipPreviewHTML=await buildInteractiveScriptHTML(movie,job.signal,active);
-      modal='movieClipPreview';
+      const sources=await movieSources(job.signal);
+      if(!hasScripts(sources.project,sources.files))return false;
+      playing=false;status='Preparing Test Movie…';
+      const output=await import('./player-output');
+      if(desktop){
+        const page=new TextEncoder().encode(await output.testPage(sources)),{invoke}=await import('@tauri-apps/api/core');
+        await invoke('open_script_playback',page.buffer);
+      }else{
+        const id=sources.project.id;
+        testedMovie={movie:await output.compileTest(sources),saved:output.testData(id),keep:saved=>output.keepTestData(id,saved)};
+      }
+      status='Opened Test Movie.';
     }catch(cause){error=String(cause);}finally{busy=false;}
+    return true;
   }
-  function openScriptPreview(){
-    // Like Flash's Test Movie, the preview plays the whole movie, even inside a symbol.
-    let movie:Project;
-    try{movie=scriptPlaybackProject();}catch(cause){error=String(cause);menu='';return;}
-    if(usesMovieClipScripts(movie)){void previewMovieClipScripts();return;}
-    if('__TAURI_INTERNALS__' in globalThis||'__TAURI__' in globalThis){error='Script preview is available only in the browser.';menu='';return;}
-    if(gesture||busy)return;
-    if(scopedSymbol){
-      playing=false;menu='';scriptProgramProject=project;scriptPreviewSource={revision:historyTick,scope:scopedSymbol};
-      scriptProgramSnapshot={config:{duration:movie.duration,fps:movie.fps,seed:0,
-        ...(movie.frameLabels ? {frameLabels:clone(movie.frameLabels)} : {})},sources:clone(movie.frameScripts??[])};
-    }else openProgramCheck();
-    scriptArtwork=clone(movie);modal='scriptPreview';
-    const openedArtwork=scriptArtwork;
-    validateSceneScriptPreview=()=>{
-      if(modal!=='scriptPreview'||scriptArtwork!==openedArtwork)throw Error('Scene script preview closed or changed.');
-      validateProgramSnapshot();
-    };
-    const folder=timelineAudioFolder;
-    const store=folder ? audioDirectory(folder) : undefined;
-    scriptAudioLoader=store ? async(path,signal)=>{
-      validateProgramSnapshot();
-      if(timelineAudioFolder!==folder)throw Error('The script preview audio folder changed.');
-      const bytes=await store.readAudio(path,signal);
-      validateProgramSnapshot();
-      if(timelineAudioFolder!==folder)throw Error('The script preview audio folder changed.');
-      return new Blob([new Uint8Array(bytes)],{type:'audio/wav'});
-    } : undefined;
-  }
+  if(desktop)onMount(()=>{
+    let off=()=>{},gone=false;
+    void import('@tauri-apps/api/event').then(({listen})=>listen<string>('script-test-go',({payload})=>{
+      try{const {place,line,column}=JSON.parse(decodeURIComponent(payload));void openScriptPlace(place,{line,column});}catch{/* Not a place. */}
+    })).then(stop=>{if(gone)stop();else off=stop;});
+    return()=>{gone=true;off();};
+  });
   type ScriptDock='canvas'|'timeline';
   let scriptDock=$state<ScriptDock>(localStorage.getItem('splash-script-dock')==='timeline'?'timeline':'canvas');
   let panelScratch=$state(false);
@@ -5426,6 +5421,15 @@
   $effect(() => {
     if (panelDetached && detachedScriptOwner===history) scriptWindow?.updateFrameFiles($state.snapshot(frameScriptFiles));
   });
+  /** Saved class files by their path below scripts. */
+  async function scriptFiles():Promise<Record<string,string>>{
+    const folder=projectFolder;
+    if(!folder)return {};
+    // A folder without scripts may answer with nothing at all.
+    const listed=await request<string[]|null>('listScripts',{project:folder,content:'tree'}),store=directory(folder);
+    const paths=Array.isArray(listed)?listed.filter(isScriptPath):[];
+    return Object.fromEntries(await Promise.all(paths.map(async path=>[path.slice('scripts/'.length),await store.read(path)])));
+  }
   function fileOperations():FileOperation{
     const owner=history,folder=projectFolder,projectId=project.id;
     return async command=>{
@@ -5434,6 +5438,15 @@
       if(command.op==='list'){
         const disk=folder?await request<string[]>('listScripts',{project:folder,content:'tree'}):[];current();
         return disk;
+      }
+      if(command.op==='test'){await testMovie();return null;}
+      if(command.op==='info'){
+        const files=await scriptFiles();current();
+        const {scriptInfo}=await import('../../../packages/player/src/language/info');
+        const movie=scriptPlaybackProject();
+        const scene=projectScenes(movie).activeId;
+        return JSON.stringify({...scriptInfo(movie,files),project:movie.id,scene,
+          current:scopedSymbol?.session.id??scene} satisfies ProjectScriptInfo);
       }
       const path=command.path;
       if(command.op==='mkdir'||command.op==='rename'||command.op==='delete'){
@@ -5548,6 +5561,18 @@
     openFrameSource();
     if (workspace.tabs.some(tab => tab.path === active)) workspace.active = active;
   }
+  /** Show a script in the script editor, from an error or a breakpoint. */
+  async function openScriptPlace(place:ScriptPlace,location:{line:number;column:number}){
+    const scene=projectScenes(scriptPlaybackProject()).activeId,current=scopedSymbol?.session.id??scene;
+    if(place.kind==='frame'&&place.symbol===current){openFrameSource(place.frame-1,location);return;}
+    if(place.kind==='frame'&&place.scene&&place.symbol!==scene){error='Open the scene '+place.symbolName+' to edit its frame scripts.';return;}
+    const {placePath}=await import('./script-context');
+    if(!panelOpen)showScriptEditor();else revealScriptPanel();
+    await tick();
+    const path=placePath(place,current);
+    if(panelDetached)scriptWindow?.openAt(path,location);
+    else await scriptPanel?.openAt(path,location);
+  }
   function moveScriptDockTab(event:KeyboardEvent){
     const focused=event.currentTarget;
     if(!(focused instanceof HTMLButtonElement)||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
@@ -5650,26 +5675,36 @@
     if(!panelScratch){closeScriptPanel();frameSourceDraft=scriptDraft;frameSourceSelection=undefined;panelScratch=true;}
     menu='';panelOpen=true;panelSelected=true;placeScriptPanel(location);
   }
-  function openFrameSource(target=frame,location?:{line:number;column:number},attach=false){
+  /** Make the movie wait on a frame without opening the script editor: the frame gets a one-line script. */
+  function stopOnFrame(at:number){
+    const existing=project.frameScripts?.find(entry=>entry.frame===at)?.source;
+    if(existing===undefined){
+      error='';openFrameSource(at,undefined,true,'stop();\n',true);
+      if(!error&&project.frameScripts?.some(entry=>entry.frame===at))status=`The movie stops on frame ${at+1}. A button with an "On click" action can move it on.`;
+    }else if(/\bstop\(\)/.test(existing))status=`Frame ${at+1} already stops the movie.`;
+    else{openFrameSource(at);status=`Frame ${at+1} has a script. Add stop(); to it.`;}
+  }
+  function openFrameSource(target=frame,location?:{line:number;column:number},attach=false,starter=frameScriptStarter,quiet=false){
     if(gesture||busy||!Number.isSafeInteger(target)||target<0||target>=project.duration)return;
     menu='';
     if((panelScratch||frameSourceProject!==project||frameSourceTarget!==target||location||scriptSessionView.workspace.active||attach)&&scriptPanel?.compositionBlocksSwitch())return;
     if(frameSourceTarget!==target||location||scriptSessionView.workspace.active||attach)void scriptPanel?.flush();
     const existing=project.frameScripts?.find(entry=>entry.frame===target)?.source;
     if(attach&&existing===undefined){
-      if(returnDetachedScriptDraft(()=>openFrameSource(target,location,attach)))return;
+      if(returnDetachedScriptDraft(()=>openFrameSource(target,location,attach,starter,quiet)))return;
       try{
         const before=clone(project);
-        setOwnedFrameScript(target, frameScriptStarter, layerId);
-        changed(before,'Attach frame source');
+        setOwnedFrameScript(target, starter, layerId);
+        changed(before,quiet?'Stop movie on frame':'Attach frame source');
         if(panelOpen&&!panelScratch&&frameSourceProject===project&&frameSourceTarget===target&&frameSourceOriginal===undefined){
-          frameSourceOriginal=frameScriptStarter;
-          if(!frameSourceDraft)frameSourceDraft=frameScriptStarter;
+          frameSourceOriginal=starter;
+          if(!frameSourceDraft)frameSourceDraft=starter;
         }
         const parked=scriptSessionView.workspace.tabs.find(tab=>tab.path===frameScriptPath(target));
-        if(parked?.original===null){parked.original=frameScriptStarter;if(!parked.text)parked.text=frameScriptStarter;}
+        if(parked?.original===null){parked.original=starter;if(!parked.text)parked.text=starter;}
       }catch(cause){error=String(cause);return;}
     }
+    if(quiet)return;
     if(panelOpen&&!panelScratch&&frameSourceProject===project&&frameSourceTarget===target&&!location){
       scriptSessionView.workspace.active='';menu='';modal=null;revealScriptPanel();return;
     }
@@ -7325,6 +7360,15 @@
     status = 'New document';
     refreshDocumentRecovery();
   }
+  /** The movies in samples.ts, which loads when one is opened. */
+  /** Where the sample projects are kept, apart from the editor, so they can change without a new version of it. */
+  const sampleProjects = 'https://github.com/MatthiasBedard/SplashAnimator-Samples';
+  /** Show the page with the sample projects in the browser, as the other links of the editor open. */
+  function openSampleProjects() {
+    menu = '';
+    Object.assign(document.createElement('a'), { href: sampleProjects, target: '_blank', rel: 'noopener noreferrer' }).click();
+    status = `Sample projects: ${sampleProjects}. Download one and open its .spl folder.`;
+  }
   function addDocumentTab(p: Project, folder: string | null, raw: string | null, tabId: string = id()) {
     parkDocument();
     activeDocument = tabId;
@@ -7889,7 +7933,7 @@
   function paintEraserTrail(ctx: CanvasRenderingContext2D, trail: Point[], radius: number) {
     ctx.save();
     ctx.globalAlpha = 0.45;
-    ctx.strokeStyle = '#f8d7f8';
+    ctx.strokeStyle = ctx.fillStyle = '#f8d7f8';
     ctx.lineWidth = radius * 2;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -8554,6 +8598,9 @@
     )
       closeContext();
   });
+  function frameStopAction(at:number):ContextAction {
+    return { label: 'Stop movie here', disabled: at >= project.duration, run: () => stopOnFrame(at) };
+  }
   function frameScriptAction(at:number):ContextAction {
     return { label: 'Script…', shortcut:shortcutLabel('script'), disabled: at >= project.duration, run: () => openFrameSource(at,undefined,true) };
   }
@@ -8594,7 +8641,7 @@
       if(cell>=100000)return;
       if (e.clientY < box.top + 25) {
         contextMenu = {
-          x: e.clientX, y: e.clientY, items: [frameScriptAction(cell)],
+          x: e.clientX, y: e.clientY, items: [frameScriptAction(cell), frameStopAction(cell)],
           project: project.id, revision: historyTick,
         };
         return;
@@ -8844,6 +8891,7 @@
           run: () => removeTimelineSelection('keys') },
         ...(audio.length ? [{ label: 'Audio', children: audio }] : []),
         frameScriptAction(timelineAt),
+        frameStopAction(timelineAt),
         { label: 'Copy frames', shortcut:shortcutLabel('copy'), disabled: locked || timelineAt>=project.duration, run: () => copyTimeline() },
         { label: 'Cut frames', shortcut:shortcutLabel('cut'), disabled: locked || timelineAt>=project.duration, run: () => copyTimeline(true) },
         { label: 'Copy Splash Frame JSON', disabled: systemFramesBlocked,
@@ -11730,6 +11778,10 @@
     { value: 'after', label: 'Above anchor unit' },
   ] as const;
   const SYMBOL_TYPE_CHOICES = [{ value: 'graphic', label: 'Graphic' }, { value: 'movie', label: 'Movie clip' }];
+  const CLICK_ACTION_CHOICES: { value: ClickAction['kind'] | ''; label: string }[] = [
+    { value: '', label: 'Nothing' }, { value: 'gotoAndPlay', label: 'Go to frame and play' }, { value: 'gotoAndStop', label: 'Go to frame and stop' },
+    { value: 'nextFrame', label: 'Next frame' }, { value: 'prevFrame', label: 'Previous frame' }, { value: 'play', label: 'Play' }, { value: 'stop', label: 'Stop' },
+    { value: 'nextScene', label: 'Next scene' }, { value: 'prevScene', label: 'Previous scene' }, { value: 'url', label: 'Open a web page' }, { value: 'fullscreen', label: 'Full screen on and off' }];
   const SYMBOL_PLAYBACK_CHOICES = [
     { value: 'loop', label: 'Loop' }, { value: 'once', label: 'Play once' }, { value: 'single', label: 'Single frame' },
   ] as const;
@@ -15329,15 +15381,13 @@
   const stillChoice = $derived(stillFormats.find(choice => choice.id === stillFormat)!);
   onDestroy(() => stillExport?.abort());
   let htmlAudioFiles = $state.raw<Record<string, File>>({});
-  let appIncludeAudio = $state(false);
-  let appIncludeMovieAudio = $state(true);
-  let appIncludeButtonSounds = $state(true);
-  let appIndependentAudio = $state(false);
-  let appLoopMovieAudio = $state(false);
-  let appRejectClipping = $state(false);
-  let appAudioExport = $state.raw<AbortController | null>(null);
 
-  onDestroy(()=>appAudioExport?.abort());
+
+
+
+
+
+
   let htmlAudioExport = $state.raw<AbortController | null>(null);
   const htmlOpusAvailable = typeof globalThis.AudioEncoder?.isConfigSupported === 'function' && typeof globalThis.AudioData === 'function';
   const sceneAudioAssets = $derived(sceneSoundtrackAssets(project));
@@ -15423,9 +15473,8 @@
     const ids = new Set(sceneMovieWaveform.cues.map(cue => cue.clip.assetId));
     return [...new Set([...sceneAudioAssets, ...project.assets.filter(asset => ids.has(asset.id))])];
   });
-  const appLoopsMovieAudio = $derived(appIncludeAudio && sceneHasMovieAudio && appLoopMovieAudio);
   const movieLoopSources = $derived.by(() => {
-    if (!htmlLoopMovieAudio && !appLoopsMovieAudio) return { assets: [], error: '' };
+    if (!htmlLoopMovieAudio) return { assets: [], error: '' };
     try {
       const { cues, events } = planLoopingMovieSoundtrack(project, movieLoopSampleRate(project, 48000),
         undefined, { dynamicStarts: true });
@@ -15448,13 +15497,8 @@
     } catch (cause) { return { assets: [], error: String(cause), hasEvents: false }; }
   });
   const independentAudioAvailable = $derived(hasSceneEventAudio || movieEventSources.hasEvents);
-  const appUsesIndependentAudio = $derived(appLoopsMovieAudio ||
-    (appIncludeAudio && independentAudioAvailable && appIndependentAudio));
-  const appUseMovieAudio = $derived(appIncludeAudio && sceneHasMovieAudio &&
-    (appLoopsMovieAudio || appIncludeMovieAudio || !sceneAudioAssets.length ||
-      appUsesIndependentAudio && !hasSceneEventAudio));
   const htmlOnePassEvents = $derived(htmlUseMovieAudio && htmlAudioFormat === 'wav-events');
-  const appOnePassEvents = $derived(appUseMovieAudio && appUsesIndependentAudio && !appLoopsMovieAudio);
+
   const htmlTimelineAssets = $derived(htmlLoopMovieAudio ? movieLoopSources.assets :
     htmlOnePassEvents ? movieEventSources.assets :
     htmlUseMovieAudio ? firstPassSoundtrackAssets : sceneAudioAssets);
@@ -15462,21 +15506,10 @@
     ...(htmlAudioFormat === 'none' ? [] : htmlTimelineAssets), ...(htmlIncludeButtonSounds ? htmlButtonAssets : []),
   ])]);
   const htmlAudioAutomatic = $derived(!!timelineAudioFolder);
-  const appTimelineAssets = $derived(appLoopsMovieAudio ? movieLoopSources.assets :
-    appOnePassEvents ? movieEventSources.assets :
-    appUseMovieAudio ? firstPassSoundtrackAssets : sceneAudioAssets);
-  const appClippingProtection = $derived(appIncludeAudio && !appUsesIndependentAudio && appRejectClipping);
-  const appRequiredAssets = $derived([...new Set([
-    ...(appIncludeAudio ? appTimelineAssets : []), ...(appIncludeButtonSounds ? htmlButtonAssets : []),
-  ])]);
   const htmlAudioReady = $derived((htmlAudioFormat === 'none' || htmlTimelineAssets.length > 0) &&
     (htmlLoopMovieAudio ? !movieLoopSources.error :
       (!htmlUseMovieAudio || !(htmlOnePassEvents ? movieEventSources.error : sceneMovieWaveform.error))) &&
     (htmlAudioAutomatic || htmlRequiredAssets.every(asset => htmlAudioFiles[asset.path])));
-  const appAudioReady = $derived((!appIncludeAudio || appTimelineAssets.length > 0) &&
-    (appLoopsMovieAudio ? !movieLoopSources.error :
-      (!appUseMovieAudio || !(appOnePassEvents ? movieEventSources.error : sceneMovieWaveform.error))) &&
-    (htmlAudioAutomatic || appRequiredAssets.every(asset => htmlAudioFiles[asset.path])));
   onDestroy(() => htmlAudioExport?.abort());
   $effect(()=>{
     if(modal||!exportWindowOpen)return;
@@ -15540,8 +15573,8 @@
     htmlOpusBitrate = defaultOpusBitrate;
     htmlRejectClipping = false;
     htmlAudioFiles = {};
-    appIncludeAudio = offlineHasSoundtrack;
-    appIncludeMovieAudio=true;appIncludeButtonSounds=true;appIndependentAudio=false;appLoopMovieAudio=false;appRejectClipping=false;
+
+
     exportWindowOpen = true;
   }
   function showExportDialog(node: HTMLDialogElement, visible: boolean) {
@@ -16198,56 +16231,60 @@
       else error = String(e);
     } finally { pngExport = null; busy = false; }
   }
-  async function downloadProjectApp(target:import('./export-project-app').ProjectAppTarget) {
-    if (desktop || busy || scopedSymbol || !canPublishOutput() || !appAudioReady) return;
-    const withAudio = appIncludeAudio, independentEvents = appUsesIndependentAudio;
-    const includeMovieAudio = appUseMovieAudio, loopMovieAudio = appLoopsMovieAudio;
-    const withButtonSounds = appIncludeButtonSounds && htmlButtonAssets.length > 0;
-    const rejectClipping = appClippingProtection, folder = projectFolder, savedManifest = manifest, files = htmlAudioFiles;
-    const job=new AbortController();appAudioExport=job;
-    const platform = { android: 'Android', ios: 'iOS', windows: 'Windows' }[target];
-    const source = project, revision = historyTick, signature = projectRenderSignature;
-    const checkSource = () => {
-      job.signal.throwIfAborted();license.assertOutputAllowed();
-      if(modal!=='export'||appAudioExport!==job||projectFolder!==folder||manifest!==savedManifest||htmlAudioFiles!==files||appIncludeAudio!==withAudio||appUseMovieAudio!==includeMovieAudio||
-          (appIncludeButtonSounds && htmlButtonAssets.length > 0) !== withButtonSounds ||
-          appUsesIndependentAudio !== independentEvents || appLoopsMovieAudio !== loopMovieAudio ||
-          appClippingProtection !== rejectClipping) throw Error('App export source or settings changed.');
-      if (project !== source || historyTick !== revision || projectRenderSignature !== signature)
-        throw new Error(`The project changed during export. Export the ${platform} app again.`);
+  /** Export through the Splash player: as a page, or as a build kit for an app. */
+  async function exportMovie(app?:import('./export-project-app').ProjectAppTarget) {
+    if ((app && desktop) || busy || scopedSymbol || modal !== 'export' || !canPublishOutput()) return false;
+    const { files, scaleMode, surround, imageSize, imageQuality, network, sites } = $state.snapshot(movieExport);
+    const sound = movieExport.sound || (htmlOpusAvailable ? 'opus' : 'wav');
+    const folderName = webFolderName(htmlFolderName, project.name);
+    const original = project, revision = historyTick, job = new AbortController();
+    const check = () => {
+      job.signal.throwIfAborted();
+      license.assertOutputAllowed();
+      if (htmlAudioExport !== job || modal !== 'export' || project !== original || historyTick !== revision)
+        throw Error('The project changed during the export. Export it again.');
     };
-    error = '';
-    busy = true;
+    htmlAudioExport = job;
+    busy = true;playing = false;error = '';status = 'Preparing the movie…';
     try {
-      const { createProjectAppArchive } = await import('./export-project-app');
-      checkSource();
-      const snapshot=JSON.parse(signature) as Project;
-      const store=timelineAudioFolder?audioDirectory(timelineAudioFolder):undefined;
-      const load = async (path: string, signal: AbortSignal) => {
-        checkSource(); if (files[path]) return files[path];
-        if (!store) throw Error(`Choose the WAV for ${path}.`);
-        const bytes = await store.readAudio(path, signal);
-        checkSource(); return new Blob([new Uint8Array(bytes)], { type: 'audio/wav' });
-      };
-      const audio = withAudio || withButtonSounds ? await import('./export-html-audio') : undefined;
-      checkSource();
-      const soundtrack = withAudio ? await audio!.prepareHTMLSoundtrack(snapshot, 'wav', load,
-        { signal: job.signal, rejectClipping, independentEvents, includeMovieAudio, loopMovieAudio }) : undefined;
-      const buttonSounds = withButtonSounds ? await audio!.prepareHTMLButtonSounds(snapshot, load, job.signal) : undefined;
-      checkSource();
-      const { filename, blob } = await createProjectAppArchive(snapshot, target, soundtrack, buttonSounds);
-      checkSource();
-      if (!canPublishOutput()) return;
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = filename;
-      try { link.click(); }
-      finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
-      status = `Exported ${platform} app build kit`;
+      const sources = await movieSources(job.signal);
+      const [output, pictures] = await Promise.all([import('./player-output'), prepareWebImages(sources.project, { size: imageSize, quality: imageQuality }, job.signal)]);
+      check();
+      const options = { scaleMode, sound, ...(surround ? { surround } : {}), ...(network && !app ? { network: networkPlaces(sites).places } : {}) };
+      const movie = { ...sources, project: pictures };
+      let download: Blob | undefined, name = '';
+      if (app) {
+        const [{ createProjectAppArchive }, build] = await Promise.all([import('./export-project-app'), output.compileExport(movie, options)]);
+        const made = await createProjectAppArchive({ build, projectId: original.id, options }, app);
+        download = made.blob;name = made.filename;
+      } else {
+        const pages = await output.publish(movie, files, options);
+        check();
+        if (desktop || files === 'web-folder') {
+          const done = await publishWebFolder(folderName, pages, () => {
+            check();
+            if (desktop) htmlAudioExport = null;
+          }, job.signal);
+          status = !done ? 'Export cancelled.' : desktop ? 'Exported web folder' : 'Downloaded web folder ZIP';
+          return done;
+        }
+        download = new Blob([pages.get('index.html') as string], { type: 'text/html' });
+        name = folderName.replace(/-web$/, '') + '.html';
+      }
+      check();
+      const url = URL.createObjectURL(download), link = document.createElement('a');
+      link.href = url;link.download = name;
+      try { link.click(); } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+      status = app ? `Exported ${{ android: 'Android', ios: 'iOS', windows: 'Windows' }[app]} app build kit` : 'Exported HTML file';
       return true;
-    } catch (cause) { if(job.signal.aborted)status='App export cancelled.';else error = String(cause);return false; }
-    finally { if(appAudioExport===job)appAudioExport=null;busy = false; }
+    } catch (cause) {
+      if (job.signal.aborted) status = 'Export cancelled.';
+      else error = cause instanceof Error ? cause.message : String(cause);
+      return false;
+    } finally {
+      if (htmlAudioExport === job) htmlAudioExport = null;
+      busy = false;
+    }
   }
   // Hold the original document and settings through soundtrack preparation
   // and the final publication check.
@@ -16301,8 +16338,6 @@
           independentEvents, includeMovieAudio, loopMovieAudio }) : undefined;
       const buttonSounds = includeButtonSounds ? await audio!.prepareHTMLButtonSounds(snapshot, load, job.signal) : undefined;
       active();
-      const { publishWebFolder } = await import('./export-web-folder');
-      active();
       const moviePlayer=usesMovieClipScripts(snapshot) ? await (await import('./standalone-script-export')).buildMovieClipPlayer(snapshot,job.signal,active) : undefined;
       active();
       if (images.size !== 'original' || images.quality !== 'original') status = 'Preparing images…';
@@ -16334,15 +16369,6 @@
       busy = false;
     }
   }
-  async function prepareStandaloneScriptPreview(snapshot: Project, folder: string | null | undefined,
-    signal: AbortSignal, active: () => void) {
-    const store = folder ? audioDirectory(folder) : undefined;
-    const { buildInteractiveScriptHTML } = await import('./standalone-script-export');
-    const html = await buildInteractiveScriptHTML(snapshot, signal, active, store
-      ? async (path, signal) => new Blob([new Uint8Array(await store.readAudio(path, signal))], { type: 'audio/wav' })
-      : undefined);
-    return new TextEncoder().encode(html);
-  }
   /** The whole movie with the open symbol's unsaved edits, as Flash's Test Movie plays it. */
   function scriptPlaybackProject(): Project {
     const scope = scopedSymbol;
@@ -16350,86 +16376,6 @@
     const drafts = symbolDraftStack(captureSymbolDraft(scope));
     return composeScopedSymbolProject(drafts.at(-1)!.scope.source.project, [...finishSymbolDraftStack(drafts).values()],
       symbolDraftAssets(drafts), symbolDraftLibrary(drafts));
-  }
-  function hasPlaybackScripts() {
-    let scope = scopedSymbol;
-    while (scope?.suspendedParent) scope = scope.suspendedParent.scope;
-    return !!(scope ? scope.source.project : project).frameScripts?.length;
-  }
-  async function openNativeScriptPlayback() {
-    if (!desktop || busy || gesture || !hasPlaybackScripts()) return;
-    const original = project, scope = scopedSymbol, signature = projectRenderSignature, folder = timelineAudioFolder;
-    let snapshot: Project;
-    try { snapshot = structuredClone($state.snapshot(scriptPlaybackProject())); }
-    catch (cause) { error = String(cause); return; }
-    const job = new AbortController();
-    htmlAudioExport = job;
-    busy = true;
-    error = '';
-    menu = '';
-    status = 'Preparing script preview…';
-    const active = () => {
-      job.signal.throwIfAborted();
-      if (htmlAudioExport !== job || project !== original || scopedSymbol !== scope ||
-        projectRenderSignature !== signature || timelineAudioFolder !== folder)
-        throw Error('Script preview sources changed. Open the preview again.');
-    };
-    const timer = setTimeout(() => job.abort(Error('Script preview preparation timed out.')), 60000);
-    try {
-      const [{ invoke }, bytes] = await Promise.all([
-        import('@tauri-apps/api/core'), prepareStandaloneScriptPreview(snapshot, folder, job.signal, active),
-      ]);
-      active();
-      await invoke('open_script_playback', bytes.buffer);
-      status = 'Opened Script Preview.';
-    } catch (cause) {
-      if (job.signal.aborted && job.signal.reason?.name === 'AbortError') status = 'Script preview cancelled.';
-      else error = String(cause);
-    } finally {
-      clearTimeout(timer);
-      if (htmlAudioExport === job) htmlAudioExport = null;
-      busy = false;
-    }
-  }
-  async function exportScriptPreview() {
-    if (!desktop || !canPublishOutput() || busy || scopedSymbol || modal !== 'export' ||
-      !project.frameScripts?.length) return false;
-    const original = project;
-    const signature = projectRenderSignature;
-    const folder = timelineAudioFolder;
-    const snapshot = structuredClone($state.snapshot(project));
-    const job = new AbortController();
-    htmlAudioExport = job;
-    busy = true;
-    error = '';
-    const active = () => {
-      job.signal.throwIfAborted();
-      license.assertOutputAllowed();
-      if (htmlAudioExport !== job || modal !== 'export' || project !== original ||
-        projectRenderSignature !== signature || timelineAudioFolder !== folder)
-        throw Error('Script preview sources changed. Reopen Export.');
-    };
-    const timer = setTimeout(() => job.abort(Error('Script preview export timed out.')), 60000);
-    try {
-      status = 'Preparing script preview…';
-      const [{ invoke }, bytes] = await Promise.all([
-        import('@tauri-apps/api/core'), prepareStandaloneScriptPreview(snapshot, folder, job.signal, active),
-      ]);
-      active();
-      clearTimeout(timer);
-      htmlAudioExport = null;
-      const published = await invoke<boolean>('save_script_preview', bytes.buffer);
-      status = published ? 'Exported browser script preview' : 'Script preview export cancelled.';
-      return published;
-    } catch (cause) {
-      if (job.signal.aborted && job.signal.reason?.name === 'AbortError') status = 'Script preview export cancelled.';
-      else error = String(cause);
-      return false;
-    } finally {
-      clearTimeout(timer);
-      if (htmlAudioExport === job) htmlAudioExport = null;
-      busy = false;
-    }
   }
   let testButtons = $state<RootButton[]>([]);
   let testOver = $state<string | null>(null),
@@ -16617,7 +16563,7 @@
   let moviePreviewOrigin:HTMLElement|undefined;
   async function testMovie(origin?:HTMLElement) {
     if (preview || pendingDrawingJobs) return;
-    if(usesMovieClipScripts(project)){await previewMovieClipScripts();return;}
+    if(await testScriptedMovie()||preview)return;
     const live = project.layers.some(layer => layer.liveMotionSpans?.length);
     const fontSignature = embeddedFontSignature, hasFonts = fontSignature !== '[]';
     if(live&&!hasFonts){playing=false;openLiveMovie(origin);return;}
@@ -19390,7 +19336,7 @@
       stopTimelineAudio();
       window.removeEventListener('beforeunload', unload);
       canvas.removeEventListener('wheel', wheelZoom);
-      audioExportJob?.abort();appAudioExport?.abort();htmlAudioExport?.abort();pngExport?.abort();pngExport=null;gifExport?.abort();gifExport=null;
+      audioExportJob?.abort();htmlAudioExport?.abort();pngExport?.abort();pngExport=null;gifExport?.abort();gifExport=null;
       closePreview(false);
     };
   });
@@ -20044,7 +19990,9 @@
           >{name}</button
         >
         {#if menu === name}<div class="dropdown" class:window-menu={name==='Window'} id={`application-menu-${name}`}>
-            {#if name === 'File'}<button disabled={documentActionBlocked()} onclick={newDocument}>New project</button><button title={shortcutTitle('Open project','open')}
+            {#if name === 'File'}<button disabled={documentActionBlocked()} onclick={newDocument}>New project</button>
+              <button title="Opens the web page with finished projects to take apart: games and an interactive card. Download one and open its .spl folder." onclick={openSampleProjects}>Sample projects…</button>
+              <hr /><button title={shortcutTitle('Open project','open')}
                 disabled={!!scopedSymbol} onclick={openDialog}>Open .spl folder…{#if shortcutLabel('open')} <kbd>{shortcutLabel('open')}</kbd>{/if}</button
               ><button title={shortcutTitle('Save','save')} disabled={busy || (!scopedSymbol && !license.savingAllowed)} onclick={() => save()}>{scopedSymbol ? 'Save symbol' : 'Save'}{#if shortcutLabel('save')} <kbd>{shortcutLabel('save')}</kbd>{/if}</button><button title={shortcutTitle('Save As / duplicate','saveAs')}
                 disabled={busy || !!scopedSymbol || !license.savingAllowed}
@@ -20336,13 +20284,7 @@
               <button title={shortcutTitle('Test movie','testMovie')} disabled={pendingDrawingJobs} onclick={()=>testMovie(applicationMenuTrigger('Control')??undefined)}>Test movie{#if shortcutLabel('testMovie')} <kbd>{shortcutLabel('testMovie')}</kbd>{/if}</button>
               <button onclick={openScriptScratch}>Check frame TypeScript…</button>
               <button title={shortcutTitle('Script Editor','script')} disabled={busy} onclick={()=>openFrameSource()}>Edit current frame source…{#if shortcutLabel('script')} <kbd aria-hidden="true">{shortcutLabel('script')}</kbd>{/if}</button>
-              <button disabled={busy} onclick={openProgramCheck}>Check saved frame sources…</button>
-              {#if desktop}
-                <button disabled={busy || !hasPlaybackScripts()} onclick={openNativeScriptPlayback}>Preview saved scripts…</button>
-                <button disabled={busy || !project.frameScripts?.length || !license.savingAllowed} onclick={()=>openExport('html')}>Export script preview…</button>
-              {:else}
-                <button disabled={busy} onclick={openScriptPreview}>Preview saved scripts…</button>
-              {/if}
+              <button disabled={busy} onclick={openProgramCheck}>Check scripts…</button>
               {#if activeLayer.cameraLayer}
                 {@const timing=cameraTweenAt(activeLayer,frame)}
                 {@const blocked=maskPreviewBlocked()||activeLayer.locked||!activeLayer.visible||!keyAt(activeLayer,frame).spatial?.camera}
@@ -21434,6 +21376,27 @@
             <PropText label="Instance name" ariaLabel="Symbol instance name" tooltip="Name scripts use to find this instance on the stage."
               maxLength={200} value={instance.instanceName ?? ''} {disabled}
               onchange={name => renameSymbolInstance(instance, name)} />
+            <PropChoice label="On click" ariaLabel="Click action" searchable={false}
+              tooltip="What a click on this instance does while the movie plays, without a script. Frames are those of the timeline the instance is on. Works in Test Movie and in exports with the Splash player."
+              value={instance.clickAction?.kind ?? ''} {disabled} options={CLICK_ACTION_CHOICES}
+              onchange={(kind: ClickAction['kind'] | '') => changeClickAction(instance, kind ? { kind } : null)} />
+            {#if instance.clickAction?.kind === 'gotoAndPlay' || instance.clickAction?.kind === 'gotoAndStop'}
+              {@const scenes = projectScenes(project).entries}
+              <PropText label="Frame" ariaLabel="Click action frame" tooltip="A frame number, or the name of a frame label."
+                maxLength={200} value={instance.clickAction.target ?? '1'} {disabled}
+                onchange={target => changeClickAction(instance, { target })} />
+              {#if scenes.length > 1 || instance.clickAction.scene}
+                <PropChoice label="Scene" ariaLabel="Click action scene" searchable={false}
+                  tooltip="Go to the frame in another scene. Without one, the frame is on the timeline this instance is on."
+                  value={instance.clickAction.scene ?? ''} {disabled}
+                  options={[{ value: '', label: 'This timeline' }, ...scenes.map(scene => ({ value: scene.name, label: scene.name }))]}
+                  onchange={scene => changeClickAction(instance, { scene: scene || undefined })} />
+              {/if}
+            {:else if instance.clickAction?.kind === 'url'}
+              <PropText label="Address" ariaLabel="Click action web address" tooltip="The page opens in a new tab. Starts with https://, http:// or mailto:."
+                maxLength={2000} value={instance.clickAction.target ?? ''} {disabled}
+                onchange={target => changeClickAction(instance, { target })} />
+            {/if}
             <PropChoice label="Type" ariaLabel="Symbol instance type"
               tooltip="Graphic plays in step with the timeline, Movie clip plays on its own, Button responds to the pointer."
               value={definition?.buttonStates ? 'button' : mode === 'movie' ? 'movie' : 'graphic'}
@@ -22387,6 +22350,12 @@
   {/each}
   {#if audioExportJob}<button onclick={()=>audioExportJob?.abort()}>Cancel audio export</button>{/if}
 {/if}
+{#snippet movieOptions(app:boolean)}
+  <MovieExport {app} assets={project.assets} projectName={project.name} bind:folderName={htmlFolderName} soundFolder={htmlAudioAutomatic} soundFiles={htmlAudioFiles}
+    chooseSound={(path,file)=>{const files={...htmlAudioFiles};if(file)files[path]=file;else delete files[path];htmlAudioFiles=files;}}
+    opus={htmlOpusAvailable} {busy} allowed={license.savingAllowed} exporting={!!htmlAudioExport}
+    publish={()=>runConfiguredExport(()=>exportMovie())} cancel={()=>htmlAudioExport?.abort()}/>
+{/snippet}
 {#if exportFormat==='all'||exportFormat==='still'}<fieldset><legend>Single frame</legend>
               <label>Frame <input aria-label="Single frame number" type="number" min="1" max={project.duration} disabled={busy} bind:value={stillFrame}/></label>
               <label>File type <select aria-label="Single frame file type" disabled={busy} bind:value={stillFormat}>
@@ -22401,7 +22370,14 @@
               {/if}
               {#if stillExport}<button onclick={()=>stillExport?.abort()}>Cancel single-frame export</button>{/if}
 </fieldset>{/if}
-{#if exportFormat==='all'||exportFormat==='html'}<fieldset><legend>HTML animation</legend>
+{#if exportFormat==='all'||exportFormat==='html'}<fieldset><legend>HTML</legend>
+              <label>Player<select aria-label="HTML player" disabled={busy} bind:value={movieExport.player}>
+                <option value="splash">Splash player (runs scripts)</option>
+                <option value="animation">Animation only (previous player)</option>
+              </select></label>
+{#if movieExport.player==='splash'}
+              {@render movieOptions(false)}
+{:else}
               <p>{desktop ? 'Export a web folder.' : 'Extract the exported ZIP.'} Open index.html directly or upload the complete folder to your website.</p>
               <label title="The name of the exported folder. Letters, digits, spaces, '_', '-' and '.' are kept; other characters become '_'.">Folder name<input aria-label="HTML export folder name" disabled={busy} maxlength="74"
                 placeholder={webFolderName('', project.name)} bind:value={htmlFolderName} /></label>
@@ -22499,66 +22475,30 @@
               {/if}
               {#if license.savingAllowed}
                 <button class="primary-button" disabled={busy||!htmlAudioReady} onclick={()=>runConfiguredExport(()=>downloadConfiguredHTML())}>Export HTML animation…</button>
-                {#if desktop && project.frameScripts?.length}
-                  <button disabled={busy} onclick={()=>runConfiguredExport(exportScriptPreview)}>Export script preview with linked sounds…</button>
-                  <p>Open the saved HTML file in a browser to run scene scripts and test linked sounds.</p>
-                {/if}
               {/if}
               {#if htmlAudioExport}<button onclick={()=>htmlAudioExport?.abort()}>Cancel web folder export</button>{/if}
-
+{/if}
 </fieldset>{/if}
-{#if !desktop&&['all','windows-app','android-app','ios-app'].includes(exportFormat)}<fieldset><legend>App audio</legend>
-              {#if htmlButtonAssets.length}<label><input type="checkbox" bind:checked={appIncludeButtonSounds} disabled={busy}/>Include app button sounds</label>{/if}
-              <label><input type="checkbox" disabled={busy||!offlineHasSoundtrack} bind:checked={appIncludeAudio}/>Include app audio (WAV)</label>
-              <p>The timeline soundtrack starts with Play in the app. Button sounds have their own Enable button sounds control. Project scripts do not run.</p>
-              {#if appIncludeAudio && sceneHasMovieAudio}
-                <label><input type="checkbox" bind:checked={appLoopMovieAudio} disabled={busy} />Loop Movie Clip audio in the app</label>
-              {/if}
-              {#if appIncludeAudio && independentAudioAvailable && !appLoopsMovieAudio}
-                <label><input type="checkbox" bind:checked={appIndependentAudio} disabled={busy} />Play Event and Start sounds independently</label>
-              {/if}
-              {#if appIncludeAudio && sceneHasMovieAudio && sceneAudioAssets.length && !appLoopsMovieAudio &&
-                (!appUsesIndependentAudio || hasSceneEventAudio)}
-                <label><input type="checkbox" bind:checked={appIncludeMovieAudio} disabled={busy} /> Include app Movie Clip audio</label>
-              {/if}
-              {#if appLoopsMovieAudio}
-                <p>Movie Clip sound and animation continue across scene repeats. Scene and Movie Clip Event and Start sounds play independently. Stop returns to the first frame.</p>
-                {#if movieLoopSources.error}<p role="alert">{movieLoopSources.error} Turn off looping for a single pass.</p>{/if}
-              {:else if appUsesIndependentAudio}
-                <p>Event sounds can continue during Pause. Start plays only if the same sound is idle. Backgrounding stops playback. Press Play to restart.</p>
-                {#if appOnePassEvents}
-                  <p>The app plays one scene pass with Movie Clip audio. Event sounds can finish after the picture stops.</p>
-                  {#if movieEventSources.error}<p role="alert">{movieEventSources.error}</p>{/if}
-                {/if}
-              {:else if appIncludeAudio}
-                {#if appUseMovieAudio}<p>The app plays one scene pass with Movie Clip audio and offers Replay at the end.</p>
-                  {#if sceneMovieWaveform.error}<p role="alert">{sceneMovieWaveform.error}</p>{/if}
-                {/if}
-                <label><input type="checkbox" bind:checked={appRejectClipping} disabled={busy} />Stop export if the mix clips</label>
-              {/if}
-              {#if appRequiredAssets.length&&!htmlAudioAutomatic}
-                {#each appRequiredAssets as asset (asset.id)}
-                  <label>{asset.audio?.name??asset.path}<input type="file" accept=".wav,audio/wav" aria-label={`App WAV for ${asset.path}`} disabled={busy} onchange={event=>{const files={...htmlAudioFiles};const file=event.currentTarget.files?.[0];if(file)files[asset.path]=file;else delete files[asset.path];htmlAudioFiles=files;}}/></label>
-                {/each}
-              {/if}
-              {#if appAudioExport}<button onclick={()=>appAudioExport?.abort()}>Cancel app export</button>{/if}
+{#if !desktop&&['all','windows-app','android-app','ios-app'].includes(exportFormat)}<fieldset><legend>App</legend>
+              <p>The app runs the whole movie: scripts, sound, saved data, touch, keyboard and game controllers.</p>
+              {@render movieOptions(true)}
 </fieldset>{/if}
 {#if !desktop&&(exportFormat==='all'||exportFormat==='windows-app')}<fieldset><legend>Windows desktop app</legend>
-              <p>Build the full animation as a standalone Windows app. Requires Rust, Microsoft C++ Build Tools and WebView2. Build and signing instructions are included.</p>
+              <p>Build the movie as a standalone Windows app. Requires Rust, Microsoft C++ Build Tools and WebView2. Build and signing instructions are included.</p>
               {#if license.savingAllowed}
-                <button disabled={busy||!appAudioReady} onclick={()=>runConfiguredExport(()=>downloadProjectApp('windows'))}>Export Windows app build kit…</button>
+                <button disabled={busy} onclick={()=>runConfiguredExport(()=>exportMovie('windows'))}>Export Windows app build kit…</button>
               {/if}
 </fieldset>{/if}
 {#if !desktop&&(exportFormat==='all'||exportFormat==='android-app')}<fieldset><legend>Android app</legend>
-              <p>Build the full animation as an Android app. Requires JDK 17, Gradle and the Android SDK. Build and signing instructions are included.</p>
+              <p>Build the movie as an Android app. Requires JDK 17, Gradle and the Android SDK. Build and signing instructions are included.</p>
               {#if license.savingAllowed}
-                <button disabled={busy||!appAudioReady} onclick={()=>runConfiguredExport(()=>downloadProjectApp('android'))}>Export Android app build kit…</button>
+                <button disabled={busy} onclick={()=>runConfiguredExport(()=>exportMovie('android'))}>Export Android app build kit…</button>
               {/if}
 </fieldset>{/if}
 {#if !desktop&&(exportFormat==='all'||exportFormat==='ios-app')}<fieldset><legend>iPhone and iPad app</legend>
-              <p>Build the full animation in Xcode on a Mac. Build and signing instructions are included.</p>
+              <p>Build the movie as an app in Xcode on a Mac. Build and signing instructions are included.</p>
               {#if license.savingAllowed}
-                <button disabled={busy||!appAudioReady} onclick={()=>runConfiguredExport(()=>downloadProjectApp('ios'))}>Export iOS app build kit…</button>
+                <button disabled={busy} onclick={()=>runConfiguredExport(()=>exportMovie('ios'))}>Export iOS app build kit…</button>
               {/if}
             </fieldset>{/if}
 {#if exportFormat==='all'||['png','ffmpeg'].includes(exportFormat)}<fieldset><legend>Image settings</legend>
@@ -22698,12 +22638,16 @@
 
   </PopupWindow>
 {/if}
+{#if testedMovie}
+  {#key testedMovie}<TestMovieWindow movie={testedMovie.movie} saved={testedMovie.saved} save={testedMovie.keep} close={()=>testedMovie=undefined}
+    go={(place,line,column)=>{testedMovie=undefined;void openScriptPlace(place,{line,column});}}/>{/key}
+{/if}
 {#if modal==='ffmpegExport'&&ffmpegConfig}{#key ffmpegConfig.id}<FFmpegExport save={ffmpegConfig.save} finalizing={ffmpegFinalizing} assets={ffmpegConfig.assets} automatic={ffmpegConfig.automatic} summary={ffmpegConfig.summary} working={!!ffmpegJob} message={status} failure={ffmpegFailure} start={downloadFFmpeg} cancel={()=>ffmpegJob?.abort()} close={ffmpegCloseFor(ffmpegConfig.id)}/>{/key}
 {:else if modal==='open'||modal==='save'||modal==='link'}
   <ProjectFileDialog kind={modal} bind:name={saveName} {folders} {desktop} copy={!!projectFolder}
     {busy} {error} save={()=>save(true)} open={modal==='link'?linkProject:open} close={()=>closeProjectFileDialog()}/>
 {:else if modal==='programCheck'}
-  <ScriptProgramCheck config={scriptProgramSnapshot.config} sources={scriptProgramSnapshot.sources} openSource={openProgramDiagnostic} dismiss={dismissScriptDialog} />
+  <ScriptProgramCheck check={checkScripts} open={(place,location)=>void openScriptPlace(place,location)} dismiss={dismissScriptDialog} />
 {:else if modal==='closeDocument' && closeDocumentPrompt}
   <PopupWindow class="dialog close-document-dialog" aria-label="Close project" title="Close project" close={cancelDocumentClose} closeDisabled={busy} aria-describedby="close-document-message close-document-detail"
     focus='.cancel-close-document' onkeydown={wrapDialogTab}
@@ -22717,16 +22661,6 @@
       <button disabled={busy} onclick={discardAndCloseDocument}>Discard changes</button>
       <button class="cancel-close-document" disabled={busy} onclick={cancelDocumentClose}>Cancel</button>
     </footer>
-  </PopupWindow>
-{:else if modal==='movieClipPreview'}
-  <PopupWindow class="dialog script-preview-dialog" title="Test Movie" close={closeMovieClipPreview} focus=".dialog-close"
-    oncancel={event=>{event.preventDefault();closeMovieClipPreview();}}>
-    <iframe title="Interactive Movie Clip playback" sandbox="allow-scripts" srcdoc={movieClipPreviewHTML} style="width:100%;height:65vh;border:0"></iframe>
-  </PopupWindow>
-{:else if modal==='scriptPreview'}
-  <PopupWindow class="dialog script-preview-dialog" aria-label="Preview saved scripts" title="Preview saved scripts" close={dismissScriptDialog} focus='.dialog-close'
-    onkeydown={wrapDialogTab} oncancel={event=>{event.preventDefault();dismissScriptDialog();}}>
-    <ScriptPreview artwork={scriptArtwork!} config={scriptProgramSnapshot.config} sources={scriptProgramSnapshot.sources} validate={validateSceneScriptPreview} openSource={openProgramDiagnostic} loadScriptSound={scriptAudioLoader} />
   </PopupWindow>
 {:else if modal==='timelineFolder' && folderDraft}
   <PopupWindow class="dialog layer-properties-dialog" title={folderDraft.id ? 'Folder properties' : 'New layer folder'}

@@ -80,7 +80,8 @@ export function cameraRig(project: Project, override?: Camera, at?: number) {
   };
 }
 
-type Rig = ReturnType<typeof cameraRig>;
+export type CameraRig = ReturnType<typeof cameraRig>;
+type Rig = CameraRig;
 type Item = { blendMode?: string; id?: string; layers?: { items: Item[] }[]; cameraId?: string };
 type Point3 = [number, number, number];
 export type DepthDraft = { layer: string; depth: Depth; instance?: Vector };

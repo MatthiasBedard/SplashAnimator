@@ -10,306 +10,417 @@
     <main>
       <a href="index.html">All documentation</a>
       <h1>Scripting in Splash Animator</h1>
+      <p>
+        Scripts make a movie interactive: buttons, games, menus and small apps. They are written in
+        TypeScript, and the API follows ActionScript 3. If you know Flash, most of it will look
+        familiar.
+      </p>
       <nav aria-label="On this page">
         <ul>
           <li><a href="#start">Getting started</a></li>
-          <li><a href="#timeline">Timeline, runtime, state, and input</a></li>
-          <li><a href="#stage">Stage and instances</a></li>
-          <li><a href="#library">Library</a></li>
+          <li><a href="#where">Where code goes</a></li>
+          <li><a href="#timeline">Timelines</a></li>
+          <li><a href="#objects">Objects on the stage</a></li>
+          <li><a href="#events">Events</a></li>
+          <li><a href="#input">Keyboard, mouse, touch and controllers</a></li>
+          <li><a href="#motion">Motion, tweens and timers</a></li>
+          <li><a href="#games">Games</a></li>
           <li><a href="#text">Text</a></li>
           <li><a href="#sound">Sound</a></li>
-          <li><a href="#types">Types and scope</a></li>
+          <li><a href="#drawing">Drawing, pictures and effects</a></li>
+          <li><a href="#data">Saving and loading</a></li>
+          <li><a href="#debug">Testing and debugging</a></li>
+          <li><a href="#publish">Publishing</a></li>
+          <li><a href="#ai">Using an AI assistant</a></li>
+          <li><a href="#as3">Coming from ActionScript 3</a></li>
         </ul>
       </nav>
 
       <section aria-labelledby="start">
-        <h2 id="start">Write and preview a frame script</h2>
+        <h2 id="start">Getting started</h2>
         <ol>
+          <li>Draw a button and a character. Select each one and press <kbd>F8</kbd> to make it a symbol.</li>
+          <li>Give both an instance name in Properties, such as <code>playButton</code> and <code>hero</code>.</li>
+          <li>Right-click frame 1 on the timeline and choose <strong>Script…</strong>.</li>
           <li>
-            Right-click a frame cell or its position on the timeline ruler and choose <strong>Script…</strong>.
-            You can also use <strong>Control → Edit current frame source…</strong> on the scene.
+            Type this:
+            <pre><code>playButton.on('click', () =&gt; {
+  Tween.to(hero, { x: 600 }, 800, { ease: Ease.back.out });
+});</code></pre>
           </li>
-          <li>
-            Enter TypeScript directly as a frame body. Try the example below. Type
-            <code>timeline.</code> or press <kbd>Ctrl</kbd>+<kbd>Space</kbd> for suggestions. Hover
-            over a name to see its type.
-          </li>
-          <li>
-            Frame edits stay in a draft while you type. They attach to the frame when you leave the
-            code editor, switch tabs, or close it. Press <kbd>Ctrl+S</kbd> (<kbd>Cmd+S</kbd> on macOS)
-            to apply them immediately. A new script opened from the timeline starts with
-            <code>// Code goes here.</code> and appears in Project Explorer immediately. Use
-            <strong>Check TypeScript</strong> for diagnostics, and save the project to keep its
-            frame scripts on disk.
-          </li>
-          <li>
-            Project TypeScript files stay as drafts when you switch tabs or leave the code editor.
-            Click <strong>Save file</strong> or press <kbd>Ctrl+S</kbd> (<kbd>Cmd+S</kbd> on macOS)
-            to write the active file to the project folder.
-          </li>
-          <li>
-            In the browser editor, choose <strong>Control → Preview saved scripts…</strong>. Prepare
-            the preview and step through it to inspect the timeline, state, and resulting artwork.
-          </li>
+          <li>Press <kbd>Ctrl</kbd>+<kbd>Enter</kbd> to test the movie, and click the button.</li>
         </ol>
         <p>
-          An <strong>S</strong> in a timeline frame cell marks attached source. The
-          <strong>Frame scripts</strong> section in Project Explorer lists attached scripts.
-          On the scene, symbol scripts are grouped by symbol name.
-          In Open scripts, use the arrow keys to move between tabs, Enter to open the focused tab,
-          and Delete to close it.
-        </p>
-        <pre><code>const visits = typeof state.visits === "number" ? state.visits : 0;
-state.visits = visits + 1;
-timeline.stop();</code></pre>
-        <p>
-          This counts visits to the scripted frame and stops playback there. The first frame is
-          <code>0</code> in code and <code>1</code> in the editor. Use an authored frame label when
-          you want a jump to keep working after the timing changes.
+          Some things need no code at all. Select a button or another symbol on the stage and choose
+          what a click does under <strong>On click</strong> in Properties: go to a frame, a frame label
+          or a scene, play, stop, open a web page, or switch full screen. Right-click a frame on the
+          timeline and choose <strong>Stop movie here</strong> to make the movie wait there, for
+          example on a menu.
         </p>
         <p>
-          Frame scripts execute in explicit script previews and interactive HTML. Checking source,
-          ordinary timeline playback, Test Movie, and ordinary exports do not execute them. The
-          bounded runtime has no direct access to browser APIs, the network, or the filesystem.
+          <strong>Code snippets</strong> in the script editor has ready-made code for common things.
+          <strong>File → Sample projects…</strong> opens the page with finished projects to download
+          and take apart: a platform game, an arcade shooter and an interactive card. Each one is a
+          full project, with its layers, Library and scripts.
+        </p>
+      </section>
+
+      <section aria-labelledby="where">
+        <h2 id="where">Where code goes</h2>
+        <dl>
+          <dt>Frame scripts</dt>
+          <dd>
+            Code on a frame runs each time the playhead enters that frame. Every timeline can have
+            them: scenes, movie clips and buttons. Inside a frame script <code>this</code> is the
+            timeline, and you can leave it out: <code>stop()</code>, <code>addChild(dot)</code>,
+            <code>hero.x = 10</code>. Variables, functions and classes of earlier frames can be used
+            in later frames of the same timeline.
+          </dd>
+          <dt>Class files</dt>
+          <dd>
+            A file such as <code>Enemy.ts</code> in the project's <code>scripts</code> folder can hold
+            a class for a symbol. Save the project once to have that folder. Set
+            <strong>TypeScript class</strong> in the symbol's properties in the Library, and every
+            instance becomes that class.
+          </dd>
+        </dl>
+        <pre><code>// scripts/Enemy.ts
+export class Enemy extends MovieClip {
+  speed = 120;
+
+  onUpdate(delta: number) {
+    this.x -= this.speed * delta;
+    if (this.x &lt; -50) this.remove();
+  }
+}</code></pre>
+        <pre><code>// Frame 1 of the main timeline
+const enemy = library.create('Enemy');
+enemy.moveTo(900, 200);
+addChild(enemy);</code></pre>
+        <p>
+          <code>library.create</code> takes the symbol's link name, or its name in the Library if it
+          has none. A file named <code>Main.ts</code> runs before everything else. Its class, if it
+          has one, becomes the main timeline.
         </p>
         <p>
-          Symbol frame scripts are attached to a symbol’s local frame. Open the symbol in the
-          shared editor to edit its scripts, then choose <strong>Save and return to scene</strong>.
-          To preview scripts on eligible placements, enable <strong>Run placed symbol frame
-          scripts</strong> in the scene script preview.
-        </p>
-        <h3>Download interactive HTML</h3>
-        <p>
-          In a built editor, open <strong>Control → Preview saved scripts…</strong> and choose
-          <strong>Download interactive script HTML</strong>. Open the downloaded file in a browser,
-          then choose <strong>Play scripts</strong>, <strong>Step script</strong>, or enter a JSON
-          object and choose <strong>Send JSON</strong>. The file includes its artwork and script
-          runtime and can open offline. Interactive HTML supports saved main-timeline scripts using
-          <code>timeline</code>, <code>runtime</code>, <code>state</code>, and JSON <code>input</code>. Use the editor's
-          script previews for stage mutations, text, sound, or nested script execution.
+          Everything in the API can be used without importing it. Class files can import each other
+          with <code>import { Score } from './Score'</code>. Browser features such as
+          <code>document</code> are not part of the API, because a movie can also become an app.
         </p>
       </section>
 
       <section aria-labelledby="timeline">
-        <h2 id="timeline">Timeline, runtime, state, and input</h2>
+        <h2 id="timeline">Timelines</h2>
+        <p>Frame numbers start at 1, as on the timeline. Frame labels work everywhere a number does.</p>
+        <pre><code>stop();
+gotoAndPlay('intro');
+gotoAndStop(12);
+root.gotoAndPlay(1, 'Scene 2');   // another scene
+hero.gotoAndPlay('run');          // a movie clip on this timeline
+trace(currentFrame, totalFrames, currentLabel, isPlaying);</code></pre>
+        <p>
+          <code>root</code> is the main timeline of the scene, <code>parent</code> the timeline or
+          container this one is in, and <code>stage</code> the stage. From inside a symbol,
+          <code>root.scoreText</code> reaches an instance on the main timeline.
+        </p>
+        <p>You can wait in the middle of a frame script:</p>
+        <pre><code>stop();
+await delay(1000);
+await Tween.to(title, { alpha: 0 }, 400);
+gotoAndPlay('menu');</code></pre>
+      </section>
+
+      <section aria-labelledby="objects">
+        <h2 id="objects">Objects on the stage</h2>
+        <p>
+          Everything you see is a <code>DisplayObject</code> with <code>x</code>, <code>y</code>,
+          <code>scaleX</code>, <code>scaleY</code>, <code>rotation</code> (degrees),
+          <code>alpha</code> (0 to 1), <code>visible</code>, <code>width</code>,
+          <code>height</code>, <code>mask</code>, <code>filters</code> and <code>blendMode</code>.
+          An object's position is its registration point.
+        </p>
+        <pre><code>const star = addChild(library.create('Star'));
+star.moveTo(200, 120).setScale(1.5);
+star.setTint(0xff8800, 0.5);
+star.bringToFront();
+star.remove();
+
+for (const coin of world.findAll('Coin')) coin.alpha = 0.5;</code></pre>
+        <p>
+          Containers have <code>addChild</code>, <code>addChildAt</code>, <code>removeChild</code>,
+          <code>getChildByName</code>, <code>children</code>, <code>numChildren</code> and
+          <code>findAll</code>. When a script moves an object that is tweened on the timeline, the
+          script takes over, as in Flash.
+        </p>
+        <p>
+          The main types are <code>MovieClip</code> (has a timeline), <code>Sprite</code> (a
+          container you can draw in and drag), <code>Button</code>, <code>Shape</code>,
+          <code>TextField</code> and <code>Bitmap</code>.
+        </p>
+      </section>
+
+      <section aria-labelledby="events">
+        <h2 id="events">Events</h2>
+        <pre><code>playButton.on('click', start);
+playButton.addEventListener('click', start);   // the same, as in ActionScript
+stage.once('keyDown', start);                  // only the first time
+
+const off = stage.on('update', (event) =&gt; {
+  hero.x += 200 * event.delta;                 // 200 pixels per second
+});
+off();                                         // stop listening
+
+hero.emit('scored', 10);                       // an event of your own
+hero.on('scored', (event) =&gt; trace(event.data));</code></pre>
         <dl>
-          <dt>
-            <code>timeline.currentFrame</code>, <code>timeline.totalFrames</code>,
-            <code>timeline.fps</code>, <code>timeline.playing</code>
-          </dt>
-          <dd>
-            Read the zero-based frame, frame count, frames per second, or playback state of this
-            script’s timeline.
-          </dd>
-          <dt><code>timeline.play()</code>, <code>timeline.stop()</code></dt>
-          <dd>Resume or pause playback.</dd>
-          <dt>
-            <code>timeline.gotoAndPlay(frame)</code>, <code>timeline.gotoAndStop(frame)</code>
-          </dt>
-          <dd>
-            Jump to a zero-based integer frame index or an exact label on this timeline. An
-            out-of-range index or unknown label raises a script error.
-          </dd>
-          <dt><code>runtime.random()</code></dt>
-          <dd>Return a seeded number from 0 inclusive to 1 exclusive. Restoring a checkpoint resumes the same sequence.</dd>
-          <dt><code>state</code></dt>
-          <dd>
-            Store values between dispatches in the current script session. Values can be strings,
-            finite numbers, booleans, null, arrays, or objects built from those values. Use your own
-            keys, such as <code>state.visits</code>. Reset the preview to start a fresh session.
-          </dd>
-          <dt><code>input</code></dt>
-          <dd>
-            Read values delivered to the current dispatch. The preview can send JSON or captured
-            keyboard and pointer input. A qualifying button release can provide
-            <code>input.buttonActivation</code>. Check whether optional values are present before
-            using them.
-          </dd>
-          <dt><code>input.textInput</code></dt>
-          <dd>
-            An optional text edit with <code>binding</code>, <code>value</code>,
-            <code>selectionStart</code>, <code>selectionEnd</code>, and
-            <code>selectionDirection</code>.
-          </dd>
+          <dt><code>update</code></dt>
+          <dd>Once per screen refresh. <code>event.delta</code> is the time since the last one, in seconds. Best for games.</dd>
+          <dt><code>enterFrame</code>, <code>exitFrame</code></dt>
+          <dd>Once per timeline frame.</dd>
+          <dt><code>click</code>, <code>doubleClick</code>, <code>mouseDown</code>, <code>mouseUp</code>, <code>mouseMove</code>, <code>rollOver</code>, <code>rollOut</code>, <code>mouseWheel</code>, <code>rightClick</code></dt>
+          <dd>Work with the mouse, a pen and the first finger. Events pass from the object up to its containers.</dd>
+          <dt><code>touchBegin</code>, <code>touchMove</code>, <code>touchEnd</code></dt>
+          <dd>For each finger, told apart by <code>event.touchPointID</code>.</dd>
+          <dt><code>keyDown</code>, <code>keyUp</code></dt>
+          <dd>Listen on <code>stage</code>.</dd>
+          <dt><code>addedToStage</code>, <code>removedFromStage</code>, <code>resize</code>, <code>activate</code>, <code>deactivate</code>, <code>complete</code>, <code>soundComplete</code></dt>
+          <dd>As in ActionScript.</dd>
+        </dl>
+        <p>
+          <code>update</code> and <code>enterFrame</code> only reach objects that are on the stage.
+          So code such as <code>this.on('update', …)</code> in a level's movie clip ends with the
+          level, while listeners on <code>stage</code> go on until you remove them.
+        </p>
+      </section>
+
+      <section aria-labelledby="input">
+        <h2 id="input">Keyboard, mouse, touch and controllers</h2>
+        <p>
+          <code>Input</code> gives controls a name, so the keyboard, controllers and touch buttons
+          all work with the same code. <code>left</code>, <code>right</code>, <code>up</code>,
+          <code>down</code>, <code>jump</code>, <code>fire</code> and <code>pause</code> are ready to
+          use.
+        </p>
+        <pre><code>Input.map({
+  jump: ['Space', 'KeyW', 'pad:a'],
+  aim: ['mouseRight', 'pad:lt'],
+});
+addTouchControls({ jump: 'Jump' });            // only appear on touch screens
+
+on('update', (event) =&gt; {
+  hero.x += Input.axis('left', 'right') * 300 * event.delta;
+  if (Input.pressed('jump')) jump();           // once per press
+  if (Input.isDown('fire')) shoot();           // while held
+});</code></pre>
+        <dl>
+          <dt><code>Keyboard</code></dt>
+          <dd><code>Keyboard.isDown('ArrowLeft')</code> or <code>Keyboard.isDown(Keyboard.LEFT)</code>, <code>pressed</code>, <code>released</code>. Names such as <code>'KeyW'</code> mean the place on the keyboard, so WASD works on every layout.</dd>
+          <dt><code>Mouse</code></dt>
+          <dd><code>stage.mouseX</code> and <code>stage.mouseY</code> for the position, <code>Mouse.isDown</code>, <code>Mouse.hide()</code>, and <code>Mouse.lock()</code> with <code>movementX</code> for looking around.</dd>
+          <dt><code>Gamepads</code></dt>
+          <dd><code>Gamepads.first?.leftX</code>, <code>isDown('a')</code>, <code>pressed('start')</code>, <code>value('rt')</code> and <code>vibrate()</code>. For several players use <code>Gamepads.get(1)</code> or <code>Input.player(1)</code>.</dd>
+          <dt>Dragging</dt>
+          <dd><code>box.on('mouseDown', () =&gt; box.startDrag())</code> and <code>stage.on('mouseUp', () =&gt; box.stopDrag())</code>.</dd>
         </dl>
       </section>
 
-      <section aria-labelledby="stage">
-        <h2 id="stage">Stage and instances</h2>
+      <section aria-labelledby="motion">
+        <h2 id="motion">Motion, tweens and timers</h2>
+        <pre><code>Tween.to(box, { x: 400, alpha: 0.5 }, 600, { ease: Ease.cubic.out, delay: 200 });
+Tween.to(lamp, { y: 90 }, 1000, { ease: Ease.sine.inOut, yoyo: true, repeat: -1 });
+
+setTimeout(() =&gt; trace('later'), 500);
+const spawner = setInterval(addEnemy, 2000);
+clearInterval(spawner);</code></pre>
         <p>
-          <code>stage</code> can be undefined. Use optional chaining for lookups or guard it
-          before making changes. Stage changes affect the preview, while the authored project stays
-          as saved.
+          Times are in milliseconds. The easings are <code>linear</code> and <code>quad</code>,
+          <code>cubic</code>, <code>quart</code>, <code>sine</code>, <code>expo</code>,
+          <code>circ</code>, <code>back</code>, <code>elastic</code> and <code>bounce</code>, each
+          with <code>in</code>, <code>out</code> and <code>inOut</code>. Timers and tweens wait while
+          the movie is paused and follow <code>stage.timeScale</code>, so slow motion is one line:
+          <code>stage.timeScale = 0.3</code>.
         </p>
-        <pre><code>if (stage) {
-  const pose = stage.getTransform("player");
-  if (pose) {
-    stage.setTransform("player", { ...pose, x: pose.x + 12 });
-  }
-}</code></pre>
         <p>
-          Name the placed graphic <code>player</code> in the editor before trying this example. Use
-          a layer ID to disambiguate duplicate instance names.
+          Scripts can also pose an armature made with the Bone tool. Properties
+          shows its name and the names of its bones:
         </p>
-        <dl>
-          <dt>
-            <code>stage.width</code>, <code>stage.height</code>,
-            <code>stage.layerCount</code>
-          </dt>
-          <dd>Read stage dimensions and layer count.</dd>
-          <dt>
-            <code>getInstance(name, layerId?)</code> → <code>SplashPlacement | undefined</code>
-          </dt>
-          <dd>Find an authored instance exposed on the current frame.</dd>
-          <dt>
-            <code>getTransform(name, layerId?)</code>,
-            <code>setTransform(name, transform, layerId?)</code>
-          </dt>
-          <dd>
-            Read or change the absolute position and rotation of an eligible named graphic. Supply
-            finite <code>x</code> and <code>y</code> coordinates and a <code>rotation</code> in
-            degrees.
-          </dd>
-          <dt>
-            <code>getBasis(name, layerId?)</code>, <code>setBasis(name, basis, layerId?)</code>
-          </dt>
-          <dd>
-            Read or change local scale, shear, or reflection before rotation. The basis tuple
-            <code>[a, b, c, d]</code> maps <code>(x, y)</code> to
-            <code>(a*x + c*y, b*x + d*y)</code>. Identity is <code>[1, 0, 0, 1]</code>.
-          </dd>
-          <dt><code>setVisible(name, visible, layerId?)</code></dt>
-          <dd>
-            Set preview visibility on an eligible graphic or button exposure without changing its
-            playback.
-          </dd>
-          <dt>
-            <code>getChildInstance(parentName, name, layerId?)</code>,
-            <code>setChildVisible(parentName, name, visible, layerId?)</code>
-          </dt>
-          <dd>
-            Find or change the visibility of an exposed named graphic or button child of an eligible
-            parent.
-          </dd>
-          <dt><code>spawnGraphic(name, symbolId, position)</code></dt>
-          <dd>
-            Place a captured static graphic by symbol ID under a preview-owned name. Use the library
-            methods below to place items by link name instead.
-          </dd>
-          <dt><code>getSpawned(name)</code>, <code>removeSpawned(name)</code></dt>
-          <dd>Read a spawned item’s position and source ID, or remove it from the preview.</dd>
-        </dl>
+        <pre><code>const arm = getArmature('Armature');
+stage.on('mouseMove', () =&gt; {
+  arm.reach('Bone_2', { x: mouseX, y: mouseY });   // bends the arm toward the mouse
+});
+arm.rotate('Bone_1', 10);                          // turns one bone
+arm.reset();                                       // follows the timeline again</code></pre>
       </section>
 
-      <section aria-labelledby="library">
-        <h2 id="library">Library links</h2>
-        <p>
-          Use an item’s authored <strong>Link Name</strong> as the lookup key. A link is separate
-          from the item’s display name or an instance name on the stage.
-        </p>
+      <section aria-labelledby="games">
+        <h2 id="games">Games</h2>
         <dl>
-          <dt>
-            <code>stage.library.get(link)</code> → <code>SplashLibraryItem | undefined</code>
-          </dt>
+          <dt>Physics</dt>
           <dd>
-            Get metadata for a <code>symbol</code>, <code>bitmap</code>, or <code>audio</code> item.
-            Check <code>kind</code> before using kind-specific properties.
+            <pre><code>const physics = new Physics({ gravity: 1800 });
+const body = physics.add(hero);
+physics.addStatic(ground);
+physics.addStatic(platform, { oneWay: true });
+physics.add(coin, { type: 'static', sensor: true }).onHit = () =&gt; coin.remove();
+
+on('update', () =&gt; {
+  body.vx = Input.axis('left', 'right') * 300;
+  if (Input.pressed('jump') &amp;&amp; body.onGround) body.vy = -720;
+});</code></pre>
+            For platform and top-down games: upright boxes with speed, bounce, friction, lifts and
+            one-way platforms. It has no turning or stacking bodies.
           </dd>
-          <dt><code>stage.library.spawnGraphic(link, name, position)</code></dt>
-          <dd>Place an eligible linked symbol using its authored playback default.</dd>
-          <dt><code>stage.library.spawnBitmap(link, name, position)</code></dt>
-          <dd>
-            Place an eligible linked bitmap at its natural size. Both spawn methods take a
-            preview-owned name and an <code>{ x, y, rotation }</code> position.
-          </dd>
+          <dt>Collisions without physics</dt>
+          <dd><code>hero.hitTestObject(coin)</code> compares boxes. <code>hero.hitTestObject(rock, true)</code> compares the drawn shapes. <code>hero.hitTestPoint(x, y, true)</code> tests a point.</dd>
+          <dt>Camera</dt>
+          <dd><code>const camera = new Camera(world); camera.follow(hero); camera.setBounds(0, 0, 4000, 600); camera.shake();</code> A camera layer on the timeline also works, including depth.</dd>
+          <dt>Particles</dt>
+          <dd><code>const sparks = addChild(new ParticleEmitter({ speed: [50, 200], life: 0.6, scaleEnd: 0 })); sparks.burst(30, x, y);</code> Use <code>rate</code> for smoke and rain, and <code>look</code> for your own artwork.</dd>
+          <dt>Tile maps</dt>
+          <dd><code>new Tilemap({ tiles: library.bitmap('Tiles'), tileWidth: 32, map, solid: [1, 2] })</code>, and <code>physics.addTilemap(map)</code> to stand on it. <code>Tilemap.fromTiled</code> reads maps from the Tiled editor.</dd>
+          <dt>Many objects</dt>
+          <dd><code>const bullets = new Pool(() =&gt; library.create('Bullet'))</code>, then <code>bullets.get()</code> and <code>bullets.release(bullet)</code>. Reusing objects keeps the game smooth.</dd>
+          <dt>Random numbers</dt>
+          <dd><code>random.int(1, 6)</code>, <code>random.range(0, 1)</code>, <code>random.pick(list)</code>, <code>random.chance(0.2)</code>. Set <code>random.seed = 42</code> to get the same game every time.</dd>
         </dl>
-        <pre><code>const library = stage?.library;
-const item = library?.get("logo");
-if (library &amp;&amp; item?.kind === "bitmap" &amp;&amp; item.canSpawn) {
-  library.spawnBitmap("logo", "previewLogo", { x: 40, y: 24, rotation: 0 });
-}</code></pre>
       </section>
 
       <section aria-labelledby="text">
-        <h2 id="text">Dynamic text</h2>
-        <dl>
-          <dt><code>splashText.set(binding, content)</code></dt>
-          <dd>Write a string to a dynamic text binding in the current scope.</dd>
-          <dt><code>splashText.setForInstance(instanceName, binding, content)</code></dt>
-          <dd>Write a string to a text binding on an eligible named instance.</dd>
-        </dl>
+        <h2 id="text">Text</h2>
         <p>
-          For a dynamic text field with the binding <code>score</code>, call
-          <code>splashText.set("score", "100")</code>.
+          Set a text field's type to <strong>Dynamic text</strong> in Properties and give it an
+          instance name. Scripts can then use it: <code>scoreText.text = String(score)</code>. People
+          can type into <strong>Input text</strong>. Fields can also be made with code:
         </p>
+        <pre><code>const label = new TextField('Ready?', { size: 32, color: 0xffffff, bold: true, align: 'center', width: 300 });
+addChild(label).moveTo(330, 200);
+
+const name = new TextField('', { type: 'input', width: 200 });
+name.maxChars = 12;
+name.on('change', () =&gt; trace(name.text));</code></pre>
       </section>
 
       <section aria-labelledby="sound">
-        <h2 id="sound">Scripted sound</h2>
+        <h2 id="sound">Sound</h2>
+        <pre><code>new Sound('explosion').play();                         // link name or file name in the Library
+const music = new Sound('theme').play({ loop: true, volume: 0.6, bus: 'music' });
+music.fadeOut(1000);
+SoundMixer.bus('music').volume = 0.3;
+SoundMixer.muted = true;
+
+const coin = Sound.tone({ from: 700, to: 1200, length: 120 });   // no file needed
+coin.play();</code></pre>
         <p>
-          Use <code>stage?.sound</code> in a preview with
-          <strong>Enable scripted sound</strong> selected and linked PCM16 WAV audio available.
-        </p>
-        <dl>
-          <dt><code>play(link, offsetSamples?, gain?)</code></dt>
-          <dd>
-            Replace the current voice with the linked WAV. The optional offset is in zero-based
-            samples.
-          </dd>
-          <dt><code>stop()</code>, <code>pause()</code>, <code>resume()</code></dt>
-          <dd>Stop the voice, freeze its logical sample position, or resume it.</dd>
-          <dt><code>seekSamples(offsetSamples)</code>, <code>positionSamples()</code></dt>
-          <dd>
-            Seek while preserving the paused state or read the current logical sample position. The
-            position can be undefined when no voice is active.
-          </dd>
-        </dl>
-        <p>
-          For a WAV with the link <code>click</code>, call
-          <code>stage?.sound?.play("click")</code>.
+          Browsers stay silent until the first click or key press. Music that should have started
+          by then starts at that moment.
         </p>
       </section>
 
-      <section aria-labelledby="types">
-        <h2 id="types">Types and scope</h2>
+      <section aria-labelledby="drawing">
+        <h2 id="drawing">Drawing, pictures and effects</h2>
+        <pre><code>const dot = addChild(new Shape());
+dot.graphics.lineStyle(2, 0x222222).beginFill(0x4a90d9).drawCircle(0, 0, 20).endFill();
+
+hero.filters = [new GlowFilter(0xffcc00, 1, 8, 8), new DropShadowFilter(4)];
+hero.blendMode = 'add';
+
+const picture = new BitmapData(64, 64);
+picture.setPixel(3, 5, 0xff0000);
+addChild(new Bitmap(picture, false)).setScale(4);</code></pre>
         <p>
-          The scripting API provides objects to a frame body. Its TypeScript interfaces describe
-          those objects and are available as type annotations. Use the supplied objects directly.
-          The API exposes no constructors for these interfaces.
+          <code>graphics</code> has the ActionScript drawing commands, plus <code>drawStar</code>,
+          <code>drawPolygon</code>, <code>drawArc</code> and <code>drawPath</code>. The player draws
+          with the graphics card. Movement, rotation, color and transparency cost very little.
+          Drawing with code in every frame and large filters that change all the time cost more.
         </p>
+      </section>
+
+      <section aria-labelledby="data">
+        <h2 id="data">Saving and loading</h2>
+        <pre><code>const save = SharedObject.getLocal('my-game');
+save.data.best = Math.max(save.data.best ?? 0, score);
+
+storage.set('volume', 0.5);              // the short way
+const volume = storage.get('volume', 1);
+
+const levels = await loadJSON('levels.json');
+navigateToURL('https://example.com');    // call it from a click</code></pre>
+        <p>
+          Saved data stays on the player's device. Files next to a published web folder can be
+          loaded right away. For other sites turn on <strong>Allow network access</strong> in the
+          HTML export. Windows, Android and iOS apps can't load from the network yet.
+        </p>
+      </section>
+
+      <section aria-labelledby="debug">
+        <h2 id="debug">Testing and debugging</h2>
+        <p>
+          <kbd>Ctrl</kbd>+<kbd>Enter</kbd> tests the movie, also from the script editor with what
+          you have typed so far. The test window has:
+        </p>
+        <ul>
+          <li><strong>Output</strong> with everything from <code>trace()</code>, and errors. Click the place of an error to open its line.</li>
+          <li><strong>Breakpoints:</strong> click to the left of a line number in the script editor. The movie stops there and shows the variables.</li>
+          <li><strong>Pause</strong>, <strong>Next frame</strong> and slower speeds.</li>
+          <li><strong>Pause on errors</strong> stops where something went wrong.</li>
+          <li><strong>Inspect</strong> lists the objects on the stage and their values.</li>
+          <li>A line to run code in the running movie, such as <code>hero.x = 100</code>.</li>
+          <li>The frame rate, drawing time and number of objects.</li>
+        </ul>
+        <p>
+          The script editor marks mistakes while you type, completes names with
+          <kbd>Ctrl</kbd>+<kbd>Space</kbd>, and explains a name when you point at it.
+          <strong>Control → Check scripts…</strong> goes through all scripts of the project at once.
+          A loop that never ends is stopped and reported instead of freezing the editor.
+        </p>
+      </section>
+
+      <section aria-labelledby="publish">
+        <h2 id="publish">Publishing</h2>
+        <p>
+          <strong>File → Export…</strong> makes the finished movie. The test tools stay out, and the
+          parts of the player your movie doesn't use are left out.
+        </p>
+        <ul>
+          <li><strong>HTML, one file:</strong> artwork, sounds and scripts in a single page. Easy to send and upload.</li>
+          <li><strong>HTML, web folder:</strong> a page with its files next to it. Better for long sounds and many pictures.</li>
+          <li><strong>Windows, Android and iOS app kits:</strong> projects that build an app with the same player.</li>
+        </ul>
+        <p>
+          Change how the movie fits the window with <strong>Movie scale</strong> in the export
+          settings, or from a script with <code>stage.scaleMode</code>.
+        </p>
+      </section>
+
+      <section aria-labelledby="ai">
+        <h2 id="ai">Using an AI assistant</h2>
+        <p>
+          <strong>Copy for AI</strong> in the script editor copies the rules, the whole API, the
+          names and scripts in your project and the script that is open. Paste it into an AI
+          assistant and write what you want below it. Paste the code you get back into the script
+          editor, which marks names that don't exist.
+        </p>
+        <p>The copied text contains your project's scripts. Leave it out of a chat you wouldn't share them with.</p>
+      </section>
+
+      <section aria-labelledby="as3">
+        <h2 id="as3">Coming from ActionScript 3</h2>
         <dl>
-          <dt>
-            <code>SplashTimeline</code>, <code>SplashState</code>, <code>SplashValue</code>,
-            <code>SplashInput</code>, <code>SplashInputValue</code>, <code>SplashTextInput</code>
-          </dt>
-          <dd>
-            Playback, persistent session data, and delivered input. Input values are read-only.
-          </dd>
-          <dt>
-            <code>SplashStage</code>, <code>SplashPlacement</code>,
-            <code>SplashPlacementTransform</code>, <code>SplashPlacementBasis</code>
-          </dt>
-          <dd>
-            Stage capabilities and placement data. A placement includes <code>id</code>,
-            <code>name</code>, <code>layerId</code>, <code>symbolId</code>, <code>visible</code>,
-            and optional <code>parentId</code>.
-          </dd>
-          <dt><code>SplashLibrary</code>, <code>SplashLibraryItem</code></dt>
-          <dd>
-            Library operations and metadata. All items have <code>link</code>, <code>id</code>, and
-            <code>name</code>. Symbols and bitmaps add <code>width</code>, <code>height</code>, and
-            <code>canSpawn</code>. Symbols provide <code>defaultPlayback</code> and optional
-            <code>timed</code>. Audio provides <code>format</code>, <code>sampleRate</code>,
-            <code>channels</code>, and <code>frames</code>.
-          </dd>
-          <dt><code>SplashDynamicText</code></dt>
-          <dd>Methods for updating authored text bindings in a preview.</dd>
+          <dt>The same</dt>
+          <dd><code>MovieClip</code>, <code>Sprite</code>, <code>addChild</code>, <code>gotoAndPlay</code>, <code>addEventListener</code>, <code>graphics</code>, <code>hitTestObject</code>, <code>startDrag</code>, <code>SharedObject</code>, <code>Timer</code>, <code>getTimer</code>, <code>BitmapData</code>, filters, <code>navigateToURL</code> and <code>trace</code>.</dd>
+          <dt>Event names</dt>
+          <dd><code>MouseEvent.CLICK</code> and <code>Event.ENTER_FRAME</code> work, and so do the plain names <code>'click'</code> and <code>'enterFrame'</code>.</dd>
+          <dt><code>new Enemy()</code> from the Library</dt>
+          <dd>Works for a class in a file that is linked to a symbol. For symbols without a class use <code>library.create('Enemy')</code>.</dd>
+          <dt>Types</dt>
+          <dd><code>int</code>, <code>uint</code> and <code>Number</code> are <code>number</code>, <code>Boolean</code> is <code>boolean</code>, <code>String</code> is <code>string</code>, and <code>Vector.&lt;Enemy&gt;</code> is <code>Enemy[]</code>.</dd>
+          <dt>Classes</dt>
+          <dd>No packages. Write <code>export class Enemy extends MovieClip</code>, and <code>constructor()</code> with <code>super()</code>. Inside methods, <code>this.</code> is required.</dd>
+          <dt>Movement</dt>
+          <dd>Use <code>update</code> and <code>event.delta</code> instead of a fixed step in <code>enterFrame</code>. Motion is then smooth on every screen, whatever the movie's frame rate.</dd>
+          <dt><code>alpha</code>, <code>scaleX</code>, <code>rotation</code></dt>
+          <dd>As in ActionScript 3: 0 to 1, 1 is 100%, and degrees.</dd>
         </dl>
-        <p>
-          Project Explorer files are stored separately from frame source. A frame script cannot
-          import those files. IntelliSense lists API members and types; enter your project’s
-          instance names, frame labels, link names, and bindings yourself.
-        </p>
       </section>
     </main>
   </body>

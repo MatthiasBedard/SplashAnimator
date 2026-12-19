@@ -2,6 +2,7 @@ import { build, defineConfig, type Plugin } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { projectServer } from './server';
 import { tweenRuntime } from '../../packages/export-web/tween-runtime-plugin';
+import { splashPlayer } from '../../packages/player/player-plugin';
 // Serve the same self-contained worker to opaque-origin development previews.
 function movieClipDevelopmentWorker():Plugin {
   let bundled:Promise<string>|undefined;
@@ -29,7 +30,7 @@ export default defineConfig(({ command }) => ({
   envPrefix: ['VITE_', 'TAURI_ENV_PLATFORM'],
   // Keep development styles in the compiled component so a stale virtual CSS
   // request cannot fall back to serving raw, unscoped component source.
-  plugins: [svelte({ emitCss: command === 'build' }), projectServer(), movieClipDevelopmentWorker(), tweenRuntime()],
+  plugins: [svelte({ emitCss: command === 'build' }), projectServer(), movieClipDevelopmentWorker(), tweenRuntime(), splashPlayer()],
   optimizeDeps: {
     include: [
       '@splash/geometry > polygon-clipping',
@@ -48,7 +49,7 @@ export default defineConfig(({ command }) => ({
   },
   server: { host: '127.0.0.1', port: 1420, strictPort: true },
   // Keep each worker self-contained, including the QuickJS variant's lazy loader.
-  worker: { rollupOptions: { output: { inlineDynamicImports: true } } },
+  worker: { plugins: () => [splashPlayer()], rollupOptions: { output: { inlineDynamicImports: true } } },
   build: { outDir: '../../dist', emptyOutDir: true },
   clearScreen: false,
 }));

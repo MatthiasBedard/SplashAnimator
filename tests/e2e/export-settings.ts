@@ -1,12 +1,30 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
+/** Who plays an HTML export: the Splash player with scripts, or the previous one without. Most codec tests are about the previous one. */
+export type HtmlPlayer = 'splash' | 'animation';
+async function choosePlayer(dialog: Locator, player: HtmlPlayer) {
+  const choice = dialog.getByLabel('HTML player', { exact: true });
+  if (await choice.isVisible() && await choice.isEnabled()) await choice.selectOption(player);
+}
+
+/** Older tests are about the previous HTML player: choose it in the open Export window. */
+export async function previousHtmlPlayer(page: Page) {
+  await page.getByRole('dialog', { name: 'Export', exact: true }).getByLabel('HTML player', { exact: true }).selectOption('animation');
+}
+
 export async function openHtmlShortcut(
   page: Page,
   shortcut: Locator = page.getByRole('button', { name: 'Export', exact: true }),
 ) {
-  await shortcut.click();
   const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
+  // The toolbar no longer has export buttons: the File menu opens the same window.
+  if (await shortcut.isVisible()) await shortcut.click();
+  else {
+    await openExportSettings(page);
+    await dialog.getByLabel('Export format', { exact: true }).selectOption('html');
+  }
   await expect(dialog.getByLabel('Export format')).toHaveValue('html');
+  await choosePlayer(dialog, 'animation');
   return dialog;
 }
 
@@ -16,7 +34,7 @@ export async function exportHtmlFromShortcut(page: Page, shortcut?: Locator) {
 }
 
 /** Open the central exporter; existing codec tests exercise every legacy setting. */
-export async function openExportSettings(page: Page) {
+export async function openExportSettings(page: Page, player: HtmlPlayer = 'animation') {
   const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
   if (!(await dialog.isVisible())) {
     const command = page.getByRole('button', { name: 'Export…', exact: true });
@@ -27,6 +45,7 @@ export async function openExportSettings(page: Page) {
   }
   const format = dialog.getByLabel('Export format', { exact: true });
   if (await format.isEnabled()) await format.selectOption('all');
+  await choosePlayer(dialog, player);
   return dialog;
 }
 

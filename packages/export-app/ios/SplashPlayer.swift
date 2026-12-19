@@ -25,12 +25,15 @@ struct AnimationView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
-        configuration.mediaTypesRequiringUserActionForPlayback = .all
+        // Saved games and settings stay on the device.
+        configuration.websiteDataStore = .default()
+        configuration.allowsInlineMediaPlayback = true
+        configuration.mediaTypesRequiringUserActionForPlayback = []
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.isOpaque = false
         webView.scrollView.isScrollEnabled = false
         webView.navigationDelegate = context.coordinator
+        webView.uiDelegate = context.coordinator
         webView.loadFileURL(animation, allowingReadAccessTo: animation)
         return webView
     }
@@ -39,6 +42,8 @@ struct AnimationView: UIViewRepresentable {
         if scenePhase != .active {
             webView.pauseAllMediaPlayback(completionHandler: nil)
             webView.evaluateJavaScript("window.dispatchEvent(new Event('splash-app-pause'))", completionHandler: nil)
+        } else {
+            webView.evaluateJavaScript("window.dispatchEvent(new Event('splash-app-resume'))", completionHandler: nil)
         }
     }
 
@@ -47,9 +52,10 @@ struct AnimationView: UIViewRepresentable {
         webView.evaluateJavaScript("window.dispatchEvent(new Event('splash-app-pause'))", completionHandler: nil)
         webView.stopLoading()
         webView.navigationDelegate = nil
+        webView.uiDelegate = nil
     }
 
-    final class Navigation: NSObject, WKNavigationDelegate {
+    final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate {
         private let animation: URL
 
         init(animation: URL) {
@@ -61,6 +67,15 @@ struct AnimationView: UIViewRepresentable {
             let isBundledAnimation = action.targetFrame?.isMainFrame == true &&
                 action.request.url == animation
             decisionHandler(isBundledAnimation ? .allow : .cancel)
+        }
+
+        // Links the movie opens go to the browser.
+        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                     for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+            if let url = action.request.url, ["https", "http", "mailto"].contains(url.scheme ?? "") {
+                UIApplication.shared.open(url)
+            }
+            return nil
         }
     }
 }

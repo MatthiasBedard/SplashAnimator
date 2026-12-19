@@ -1,11 +1,14 @@
 <script lang="ts">
   import {onDestroy,onMount,tick} from 'svelte';
-  import type {FrameDiagnostic} from '../../../packages/scripting/src/compile';
+  import CodeSnippets from './CodeSnippets.svelte';
+  import CopyForAI from './CopyForAI.svelte';
+  import {useScripts} from './script-context';
   import {isScriptSaveShortcut} from './script-workspace';
-  let {source=$bindable(''),frameNumber,savedSource,shouldFocus=()=>true,apply,persist,remove,selection,panel=false}:{source:string;panel?:boolean;selection?:{source:string;line:number;column:number};frameNumber?:number;savedSource?:string;shouldFocus?:()=>boolean;apply?:(source:string)=>void|Promise<void>;persist?:(source:string)=>void|Promise<void>;remove?:()=>void|Promise<void>}=$props();
+  let {path,source=$bindable(''),frameNumber,savedSource,shouldFocus=()=>true,apply,persist,remove,selection,panel=false}:{path?:string;source:string;panel?:boolean;selection?:{source:string;line:number;column:number};frameNumber?:number;savedSource?:string;shouldFocus?:()=>boolean;apply?:(source:string)=>void|Promise<void>;persist?:(source:string)=>void|Promise<void>;remove?:()=>void|Promise<void>}=$props();
   let codeContainer=$state<HTMLDivElement>();
   let mode=$state<'loading'|'code'|'error'|'retrying'>('loading'),codeStatus=$state(''),composing=$state(false);
   let editor:ReturnType<typeof import('./source-code-editor').createSourceCodeEditor>|undefined;
+  const scripts=useScripts();
   let alive=true,editorGeneration=0;
   const editorOwner:{source:string;frame:number|undefined}={source:'',frame:undefined};
   let savedInput='', leftDuringComposition=false;
@@ -88,35 +91,32 @@
         composing=active;
         if(active)invalidate();
         else if(leftDuringComposition){leftDuringComposition=false;void flush();}
-      });
+      },{path:()=>path??'Scratchpad',scripts});
       mode='code';
       if(codeContainer.getClientRects().length&&(retry ? retry.ownerDocument.activeElement===retry : shouldFocus()))editor.focus();
       if(selection&&selection.source===source)editor.locate(selection);
     }catch(error){if(alive&&owned===editorGeneration){editor?.dispose();editor=undefined;mode='error';codeStatus='Monaco could not load. '+String(error);}}
   }
-  let controller:AbortController|undefined;
-  let busy=$state(false),status=$state(''),diagnostics=$state<FrameDiagnostic[]>([]);
+  let checking=0;
+  let busy=$state(false),status=$state(''),diagnostics=$state<{line:number;column:number;message:string}[]>([]);
   function invalidate(){
-    controller?.abort();controller=undefined;busy=false;status='';diagnostics=[];
+    checking++;busy=false;status='';diagnostics=[];
   }
   onDestroy(()=>{alive=false;editorGeneration++;editor?.dispose();editor=undefined;invalidate();});
   async function check(){
-    if(composing)return;
+    if(composing||!editor)return;
     invalidate();
-    const job=new AbortController();controller=job;busy=true;
+    const job=checking;busy=true;
     status='Checking TypeScript…';
-    const snapshot=source;
     try{
-      const {compileFrameSourceAsync}=await import('../../../packages/scripting/src/compile-async');
-      if(job.signal.aborted)return;
-      const result=await compileFrameSourceAsync(snapshot,{signal:job.signal});
-      if(controller!==job)return;
-      diagnostics=result.diagnostics;
+      const found=await editor.check();
+      if(checking!==job)return;
+      diagnostics=found;
       status=diagnostics.length?`${diagnostics.length} diagnostic${diagnostics.length===1?'':'s'}.`:'No type errors. Source was not executed.';
     }catch(error){
-      if(controller===job)status=error instanceof Error?error.message:'Compilation failed.';
+      if(checking===job)status=error instanceof Error?error.message:'The check failed.';
     }finally{
-      if(controller===job){controller=undefined;busy=false;}
+      if(checking===job)busy=false;
     }
   }
   async function commit(removing=false){
@@ -132,7 +132,7 @@
       status=removing?'Frame source removed.':'Frame source applied. Save the project to keep it on disk.';}
     catch(error){status=error instanceof Error?error.message:'Could not update frame source.';}
   }
-  function locate(location:{line:number;column:number}){
+  export function locate(location:{line:number;column:number}){
     editor?.locate(location);
   }
   onMount(()=>{void openCode();});
@@ -143,18 +143,19 @@
 {#if !panel}<h2>{frameNumber===undefined?'Check frame TypeScript':`TypeScript for main frame ${frameNumber}`}</h2>
 {#if frameNumber===undefined}<p>Scratchpad only. Draft text stays here until you reload; it is not saved in the project or attached to a frame.</p>
 {:else}<p>Edits save to the frame when you leave the code editor. Save the project to keep them on disk.</p>{/if}
-<p>Use <code>timeline</code> for playback commands and <code>state</code> for JSON values. Type checking covers JavaScript built-ins and the Splash scripting API. Browser dialogs such as <code>alert()</code> require a browser page.</p>{/if}
+<p>Commands such as <code>stop()</code> and <code>gotoAndPlay(5)</code> work on this timeline. Use named instances by their name, as in <code>hero.x = 100</code>.</p>{/if}
 <div class="code-editor" role="group" aria-label="Source code editor" bind:this={codeContainer} onfocusout={leaveEditor} onkeydowncapture={saveShortcut}></div>
 {#if codeStatus}<p aria-label="Code editor status" aria-live="polite">{codeStatus}</p>{/if}
 {#if mode==='error'||mode==='retrying'}<button type="button" aria-disabled={mode==='retrying'} onclick={event=>{if(mode==='error')void openCode(event.currentTarget);}}>Retry frame editor</button>{/if}
 {#if mode==='code'}<p>Tab accepts a suggestion or indents. Ctrl+M switches Tab to move focus. Use Ctrl+Shift+M on macOS.</p>{/if}
 <div class="actions">
   <button disabled={busy||composing||mode!=='code'} onclick={check}>Check TypeScript</button>
-  {#if apply}<button disabled={busy||composing||mode!=='code'} onclick={()=>editor?.insertMovieClickHandler()}>Insert click handler</button>{/if}
+  <CodeSnippets disabled={composing||mode!=='code'} insert={code=>editor?.insertSnippet(code)} />
+  <CopyForAI name={frameNumber===undefined?'Scratchpad':path??`Frame ${frameNumber}`} source={()=>source} />
   {#if apply}<button title={persist ? (saveFeedback || 'Edits save when you leave the code editor. Use this to save now or retry.') + ' (Ctrl+S or Cmd+S)' : undefined}
     disabled={busy||composing||mode!=='code'} onclick={()=>commit()}>Apply frame source</button>{/if}
   {#if remove}<button disabled={busy||composing||mode!=='code'} onclick={()=>commit(true)}>Remove frame source</button>{/if}
-  {#if busy}<button onclick={()=>{invalidate();status='Compilation cancelled.';}}>Cancel compilation</button>{/if}
+  {#if busy}<button onclick={()=>{invalidate();status='Check cancelled.';}}>Cancel check</button>{/if}
 </div>
 {#if persist}<p class="save-feedback" aria-live="polite" aria-atomic="true" aria-label="Frame save status">{saveFeedback}</p>{/if}
 <p role="status">{status}</p>

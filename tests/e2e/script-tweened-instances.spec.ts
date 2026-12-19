@@ -26,54 +26,46 @@ async function setup(page: Page, sources: string[], button = false) {
   await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
   return errors;
 }
-async function preview(page: Page) {
+/** Open Test Movie, which runs the movie with its scripts. */
+async function testMovie(page: Page) {
   await page.getByRole('button', { name: 'Control', exact: true }).click();
-  await page.getByRole('button', { name: 'Preview saved scripts…', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Preview saved scripts', exact: true });
-  await dialog.getByLabel('Render detached artwork').check();
-  await dialog.getByRole('button', { name: 'Prepare script preview', exact: true }).click();
-  await expect(dialog.getByRole('status')).toHaveText('Ready. No scripts have run.', { timeout: 30_000 });
-  return dialog;
+  await page.getByRole('button', { name: /^Test movie/ }).click();
+  return page.getByRole('dialog', { name: 'Test Movie', exact: true });
 }
 
 for (const button of [false, true])
 test(`a script hides a tweened ${button ? 'button' : 'graphic'} instance for its whole tween, as in Flash`, async ({ page }) => {
   test.setTimeout(120_000);
+  // The scene's frame 6 shows it again and stops.
   const errors = await setup(page, [
-    "stage?.setVisible('Actor',false);",
-    "state.during=stage?.getInstance('Actor')?.visible??null;", '', '',
-    "state.next=stage?.getInstance('Actor')?.visible??null;timeline.stop();",
+    "const first = Actor; Actor.visible = false; trace('hidden', Actor.x);",
+    '', "trace('during', Actor === first, Actor.visible);", '',
+    "trace('end', Actor === first, Actor.visible);", "Actor.visible = true; trace('shown'); stop();",
   ], button);
-  const dialog = await preview(page), image = dialog.getByAltText('Script preview artwork');
-  const pixel = () => image.evaluate(async (element: HTMLImageElement) => {
-    await element.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = element.naturalWidth; canvas.height = element.naturalHeight;
-    const context = canvas.getContext('2d')!;
-    context.drawImage(element, 0, 0);
-    return Array.from(context.getImageData(10, 10, 1, 1).data);
-  });
-  const red = [255, 0, 0, 255], white = [255, 255, 255, 255];
-  await expect.poll(pixel).toEqual(red);
-  const step = dialog.getByRole('button', { name: 'Step script tick', exact: true });
-  for (let frame = 0; frame < 4; frame++) {
-    await step.click();
-    await expect.poll(pixel).toEqual(white);
-  }
-  await step.click();
-  await expect.poll(pixel).toEqual(red);
-  await expect(dialog.getByLabel('Script preview state')).toContainText('"during": false');
-  await expect(dialog.getByLabel('Script preview state')).toContainText('"next": true');
+  const dialog = await testMovie(page);
+  await expect(dialog.getByText('hidden 0')).toBeVisible({ timeout: 60_000 });
+  await expect(dialog.getByText('during true false')).toBeVisible();
+  await expect(dialog.getByText('end true false')).toBeVisible();
+  await expect(dialog.getByText('shown')).toBeVisible();
+  const canvas = page.frameLocator('iframe[title]').locator('canvas');
+  // The artwork is back: the stage's top left corner is red.
+  await expect.poll(async () => {
+    const shot = await canvas.screenshot();
+    return page.evaluate(async (data) => {
+      const image = await createImageBitmap(await (await fetch('data:image/png;base64,' + data)).blob());
+      const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      return Array.from(context.getImageData(Math.round(image.width / 12), Math.round(image.height / 8), 1, 1).data);
+    }, shot.toString('base64'));
+  }).toEqual([255, 0, 0, 255]);
   expect(errors).toEqual([]);
 });
 
-test('Preview saved scripts plays the whole movie from inside a symbol, like Test Movie', async ({ page }) => {
-  const errors = await setup(page, ['state.scene=true;timeline.stop();']);
+test('Test Movie plays the whole movie from inside a symbol', async ({ page }) => {
+  const errors = await setup(page, ["trace('scene', Actor.x); stop();"]);
   await page.locator('#dock-body-library').getByRole('option', { name: 'Library item Graphic', exact: true }).dblclick();
   await expect(page.getByRole('main', { name: 'Symbol editing workspace', exact: true })).toBeVisible();
-  const dialog = await preview(page);
-  await dialog.getByRole('button', { name: 'Step script tick', exact: true }).click();
-  await expect(dialog.getByLabel('Script preview state')).toContainText('"scene": true');
+  await expect((await testMovie(page)).getByText('scene 0')).toBeVisible({ timeout: 60_000 });
   expect(errors).toEqual([]);
 });
 
@@ -84,11 +76,10 @@ test('a button inside a tweened movie clip keeps one script state for the whole 
   p.duration = 6;
   p.width = 120;
   p.height = 80;
-  const body = 'state.visits = Number(state.visits ?? 0) + 1;';
   p.symbols = [
     { id: 'button', name: 'Button', width: 20, height: 20, shapes: [art], buttonStates: { up: 0, over: 1, down: 2, hit: 3 },
       timeline: { duration: 4, keys: [1, 2, 3].map(frame => ({ frame, shapes: [art] })),
-        frameScripts: [{ frame: 0, source: body }] } },
+        frameScripts: [{ frame: 0, source: "let visits = 0; visits++; trace('button script', visits);" }] } },
     { id: 'clip', name: 'Clip', width: 20, height: 20, defaultPlayback: 'movie',
       shapes: [{ ...art, id: 'inner', kind: 'symbol', symbolId: 'button', instanceName: 'Go' }] },
   ];
@@ -96,7 +87,7 @@ test('a button inside a tweened movie clip keeps one script state for the whole 
     symbolPlayback: { mode: 'movie' as const, firstFrame: 0 } };
   p.layers[0].keys = [{ frame: 0, shapes: [clip] }, { frame: 4, shapes: [{ ...clip, x: 40 }] }];
   p.layers[0].liveMotionSpans = [{ id: 'move', start: 0, end: 4, ease: 'linear', symbolContinuity: 'movies' }];
-  p.frameScripts = [{ frame: 0, source: '' }];
+  p.frameScripts = [{ frame: 0, source: 'const go = Clip.Go;' }, { frame: 4, source: "trace('same button', Clip.Go === go, Clip.x); stop();" }];
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.stack ?? error.message));
   await page.addInitScript(project => window.top === window &&
@@ -104,25 +95,9 @@ test('a button inside a tweened movie clip keeps one script state for the whole 
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Control', exact: true }).click();
-  await page.getByRole('button', { name: 'Preview saved scripts…', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Preview saved scripts', exact: true });
-  await dialog.getByLabel('Run placed symbol frame scripts').check();
-  await dialog.getByLabel('Render detached artwork').check();
-  await dialog.getByRole('button', { name: 'Prepare script preview', exact: true }).click();
-  const status = dialog.getByRole('status');
-  await expect(status).toHaveText('Ready. No scripts have run.', { timeout: 30_000 });
-  const placed = dialog.getByLabel('Placed symbol script states', { exact: true });
-  const button = async () => (JSON.parse((await placed.textContent())!) as { shapeId: string; state: { visits?: number } }[])
-    .filter(entry => entry.shapeId.endsWith('inner'));
-  // The button's Up frame script runs once on entering Up, as for a still button, and the
-  // placement keeps its state while the clip moves.
-  for (let tick = 1; tick <= 4; tick++) {
-    await dialog.getByRole('button', { name: 'Step script tick', exact: true }).click();
-    await expect(status).toHaveText('Completed 1 script tick.');
-    const entries = await button();
-    expect(entries).toHaveLength(1);
-    expect(entries[0].state.visits).toBe(1);
-  }
+  const dialog = await testMovie(page);
+  // The button's Up frame script runs once, and the button stays the same while its clip moves.
+  await expect(dialog.getByText('same button true 40')).toBeVisible({ timeout: 60_000 });
+  await expect(dialog.getByText('button script 1')).toHaveCount(1);
   expect(errors).toEqual([]);
 });

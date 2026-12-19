@@ -3,6 +3,8 @@ import { appendHistory, HISTORY_BYTE_LIMIT, HistoryCapture, HistoryEntry, histor
 import {validateSavedLayerMasks} from './layer-masks';
 import { validateBoneAttachment, validateBoneBinding, type BoneAttachment, type BoneBinding } from './bone-binding';
 import { validateArmature, type Armature } from './armature';
+import { clickActionProblem, type ClickAction } from './click-action';
+export type { ClickAction, ClickActionKind } from './click-action';
 export type { Armature, ArmatureBone, ArmatureBinding, ArmatureSkin, ArmaturePose } from './armature';
 import { EMBEDDED_FONT_PROJECT_BYTES, validateEmbeddedFont, type EmbeddedFont } from './embedded-font';
 import { MAX_BITMAP_DATA_URL_LENGTH, MAX_BITMAP_FILE_BYTES, MAX_BITMAP_PIXELS, MAX_BITMAP_SIDE, MAX_PROJECT_BITMAP_DATA_URL_LENGTH } from './bitmap-limits';
@@ -81,6 +83,8 @@ export type Vector = InstanceFilters & {
   symbolId?: string;
   symbolPlayback?: { mode: 'loop' | 'once' | 'single' | 'movie'; firstFrame: number; keyframeCut?: true };
   instanceName?: string;
+  /** What a click on this symbol instance does while the movie plays, without a script. */
+  clickAction?: ClickAction;
   /** Outer-to-inner group ancestry; geometry remains in layer coordinates. */
   groups?: string[];
   kind:
@@ -974,6 +978,8 @@ function validateDocument(input: unknown, references?: Set<string>): void {
               s.instanceName.length <= 200,
             'symbol instance name',
           );
+        if (s.clickAction !== undefined)
+          assert(s.kind === 'symbol' && !clickActionProblem(s.clickAction), 'symbol click action');
         if (s.symbolPlayback !== undefined)
           assert(
             s.kind === 'symbol' &&

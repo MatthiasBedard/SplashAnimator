@@ -1,7 +1,4 @@
-import type { HTMLSoundtrack } from '../../export-web/src/html-soundtrack';
-import type { HTMLButtonSounds } from '../../export-web/src/button-sounds';
-import type { Project } from '../../document/src';
-import { decodePlayerIcon, playerPolicy, preparePlayerAssets } from './player';
+import { decodePlayerIcon, preparePlayerAssets, type AppMovie } from './player';
 import cargo from '../template/Cargo.toml?raw';
 import lock from '../template/Cargo.lock?raw';
 import build from '../template/build.rs?raw';
@@ -11,10 +8,11 @@ import ico from '../../../apps/editor/src-tauri/icons/icon.ico?inline';
 
 const version = '1.0.0';
 
-export async function prepareWindowsProjectApp(project: Project, soundtrack?: HTMLSoundtrack, buttonSounds?: HTMLButtonSounds) {
-  const { title, filename, identifier, index, script } = await preparePlayerAssets(project, soundtrack, buttonSounds);
+export async function prepareWindowsProjectApp(movie: AppMovie) {
+  const { title, filename, identifier, index, script, policy } = await preparePlayerAssets(movie);
+  const { width, height } = movie.build.movie, fit = Math.min(1, 1600 / width, 900 / height);
   const productName = title.replace(/[\\/:*?"<>|]/g, ' ').replace(/ +/g, ' ').trim() ||
-    'Splash animation';
+    'Splash movie';
   const config = {
     productName,
     version,
@@ -22,8 +20,8 @@ export async function prepareWindowsProjectApp(project: Project, soundtrack?: HT
     build: { frontendDist: ['index.html', 'player.js'] },
     app: {
       withGlobalTauri: false,
-      security: { capabilities: [], csp: playerPolicy },
-      windows: [{ title, width: 960, height: 640 }],
+      security: { capabilities: [], csp: policy },
+      windows: [{ title, width: Math.max(320, Math.round(width * fit)), height: Math.max(240, Math.round(height * fit)) }],
     },
     bundle: { active: false, icon: ['icon.ico', 'icon.png'] },
   };

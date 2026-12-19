@@ -4,6 +4,7 @@
   import Workspace from './ScriptWorkspace.svelte';
   import { frameScriptPath, type ScriptWorkspace, type FileOperation, type FrameScriptFile } from './script-workspace';
   import ScriptCheck from './ScriptCheck.svelte';
+  import { provideScripts } from './script-context';
   let {
     workspace = $bindable(),
     operate,
@@ -45,6 +46,12 @@
   } = $props();
   let primaryEditor = $state.raw<ReturnType<typeof ScriptCheck>>();
   let editorWorkspace = $state.raw<ReturnType<typeof Workspace>>();
+  const primaryPath = $derived(frameNumber === undefined ? 'Scratchpad' : frameScriptPath(frameNumber - 1));
+  provideScripts((command) => operate(command), () => workspace.tabs, (path, location) => void openAt(path, location), () => flush());
+  /** Show a script with the cursor at a line. */
+  export async function openAt(path: string, location: { line: number; column: number }) {
+    if (!await editorWorkspace?.openAt(path, location) && path === primaryPath) primaryEditor?.locate(location);
+  }
   export function flush() { return editorWorkspace?.flush() ?? true; }
   export function isComposing() { return editorWorkspace?.isComposing() ?? false; }
   export function compositionBlocksSwitch(notice?: string) { return editorWorkspace?.compositionBlocksSwitch(notice) ?? false; }
@@ -116,10 +123,10 @@
     discardPrimary={() => primaryEditor?.discardDraft()}
     {operate}
     {frameFiles}
-    primary={frameNumber === undefined ? 'Scratchpad' : frameScriptPath(frameNumber - 1)}
+    primary={primaryPath}
   >
     <div class="script-panel-body">
-      <ScriptCheck panel bind:this={primaryEditor} bind:source {frameNumber} {savedSource} {selection} {apply} persist={apply} {remove} />
+      <ScriptCheck panel path={primaryPath} bind:this={primaryEditor} bind:source {frameNumber} {savedSource} {selection} {apply} persist={apply} {remove} />
     </div>
   </Workspace>
 </div>

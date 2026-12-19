@@ -218,7 +218,7 @@ export async function createDirectory(root: string): Promise<void> {
     await fs.mkdir(path.join(root, dir), { recursive: true });
   await fs.writeFile(
     path.join(root, 'scripts/main.ts'),
-    '// TypeScript runtime is planned for M5. This source is preserved, not executed.\n',
+    '// Class files for this project\'s scripts go in this folder, one class per file.\n',
   );
   await fs.writeFile(path.join(root, 'settings/export.json'), '{"format":"html"}\n');
 }

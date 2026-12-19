@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { newProject } from '../../packages/document/src';
-import { openExportSettings } from './export-settings';
+import { openExportSettings, previousHtmlPlayer } from './export-settings';
 
 test('export setup and dismissal stay accessible across window sizes', async ({ page }, testInfo) => {
   await page.addInitScript(project => {
@@ -15,6 +15,7 @@ test('export setup and dismissal stay accessible across window sizes', async ({ 
   await expect(format.locator('optgroup[label="Native apps"] option:disabled')).toHaveCount(5);
   const close = dialog.getByRole('button', { name: 'Close export', exact: true });
   await format.selectOption('html');
+  await previousHtmlPlayer(page);
   await expect(dialog.getByLabel('HTML canvas size')).toBeVisible();
   await expect(dialog.getByLabel('HTML coordinate precision')).toBeVisible();
   await expect(dialog.getByLabel('Store repeated artwork once')).toBeChecked();

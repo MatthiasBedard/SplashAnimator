@@ -8,7 +8,7 @@ import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { encodeEmbeddedFont } from '../../packages/document/src/embedded-font';
 import { pathToFileURL } from 'node:url';
 import { extractWebDownload, openWebExport, readWebDownload, readWebExport } from './web-export-files';
-import { exportHtmlFromShortcut, openHtmlShortcut } from './export-settings';
+import { exportHtmlFromShortcut, openHtmlShortcut, previousHtmlPlayer } from './export-settings';
 import { audioClippingFixture } from '../audio-reduce-clipping';
 import { testMovieEventFixture } from '../test-movie-audio';
 
@@ -204,6 +204,7 @@ for (const mode of ['standard-event', 'stream-event', 'high-rate-event', 'high-r
   await page.getByRole('button', { name: 'Export…', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
   await dialog.getByLabel('Export format', { exact: true }).selectOption('html');
+  await previousHtmlPlayer(page);
   await dialog.getByLabel('HTML audio format').selectOption(hasEvents ? 'wav-events' : 'wav', { timeout: 4000 });
   await dialog.getByLabel('WAV for assets/audio/tone.wav').setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav',
     buffer: Buffer.from(encodePcm16Wav([new Float32Array(sourceFrames).fill(.5)], rate)) });
@@ -335,6 +336,7 @@ test('HTML Opus mixes close 96 kHz edits before converting the exact scene range
   await page.getByRole('button', { name: 'Export…', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
   await dialog.getByLabel('Export format').selectOption('html');
+  await previousHtmlPlayer(page);
   const codec = dialog.getByLabel('HTML audio format');
   test.skip(await codec.locator('option[value="opus"]').isDisabled(), 'Requires native Opus encoding.');
   await codec.selectOption('opus');
@@ -671,6 +673,7 @@ test('Web folder download plays locally and over HTTP with separate media', asyn
   await page.getByRole('button', { name: 'Export…', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
   await dialog.getByLabel('Export format', { exact: true }).selectOption('html');
+  await previousHtmlPlayer(page);
   await expect(dialog.getByLabel('HTML output')).toHaveCount(0);
   await dialog.getByLabel('HTML audio format').selectOption('wav');
   await dialog.getByLabel(`WAV for ${audioPath}`).setInputFiles({
@@ -817,6 +820,7 @@ test(`HTML export embeds the selected ${mix} soundtrack format and follows the a
     await page.getByRole('button', { name: 'Export…', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
     await dialog.getByLabel('Export format', { exact: true }).selectOption('html');
+    await previousHtmlPlayer(page);
     const codec = dialog.getByLabel('HTML audio format');
     await expect(codec).toHaveValue('wav');
     if (format !== 'wav') await codec.selectOption(format);
@@ -988,6 +992,7 @@ test('HTML clipping protection stops WAV and Opus before publishing and allows r
   await page.getByRole('button', { name: 'Export…', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
   await dialog.getByLabel('Export format', { exact: true }).selectOption('html');
+  await previousHtmlPlayer(page);
   const format = dialog.getByLabel('HTML audio format', { exact: true });
   const guard = dialog.getByRole('checkbox', { name: 'Stop export if the mix clips', exact: true });
   const normal = dialog.getByRole('button', { name: 'Export HTML animation…', exact: true });
@@ -1137,6 +1142,7 @@ test('Export keeps keyboard focus inside and returns it to the invoking command'
   await open();
   await expect(format).toBeFocused();
   await format.selectOption('html');
+  await previousHtmlPlayer(page);
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     dialog.getByRole('button', { name: 'Export HTML animation…', exact: true }).press('Enter'),
@@ -1177,7 +1183,8 @@ test('desktop HTML chooser cancellation keeps keyboard focus and permits an exac
   async function quickExport() {
     await expect(file).toBeFocused();
     await page.keyboard.press('ArrowDown');
-    for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowDown');
+    // Down past the commands above the HTML export, however many the File menu has.
+    for (let i = 0; i < 16 && !await action(page).evaluate(element => element === document.activeElement); i++) await page.keyboard.press('ArrowDown');
     await expect(action(page)).toBeFocused();
     await page.keyboard.press('Enter');
     const settings = page.getByRole('dialog', { name: 'Export', exact: true });
@@ -1200,6 +1207,7 @@ test('desktop HTML chooser cancellation keeps keyboard focus and permits an exac
 
   const dialog = await f.open();
   await dialog.getByLabel('Export format').selectOption('html');
+  await previousHtmlPlayer(page);
   await action(dialog).press('Enter');
   await expect.poll(async () => (await requests()).length).toBe(3);
   await complete(null);
@@ -1225,6 +1233,7 @@ for (const entry of ['shortcut', 'dialog'] as const) {
     const f = await setup(page, true);
     const dialog = entry === 'dialog' ? await f.open() : await openHtmlShortcut(page);
     await dialog.getByLabel('Export format', { exact: true }).selectOption('html');
+    await previousHtmlPlayer(page);
     const downloading = page.waitForEvent('download');
     await dialog.getByRole('button', { name: 'Export HTML animation…', exact: true }).click();
     const files = await readWebDownload(await downloading);
@@ -1384,6 +1393,7 @@ for (const kind of ['png', 'gif', 'html'] as const)
     const f = await setup(page),
       dialog = await f.open();
     await dialog.getByLabel('Export format', { exact: true }).selectOption(kind);
+    if (kind === 'html') await previousHtmlPlayer(page);
     if (kind === 'png') {
       await dialog.getByLabel('PNG export scale', { exact: true }).selectOption('2');
       await dialog.getByLabel('Transparent PNG background', { exact: true }).check();

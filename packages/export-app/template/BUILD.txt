@@ -17,14 +17,6 @@ installer nor a signing credential.
 
 The title, identifier, version and icon paths are in tauri.conf.json.
 Replace icon.ico and icon.png with matching artwork before building if desired.
-The player uses the same artwork and playback as ordinary Splash HTML export.
-
-Include app audio (WAV) embeds the soundtrack in the kit. Press Play to start
-sound and animation. With Play Event and Start sounds independently selected, triggered
-sounds can finish while the timeline is paused and overlap across loops.
-Start plays only when the same sound is idle. Use Stop Event sounds to silence the active cues.
-Backgrounding stops independent playback. Press Play to restart.
-With Movie Clip audio, the soundtrack plays one scene pass. Replay restarts
-sound and animation from the beginning.
-No network audio access is needed.
-Without that option the player is silent. Project scripts are never executed.
+The app plays the movie with its scripts, sounds, saved data, touch, keyboard
+and game controllers. Saved games stay on the device. Minimizing the window
+pauses the movie. The app needs no network access.

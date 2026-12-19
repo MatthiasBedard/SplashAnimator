@@ -396,7 +396,7 @@ fn initialize_empty_project(folder: &Path) -> Result<()> {
     }
     write_new(
         &folder.join("scripts/main.ts"),
-        "// TypeScript source preserved; runtime planned for M5.\n",
+        "// Class files for this project's scripts go in this folder, one class per file.\n",
     )?;
     write_new(&folder.join("settings/export.json"), "{\"format\":\"html\"}\n")
 }

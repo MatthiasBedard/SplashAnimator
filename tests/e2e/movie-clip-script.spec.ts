@@ -3,7 +3,7 @@ import { join, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { extractWebDownload, readWebDownload, openWebExport } from './web-export-files';
 import { audioFadeFixture } from '../audio-fade-preset';
-import { openExportSettings } from './export-settings';
+import { openExportSettings, previousHtmlPlayer } from './export-settings';
 import { expect, test } from './editor-test';
 import { newProject, newLayer, type Vector } from '../../packages/document/src';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
@@ -111,6 +111,7 @@ actor.addEventListener("click",event=>{
       } else {
         const settings = await openExportSettings(page);
         await settings.getByLabel('Export format', { exact: true }).selectOption('html');
+        await previousHtmlPlayer(page);
         const [file] = await Promise.all([
           page.waitForEvent('download'),
           settings.getByRole('button', { name: 'Export HTML animation…', exact: true }).click(),
@@ -177,6 +178,7 @@ for (const event of [false, true]) test(event ? 'exported Event audio finishes a
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   const settings = await openExportSettings(page);
   await settings.getByLabel('Export format').selectOption('html');
+  await previousHtmlPlayer(page);
   await expect(settings.getByLabel('HTML audio format', { exact: true })).toHaveValue(event ? 'wav-events' : 'wav');
   await settings.getByLabel('WAV for assets/audio/tone.wav').setInputFiles({
     name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),

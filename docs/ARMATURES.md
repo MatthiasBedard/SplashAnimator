@@ -101,6 +101,12 @@ compiles each distinct pose once and swaps it in for the armature layer on those
 (`packages/animation/src/armature-replay.ts`, `armatureVariants` in `packages/export-web`).
 Scripts reach armatures on the main timeline; armatures inside symbols play their timeline poses.
 
+### In the Splash player
+
+Test Movie and the Splash exports run scripts in `packages/player`. There every timeline, also one
+inside a symbol, has `getArmature(name)` (`packages/player/src/runtime/armature.ts`). It uses the
+same kernel. The bones are only published when a script mentions `getArmature`.
+
 ### In editor code
 
 `packages/geometry/src/rig.ts` wraps the same session for editor-side code:

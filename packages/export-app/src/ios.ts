@@ -1,7 +1,4 @@
-import type { HTMLSoundtrack } from '../../export-web/src/html-soundtrack';
-import type { HTMLButtonSounds } from '../../export-web/src/button-sounds';
-import type { Project } from '../../document/src';
-import { decodePlayerIcon, playerPolicy, preparePlayerAssets } from './player';
+import { decodePlayerIcon, preparePlayerAssets, type AppMovie } from './player';
 import source from '../ios/SplashPlayer.swift?raw';
 import projectTemplate from '../ios/project.pbxproj?raw';
 import info from '../ios/Info.plist?raw';
@@ -26,20 +23,11 @@ async function appIcon() {
   }
 }
 
-export async function prepareIOSProjectApp(project: Project, soundtrack?: HTMLSoundtrack, buttonSounds?: HTMLButtonSounds) {
-  const { title, filename, identifier, index, script } = await preparePlayerAssets(project, soundtrack, buttonSounds);
+export async function prepareIOSProjectApp(movie: AppMovie) {
+  const { title, filename, identifier, single } = await preparePlayerAssets(movie);
   // The title is a plist value. Keep Xcode from interpreting it as a build-setting reference.
   const label = title.replace(/\$(?=[({])/g, '＄').replace(/[\uFFFE\uFFFF]/g, '\uFFFD')
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const viewport = 'html,body{width:100%;height:100%;overflow:hidden}' + (buttonSounds?.size || soundtrack?.movieLoop
-    ? 'body{height:100dvh}button{min-height:44px;font:16px system-ui}'
-    : (soundtrack?'body{grid-template:minmax(0,1fr) 64px/minmax(0,1fr)}':'body{grid-template:minmax(0,1fr)/minmax(0,1fr)}')
-    + 'canvas{width:min(100vw,calc(100vh * ' + (project.width / project.height) + '));height:auto;min-width:0;min-height:0}'
-    + (soundtrack?'canvas{width:min(100vw,calc((100vh - 64px) * '+(project.width / project.height)+'))}button{min-height:44px;margin:4px 0;font:16px system-ui}':''));
-  const policy = playerPolicy.replace("script-src 'self'", "script-src 'unsafe-inline'");
-  const embedded = index.replace('<style>', '<meta http-equiv="Content-Security-Policy" content="' + policy + '"><style>')
-    .replace('</style>', viewport + '</style>')
-    .replace('<script src="./player.js"></script>', () => '<script>' + script + (soundtrack?"\ndocument.addEventListener('visibilitychange',()=>{if(document.hidden)document.querySelector('audio')?.pause();});":'') + '</script>');
   const catalog = { info: { author: 'xcode', version: 1 } };
   const icon = 'Assets.xcassets/AppIcon.appiconset/';
   const files = new Map<string, Blob>();
@@ -48,7 +36,7 @@ export async function prepareIOSProjectApp(project: Project, soundtrack?: HTMLSo
     'SplashPlayer.xcodeproj/project.pbxproj': projectTemplate.replaceAll('SPLASH_BUNDLE_ID', 'com.splashanimator.project.p' + identifier),
     'Info.plist': info.replace('SPLASH_APP_TITLE', () => label),
     'SplashPlayer.swift': source,
-    'index.html': embedded,
+    'index.html': single(),
     'Assets.xcassets/Contents.json': JSON.stringify(catalog),
     [icon + 'Contents.json']: JSON.stringify({ ...catalog, images: [{ filename: 'AppIcon.png', idiom: 'universal', platform: 'ios', size: '1024x1024' }] }),
   })) files.set(name, new Blob([contents]));

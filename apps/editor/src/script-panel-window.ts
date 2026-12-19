@@ -203,6 +203,9 @@ export function openScriptWindow(
       pendingFrameFiles = frameFiles;
       if (ready && !closed) channel.postMessage({ type: 'frameFiles', frameFiles });
     },
+    openAt: (path: string, location: { line: number; column: number }) => {
+      if (ready && !closed) channel.postMessage({ type: 'openAt', path, location });
+    },
     dispose,
     focus: () => {
       if (browser) popup?.focus();

@@ -4,6 +4,8 @@
   import LibraryIcon from './LibraryIcon.svelte';
   import ContextMenu, { type ContextAction } from './ContextMenu.svelte';
   import ProjectCode from './ProjectCode.svelte';
+  import CodeSnippets from './CodeSnippets.svelte';
+  import CopyForAI from './CopyForAI.svelte';
   import ScriptCheck from './ScriptCheck.svelte';
   import WorkspaceDivider from './WorkspaceDivider.svelte';
   import { isScriptPath } from '../../../packages/document/src/script-path';
@@ -42,7 +44,17 @@
     if (active) activeFrameEditor?.discardDraft();
     else discardPrimary();
   }
-  const modelScope = crypto.randomUUID();
+  const codeEditors: Record<string, ReturnType<typeof ProjectCode> | undefined> = {};
+  /** Open a script with the cursor at a line. Returns false when this window can't show it. */
+  export async function openAt(path: string, location: { line: number; column: number }) {
+    await openTab(path);
+    await tick();
+    if (activePath !== path || path === primary) return false;
+    if (path.startsWith('Frames/')) jump = { path, source: active?.text ?? '', ...location };
+    else codeEditors[path]?.locate(location);
+    return true;
+  }
+  let jump = $state.raw<{ path: string; source: string; line: number; column: number }>();
   let action = $state<'file' | 'mkdir' | 'rename' | 'delete'>('file');
   let actionTarget = $state('');
   let actionFolder = $state(false);
@@ -693,6 +705,8 @@
             {#if workspace.active === tab.path}
               <ScriptCheck
                 panel
+                path={tab.path}
+                selection={jump?.path === tab.path ? jump : undefined}
                 bind:this={activeFrameEditor}
                 bind:source={tab.text}
                 savedSource={tab.original ?? ''}
@@ -704,14 +718,17 @@
               />{/if}
           {:else}
             <div class="file-bar">
-              <span title={tab.path}>{tab.path}</span><button
+              <span title={tab.path}>{tab.path}</span>
+              <CodeSnippets insert={(code) => codeEditors[tab.path]?.insertSnippet(code)} />
+              <CopyForAI name={tab.path} source={() => tab.text} />
+              <button
                 disabled={saving || tab.original === tab.text}
                 aria-keyshortcuts="Control+S Meta+S"
                 title="Save file (Ctrl+S or Cmd+S)"
                 onclick={() => saveFile(tab)}>Save file</button
               >
             </div>
-            <div class="surface"><ProjectCode {tab} scope={modelScope} /></div>
+            <div class="surface"><ProjectCode {tab} bind:this={codeEditors[tab.path]} /></div>
           {/if}
         </div>
       {/each}

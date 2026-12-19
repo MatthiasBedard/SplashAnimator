@@ -27,6 +27,10 @@ export const emptyWorkspace = (): ScriptWorkspace => ({
 });
 export type FileCommand =
   | { op: 'list' }
+  /** What scripts can use, as JSON of a ProjectScriptInfo. */
+  | { op: 'info' }
+  /** Open Test Movie. */
+  | { op: 'test' }
   | { op: 'mkdir'; path: string }
   | { op: 'rename'; path: string; folder: boolean; destination: string; expected?: string }
   | { op: 'delete'; path: string; folder: boolean; destination?: string; expected?: string }

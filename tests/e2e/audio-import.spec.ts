@@ -24,7 +24,7 @@ import {withOggSerial} from '../ogg-link-fixture';
 import {flacWithoutSampleTotal} from '../flac-fixture';
 import {appleSurroundLayouts,g711AifcFixture,float32AifcFixture,float64AifcFixture,pcm32AiffFixture,pcmAifcFixture,pcm8AiffFixture,leftAlignedAiffFixture,pcm16AiffFixture,pcm24AiffFixture,taggedPcmAifcFixture,twosPcmAifcFixture,unsignedPcmAifcFixture,dpcmAifcFixture,withAiffChannelTag,blockAlignedAiffFixture,adp4AifcFixture} from '../aiff-fixture';
 import {applyChannelPreset,stereoChannelPresetFixture,timelinePanFixture,verifyTimelinePanPlayback} from '../timeline-pan-playback';
-import { openExportSettings, prepareSelectedAudioExport } from './export-settings';
+import { openExportSettings, prepareSelectedAudioExport, previousHtmlPlayer } from './export-settings';
 import { readWebDownload } from './web-export-files';
 import { highRateClipAuditionFixture, playHighRateClipAudition, prepareHighRateClipAudition, timelineClipAuditionFixture, verifyTimelineClipAudition } from '../timeline-clip-audition';
 import { audioAssetStopFixture, audioClipStopFixture, savedAudioStopFixture, stopClipDuringRepeat, stopSoundAcrossLayers, verifyStoppedWaveform } from '../audio-clip-stop';
@@ -296,6 +296,7 @@ test('Stream synchronization follows the next authored keyframe in the waveform 
   await web.getByRole('button', { name: 'Recover changes', exact: true }).click();
   const settings = await openExportSettings(web);
   await settings.getByLabel('Export format').selectOption('html');
+  await previousHtmlPlayer(web);
   await settings.getByLabel('HTML audio format', { exact: true }).selectOption('wav');
   await settings.getByLabel('WAV for assets/audio/tone.wav', { exact: true }).setInputFiles({
     name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),

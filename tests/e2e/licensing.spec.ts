@@ -1,4 +1,4 @@
-import { exportHtmlFromShortcut } from './export-settings';
+import { exportHtmlFromShortcut, previousHtmlPlayer } from './export-settings';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from './editor-test';
 
@@ -64,6 +64,7 @@ test('unlicensed startup explains restrictions and lets users configure exports 
   await format.selectOption('all');
   await expect(exporter.getByRole('button', { name: /^(Export |Save |Encode )/ })).toHaveCount(0);
   await format.selectOption('html');
+  await previousHtmlPlayer(page);
   const canvasSize = exporter.getByLabel('HTML canvas size');
   await canvasSize.selectOption('actual');
   await expect(registerToExport).toHaveCSS('background-color', 'rgb(180, 35, 50)');
@@ -137,6 +138,7 @@ test('registration verifies a signed code, writes a license file, unlocks output
   const exporter = page.getByRole('dialog', { name: 'Export', exact: true });
   const exportFormat = exporter.getByLabel('Export format');
   const canvasSize = exporter.getByLabel('HTML canvas size');
+  await previousHtmlPlayer(page);
   await canvasSize.selectOption('actual');
   await exporter.getByRole('button', { name: 'Register to export', exact: true }).click();
   const register = page.getByRole('dialog', { name: 'Register Splash Animator' });

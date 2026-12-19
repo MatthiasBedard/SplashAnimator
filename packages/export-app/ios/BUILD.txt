@@ -14,19 +14,11 @@ Splash Animator iPhone and iPad player
    Store distribution, archive for a device and follow Apple's distribution
    workflow with your own account, signing and provisioning.
 
-The bundle contains the ordinary, script-free Splash animation. It needs no
-server or network access to play. No certificate, provisioning profile, IPA,
+The app plays the movie with its scripts, sounds, saved data, touch, keyboard
+and game controllers. Saved games stay on the device. Going to the background
+pauses the movie, and returning resumes it. The app needs no network access.
+Links opened with navigateToURL go to the browser.
+No certificate, provisioning profile, IPA,
 or App Store submission is included.
 
 https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices
-
-Select Include app audio (WAV) to embed the soundtrack. Tap Play to start sound
-and animation. With Play Event and Start sounds independently selected, triggered
-sounds can finish while the timeline is paused and overlap across loops.
-Start plays only when the same sound is idle. Use Stop Event sounds to silence the active cues.
-Backgrounding stops independent playback. Tap Play to restart. The ordinary
-timeline mix resumes from its paused position when you tap Play.
-With Movie Clip audio, the soundtrack plays one scene pass. Replay restarts
-sound and animation from the beginning.
-No network audio access is needed.
-Project scripts are never executed.
