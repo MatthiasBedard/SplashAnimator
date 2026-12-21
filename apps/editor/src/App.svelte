@@ -4784,12 +4784,22 @@
     } else openDocuments = openDocuments.filter(entry => entry.id !== id);
     refreshDocumentRecovery();
   }
-  function discardDraftAssets(projectId: string, closingTab?: string) {
-    const recovering = [recovery, ...recoveryQueue].some(entry => entry && !entry.folder && entry.project.id === projectId);
-    const open = openDocuments.some(tab => tab.id !== closingTab &&
+  /** Whether a document without a folder (its sounds wait in browser storage) has this project open. */
+  function folderlessDocumentOpen(projectId: string, closingTab?: string) {
+    return openDocuments.some(tab => tab.id !== closingTab &&
       (tab.id === activeDocument ? !projectFolder && project.id === projectId
         : tab.state && !tab.state.projectFolder && tab.state.project.id === projectId));
-    if (recovering || open) return;
+  }
+  /** Notes the sounds a recovered folderless project kept in browser storage, while it is still open. */
+  async function registerDraftAudio(projectId: string) {
+    const draft = draftAudioLocation(projectId);
+    try {
+      if (await hasTemporaryAudio(draft) && folderlessDocumentOpen(projectId)) draftAudioProjects.add(draft);
+    } catch (cause) { error = String(cause); }
+  }
+  function discardDraftAssets(projectId: string, closingTab?: string) {
+    const recovering = [recovery, ...recoveryQueue].some(entry => entry && !entry.folder && entry.project.id === projectId);
+    if (recovering || folderlessDocumentOpen(projectId, closingTab)) return;
     const location = draftAudioLocation(projectId);
     draftAudioProjects.delete(location);
     void discardTemporaryAudio(location).catch(cause => { error = String(cause); });
@@ -15309,10 +15319,6 @@
           ? await directory(r.folder).read('.splash/autosaves/latest.json')
           : null;
       const restored = validateProject(r.project);
-      if (!r.folder) {
-        const draft = draftAudioLocation(restored.id);
-        if (await hasTemporaryAudio(draft)) draftAudioProjects.add(draft);
-      }
       if (existing) {
         if (existing.id !== activeDocument) switchDocument(existing.id);
         resetDocumentView(restored, r.folder, r.manifest);
@@ -15324,6 +15330,9 @@
       status = 'Recovered changes · save to commit them';
       refreshDocumentRecovery();
       applied = true;
+      // Looked up once the document is back, so recovering shows it at once and a zoom chosen
+      // right after is not undone by a view reset that waited for browser storage.
+      if (!r.folder) void registerDraftAudio(restored.id);
     } catch (e) {
       error = String(e);
     } finally {
