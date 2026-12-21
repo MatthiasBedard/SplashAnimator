@@ -451,9 +451,12 @@ export class DisplayObject extends EventDispatcher {
 export class InteractiveObject extends DisplayObject {
   /** Receives mouse events. */
   mouseEnabled = true;
-  /** Takes part in Tab order. */
-  tabEnabled = false;
+  /** Does the Tab key stop here? Left unset, buttons, objects in button mode and input text do. */
+  tabEnabled: boolean | undefined = undefined;
+  /** Place in the Tab order: numbered objects come first, lowest first. The others follow as they read, row by row. */
   tabIndex = -1;
+  /** Set false to hide the ring the Tab key draws around this object. */
+  focusRect: boolean | undefined = undefined;
   /** @internal */
   _pick(x: number, y: number): DisplayObject | null { return this.mouseEnabled && this._hit(x, y) ? this : null; }
 }
@@ -462,6 +465,8 @@ export class InteractiveObject extends DisplayObject {
 export class DisplayObjectContainer extends InteractiveObject {
   /** When false, events go to this container instead of its children. */
   mouseChildren = true;
+  /** When false, the Tab key skips everything inside. */
+  tabChildren = true;
   /** @internal */ _children: DisplayObject[] = [];
 
   get numChildren(): number { return this._children.length; }

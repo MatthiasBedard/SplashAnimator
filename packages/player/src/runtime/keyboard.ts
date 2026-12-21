@@ -69,6 +69,9 @@ function onKey(e: globalThis.KeyboardEvent): void {
   if (down && !e.repeat && !field && target !== stage && 'buttonMode' in target && (target as { buttonMode: boolean }).buttonMode && /^(Enter|Space)$/.test(e.code))
     core.press?.(target);
   if (!target.dispatchEvent(event)) e.preventDefault();
+  // Tab walks through the buttons and text fields, unless a script took the key or the keyboard is elsewhere on the page.
+  else if (down && e.code === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey && core.tab
+    && (e.target === stage._canvas || (field && (stage.focus as { _editing?: boolean } | null)?._editing)) && core.tab(e.shiftKey)) e.preventDefault();
   runScripts();
 }
 const release = () => {

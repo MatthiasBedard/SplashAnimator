@@ -28,6 +28,8 @@ export const core = {
     if (core.onError) core.onError(error);
     else console.error(error);
   },
+  /** Moves the keyboard focus on, in movies with something to press or type in. False: nowhere to go. */
+  tab: undefined as ((back: boolean) => boolean) | undefined,
   /** Press an object from the keyboard. */
   press: undefined as ((target: any) => void) | undefined,
   /** Run when the stage is ready, before the movie plays. */

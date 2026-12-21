@@ -168,3 +168,56 @@ test('a camera target is followed where scripts move it', async () => {
   expect(await colors(page, [200, 150], [340, 30])).toEqual(['#3366ff', '#ffffff']);
   expect(errors).toEqual([]);
 });
+
+test('the Tab key walks through buttons and text fields, and Enter or Space presses', async () => {
+  const pad = symbol('Pad', [rectangle(0, 0, 60, 30, '#3366ff')], { buttonStates: { up: 0, over: 0, down: 0, hit: 0 } });
+  const p = project({ symbols: [pad], layers: [layer('a', [0, [rectangle(0, 0, 400, 300, '#eeeeee'),
+    // Placed out of order: the keyboard reads them row by row, left to right.
+    instance(pad, 250, 200, { id: 'third', instanceName: 'third' }), instance(pad, 250, 40, { id: 'second', instanceName: 'second' }), instance(pad, 40, 50, { id: 'first', instanceName: 'first' }),
+    instance(pad, 40, 200, { id: 'dimmed', instanceName: 'dimmed' }), instance(pad, 140, 200, { id: 'last', instanceName: 'last' })]])],
+    frameScripts: [{ frame: 0, source: `
+for (const name of ['first', 'second', 'third', 'last']) (this[name] as Button).on('click', () => trace('click', name));
+(this.dimmed as Button).enabled = false;
+(this.last as Button).tabIndex = 0;
+const field = new TextField(); field.type = 'input'; field.name = 'field'; field.x = 40; field.y = 260; field.width = 120; field.height = 24; addChild(field);
+field.on('focusOut', () => trace('typed', field.text));
+stage.on('focusIn', (e) => trace('focus', (e.target as Button).name));
+` }] });
+  const { page, errors, logs, made } = await play(p);
+  expect(made.modules).toContain('focus');
+  await page.waitForTimeout(150);
+  const ring = () => page.evaluate(() => {
+    const box = [...document.querySelectorAll('div')].find((d) => d.style.pointerEvents === 'none')?.getBoundingClientRect();
+    return box ? [box.x, box.y, box.width, box.height].map(Math.round) : null;
+  });
+  expect(await ring()).toBeNull();
+  // The numbered one comes first, then the rest as they read.
+  await page.keyboard.press('Tab');
+  expect(await ring()).toEqual([136, 196, 68, 38]);
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  expect(await ring()).toEqual([36, 46, 68, 38]);
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Enter');
+  // A click with the mouse takes the ring away.
+  await page.mouse.click(10, 10);
+  await page.waitForTimeout(50);
+  expect(await ring()).toBeNull();
+  // Past the last stop the key is the page's again, and the movie holds no focus.
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Tab');
+  expect(await ring()).toEqual([246, 196, 68, 38]);
+  // A text field takes the typing, and Tab goes on from it.
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('hi');
+  await page.keyboard.press('Tab');
+  expect(await ring()).toBeNull();
+  await page.waitForTimeout(50);
+  expect(errors).toEqual([]);
+  expect(logs).toEqual(['focus last', 'click last', 'focus first', 'click first', 'focus second', 'focus third', 'click third', 'focus second', 'click second',
+    'focus last', 'focus first', 'focus second', 'focus third', 'focus field', 'typed hi']);
+  await page.close();
+});

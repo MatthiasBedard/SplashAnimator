@@ -2,13 +2,13 @@ import type { PlayerParts } from '../../player-plugin';
 
 /** Player parts that content or scripts can need, beyond the modules scripts name directly. */
 const CONTENT: Record<string, string[]> = {
-  button: ['button', 'pointer', 'keyboard'], sound: ['sound'], text: ['text'], textinput: ['textinput', 'pointer', 'keyboard'],
-  filters: ['filters'], camera: ['scene_camera'], actions: ['actions', 'pointer'], blend: ['gl_blend'], richtext: ['richtext'],
+  button: ['button', 'pointer', 'keyboard', 'focus'], sound: ['sound'], text: ['text'], textinput: ['textinput', 'pointer', 'keyboard', 'focus'],
+  filters: ['filters'], camera: ['scene_camera'], actions: ['actions', 'pointer', 'keyboard', 'focus'], blend: ['gl_blend'], richtext: ['richtext'],
 };
 /** Members whose use brings a part along. */
 const MEMBERS: Record<string, string[]> = {
   blendMode: ['gl_blend'], filters: ['filters'], graphics: ['graphics'], hitTestObject: ['hit'], getArmature: ['armature'],
-  type: ['textinput'], setTextFormat: ['richtext'],
+  type: ['textinput', 'focus'], setTextFormat: ['richtext'], buttonMode: ['focus'], tabEnabled: ['focus'], tabIndex: ['focus'],
 };
 
 export interface LinkOptions {

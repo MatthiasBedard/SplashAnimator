@@ -31,6 +31,8 @@ export interface Renderer {
 export class Stage extends DisplayObjectContainer {
   /** The main timeline of the scene playing. `root` is the same object. */
   scene: MovieClip = null as unknown as MovieClip;
+  /** Draw a ring around the object the Tab key moved to. */
+  stageFocusRect = true;
   /** Speed of everything that uses time: 0.5 is slow motion, 0 freezes. */
   timeScale = 1;
   /** Pause while the page is hidden. */

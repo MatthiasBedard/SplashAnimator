@@ -219,6 +219,8 @@ on('update', (event) =&gt; {
           <dd><code>stage.mouseX</code> and <code>stage.mouseY</code> for the position, <code>Mouse.isDown</code>, <code>Mouse.hide()</code>, and <code>Mouse.lock()</code> with <code>movementX</code> for looking around.</dd>
           <dt><code>Gamepads</code></dt>
           <dd><code>Gamepads.first?.leftX</code>, <code>isDown('a')</code>, <code>pressed('start')</code>, <code>value('rt')</code> and <code>vibrate()</code>. For several players use <code>Gamepads.get(1)</code> or <code>Input.player(1)</code>.</dd>
+          <dt>The Tab key</dt>
+          <dd>Tab and Shift+Tab go through the buttons and input text from the top row down, with a ring around the one in focus. Enter or Space presses it. <code>play.tabIndex = 1</code> sets the order yourself, <code>tabEnabled = false</code> leaves an object out, and <code>stage.stageFocusRect = false</code> hides the ring.</dd>
           <dt>Dragging</dt>
           <dd><code>box.on('mouseDown', () =&gt; box.startDrag())</code> and <code>stage.on('mouseUp', () =&gt; box.stopDrag())</code>.</dd>
         </dl>
