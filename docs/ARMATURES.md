@@ -94,9 +94,8 @@ arm.reset();                             // follow the timeline again
 
 A scripted pose overrides the timeline's pose for that armature on every frame until `reset()`,
 and the next frame's script continues from it. It is kept in script state under
-`$splashArmaturePoses` and shown by the Script Preview (`applyStageArmatures` in
-`packages/scripting/src/stage-armature.ts`). Script replays (replay HTML and replay video)
-record each tick's scripted poses as `armaturePoses` on the presentation pose; the web exporter
+`$splashArmaturePoses` (`applyStageArmatures` in `packages/scripting/src/stage-armature.ts`,
+the older script engine). Script replays record each tick's scripted poses as `armaturePoses` on the presentation pose; the web exporter
 compiles each distinct pose once and swaps it in for the armature layer on those ticks
 (`packages/animation/src/armature-replay.ts`, `armatureVariants` in `packages/export-web`).
 Scripts reach armatures on the main timeline; armatures inside symbols play their timeline poses.

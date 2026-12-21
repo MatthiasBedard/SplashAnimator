@@ -82,7 +82,7 @@ These failed before the latest changes too (checked in a Linux cloud copy with t
 
 ## Scripts and the Splash player (splash-player-scripting, Dec 2026)
 - Scripts run in `packages/player` (Flash-style API: `stop()`, `gotoAndPlay()`, instance names as variables). Control > Test movie plays a scripted movie in the Test Movie window, Control > Check scripts lists mistakes, and the script editor asks one shared language worker (`packages/player/src/language/language-worker.ts`, ended 1.5 s after the last editor closes).
-- The older engine in `packages/scripting` only serves the "Animation only (previous player)" HTML export. Its preview window (`ScriptPreview.svelte` and the files only it imports) is no longer opened by anything; the browser tests that drove it were removed.
+- The older engine in `packages/scripting` only serves the "Animation only (previous player)" HTML export. Its preview window, script artwork worker, replay video, stop inspector and old language service were deleted with their tests (Dec 2026). The replay paths inside `packages/export-web` (`exportScriptReplayHTML`, `PresentationPose`) are woven into the shared animation exporter and were left in place.
 - Browser tests that type scripts must use the new API: `timeline.stop()` and `state.x` are reported as mistakes.
 - Tab order and the focus ring of a played movie: `packages/player/src/runtime/focus.ts` (`core.tab`, linked in for buttons, input text and click actions). Layer masks under a camera are drawn through `core.lens.order/paint/soft` (`scene-camera.ts`, `movieclip.ts` `_renderLayers`).
 - On desktop the "One HTML file" export saves through `save_image_export` (it accepts `.html`); only "Web folder" uses `publishWebFolder`.

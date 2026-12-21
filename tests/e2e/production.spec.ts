@@ -4330,76 +4330,6 @@ for(const mode of ['diagnostics','empty'] as const)
   }
  });
 
-test('prepared script preview compiles then explicitly runs isolated source-bound entries',async({page})=>{
-  const asset=(await fs.readdir('dist/assets')).find(name=>name.startsWith('compile-worker-')&&name.endsWith('.js'))!;
-  const files=await Promise.all(['timeline','compile-async','compile-program','isolated-frame','session','source-location','preview'].map(name=>fs.readFile('packages/scripting/src/'+name+'.ts','utf8')));
-  const input=files.map(source=>source.replace(/^import[^\n]+\n/gm,'')).join('\n').replace(/export /g,'')
-    .replace("new URL('./compile-worker.ts',import.meta.url)",`new URL('/assets/${asset}',location.href)`)+
-    '\nObject.assign(window,{prepareScriptPreview});';
-  const bundle=await transformWithEsbuild(input,'preview-test.ts',{loader:'ts',target:'es2022',minify:true});
-  await page.goto('/');await page.addScriptTag({content:bundle.code});
-  const result=await page.evaluate(async()=>{
-    const api=window as unknown as {prepareScriptPreview:typeof import('../../packages/scripting/src/preview').prepareScriptPreview};
-    const config={duration:3,fps:24,seed:7};
-    const sources=[{frame:0,source:'state.n = 1; timeline.gotoAndStop(2);'},{frame:2,source:'state.n = (state.n as number) + 1; timeline.stop();'}];
-    const {preview}=await api.prepareScriptPreview(config,sources,{n:0});
-    if(!preview)throw new Error('Missing preview');
-    const initial=preview.checkpoint();sources[1].source='throw new Error("changed");';
-    const trace=await preview.runWithPresentation(4);preview.restore(initial);
-    const first=await preview.run(1),second=await preview.run(1),idle=await preview.run(2);
-    preview.restore(initial);const replay=await preview.run(2);preview.dispose();
-    const bad=(await api.prepareScriptPreview(config,[{frame:0,source:'state.n = 99; throw new Error("rollback");'}],{n:0})).preview!;
-    const before=bad.checkpoint();let error='';try{await bad.run(1);}catch(e){error=String(e);}
-    const after=bad.checkpoint();bad.dispose();
-    const inputPreview=(await api.prepareScriptPreview(config,[{frame:1,source:'throw new Error("input rollback");'},
-      {frame:2,source:'state.n=(state.n as number)+1; timeline.stop();'}],{n:0})).preview!;
-    const inputInitial=inputPreview.checkpoint(),seeks=[{tick:0,frame:2,playing:true},{tick:2,frame:2,playing:false}];
-    const inputRun=await inputPreview.runWithPresentation(4,{seeks});inputPreview.restore(inputInitial);
-    const inputReplay=await inputPreview.runWithPresentation(4,{seeks:inputRun.seeks});inputPreview.restore(inputInitial);
-    let inputError='';try{await inputPreview.run(4,{seeks:[seeks[0],{tick:2,frame:1,playing:false}]});}catch(e){inputError=String(e);}
-    const inputAfter=inputPreview.checkpoint();inputPreview.dispose();
-    const eventsPreview=(await api.prepareScriptPreview(config,[{frame:1,source:'if(input.key === "fail") throw new Error("event failure"); state.n=((state.n as number)||0)+1; if(typeof input.key === "string") state.key=input.key; timeline.stop();'}])).preview!;
-    const eventsInitial=eventsPreview.checkpoint(),events=[{tick:0,data:{key:'a'}},{tick:2,data:{key:'b'}}],eventSeeks=[{tick:0,frame:1,playing:true}];
-    const eventRun=await eventsPreview.runWithPresentation(4,{seeks:eventSeeks,events});eventsPreview.restore(eventsInitial);
-    const eventReplay=await eventsPreview.runWithPresentation(4,{seeks:eventRun.seeks,events:eventRun.events});eventsPreview.restore(eventsInitial);
-    let eventError='';try{await eventsPreview.run(4,{seeks:eventSeeks,events:[events[0],{tick:2,data:{key:'fail'}}]});}catch(e){eventError=String(e);}
-    const eventAfter=eventsPreview.checkpoint();eventsPreview.dispose();
-    const frozen=(await api.prepareScriptPreview(config,[{frame:0,source:'(input.nested as any).value=9;'}])).preview!;
-    const frozenBefore=frozen.checkpoint();let frozenError='';try{await frozen.run(1,{events:[{tick:0,data:{nested:{value:1}}}]});}catch(e){frozenError=String(e);}
-    const frozenAfter=frozen.checkpoint();frozen.dispose();
-
-    const transport=(await api.prepareScriptPreview(config,[{frame:0,source:'state.n=((state.n as number)||0)+1; timeline.stop();'},
-      {frame:1,source:'if(input.fail === true) throw new Error("transport rollback"); state.arrived=true; timeline.stop();'}])).preview!;
-    const transportInitial=transport.checkpoint(),playback=[{tick:1,playing:true},{tick:3,playing:true}];
-    const transportRun=await transport.runWithPresentation(4,{playback});transport.restore(transportInitial);
-    const transportReplay=await transport.runWithPresentation(4,{playback:transportRun.playback});transport.restore(transportInitial);
-    let transportError='';try{await transport.run(4,{playback,events:[{tick:2,data:{fail:true}}]});}catch(e){transportError=String(e);}
-    const transportAfter=transport.checkpoint();transport.dispose();
-    return {transportRun,transportReplay,transportInitial,transportAfter,transportError,trace,initial,first,second,idle,replay,before,after,error,inputInitial,inputRun,inputReplay,inputError,inputAfter,eventsInitial,eventRun,eventReplay,eventError,eventAfter,frozenBefore,frozenAfter,frozenError,iframes:document.querySelectorAll('iframe').length};
-  });
-  expect(result.trace.presentation).toEqual([
-    {frame:0,tick:0,playing:true,entryPending:true},{frame:2,tick:1,playing:false,entryPending:true},
-    {frame:2,tick:2,playing:false,entryPending:false},{frame:2,tick:3,playing:false,entryPending:false},
-    {frame:2,tick:4,playing:false,entryPending:false},
-  ]);
-  expect(result.initial.session.state).toEqual({n:0});
-  expect(result.first.session).toMatchObject({state:{n:1},timeline:{frame:2,playing:false},entryPending:true});
-  expect(result.second.session).toMatchObject({state:{n:2},entryPending:false});
-  expect(result.idle.session.state).toEqual({n:2});expect(result.replay).toEqual(result.second);
-  expect(result.error).toContain('rollback');expect(result.after).toEqual(result.before);expect(result.iframes).toBe(0);
-  expect(result.inputRun.checkpoint.session.state).toEqual({n:2});expect(result.inputReplay).toEqual(result.inputRun);
-  expect(result.inputRun.presentation.map(p=>p.frame)).toEqual([0,2,2,2,2]);
-  expect(result.inputError).toContain('Frame 2, tick 2');expect(result.inputAfter).toEqual(result.inputInitial);
-  expect(result.eventRun.checkpoint.session.state).toEqual({n:2,key:'b'});expect(result.eventReplay).toEqual(result.eventRun);
-  expect(result.eventError).toContain('Frame 2, tick 2');expect(result.eventAfter).toEqual(result.eventsInitial);
-  expect(result.transportRun.presentation.map(p=>p.frame)).toEqual([0,0,1,1,2]);
-  expect(result.transportRun.checkpoint.session.state).toEqual({n:1,arrived:true});
-  expect(result.transportReplay).toEqual(result.transportRun);
-  expect(result.transportError).toContain('transport rollback');expect(result.transportAfter).toEqual(result.transportInitial);
-  expect(result.frozenError).toContain('read only');expect(result.frozenAfter).toEqual(result.frozenBefore);
-
-});
-
 for(const [frames,color] of [[[0,0,0],[0,0,255,255]],[[0,4,0],[0,0,255,255]],[[0,2,4],[255,0,0,255]]] as [number[],number[]][])
  test(`detached script artwork replays visited frames ${frames.join('-')} with independent nested time`,async({page})=>{
   const p=newProject();p.width=40;p.height=40;p.duration=6;p.fps=10;
@@ -4474,43 +4404,6 @@ for(const frames of [[0],[0,1],[0,2],[0,2,3]])test(`script button hit query ${fr
   await expect(canvas).not.toHaveAttribute('role','button');
   await canvas.dispatchEvent('pointerdown',{clientX:30,clientY:30,button:0,pointerId:1});
   await expect(canvas).not.toHaveAttribute('data-activations',/.+/);
-});
-
-for(const mode of ['success','compiler-timeout','renderer-cancel'] as const)test(`script artwork host query ${mode} detaches inputs and cleans resources`,async({page})=>{
-  const asset=(await fs.readdir('dist/assets')).find(name=>name.startsWith('script-artwork-worker-')&&name.endsWith('.js'))!;
-  const files=await Promise.all(['script-artwork-compile','script-artwork'].map(name=>fs.readFile('apps/editor/src/'+name+'.ts','utf8')));
-  const source=files.map(s=>s.replace(/^import[^\n]+\n/gm,'')).join('\n').replace(/export /g,'')
-    .replace("new URL('./script-artwork-worker.ts',import.meta.url)",`new URL('/assets/${asset}',location.href)`)+'\nObject.assign(window,{queryScriptArtworkTargets});';
-  const bundle=await transformWithEsbuild(source,'query-test.ts',{loader:'ts',target:'es2022',minify:true});
-  const p=newProject();p.width=40;p.height=40;
-  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:30,height:30,rotation:0,fill:'#ff0000',stroke:'#000000',strokeWidth:0,points:[]};
-  p.symbols=[{id:'button',name:'Button',width:30,height:30,shapes:[art],timeline:{duration:2,keys:[{frame:1,shapes:[art]}]},buttonStates:{up:0,over:0,down:0,hit:1}}];
-  p.layers[0].keys=[{frame:0,shapes:[{...art,id:'instance',kind:'symbol',symbolId:'button'}]},{frame:1,shapes:[]}];
-  if(mode!=='success')await page.route('**/assets/script-artwork-worker-*.js',route=>route.fulfill({contentType:'text/javascript',body:mode==='compiler-timeout'?'self.onmessage=()=>{while(true){}};':`self.onmessage=()=>postMessage({ok:true,html:'<canvas></canvas>'});`}));
-  let created=0,closed=0;page.on('worker',worker=>{created++;worker.on('close',()=>closed++);});
-  await page.goto('/');await page.addScriptTag({content:bundle.code});
-  const result=await page.evaluate(async({p,mode})=>{
-    const api=window as unknown as {queryScriptArtworkTargets:typeof import('../../apps/editor/src/script-artwork').queryScriptArtworkTargets};
-    const poses=[{frame:0,tick:0}],points=[{x:10,y:10},{x:-5,y:10}],controller=new AbortController();
-    const watch=mode==='renderer-cancel'?setInterval(()=>{if(document.querySelector('iframe[title="Script artwork renderer"]'))controller.abort(new Error('cancel renderer query'));},10):undefined;
-    try{
-      const pending=api.queryScriptArtworkTargets(p,poses,points,{signal:controller.signal,timeoutMs:mode==='compiler-timeout'?100:5000});
-      poses[0].frame=1;points[0].x=-50;p.layers[0].keys=[];
-      return {result:await pending};
-    }catch(error){return {error:String(error)};}finally{clearInterval(watch);}
-  },{p,mode});
-  if(mode==='success')expect(result).toMatchObject({result:{frame:0,tick:0,points:[{x:10,y:10},{x:-5,y:10}],targets:[{instanceId:'instance',symbolId:'button',name:'Button'},null]}});
-  else expect(result.error).toContain(mode==='compiler-timeout'?'query timed out':'cancel renderer query');
-  await expect(page.locator('iframe')).toHaveCount(0);await expect.poll(()=>closed).toBe(created);
-  if(mode!=='success'){
-    await page.unroute('**/assets/script-artwork-worker-*.js');
-    const retry=await page.evaluate(async p=>{
-      const api=window as unknown as {queryScriptArtworkTargets:typeof import('../../apps/editor/src/script-artwork').queryScriptArtworkTargets};
-      return api.queryScriptArtworkTargets(p,[{frame:0,tick:0},{frame:1,tick:1}],[{x:10,y:10}]);
-    },p);
-    expect(retry).toMatchObject({frame:1,tick:1,targets:[null]});
-    await expect(page.locator('iframe')).toHaveCount(0);await expect.poll(()=>closed).toBe(created);
-  }
 });
 
 for(const nested of [false,true])test(`script button lifetime ${nested} survives seeks and expires on sampled absence`,async({page})=>{
