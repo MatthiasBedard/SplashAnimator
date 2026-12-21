@@ -5344,11 +5344,16 @@
     try{language.project(scriptInfo(movie,files));return(await language.request({kind:'check'})).problems;}finally{release();}
   }
   let testedMovie=$state.raw<{movie:import('../../../packages/player/src/test/window').TestMovie;saved:Record<string,string>;keep:(saved:Record<string,string>)=>void}>();
-  /** Everything a movie is made of, with script files as their tabs show them. */
-  async function movieSources(signal:AbortSignal){
-    const files=await scriptFiles(),folder=timelineAudioFolder,chosen=htmlAudioFiles,store=folder?audioDirectory(folder):undefined;
+  /** The movie's script files as their tabs show them, unsaved text included. */
+  async function movieScriptFiles(){
+    const files=await scriptFiles();
     for(const tab of scriptSessionView.workspace.tabs)if(tab.path.startsWith('scripts/'))files[tab.path.slice('scripts/'.length)]=tab.text;
-    return {files,signal,project:structuredClone($state.snapshot(scriptPlaybackProject())) as Project,
+    return files;
+  }
+  /** Everything a movie is made of, with script files as their tabs show them. */
+  async function movieSources(signal:AbortSignal,known?:{files:Record<string,string>;movie:Project}){
+    const files=known?.files??await movieScriptFiles(),folder=timelineAudioFolder,chosen=htmlAudioFiles,store=folder?audioDirectory(folder):undefined;
+    return {files,signal,project:structuredClone($state.snapshot(known?.movie??scriptPlaybackProject())) as Project,
       readSound:async(path:string,signal:AbortSignal)=>{
         if(chosen[path])return chosen[path];
         if(!store)throw Error(`Choose the WAV for ${path}.`);
@@ -5366,8 +5371,10 @@
     const job=new AbortController();
     busy=true;menu='';error='';
     try{
-      const sources=await movieSources(job.signal);
-      if(!hasScripts(sources.project,sources.files))return false;
+      // Checked before the movie is copied: a movie without scripts goes on to the live preview.
+      const files=await movieScriptFiles(),movie=scriptPlaybackProject();
+      if(!hasScripts(movie,files))return false;
+      const sources=await movieSources(job.signal,{files,movie});
       playing=false;status='Preparing Test Movie…';
       const output=await import('./player-output');
       if(desktop){
