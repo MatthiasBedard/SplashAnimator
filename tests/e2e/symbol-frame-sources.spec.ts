@@ -59,8 +59,10 @@ function fixture() {
 
 test('timeline Script attaches a starter and saves on blur, tab switch and window exit', async ({ page }) => {
   const project = fixture();
-  project.frameScripts = [{ frame: 0, source: 'timeline.stop();' }];
-  project.frameLabels = [{ frame: 0, name: 'intro' }, { frame: 1, name: 'beat' }];
+  // Frame scripts and labels show on the layer that owns them, at one of that layer's keys.
+  const layerId = project.layers[0].id;
+  project.frameScripts = [{ frame: 0, source: 'timeline.stop();', layerId }];
+  project.frameLabels = [{ frame: 0, name: 'intro', layerId }, { frame: 1, name: 'beat', layerId }];
   await page.addInitScript(project => localStorage.setItem(
     'splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }),
   ), project);
@@ -74,7 +76,8 @@ test('timeline Script attaches a starter and saves on blur, tab switch and windo
       Math.round(y * devicePixelRatio), 1, 1,
     ).data,
   ], { at, x, y });
-  const badge = (at: number) => pixel(at, 5, 27);
+  // The script badge sits at the right of its cell.
+  const badge = (at: number) => pixel(at, 15, 27);
   const color = [22, 78, 99, 255];
   await expect.poll(() => badge(0)).toEqual(color);
   await expect(timeline).toHaveAccessibleDescription(/Frame 1 of 4.*Frame script attached/);
@@ -146,8 +149,8 @@ test('timeline Script attaches a starter and saves on blur, tab switch and windo
   await Promise.all([separate.waitForEvent('close'), separate.evaluate(() => window.close())]);
   await expect.poll(async () => (await read()).symbols?.[0].timeline?.frameScripts?.[1].source)
     .toBe('\uFEFFtimeline.stop();');
-  await expectSource(sourceEditor(editor), 'timeline.stop();');
-  await expect(editor.getByRole('tab', { name: /Frame 3/ })).not.toContainText('•');
+  // Closing a floating script window closes its editor too.
+  await expect(editor).toHaveCount(0);
 });
 test('root source Apply Undo and recovery preserve complete inactive symbol-local bodies', async ({
   page,
@@ -177,7 +180,8 @@ test('root source Apply Undo and recovery preserve complete inactive symbol-loca
   const saved = await read();
   expect(saved.symbols).toEqual(p.symbols);
   expect(saved.layers).toEqual(p.layers);
-  expect(saved.frameScripts).toEqual([{ frame: 0, source: 'timeline.stop();' }]);
+  // The applied script names the layer it belongs to.
+  expect(saved.frameScripts).toEqual([{ frame: 0, source: 'timeline.stop();', layerId: p.layers[0].id }]);
   await d.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await page.getByLabel('Drawing stage', { exact: true }).focus();
   await page.keyboard.press('Control+z');

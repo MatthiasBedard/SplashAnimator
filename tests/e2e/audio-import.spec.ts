@@ -576,7 +576,8 @@ test('edits independent left and right volume curves and exports the authored st
   await dragCurveWithAnotherContact(page, rightGraph, 85);
   await dragCurveWithPen(page, rightGraph, 65);
   await editor.getByRole('button', { name: 'Apply audio clips', exact: true }).click();
-  await expect.poll(async () => (await recovery(page) as Project).schemaVersion).toBe(80);
+  // One schema version since the project format cleanup.
+  await expect.poll(async () => (await recovery(page) as Project).schemaVersion).toBe(82);
   const saved = await recovery(page) as Project;
   expect(saved.audioClips?.[0]).toEqual({ ...project.audioClips![0],
     leftVolumeEnvelope: [{ sample: 0, gain: 0 }, { sample: 45, gain: 39 / 79 }, { sample: 79, gain: 1 }],
@@ -1159,7 +1160,6 @@ test('imports audio onto a keyframe and rejects a regular timeline cell', async 
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing test fixture.');
   const originalViewport = page.viewportSize()!;
-  await page.setViewportSize({ width: 1024, height: 560 });
   const project = newProject();
   project.layers[0].name = 'Audio';
   project.layers[0].keys.push({ frame: 6, shapes: [] });
@@ -1221,6 +1221,9 @@ test('imports audio onto a keyframe and rejects a regular timeline cell', async 
     await expect(dialog.getByText('Timeline layer: Audio. The clip will follow this layer during frame edits.')).toBeVisible();
   };
   await open();
+  // The dialog is checked in a small window. Shrink it only now: at that size the timeline shows
+  // one layer row, too few for the cells right-clicked above.
+  await page.setViewportSize({ width: 1024, height: 560 });
   const header = dialog.locator('.popup-header');
   await expect(dialog).toHaveCSS('padding', '0px');
   await expect.poll(() => header.evaluate(node => {
@@ -1486,7 +1489,8 @@ test('shows editable waveform Stop markers on the exact frame through scroll and
   await expect(lane).toHaveAttribute('data-start-frame', '5');
   await verifyStoppedWaveform(page, project, 108);
   const box = (await timeline.boundingBox())!;
-  await page.mouse.move(box.x + 1, box.y + 10);
+  // The layer list divider covers the first pixels of the frames (Dec 3), so point a little further in.
+  await page.mouse.move(box.x + 12, box.y + 10);
   await page.mouse.wheel(0, -100);
   await verifyStoppedWaveform(page, project, 144);
   await rail.evaluate(element => { element.scrollLeft = 11 * 24; });
@@ -2058,8 +2062,9 @@ test('moves an audio clip to the playhead with retained trim and export timing',
  };
  await verifyOutput(.125);
  await timeline.press('Control+z');await timeline.press('Home');
- const expected=await moveAudioClipToPlayhead(page);expect({...expected,audioClips:expected.audioClips.slice(0,1)}).toEqual(moved);
- await verifyOutput(.375);expect(await recovery(page)).toEqual(expected);
+ const expected=await moveAudioClipToPlayhead(page);expect(expected).toEqual(moved);
+ // The moved clip plays alone: a keyframe holds one sound since Dec 3.
+ await verifyOutput(.125);expect(await recovery(page)).toEqual(expected);
 });
 
 test('protects audio-only exports from clipping and exports the corrected draft mix',async({page})=>{
@@ -4214,7 +4219,9 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect(lane.locator('[data-current-enabled-audio-spans]')).toHaveAttribute('d','');
   await timeline.press('ArrowRight');
   await expect(lane.getByLabel('Visible audio clips at current frame')).toHaveText('2 clips');
-  expect((await timeline.boundingBox())!.height+(await lane.boundingBox())!.height).toBe(originalTimelineHeight);
+  // The Scene audio panel keeps its place while shown, with or without audio (Dec 3), so placing
+  // audio leaves the frame grid's height unchanged.
+  expect((await timeline.boundingBox())!.height).toBe(originalTimelineHeight);
   expect((await lane.getByRole('img',{name:'Scene audio waveform',exact:true}).boundingBox())!.x).toBeCloseTo((await timeline.boundingBox())!.x,0);
   const layerRail=page.getByLabel('Timeline layer scroll',{exact:true});
   await layerRail.press('End');
@@ -4243,7 +4250,8 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await expect.poll(async()=>(await recovery(page) as Project).fps).toBe(29.97);
   expect((await recovery(page) as Project).audioClips).toEqual(imported.audioClips);
   const fractional=await recovery(page);
-  for(const invalidFps of ['120.01','0.99','']){
+  // A rate below 1 is raised to 1 by the shared number field (Dec 9), so it is no longer refused.
+  for(const invalidFps of ['120.01','']){
    await fps.fill(invalidFps);await fps.press('Tab');
    await expect(fps).toHaveValue('29.97');
    expect(await recovery(page)).toEqual(fractional);
@@ -4408,7 +4416,8 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByLabel('Clip 1 source out point (seconds)',{exact:true}).fill('0.1');
   await expect(page.getByLabel('Clip 1 out point samples',{exact:true})).toHaveValue('4800');
   await page.getByRole('button',{name:'Apply audio clips',exact:true}).click();
-  await expect.poll(async()=>(await recovery(page) as Project).schemaVersion).toBe(63);
+  // One schema version since the project format cleanup.
+  await expect.poll(async()=>(await recovery(page) as Project).schemaVersion).toBe(82);
   await expect.poll(async()=>(await recovery(page) as Project).audioClips![0].endSamples).toBe(4800);
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
   await expect(lane).toHaveAttribute('data-waveform-state','ready');
@@ -4648,7 +4657,8 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await rail.evaluate(element=>{element.scrollLeft=20*18;});
   await expect(rail).toHaveAttribute('aria-valuenow','20');
   const box=(await timeline.boundingBox())!;
-  await page.mouse.move(box.x+1,box.y+10);
+  // The layer list divider covers the first pixels of the frames (Dec 3), so point a little further in.
+  await page.mouse.move(box.x+12,box.y+10);
   await page.mouse.wheel(0,-100);
   await expect.poll(()=>rail.evaluate(element=>element.scrollLeft)).toBe(20*24);
   await row.dragTo(timeline,{targetPosition:{x:12*24+12,y:10}});
@@ -4824,15 +4834,20 @@ for(const placeOnTimeline of [false,true]) test(`imports real MP3 and Opus into 
   await page.getByRole('button',{name:'Export…',exact:true}).click();
   const exporter=page.getByRole('dialog',{name:'Export',exact:true});
   const guidance=exporter.getByLabel('Export audio guidance',{exact:true});
-  for(const [format,notice] of [['gif','cannot contain audio'],['png','cannot contain audio'],['still','cannot contain audio'],['ivf','cannot carry an audio track'],['mp4','H.264 MP4 with 48 kHz AAC'],['webm','VP8 video and 48 kHz Opus'],['ffmpeg','leaving it unchecked produces silent output'],['html','Choose WAV or Opus to include the timeline soundtrack.']]){
+  for(const [format,notice] of [['gif','cannot contain audio'],['png','cannot contain audio'],['still','cannot contain audio'],['ivf','cannot carry an audio track'],['mp4','H.264 MP4 with 48 kHz AAC'],['webm','VP8 video and 48 kHz Opus'],['ffmpeg','leaving it unchecked produces silent output'],
+   // HTML includes the soundtrack by default since Dec 4.
+   ['html','The export includes the timeline soundtrack.']]){
    await exporter.getByLabel('Export format',{exact:true}).selectOption(format);
    await expect(guidance).toContainText(notice);
   }
+  // The HTML audio format choices belong to the previous player; the Splash player picks its own.
+  await previousHtmlPlayer(page);
   await exporter.getByLabel('HTML audio format',{exact:true}).selectOption('wav');
-  await expect(guidance).toContainText('Viewers press Play');
+  // Since Dec 4 the HTML note only says whether the soundtrack is included.
+  await expect(guidance).toContainText('The export includes the timeline soundtrack.');
   expect(await recovery(page)).toEqual(afterDrop);
   await exporter.getByLabel('Export format',{exact:true}).selectOption('wav');
-  await expect(guidance).toContainText('8-, 16-, 24- or 32-bit PCM precision');
+  await expect(guidance).toContainText('Export the timeline soundtrack for the frame range above.');
   await expect(exporter.getByLabel('Export start frame',{exact:true})).toBeVisible();
   await exporter.getByRole('button',{name:'Prepare WAV audio…',exact:true}).click();
   await page.getByLabel('Use project folder WAV files').check();

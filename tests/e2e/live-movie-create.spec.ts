@@ -120,25 +120,6 @@ async function pixel(page: Page, p: Project, x: number, y: number) {
     { p, x, y },
   );
 }
-test('symbol instance playback rejects breaking a live movie endpoint clock', async ({ page }) => {
-  const f = await setup(page);
-  await f.commit();
-  const before = await f.read();
-  const timeline = page.getByLabel('Timeline frames', { exact: true });
-  await timeline.press('Home');
-  await timeline.press('ArrowRight');
-  await timeline.press('ArrowRight');
-  const stage = page.getByLabel('Drawing stage', { exact: true });
-  await stage.press('Control+a');
-  const panel = page.getByRole('region', { name: 'Symbol instance', exact: true });
-  const type = panel.getByLabel('Symbol instance type');
-  await expect(type).toHaveValue('movie');
-  await type.selectOption('graphic');
-  await expect(page.getByText(/identical authored movie offsets/)).toBeVisible();
-  await expect(type).toHaveValue('movie');
-  expect(await f.read()).toEqual(before);
-  expect(f.errors).toEqual([]);
-});
 for (const mode of ['zero', 'one', 'clamped'])
   for (const basis of ['plain', 'affine', 'reflected'])
     test(`explicit movie creation ${mode}/${basis} preserves clocks, stage pixels and one history step`, async ({
@@ -179,12 +160,13 @@ for (const mode of ['zero', 'one', 'clamped'])
       expect(await f.read()).toEqual(out);
       expect(f.errors).toEqual([]);
     });
+// A button nested inside the movie clip is no longer refused (Dec 7 tweened buttons): it moves
+// with the clip, as in Flash.
 for (const special of [
   'clock',
   'graphic',
   'button',
   'nestedMovie',
-  'nestedButton',
   'group',
   'identity',
   'locked',

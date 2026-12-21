@@ -3,6 +3,7 @@ import { showAudioClipSection } from '../audio-clip-section';
 import { exportHtmlFromShortcut } from './export-settings';
 import { openWebExport, readWebDownload } from './web-export-files';
 import { sourceEditor, fillSource, expectSource } from './monaco-source';
+import { bundleForPage } from './page-bundle';
 import { openVideoSettings, openExportSettings } from './export-settings';
 import {createIvfWriter} from '../../packages/export-video/src/ivf';
 import {encodePcm16Wav,writePcm16Wav} from '../../packages/audio/src/wav-encode';
@@ -18,13 +19,16 @@ import { test, expect, type Page } from '@playwright/test';
 import { promises as fs } from 'node:fs';
 import { newProject, type Project, type Vector } from '../../packages/document/src';
 import { worldPoint } from '../../packages/geometry/src';
+// Frame Range keeps its less common tools in collapsed sections. They appear once a range is
+// selected, so this waits for them before opening them.
 const openPropertyGroups = (page: import('@playwright/test').Page) =>
-  page.evaluate(() => {
-    // Frame Range keeps its less common tools in collapsed sections.
+  expect.poll(() => page.evaluate(() => {
     const titles = ['Advanced', 'Multi-frame editing', 'Numeric transform', 'Bake motion in-betweens', 'Node matching', 'Gradient matching', 'Validation'];
+    let opened = 0;
     for (const d of document.querySelectorAll<HTMLDetailsElement>('details.prop-group'))
-      if (titles.includes(d.querySelector('summary')?.textContent?.trim() ?? '')) d.open = true;
-  });
+      if (titles.includes(d.querySelector('summary')?.textContent?.trim() ?? '')) { d.open = true; opened++; }
+    return opened;
+  })).toBeGreaterThan(0);
 for (const mode of ['object', 'merge', 'gradient'] as const)
   test(`generated motion exports intermediate pixels and blank timing in ${mode} mode`, async ({
     page,
@@ -779,6 +783,7 @@ for (const hard of [false, true, 'ordered', 'paired', 'auto'] as const)
           await page.keyboard.down('Shift');
           await page.mouse.click(timeline.x + 4 * 18 + 9, timeline.y + 40);
           await page.keyboard.up('Shift');
+          await openPropertyGroups(page);
         }
         const prefix = ('Motion');
         const generate = page.getByRole('button', {
@@ -951,6 +956,7 @@ test(`${"main"} path rejects an off-frame stationary tangent without changing re
       await page.keyboard.down('Shift');
       await page.mouse.click(t.x + 81, t.y + 40);
       await page.keyboard.up('Shift');
+      await openPropertyGroups(page);
     }
     const label = ('Motion path');
     await page.getByLabel(label, { exact: true }).check();
@@ -1021,6 +1027,7 @@ test(`${"main"} path keeps continuous returning headings and exact endpoint hist
       await page.keyboard.down('Shift');
       await page.mouse.click(t.x + 81, t.y + 40);
       await page.keyboard.up('Shift');
+      await openPropertyGroups(page);
     }
     const label = ('Motion path');
     await page.getByLabel(label, { exact: true }).check();
@@ -1097,6 +1104,7 @@ for (const editor of ["main","stage"] as const) test(`${editor} path preview edi
       await page.keyboard.down('Shift');
       await page.mouse.click(t.x + 81, t.y + 40);
       await page.keyboard.up('Shift');
+      await openPropertyGroups(page);
     }
     const label = ('Motion path');
     await page.getByLabel(label, { exact: true }).check();
@@ -1290,6 +1298,7 @@ for (const curved of [false, true])
           await page.keyboard.down('Shift');
           await page.mouse.click(t.x + 81, t.y + 40);
           await page.keyboard.up('Shift');
+          await openPropertyGroups(page);
         }
         const label = ('Motion');
         await page.getByLabel(`${label} interpolate curve nodes`, { exact: true }).check();
@@ -1424,6 +1433,7 @@ for (const curved of [false, true])
               await page.keyboard.down('Shift');
               await page.mouse.click(t.x + 81, t.y + 40);
               await page.keyboard.up('Shift');
+              await openPropertyGroups(page);
             }
             const label = ('Motion');
             await page.getByLabel(`${label} interpolate curve nodes`, { exact: true }).check();
@@ -1531,6 +1541,7 @@ for (const kind of ['linear', 'radial'] as const)
         await page.keyboard.down('Shift');
         await page.mouse.click(box.x + 81, box.y + 40);
         await page.keyboard.up('Shift');
+        await openPropertyGroups(page);
       }
       const prefix = ('Motion');
       const generate = page.getByRole('button', {
@@ -1732,6 +1743,7 @@ for (const distance of [
         await page.keyboard.down('Shift');
         await page.mouse.click(t.x + 81, t.y + (distance === 'guide' ? 64 : 40));
         await page.keyboard.up('Shift');
+        await openPropertyGroups(page);
       }
       const label = ('Motion path');
       await page.getByLabel(label, { exact: true }).check();
@@ -1767,6 +1779,8 @@ for (const distance of [
             { x, y },
           );
         await draw.click();
+        // The preview sits low in the collapsible Bake motion in-betweens section.
+        await preview.scrollIntoViewIfNeeded();
         let a = await screen(130, 100),
           b = await screen(130, 140);
         await page.mouse.move(a.x, a.y);
@@ -2171,6 +2185,7 @@ for (const matchLengths of [false, true])
         await page.keyboard.down('Shift');
         await page.mouse.click(t.x + 81, t.y + 40);
         await page.keyboard.up('Shift');
+        await openPropertyGroups(page);
       }
       const label = ('Motion path');
       await page.getByLabel(label, { exact: true }).check();
@@ -2311,6 +2326,7 @@ for (const variant of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
         await page.keyboard.down('Shift');
         await page.mouse.click(t.x + 81, t.y + 40);
         await page.keyboard.up('Shift');
+        await openPropertyGroups(page);
       }
       const label = ('Motion rotation');
       await page.getByLabel(`${label} rigid groups`, { exact: true }).check();
@@ -2612,6 +2628,7 @@ for (const endpoint of [
         await page.keyboard.down('Shift');
         await page.mouse.click(box.x + 117, box.y + 40);
         await page.keyboard.up('Shift');
+        await openPropertyGroups(page);
       }
       await page
         .getByRole('button', {
@@ -2645,7 +2662,7 @@ for (const endpoint of [
         await out.addInitScript(() => {
           let next: FrameRequestCallback;
           window.requestAnimationFrame = (cb) => {
-            next = cb;
+            next = cb; Reflect.set(window, 'exportReady', true);
             return 1;
           };
           Object.assign(window, { renderAt: (t: number) => next(t) });
@@ -2850,6 +2867,7 @@ for (const variant of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
         await page.keyboard.down('Shift');
         await page.mouse.click(box.x + 81, box.y + 40);
         await page.keyboard.up('Shift');
+        await openPropertyGroups(page);
       }
       const prefix = ('Motion');
       await page.getByLabel(`${prefix} interpolate curve nodes`, { exact: true }).check();
@@ -2986,7 +3004,7 @@ for (const variant of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
         await out.addInitScript(() => {
           let next: FrameRequestCallback;
           window.requestAnimationFrame = (cb) => {
-            next = cb;
+            next = cb; Reflect.set(window, 'exportReady', true);
             return 1;
           };
           Object.assign(window, { renderAt: (t: number) => next(t) });
@@ -3098,6 +3116,7 @@ for (const adjacent of [false, true])
         await page.keyboard.down('Shift');
         await page.mouse.click(box.x + 81, box.y + 40);
         await page.keyboard.up('Shift');
+        await openPropertyGroups(page);
       }
       const prefix = ('Motion');
       await page.getByLabel(`${prefix} interpolate curve nodes`, { exact: true }).check();
@@ -3190,6 +3209,7 @@ for (const join of [false, true])
         await page.keyboard.down('Shift');
         await page.mouse.click(box.x + 81, box.y + 40);
         await page.keyboard.up('Shift');
+        await openPropertyGroups(page);
       }
       const prefix = ('Motion');
       await page.getByLabel(`${prefix} interpolate curve nodes`, { exact: true }).check();
@@ -3282,6 +3302,7 @@ for (const unsafe of [false, true])
           await page.keyboard.down('Shift');
           await page.mouse.click(box.x + 81, box.y + 40);
           await page.keyboard.up('Shift');
+          await openPropertyGroups(page);
         }
         const prefix = ('Motion');
         await page.getByLabel(`${prefix} interpolate curve nodes`, { exact: true }).check();
@@ -3388,6 +3409,7 @@ for (const unsafe of [false, true])
         await page.keyboard.down('Shift');
         await page.mouse.click(box.x + 81, box.y + 40);
         await page.keyboard.up('Shift');
+        await openPropertyGroups(page);
       }
       const prefix = ('Motion');
       await page.getByLabel(`${prefix} interpolate curve nodes`, { exact: true }).check();
@@ -3963,14 +3985,10 @@ for(const frames of [2,65])for(const extrude of [false,true])test(`sprite sheet 
 });
 
 for(const mode of ['run','throw','loop','cancel','isolation','forged','prototype','nested','reentry'] as const)test(`isolated frame prototype ${mode} releases its realm`,async({page})=>{
-  const timeline=await fs.readFile('packages/scripting/src/timeline.ts','utf8');
-  const executor=await fs.readFile('packages/scripting/src/isolated-frame.ts','utf8');
-  const input=(timeline+'\n'+executor.replace(/^import[^\n]+\n/,'')).replace(/export /g,'')+
-    '\nObject.assign(window,{createScriptTimeline,executeIsolatedFrame});';
-  const compiled=await transformWithEsbuild(input,'isolated-test.ts',{loader:'ts',target:'es2022',minify:true});
+  const code=await bundleForPage({'packages/scripting/src/timeline.ts':['createScriptTimeline'],'packages/scripting/src/isolated-frame.ts':['executeIsolatedFrame']});
   await page.goto('/');
   let probes=0;page.on('request',request=>{if(request.url().includes('/script-probe'))probes++;});
-  await page.addScriptTag({content:compiled.code});
+  await page.addScriptTag({content:code});
   const result=await page.evaluate(async mode=>{
     const api=window as unknown as {
       createScriptTimeline:typeof import('../../packages/scripting/src/timeline').createScriptTimeline;
@@ -4005,12 +4023,8 @@ for(const mode of ['run','throw','loop','cancel','isolation','forged','prototype
 });
 
 test('isolated frame state replays across disposable workers and rejects invalid output atomically',async({page})=>{
-  const timeline=await fs.readFile('packages/scripting/src/timeline.ts','utf8');
-  const executor=await fs.readFile('packages/scripting/src/isolated-frame.ts','utf8');
-  const input=(timeline+'\n'+executor.replace(/^import[^\n]+\n/,'')).replace(/export /g,'')+
-    '\nObject.assign(window,{createScriptTimeline,executeIsolatedFrameWithState});';
-  const compiled=await transformWithEsbuild(input,'state-test.ts',{loader:'ts',target:'es2022',minify:true});
-  await page.goto('/');await page.addScriptTag({content:compiled.code});
+  const code=await bundleForPage({'packages/scripting/src/timeline.ts':['createScriptTimeline'],'packages/scripting/src/isolated-frame.ts':['executeIsolatedFrameWithState']});
+  await page.goto('/');await page.addScriptTag({content:code});
   const result=await page.evaluate(async()=>{
     const api=window as unknown as {
       createScriptTimeline:typeof import('../../packages/scripting/src/timeline').createScriptTimeline;
@@ -4038,11 +4052,8 @@ test('isolated frame state replays across disposable workers and rejects invalid
 });
 
 for(const mode of ['replay','failure','cancel'] as const)test(`script session ${mode} dispatches source-bound atomic batches`,async({page})=>{
-  const files=await Promise.all(['timeline','isolated-frame','session'].map(name=>fs.readFile('packages/scripting/src/'+name+'.ts','utf8')));
-  const input=files.map(source=>source.replace(/^import[^\n]+\n/gm,'')).join('\n').replace(/export /g,'')+
-    '\nObject.assign(window,{createScriptSession});';
-  const compiled=await transformWithEsbuild(input,'session-test.ts',{loader:'ts',target:'es2022',minify:true});
-  await page.goto('/');await page.addScriptTag({content:compiled.code});
+  const code=await bundleForPage({'packages/scripting/src/session.ts':['createScriptSession']});
+  await page.goto('/');await page.addScriptTag({content:code});
   const result=await page.evaluate(async mode=>{
     const api=window as unknown as {createScriptSession:typeof import('../../packages/scripting/src/session').createScriptSession};
     const config={duration:4,fps:24,seed:8};
@@ -4086,11 +4097,8 @@ for(const mode of ['replay','failure','cancel'] as const)test(`script session ${
 test('TypeScript frame output runs only in the isolated worker with explicit state',async({page})=>{
   const compiledFrame=compileFrameSource('type Counter = { count: number };\nconst value = state as Counter;\nvalue.count = (value.count ?? 0) + 1;\nconst destination: number = 2;\ntimeline.gotoAndStop(destination);');
   expect(compiledFrame.diagnostics).toEqual([]);
-  const files=await Promise.all(['timeline','isolated-frame'].map(name=>fs.readFile('packages/scripting/src/'+name+'.ts','utf8')));
-  const input=files.map(source=>source.replace(/^import[^\n]+\n/gm,'')).join('\n').replace(/export /g,'')+
-    '\nObject.assign(window,{createScriptTimeline,executeIsolatedFrameWithState});';
-  const bundle=await transformWithEsbuild(input,'compiled-frame-test.ts',{loader:'ts',target:'es2022',minify:true});
-  await page.goto('/');await page.addScriptTag({content:bundle.code});
+  const code=await bundleForPage({'packages/scripting/src/timeline.ts':['createScriptTimeline'],'packages/scripting/src/isolated-frame.ts':['executeIsolatedFrameWithState']});
+  await page.goto('/');await page.addScriptTag({content:code});
   const result=await page.evaluate(async body=>{
     const api=window as unknown as {
       createScriptTimeline:typeof import('../../packages/scripting/src/timeline').createScriptTimeline;
@@ -4179,10 +4187,8 @@ for(const mode of ['diagnostics','cancel','failure'] as const)
 
 for(const mode of ['seek-stop','same-frame','loop','rollback'] as const)
  test(`entry script dispatch ${mode} preserves checkpoint and bounded entry semantics`,async({page})=>{
-  const files=await Promise.all(['timeline','isolated-frame','session'].map(name=>fs.readFile('packages/scripting/src/'+name+'.ts','utf8')));
-  const input=files.map(source=>source.replace(/^import[^\n]+\n/gm,'')).join('\n').replace(/export /g,'')+'\nObject.assign(window,{createScriptSession});';
-  const bundle=await transformWithEsbuild(input,'entry-session-test.ts',{loader:'ts',target:'es2022',minify:true});
-  await page.goto('/');await page.addScriptTag({content:bundle.code});
+  const code=await bundleForPage({'packages/scripting/src/session.ts':['createScriptSession']});
+  await page.goto('/');await page.addScriptTag({content:code});
   const result=await page.evaluate(async mode=>{
     const api=window as unknown as {createScriptSession:typeof import('../../packages/scripting/src/session').createScriptSession};
     const sources=mode==='seek-stop'?[
@@ -4276,15 +4282,11 @@ for(const mode of ['history-recovery','budget'] as const)
 
 for(const mode of ['valid','diagnostics','cancel'] as const)
  test(`whole script program ${mode} uses production compiler workers atomically`,async({page})=>{
-  const asset=(await fs.readdir('dist/assets')).find(name=>name.startsWith('compile-worker-')&&name.endsWith('.js'))!;
-  const files=await Promise.all(['timeline','compile-async','compile-program'].map(name=>fs.readFile('packages/scripting/src/'+name+'.ts','utf8')));
-  const input=files.map(source=>source.replace(/^import[^\n]+\n/gm,'')).join('\n').replace(/export /g,'')
-    .replace("new URL('./compile-worker.ts',import.meta.url)",`new URL('/assets/${asset}',location.href)`)+
-    '\nObject.assign(window,{compileScriptProgram});';
-  const bundle=await transformWithEsbuild(input,'program-compile-test.ts',{loader:'ts',target:'es2022',minify:true});
+  // The bundle starts the built app's compiler worker.
+  const code=await bundleForPage({'packages/scripting/src/compile-program.ts':['compileScriptProgram']});
   let created=0,closed=0;page.on('worker',worker=>{created++;worker.on('close',()=>closed++);});
   if(mode==='cancel')await page.route('**/assets/compile-worker-*.js',route=>route.fulfill({contentType:'text/javascript',body:'while(true){}'}));
-  await page.goto('/');await page.addScriptTag({content:bundle.code});
+  await page.goto('/');await page.addScriptTag({content:code});
   const result=await page.evaluate(async mode=>{
     const api=window as unknown as {compileScriptProgram:typeof import('../../packages/scripting/src/compile-program').compileScriptProgram};
     const controller=new AbortController();if(mode==='cancel')setTimeout(()=>controller.abort(),100);
@@ -4876,14 +4878,11 @@ test('PCM timeline mixing matches offline Web Audio gains and sample offsets',as
 });
 
 for(const mode of ['success','timeout','cancel'] as const)test(`PCM worker ${mode} snapshots inputs and cleans up`,async({page})=>{
-  const core=await fs.readFile('packages/audio/src/pcm.ts','utf8');
-  const workerSource=core+'\n'+(await fs.readFile('packages/audio/src/pcm-worker.ts','utf8')).replace(/^import[^\n]+\n/gm,'');
-  const worker=await transformWithEsbuild(workerSource.replace(/export /g,''),'pcm-worker-test.ts',{loader:'ts',target:'es2022'});
-  const hostSource=core+'\n'+(await fs.readFile('packages/audio/src/pcm-async.ts','utf8')).replace(/^import[^\n]+\n/gm,'').replace("new URL('./pcm-worker.ts',import.meta.url)","new URL('/pcm-worker-test.js',location.href)");
-  const host=await transformWithEsbuild(hostSource.replace(/export /g,'')+'\nObject.assign(window,{mixTimelinePcmAsync});','pcm-host-test.ts',{loader:'ts',target:'es2022'});
+  const worker=await bundleForPage({'packages/audio/src/pcm-worker.ts':[]});
+  const host=await bundleForPage({'packages/audio/src/pcm-async.ts':['mixTimelinePcmAsync']},{workers:{'pcm-worker.ts':'/pcm-worker-test.js'}});
   let fault=mode!=='success',created=0,closed=0;
-  await page.route('**/pcm-worker-test.js',route=>route.fulfill({contentType:'text/javascript',body:fault?'self.onmessage=()=>{while(true){}};':worker.code}));
-  page.on('worker',w=>{created++;w.on('close',()=>closed++);});await page.goto('/');await page.addScriptTag({content:host.code});
+  await page.route('**/pcm-worker-test.js',route=>route.fulfill({contentType:'text/javascript',body:fault?'self.onmessage=()=>{while(true){}};':worker}));
+  page.on('worker',w=>{created++;w.on('close',()=>closed++);});await page.goto('/');await page.addScriptTag({content:host});
   const run=(mode:string)=>page.evaluate(async mode=>{
     const api=window as unknown as {mixTimelinePcmAsync:typeof import('../../packages/audio/src/pcm-async').mixTimelinePcmAsync};
     const source=new Float32Array([0.5,-0.5]),options={startFrame:0,endFrame:4,fps:8000,sampleRate:8000,channelCount:1 as const},controller=new AbortController();
@@ -4913,14 +4912,11 @@ for(const channels of [1,2])test(`PCM16 WAV ${channels} channels agrees with bro
 });
 
 for(const mode of ['success','timeout','cancel','invalid'] as const)test(`WAV worker ${mode} decodes snapshots and cleans up`,async({page})=>{
-  const core=await fs.readFile('packages/audio/src/wav.ts','utf8');
-  const workerSource=core+'\n'+(await fs.readFile('packages/audio/src/wav-worker.ts','utf8')).replace(/^import[^\n]+\n/gm,'');
-  const worker=await transformWithEsbuild(workerSource.replace(/export /g,''),'wav-worker-test.ts',{loader:'ts',target:'es2022'});
-  const hostSource=(await fs.readFile('packages/audio/src/wav-async.ts','utf8')).replace(/^import[^\n]+\n/gm,'').replace("new URL('./wav-worker.ts',import.meta.url)","new URL('/wav-worker-test.js',location.href)");
-  const host=await transformWithEsbuild(hostSource.replace(/export /g,'')+'\nObject.assign(window,{decodePcm16WavAsync});','wav-host-test.ts',{loader:'ts',target:'es2022'});
+  const worker=await bundleForPage({'packages/audio/src/wav-worker.ts':[]});
+  const host=await bundleForPage({'packages/audio/src/wav-async.ts':['decodePcm16WavAsync']},{workers:{'wav-worker.ts':'/wav-worker-test.js'}});
   let fault=mode==='timeout'||mode==='cancel',created=0,closed=0;
-  await page.route('**/wav-worker-test.js',route=>route.fulfill({contentType:'text/javascript',body:fault?'self.onmessage=()=>{while(true){}};':worker.code}));
-  page.on('worker',w=>{created++;w.on('close',()=>closed++);});await page.goto('/');await page.addScriptTag({content:host.code});
+  await page.route('**/wav-worker-test.js',route=>route.fulfill({contentType:'text/javascript',body:fault?'self.onmessage=()=>{while(true){}};':worker}));
+  page.on('worker',w=>{created++;w.on('close',()=>closed++);});await page.goto('/');await page.addScriptTag({content:host});
   const bytes=Array.from(pcm16WavFixture([[-32768,0,32767]]));
   const run=(mode:string)=>page.evaluate(async({mode,bytes})=>{
     const api=window as unknown as {decodePcm16WavAsync:typeof import('../../packages/audio/src/wav-async').decodePcm16WavAsync};
@@ -5177,8 +5173,9 @@ test('audio import preparation uses real decode workers and keeps source bytes d
  expect(output.original).toEqual(project);expect(output.metadata).toEqual({name:'Imported',format:'pcm16-wav',sampleRate:8000,channels:1,frames:3});expect(output.payload).toEqual(source);expect(output.clips![0]).toMatchObject({startFrame:1,offsetSamples:1,gain:0.5});expect(output.failure).toMatch(/RIFF/);expect(created).toBe(2);await expect.poll(()=>closed).toBe(created);
 });
 
-test('production WAV import remains unavailable without a binary storage bridge',async({page})=>{
- await page.goto('/');await page.getByRole('button',{name:'Control',exact:true}).click();await expect(page.getByRole('button',{name:'Import audio...',exact:true})).toBeDisabled();
+// Before the first save, imported sounds wait in the browser's own storage (draft-audio-storage.ts).
+test('production audio import is available before the first save',async({page})=>{
+ await page.goto('/');await page.getByRole('button',{name:'Control',exact:true}).click();await expect(page.getByRole('button',{name:'Import audio...',exact:true})).toBeEnabled();
 });
 
 for(const count of [1,2])test(`encoded WAV ${count} channels decodes independently in Chromium`,async({page})=>{
@@ -5190,11 +5187,9 @@ for(const count of [1,2])test(`encoded WAV ${count} channels decodes independent
 });
 
 for(const mode of ['success','timeout','cancel'] as const)test(`WAV encoder worker ${mode} preserves inputs and cleans up`,async({page})=>{
- const core=await fs.readFile('packages/audio/src/wav-encode.ts','utf8');
- const worker=await transformWithEsbuild((core+'\n'+(await fs.readFile('packages/audio/src/wav-encode-worker.ts','utf8')).replace(/^import[^\n]+\n/gm,'')).replace(/export /g,''),'encode-worker.ts',{loader:'ts',target:'es2022'});
- const source=(await fs.readFile('packages/audio/src/wav-encode-async.ts','utf8')).replace(/^import[^\n]+\n/gm,'').replace("new URL('./wav-encode-worker.ts',import.meta.url)","new URL('/encode-worker-test.js',location.href)");
- const host=await transformWithEsbuild(source.replace(/export /g,'')+'\nObject.assign(window,{encodePcm16WavAsync});','encode-host.ts',{loader:'ts',target:'es2022'});
- let fault=mode!=='success',created=0,closed=0;await page.route('**/encode-worker-test.js',route=>route.fulfill({contentType:'text/javascript',body:fault?'self.onmessage=()=>{while(true){}};':worker.code}));page.on('worker',w=>{created++;w.on('close',()=>closed++);});await page.goto('/');await page.addScriptTag({content:host.code});
+ const worker=await bundleForPage({'packages/audio/src/wav-encode-worker.ts':[]});
+ const host=await bundleForPage({'packages/audio/src/wav-encode-async.ts':['encodePcm16WavAsync']},{workers:{'wav-encode-worker.ts':'/encode-worker-test.js'}});
+ let fault=mode!=='success',created=0,closed=0;await page.route('**/encode-worker-test.js',route=>route.fulfill({contentType:'text/javascript',body:fault?'self.onmessage=()=>{while(true){}};':worker}));page.on('worker',w=>{created++;w.on('close',()=>closed++);});await page.goto('/');await page.addScriptTag({content:host});
  const run=(mode:string)=>page.evaluate(async mode=>{
   const api=window as unknown as {encodePcm16WavAsync:typeof import('../../packages/audio/src/wav-encode-async').encodePcm16WavAsync},source=new Float32Array([-1,0,1]),controller=new AbortController(),timer=mode==='cancel'?setTimeout(()=>controller.abort(new Error('cancel encoding')),100):undefined;
   try{const pending=api.encodePcm16WavAsync([source],8000,{signal:controller.signal,timeoutMs:mode==='timeout'?100:5000});source.fill(0);const bytes=await pending,view=new DataView(bytes.buffer);return {samples:[view.getInt16(44,true),view.getInt16(46,true),view.getInt16(48,true)],length:source.length};}catch(e){return {error:String(e)};}finally{clearTimeout(timer);}
@@ -5216,9 +5211,8 @@ for(const mode of ['success','cancel','close'] as const)test(`prepared WAV downl
 });
 
 test('audio playback scheduler uses a real context and disposes sources without closing its owner',async({page})=>{
- const source=(await Promise.all(['pcm.ts','transport.ts','playback.ts'].map(name=>fs.readFile(`packages/audio/src/${name}`,'utf8')))).map(text=>text.replace(/^import[^\n]+\n/gm,'')).join('\n');
- const bundle=await transformWithEsbuild(source.replace(/export /g,'')+'\nObject.assign(window,{createAudioPlayback});','playback-test.ts',{loader:'ts',target:'es2022'});
- await page.goto('/');await page.addScriptTag({content:bundle.code});
+ const code=await bundleForPage({'packages/audio/src/playback.ts':['createAudioPlayback']});
+ await page.goto('/');await page.addScriptTag({content:code});
  const result=await page.evaluate(async()=>{
   const api=window as unknown as {createAudioPlayback:typeof import('../../packages/audio/src/playback').createAudioPlayback};
   const context=new AudioContext({sampleRate:8000}),channels=[new Float32Array(8000)];
@@ -5235,8 +5229,10 @@ test('audio preview transport pauses resumes seeks and closes one owned context'
  await expect(splash.or(control)).toBeVisible();if(await splash.isVisible())await splash.click();await control.click();
  await page.getByRole('button',{name:'Preview audio...',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Preview audio',exact:true});
+ // The dialog opens on the WAV file field; Tab wraps around inside it both ways.
+ await page.keyboard.press('Shift+Tab');await expect(dialog.getByLabel('Audio output channels')).toBeFocused();
  await page.keyboard.press('Shift+Tab');await expect(dialog.getByRole('button',{name:'Close dialog',exact:true})).toBeFocused();
- await page.keyboard.press('Shift+Tab');await expect(dialog.getByLabel('Loop prepared range')).toBeFocused();
+ await page.keyboard.press('Shift+Tab');await expect(dialog.getByLabel('Audition while seeking')).toBeFocused();
  await page.keyboard.press('Tab');await expect(dialog.getByRole('button',{name:'Close dialog',exact:true})).toBeFocused();
  await page.getByLabel('PCM16 WAV file').setInputFiles({name:'silence.wav',mimeType:'audio/wav',buffer:Buffer.from(pcm16WavFixture([Array(8000).fill(0)]))});
  await dialog.getByRole('button',{name:'Prepare audio',exact:true}).press('Enter');
@@ -5287,10 +5283,9 @@ test('audio selected range exports absolute fractional-rate samples and constrai
 });
 
 test('PCM worker converts channels and snapshots clip fades without changing default admission',async({page})=>{
- const core=(await fs.readFile('packages/audio/src/pcm.ts','utf8')).replace(/export /g,'');
- const worker=await transformWithEsbuild(core+'\n'+(await fs.readFile('packages/audio/src/pcm-worker.ts','utf8')).replace(/^import[^\n]+\n/gm,''),'convert-worker.ts',{loader:'ts',target:'es2022'});
- const host=await transformWithEsbuild(core+'\n'+(await fs.readFile('packages/audio/src/pcm-async.ts','utf8')).replace(/^import[^\n]+\n/gm,'').replace(/export /g,'').replace("new URL('./pcm-worker.ts',import.meta.url)","new URL('/convert-worker.js',location.href)")+'\nObject.assign(window,{mixTimelinePcmAsync});','convert-host.ts',{loader:'ts',target:'es2022'});
- await page.route('**/convert-worker.js',r=>r.fulfill({contentType:'text/javascript',body:worker.code}));let created=0,closed=0;page.on('worker',w=>{created++;w.on('close',()=>closed++);});await page.goto('/');await page.addScriptTag({content:host.code});
+ const worker=await bundleForPage({'packages/audio/src/pcm-worker.ts':[]});
+ const host=await bundleForPage({'packages/audio/src/pcm-async.ts':['mixTimelinePcmAsync']},{workers:{'pcm-worker.ts':'/convert-worker.js'}});
+ await page.route('**/convert-worker.js',r=>r.fulfill({contentType:'text/javascript',body:worker}));let created=0,closed=0;page.on('worker',w=>{created++;w.on('close',()=>closed++);});await page.goto('/');await page.addScriptTag({content:host});
  const result=await page.evaluate(async()=>{
   const api=window as unknown as {mixTimelinePcmAsync:typeof import('../../packages/audio/src/pcm-async').mixTimelinePcmAsync};
   const clips=[{startFrame:0,sampleRate:8000,channels:[new Float32Array([0.5,-0.5])]},{startFrame:0,sampleRate:8000,channels:[new Float32Array([0.25,1]),new Float32Array([-0.25,-1])]}],options={startFrame:0,endFrame:2,fps:8000,sampleRate:8000,channelCount:1 as const};
@@ -5323,7 +5318,7 @@ test('transient audio fades download endpoint samples and reject oversized sourc
  await page.goto('/');await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview audio...',exact:true}).click();await page.getByLabel('PCM16 WAV file').setInputFiles({name:'level.wav',mimeType:'audio/wav',buffer:Buffer.from(pcm16WavFixture([Array(8000).fill(16384)]))});const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
  await page.getByLabel('Audio fade in (ms)').fill('500');await page.getByLabel('Audio fade out (ms)').fill('500');await page.getByLabel('Audio fade out (ms)').blur();await page.getByRole('button',{name:'Prepare audio',exact:true}).click();await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();
  const pending=page.waitForEvent('download');await page.getByRole('button',{name:'Download prepared WAV',exact:true}).click();const decoded=decodePcm16Wav(new Uint8Array(await fs.readFile((await (await pending).path())!)));expect([0,3999,4000,7999,8000].map(i=>decoded.channels[0][i])).toEqual([0,0.5,0.5,0,0]);expect(decoded.channels[0][2000]).toBe(Math.round(Math.fround(0.5*2000/3999)*32768)/32768);
- await page.getByRole('button',{name:'Play audio',exact:true}).click();await expect(page.getByRole('status')).toHaveText('Playing audio.');await page.getByLabel('Audio fade in (ms)').fill('1001');await page.getByLabel('Audio fade in (ms)').blur();await expect(page.getByRole('button',{name:'Pause audio',exact:true})).toBeDisabled();await expect(page.getByRole('button',{name:'Download prepared WAV',exact:true})).toBeDisabled();await page.getByRole('button',{name:'Prepare audio',exact:true}).click();await expect(page.getByRole('alert')).toContainText('fade lengths');
+ await page.getByRole('button',{name:'Play audio',exact:true}).click();await expect(page.getByRole('dialog',{name:'Preview audio',exact:true}).getByRole('status')).toHaveText('Playing audio.');await page.getByLabel('Audio fade in (ms)').fill('1001');await page.getByLabel('Audio fade in (ms)').blur();await expect(page.getByRole('button',{name:'Pause audio',exact:true})).toBeDisabled();await expect(page.getByRole('button',{name:'Download prepared WAV',exact:true})).toBeDisabled();await page.getByRole('button',{name:'Prepare audio',exact:true}).click();await expect(page.getByRole('alert')).toContainText('fade lengths');
  await page.getByLabel('Audio fade in (ms)').fill('0');await page.getByLabel('Audio fade in (ms)').blur();await page.getByRole('button',{name:'Prepare audio',exact:true}).click();await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
 });
 
@@ -5334,7 +5329,7 @@ test('saved fade metadata survives recovery and controls production WAV samples'
 });
 
 test('offline PCM resampling preserves duration stereo and caller snapshots in Chromium',async({page})=>{
- const source=(await fs.readFile('packages/audio/src/resample.ts','utf8')).replace(/export /g,'')+'\nObject.assign(window,{resamplePcm});',bundle=await transformWithEsbuild(source,'resample-test.ts',{loader:'ts',target:'es2022'});await page.goto('/');await page.addScriptTag({content:bundle.code});
+ const code=await bundleForPage({'packages/audio/src/resample.ts':['resamplePcm']});await page.goto('/');await page.addScriptTag({content:code});
  const result=await page.evaluate(async()=>{
   const api=window as unknown as {resamplePcm:typeof import('../../packages/audio/src/resample').resamplePcm};
   const left=new Float32Array(8000).fill(0.25),right=new Float32Array(8000).fill(-0.5),pending=api.resamplePcm([left,right],8000,16000);left.fill(0);right.fill(0);const up=await pending,down=await api.resamplePcm(up.channels,16000,8000);
@@ -5348,7 +5343,7 @@ test('transient resampling exports selected timing and mapped fades through prod
  await page.goto('/');await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview audio...',exact:true}).click();await page.getByLabel('PCM16 WAV file').setInputFiles({name:'level.wav',mimeType:'audio/wav',buffer:Buffer.from(pcm16WavFixture([Array(8000).fill(16384)]))});const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
  await page.getByLabel('Audio output sample rate').selectOption('16000');await page.getByLabel('Audio fade out (ms)').fill('500');await page.getByLabel('Audio range first frame').fill('13');await page.getByLabel('Audio range last frame').fill('24');await page.getByLabel('Audio range last frame').blur();await page.getByRole('button',{name:'Prepare audio',exact:true}).click();await expect(page.getByText(/Resampled 8000 to 16000 Hz/)).toBeVisible();
  const pending=page.waitForEvent('download');await page.getByRole('button',{name:'Download prepared WAV',exact:true}).click();const decoded=decodePcm16Wav(new Uint8Array(await fs.readFile((await (await pending).path())!)));expect(decoded.sampleRate).toBe(16000);expect(decoded.frames).toBe(8000);expect(decoded.channels[0][7999]).toBe(0);expect(decoded.channels[0][0]).toBeCloseTo(0.5,4);expect(decoded.channels[0][4000]).toBeCloseTo(0.5*3999/7999,4);
- await page.getByRole('button',{name:'Play audio',exact:true}).click();await expect(page.getByRole('status')).toHaveText('Playing audio.');await page.getByLabel('Audio output sample rate').selectOption('source');await expect(page.getByRole('button',{name:'Pause audio',exact:true})).toBeDisabled();await expect(page.getByRole('button',{name:'Download prepared WAV',exact:true})).toBeDisabled();await page.getByRole('button',{name:'Prepare audio',exact:true}).click();await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();await expect(page.getByText(/Resampled 8000/)).toHaveCount(0);expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
+ await page.getByRole('button',{name:'Play audio',exact:true}).click();await expect(page.getByRole('dialog',{name:'Preview audio',exact:true}).getByRole('status')).toHaveText('Playing audio.');await page.getByLabel('Audio output sample rate').selectOption('source');await expect(page.getByRole('button',{name:'Pause audio',exact:true})).toBeDisabled();await expect(page.getByRole('button',{name:'Download prepared WAV',exact:true})).toBeDisabled();await page.getByRole('button',{name:'Prepare audio',exact:true}).click();await expect(page.getByText(/Audio prepared. Playback starts/)).toBeVisible();await expect(page.getByText(/Resampled 8000/)).toHaveCount(0);expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
 });
 
 test('changing transient rate discards a late offline render and permits source-rate retry',async({page})=>{
@@ -5426,7 +5421,7 @@ test('audio animation preview follows nested frames and cleans stop source chang
  await page.getByLabel('Show animation with audio').check();await expect(page.getByLabel('Audio animation frame',{exact:true})).toHaveText('Animation frame 1');
  const rgb=()=>page.getByLabel('Audio animation preview',{exact:true}).evaluate(c=>Array.from((c as HTMLCanvasElement).getContext('2d')!.getImageData(5,5,1,1).data.slice(0,3)));expect(await rgb()).toEqual([255,0,0]);
  for(const [frame,color] of [[6,[0,0,255]],[2,[0,255,0]]] as const){await page.getByLabel('Audio seek frame',{exact:true}).fill(String(frame));await page.getByRole('button',{name:'Seek audio and pause',exact:true}).click();await expect(page.getByLabel('Audio animation frame',{exact:true})).toHaveText(`Animation frame ${frame}`);expect(await rgb()).toEqual(color);}
- await page.getByRole('button',{name:'Play audio',exact:true}).click();await expect(page.getByRole('status')).toHaveText('Playing audio.');await page.getByRole('button',{name:'Pause audio',exact:true}).click();const position=await page.getByLabel('Audio playback position').textContent();const frame=Number(position!.match(/Audio frame (\d+)/)![1]);await expect(page.getByLabel('Audio animation frame',{exact:true})).toHaveText(`Animation frame ${frame}`);
+ await page.getByRole('button',{name:'Play audio',exact:true}).click();await expect(page.getByRole('dialog',{name:'Preview audio',exact:true}).getByRole('status')).toHaveText('Playing audio.');await page.getByRole('button',{name:'Pause audio',exact:true}).click();const position=await page.getByLabel('Audio playback position').textContent();const frame=Number(position!.match(/Audio frame (\d+)/)![1]);await expect(page.getByLabel('Audio animation frame',{exact:true})).toHaveText(`Animation frame ${frame}`);
  await page.getByRole('button',{name:'Stop audio',exact:true}).click();await expect(page.getByLabel('Audio animation frame',{exact:true})).toContainText('No animation');await expect(page.locator('iframe[title="Detached frame replay"]')).toHaveCount(0);
  await page.getByRole('button',{name:'Seek audio and pause',exact:true}).click();await expect(page.getByLabel('Audio animation frame',{exact:true})).toHaveText('Animation frame 1');await page.getByLabel('Audio output sample rate').selectOption('16000');await expect(page.locator('iframe[title="Detached frame replay"]')).toHaveCount(0);await expect(page.getByLabel('Audio animation frame',{exact:true})).toContainText('No animation');
  await page.getByRole('button',{name:'Prepare audio',exact:true}).click();await expect(page.getByLabel('Audio animation frame',{exact:true})).toHaveText('Animation frame 1');await page.getByRole('button',{name:'Close dialog',exact:true}).click();await expect(page.locator('iframe[title="Detached frame replay"]')).toHaveCount(0);expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
@@ -5812,9 +5807,8 @@ for(const count of [1,2])test(`chunked WAV ${count} channels decodes independent
 });
 
 test('WAV pull worker waits for acknowledgements and transfers exact chunks',async({page})=>{
- const parts=await Promise.all(['wav-encode.ts','wav-chunk-processor.ts','wav-chunk-worker.ts'].map(name=>fs.readFile('packages/audio/src/'+name,'utf8')));
- const worker=await transformWithEsbuild(parts.map(s=>s.replace(/^import[^\n]+\n/gm,'')).join('\n').replace(/export /g,''),'wav-pull-test.ts',{loader:'ts',target:'es2022'});
- await page.route('**/wav-pull-test.js',route=>route.fulfill({contentType:'text/javascript',body:worker.code}));await page.goto('/');
+ const worker=await bundleForPage({'packages/audio/src/wav-chunk-worker.ts':[]});
+ await page.route('**/wav-pull-test.js',route=>route.fulfill({contentType:'text/javascript',body:worker}));await page.goto('/');
  const result=await page.evaluate(async()=>{
   const worker=new Worker('/wav-pull-test.js',{type:'module'}),messages:{type:string;sequence:number;bytes?:Uint8Array;receipt?:{bytesWritten:number}}[]=[];
   let resolve:((value:typeof messages[number])=>void)|undefined;
@@ -5833,11 +5827,9 @@ test('WAV pull worker waits for acknowledgements and transfers exact chunks',asy
 });
 
 test('WAV streaming host applies backpressure and cleans failed or cancelled sinks',async({page})=>{
- const parts=await Promise.all(['wav-encode.ts','wav-chunk-processor.ts','wav-chunk-worker.ts'].map(name=>fs.readFile('packages/audio/src/'+name,'utf8')));
- const worker=await transformWithEsbuild(parts.map(s=>s.replace(/^import[^\n]+\n/gm,'')).join('\n').replace(/export /g,''),'wav-stream-worker-test.ts',{loader:'ts',target:'es2022'});
- const source=(await fs.readFile('packages/audio/src/wav-chunk-async.ts','utf8')).replace(/^import[^\n]+\n/gm,'').replace("new URL('./wav-chunk-worker.ts',import.meta.url)","new URL('/wav-stream-worker-test.js',location.href)");
- const host=await transformWithEsbuild(source.replace(/export /g,'')+'\nObject.assign(window,{streamPcm16Wav});','wav-stream-host.ts',{loader:'ts',target:'es2022'});
- let created=0,closed=0;page.on('worker',w=>{created++;w.on('close',()=>closed++);});await page.route('**/wav-stream-worker-test.js',route=>route.fulfill({contentType:'text/javascript',body:worker.code}));await page.goto('/');await page.addScriptTag({content:host.code});
+ const worker=await bundleForPage({'packages/audio/src/wav-chunk-worker.ts':[]});
+ const host=await bundleForPage({'packages/audio/src/wav-chunk-async.ts':['streamPcm16Wav']},{workers:{'wav-chunk-worker.ts':'/wav-stream-worker-test.js'}});
+ let created=0,closed=0;page.on('worker',w=>{created++;w.on('close',()=>closed++);});await page.route('**/wav-stream-worker-test.js',route=>route.fulfill({contentType:'text/javascript',body:worker}));await page.goto('/');await page.addScriptTag({content:host});
  for(const mode of ['success','failure','cancel','timeout','retry']){
   const actual=await page.evaluate(async mode=>{
    const api=window as unknown as {streamPcm16Wav:typeof import('../../packages/audio/src/wav-chunk-async').streamPcm16Wav},input=Float32Array.from({length:33001},(_,i)=>(i%5-2)/2),controller=new AbortController();

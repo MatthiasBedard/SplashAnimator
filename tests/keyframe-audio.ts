@@ -35,7 +35,7 @@ export async function placeSoundAtSelectedKeyframe(page: Page, source: Project, 
   if (idle) await sync.selectOption('if-idle');
   await expect(sound).toHaveValue('tone');
   const expected = await read();
-  expect(expected).toEqual({ ...source, schemaVersion: idle ? 74 : source.schemaVersion, audioClips: [...(source.audioClips ?? []), {
+  expect(expected).toEqual({ ...source, audioClips: [...(source.audioClips ?? []), {
     id: expect.any(String), assetId: 'tone', layerId: source.layers[0].id,
     startFrame: 3, offsetSamples: 0, gain: 1,
     ...(idle ? { startMode: 'if-idle' } : {}),

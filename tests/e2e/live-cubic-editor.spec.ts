@@ -370,7 +370,7 @@ for (const action of [
             el.dispatchEvent(new Event('change', { bubbles: true }));
           } else if (action === 'frame-restored') {
             for (const title of ['Last frame', 'First frame'])
-              (document.querySelector(`button[title="${title}"]`) as HTMLButtonElement).click();
+              (document.querySelector(`button[aria-label="${title}"]`) as HTMLButtonElement).click();
             const next = [...document.querySelectorAll('button')].find(
               (e) => (e.getAttribute('aria-label') ?? e.textContent) === 'Next frame',
             )!;

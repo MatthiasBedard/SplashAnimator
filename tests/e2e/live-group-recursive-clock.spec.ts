@@ -445,7 +445,11 @@ for (const phase of ['initial', 'clone', 'recovery'])
         },
         { phase, action, policy, creationPolicy },
       );
-      await page.getByRole('button', { name: insertName }).click();
+      // Menus are only in the page while open, and a pointer press elsewhere closes them, so the
+      // history case clicks the insert without one to keep the Edit menu's Undo reachable.
+      const insertButton = page.getByRole('button', { name: insertName });
+      if (action === 'history') await insertButton.dispatchEvent('click');
+      else await insertButton.click();
       expect(
         await page.evaluate(() => (window as unknown as { clockHookHit: boolean }).clockHookHit),
       ).toBe(true);

@@ -1,7 +1,12 @@
 import { exportHtmlFromShortcut } from './export-settings';
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { openWebExport, readWebDownload } from './web-export-files';
 import type { Project } from '../../packages/document/src';
+// The section remembers that it is open, so a second click would close it again.
+async function openSelectedFormatting(page: Page) {
+  const summary = page.locator('summary').filter({ hasText: /^Selected text formatting$/ });
+  if (!(await summary.evaluate((node) => (node.parentElement as HTMLDetailsElement).open))) await summary.click();
+}
 test('text spacing changes exported ink bounds and remains undoable', async ({ page }) => {
   await page.goto('/');
   const canvas = page.getByLabel('Drawing stage'),
@@ -117,7 +122,7 @@ for (const rich of [false, true])
         t.setSelectionRange(0, 2);
         t.dispatchEvent(new Event('select', { bubbles: true }));
       });
-      await page.getByText('Selected text formatting', { exact: true }).click();
+      await openSelectedFormatting(page);
       await page.getByRole('button', { name: 'Italic selection', exact: true }).click();
       await page.getByLabel('Range size', { exact: true }).fill('60');
       await page.getByRole('button', { name: 'Apply range size', exact: true }).click();
@@ -147,7 +152,7 @@ for (const rich of [false, true])
     await page.getByLabel('Gradient color 1').fill('#ff0000');
     await page.getByLabel('Gradient color 2').fill('#0000ff');
     const before = await read();
-    await page.getByText('Gradient transform', { exact: true }).click();
+    await page.locator('summary').filter({ hasText: /^Gradient transform$/ }).click();
     await page.getByLabel('Gradient aspect', { exact: true }).fill('50');
     await page.getByLabel('Gradient skew', { exact: true }).fill('30');
     await page.getByRole('button', { name: 'Apply gradient shape', exact: true }).click();
@@ -384,7 +389,7 @@ test('selected range styles render in export and WebGL and survive editing and u
   await expect.poll(() => canvasInput.evaluate((node: HTMLTextAreaElement) => [
     node.selectionStart, node.selectionEnd,
   ])).toEqual([0, 4]);
-  await page.getByText('Selected text formatting', { exact: true }).click();
+  await openSelectedFormatting(page);
   await page.getByRole('button', { name: 'Bold selection', exact: true }).click();
   await page.getByLabel('Range size', { exact: true }).fill('64');
   await page.getByRole('button', { name: 'Apply range size', exact: true }).click();
@@ -447,7 +452,7 @@ test('selected range styles render in export and WebGL and survive editing and u
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual(styled);
   await page.keyboard.press('Control+a');
-  await page.getByText('Selected text formatting', { exact: true }).click();
+  await openSelectedFormatting(page);
   await page.getByRole('button', { name: 'Clear all range formatting', exact: true }).click();
   expect((await read()).text!.runs).toEqual([]);
   await stage.focus();
@@ -485,7 +490,7 @@ test('range spacing changes measured and exported width, inherits base spacing a
       t.dispatchEvent(new Event('select', { bubbles: true }));
     });
   await select();
-  await page.getByText('Selected text formatting', { exact: true }).click();
+  await openSelectedFormatting(page);
   await page.getByRole('button', { name: 'Bold selection', exact: true }).click();
   const before = await read();
   for (const [label, value] of [
@@ -562,7 +567,7 @@ test('range spacing changes measured and exported width, inherits base spacing a
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual(after);
   await page.keyboard.press('Control+a');
-  await page.getByText('Selected text formatting', { exact: true }).click();
+  await openSelectedFormatting(page);
   await select();
   await page.getByRole('button', { name: 'Clear selected formatting', exact: true }).click();
   expect((await read()).text!.runs).toEqual([]);

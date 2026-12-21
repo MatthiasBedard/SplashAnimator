@@ -71,8 +71,9 @@ for (const mode of ['merge', 'object'] as const)
     const overlapped = await read(page);
     await page.getByRole('button', { name: 'Selection', exact: true }).click();
     await draw(page, [140, 90], [290, 90]);
-    await expect.poll(() => read(page)).not.toEqual(overlapped);
+    // The moved paint floats until it is deselected.
     await canvas.press('Escape');
+    await expect.poll(() => read(page)).not.toEqual(overlapped);
     await expect.poll(() => pixel(140, 145)).toEqual(mode === 'merge' ? white : red);
     await expect.poll(() => pixel(290, 145)).toEqual(blue);
     await expect.poll(() => pixel(105, 145)).toEqual(red);
@@ -133,9 +134,17 @@ test('Line splits Pencil and fills-only Eraser preserves the split ink', async (
   // Verify complete ink coverage and the original line crossing in both states.
   for (const shapes of [crossed, erased]) {
     const ink = shapes.filter(shape => shape.strokeWidth > 0);
-    expect(ink.every(shape => shape.kind === 'path' && shape.fillEnabled === false &&
-      shape.stroke === '#000000' && shape.strokeWidth === 2 && shape.points.length === 2)).toBe(true);
-    const endpoints = ink.map(shape => shape.points.map(point => worldPoint(shape, point)));
+    expect(ink.every(shape => (shape.kind === 'path' || shape.kind === 'bezier') && shape.fillEnabled === false &&
+      shape.stroke === '#000000' && shape.strokeWidth === 2)).toBe(true);
+    // Merged ink keeps a vertex where it crosses a fill edge, and the Pencil pieces are curve
+    // objects with straight handles: every vertex and handle must stay on the drawn lines.
+    const vertices = (shape: Vector) => shape.nodes?.length ? shape.nodes : shape.points;
+    for (const shape of ink) {
+      const handles = (shape.nodes ?? []).flatMap(node => [node.in, node.out]).filter(point => point !== undefined);
+      const all = [...vertices(shape), ...handles].map(point => worldPoint(shape, point));
+      expect(all.every(point => Math.abs(point.y - 145) < 1e-9) || all.every(point => Math.abs(point.x - 140) < 1e-9)).toBe(true);
+    }
+    const endpoints = ink.map(shape => [vertices(shape)[0], vertices(shape).at(-1)!].map(point => worldPoint(shape, point)));
     for (const [axis, fixedAxis, fixed, from, to, intersection] of [
       ['x', 'y', 145, 60, 220, 140], ['y', 'x', 140, 74, 210, 145],
     ] as const) {

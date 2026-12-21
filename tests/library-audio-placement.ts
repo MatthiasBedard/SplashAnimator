@@ -210,6 +210,8 @@ export async function placeLibraryAudioSelection(page: Page, original: Project, 
   const newLayers = (await read())!.layers.slice(original.layers.length).reverse();
   expect(newLayers).toEqual(extra.map(asset => ({
     id: expect.any(String), name: asset.audio!.name, visible: true, locked: false, keys: [{ frame: 0, shapes: [] }, { frame: 6, shapes: [] }],
+    // New layers get their own outline color (Dec 3).
+    outlineColor: expect.stringMatching(/^#[0-9a-f]{6}$/),
   })));
   const audioClips = original.assets.map((asset, i) => ({
     id: expect.any(String), assetId: asset.id, startFrame: 6, layerId: newLayers[separateLayers ? i : i - 1]?.id ?? original.layers[0].id,

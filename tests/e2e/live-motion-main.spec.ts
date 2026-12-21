@@ -229,9 +229,8 @@ for (const { mode, at } of [
         ...(mode === 'symbol-root' ? { symbolPlayback: { mode: 'loop', firstFrame: 0 } } : {}),
       },
     ]);
-    expect(layer.liveMotionSpans?.map(span => [span.start, span.end])).toEqual(
-      [[0, at], [at, 8]].filter(([start, end]) => end - start > 1),
-    );
+    // A split keeps the tween between adjacent keys too, as the guide split does (Dec 4).
+    expect(layer.liveMotionSpans?.map(span => [span.start, span.end])).toEqual([[0, at], [at, 8]]);
     await expect.poll(() => pixel(page, f.p, x + 27, 41)).toEqual([255, 0, 0, 255]);
     await page.keyboard.press('Control+z');
     await expect.poll(f.read).toEqual(f.p);
@@ -545,7 +544,7 @@ for (const kind of ['font', 'bitmap'])
       else if (action === 'restored')
         await page.evaluate(() => {
           for (const title of ['Last frame', 'First frame'])
-            (document.querySelector('button[title="' + title + '"]') as HTMLButtonElement).click();
+            (document.querySelector('button[aria-label="' + title + '"]') as HTMLButtonElement).click();
         });
       else await page.getByRole('button', { name: 'First frame', exact: true }).click();
       await page.evaluate(() =>

@@ -33,6 +33,8 @@ async function setup(page: Page, mode: 'merge' | 'object' = 'merge', kind = 'fil
       ],
       drawingMode: 'merge',
     });
+  // Artwork keeps its own drawing mode: only Merge Drawing paint is rebuilt by the geometry worker.
+  if (held && mode === 'merge') shape.drawingMode = 'merge';
   p.layers[0].keys[0].shapes = [
     shape,
     { ...shape, id: 'other', x: 230, fill: '#0000ff', stroke: '#0000ff' },

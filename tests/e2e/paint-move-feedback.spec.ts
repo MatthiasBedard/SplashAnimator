@@ -10,6 +10,7 @@ import { regionMoveArtwork } from '../paint-region-move-fixture';
 import { worldStrokePolygons } from '../../packages/geometry/src/strokes';
 import { pathCommands, worldPaths } from '../../packages/geometry/src/drawing';
 import { contains, vectorPolygons, mergeControlBounds, mergeVectors } from '../../packages/geometry/src/merge';
+import { objectBounds } from '../../packages/geometry/src';
 function fixture(tool: 'Brush' | 'Pencil') {
   const p = newProject();
   p.width = 600;
@@ -89,7 +90,7 @@ async function setup(
     });
     window.Worker = class extends NativeWorker {
       postMessage(message: unknown, transfer: Transferable[] | StructuredSerializeOptions = []) {
-        const m = message as { id: number; splitPaintRegion?: unknown; editedPieces?: string[] };
+        const m = message as { id: number; splitPaintRegion?: unknown; editedPieces?: string[]; planarDrop?: unknown };
         const send = (fail: boolean) => {
           if (fail)
             this.dispatchEvent(
@@ -100,7 +101,8 @@ async function setup(
         };
         if (
           ((window as unknown as { holdPaintClip: boolean }).holdPaintClip && m.splitPaintRegion) ||
-          ((window as unknown as { holdPaintMove: boolean }).holdPaintMove && m.editedPieces)
+          // Drops go through the planar merge since Dec 2026.
+          ((window as unknown as { holdPaintMove: boolean }).holdPaintMove && (m.editedPieces || m.planarDrop))
         )
           queue.push(send);
         else send(false);
@@ -176,6 +178,8 @@ for (const selection of ['region', 'piece'] as const)
           ),
           a = await f.point(125, 120),
           b = await f.point(325, 120);
+        // The Selection tool bends an unselected line in Merge Drawing, as in Flash (Dec 14), so pick the piece first.
+        if (selection === 'piece') await page.mouse.click(a.x, a.y);
         await page.mouse.move(a.x, a.y);
         await page.mouse.down();
         await f.canvas.evaluate(async () => {
@@ -218,8 +222,9 @@ for (const selection of ['region', 'piece'] as const)
           { p, probe: f.probe },
         );
         await page.mouse.up();
-        await expect.poll(f.read).not.toEqual(p);
-        const placed = await f.read();
+        // A paint region is placed when the drag ends; a moved piece floats, uncommitted, until it is deselected (Dec 2026).
+        if (selection === 'region') await expect.poll(f.read).not.toEqual(p);
+        else expect(await f.read()).toEqual(p);
         const pending = () => page.evaluate(() =>
           (window as unknown as { paintMovePending: () => number }).paintMovePending());
         expect(await pending()).toBe(0);
@@ -227,6 +232,8 @@ for (const selection of ['region', 'piece'] as const)
         await expect
           .poll(pending)
           .toBe(1);
+        const placed = await f.read();
+        expect(placed).not.toEqual(p);
         await f.canvas.evaluate(async () => {
           for (let i = 0; i < 8; i++) await new Promise(requestAnimationFrame);
         });
@@ -530,16 +537,17 @@ for (const sameColor of [false, true]) {
     await page.mouse.move(end.x, end.y, { steps: 6 });
     await page.mouse.up();
     const artwork = async () => (await f.read()).layers[0].keys[0].shapes;
-    await expect.poll(async () => (await artwork()).at(-1)?.x).toBe(315);
-    const placed = await artwork();
-    expect(placed).toHaveLength(2);
+    // A moved selection floats, uncommitted, until it is deselected (Dec 2026).
+    expect(await f.read()).toEqual(p);
     await f.canvas.press('Escape');
     if (sameColor) {
-      await expect.poll(async () => (await artwork()).map(shape => shape.id)).toEqual(['destination']);
+      // One fill remains; which of the two ids it keeps is the merge's choice.
+      await expect.poll(async () => (await artwork()).map(shape => shape.fill)).toEqual(['#ff0000']);
     } else {
       await expect.poll(async () => (await artwork())[0].contours?.some(ring => ring.some(node => node.out))).toBe(true);
       const [under, over] = await artwork();
-      expect(over).toEqual(placed[1]);
+      expect(over.id).toBe(incoming.id);
+      expect(objectBounds(over).left).toBeCloseTo(315, 6);
       const path = worldPaths(over, 0.002)[0];
       const hole = worldPaths(under, 0.002).find(ring => ring.length > 5)!;
       expect(hole).toHaveLength(path.length);
@@ -622,12 +630,15 @@ for (const optimize of [true, false])
     const over = final.find(s => s.fill === '#ff0000' && s.fillEnabled !== false)!;
     const outline = final.find(s => s.fillEnabled === false)!;
     expect(outline).toEqual(border);
-    expect(pathCommands(over)).toEqual(pathCommands(blank));
-    const ring = worldPaths(blank, 0.002)[0];
-    expect(worldPaths(over, 0.002)[0]).toEqual(ring);
+    // Merged paint keeps page coordinates (Dec 2026), so compare the curves, not the stored numbers.
+    expect(pathCommands(over).map(command => command[0])).toEqual(pathCommands(blank).map(command => command[0]));
+    const ring = worldPaths(blank, 0.002)[0], drawn = worldPaths(over, 0.002)[0];
+    expect(drawn).toHaveLength(ring.length);
+    expect(drawn.every((point, i) => Math.hypot(point.x - ring[i].x, point.y - ring[i].y) < 1e-8)).toBe(true);
     const [, hole] = worldPaths(under, 0.002);
     expect(hole).toHaveLength(ring.length);
-    expect(hole.every((point, i) => Math.hypot(point.x - ring[i].x, point.y - ring[i].y) < 1e-8)).toBe(true);
+    // The hole may start at another point of the same outline.
+    for (const point of ring) expect(hole.some(p => Math.hypot(point.x - p.x, point.y - p.y) < 1e-8)).toBe(true);
     const pixel = (x: number, y: number) => f.canvas.evaluate((node, { x, y }) => {
       const canvas = node as HTMLCanvasElement;
       return Array.from(canvas.getContext('2d')!.getImageData(
@@ -662,21 +673,26 @@ for (const pick of ['whole', 'marquee'] as const) {
     const pending = () => page.evaluate(() =>
       (window as unknown as { paintMovePending: () => number }).paintMovePending());
     await page.evaluate(() => Object.assign(window, { holdPaintMove: true }));
+    // A paint region is placed when each drag ends; a whole selection floats, uncommitted,
+    // until it is deselected (Dec 2026), and the second drag picks the floating paint up again.
+    const region = pick === 'marquee';
     await drag(125,325);
-    await expect.poll(async()=>at(await f.read(),325,120)).toEqual(['#ff0000','#0000ff','#ff0000']);
+    if (region) await expect.poll(async()=>at(await f.read(),325,120)).toEqual(['#ff0000','#0000ff','#ff0000']);
+    else expect(await f.read()).toEqual(p);
     expect(await pending()).toBe(0);
     const dropped=await f.read();
     await drag(325,365);
-    await expect.poll(async()=>at(await f.read(),365,120)).toEqual(['#ff0000','#0000ff','#ff0000']);
+    if (region) await expect.poll(async()=>at(await f.read(),365,120)).toEqual(['#ff0000','#0000ff','#ff0000']);
+    else expect(await f.read()).toEqual(p);
     expect(await pending()).toBe(0);
-    const placed = await f.read();
-    expect(at(placed,325,120)).toEqual(['#ff0000','#0000ff']);
-    if (pick === 'marquee') {
+    if (region) {
       const blank = await f.point(500,250);
       await page.mouse.click(blank.x,blank.y);
     } else await f.canvas.press('Escape');
     await expect.poll(pending).toBe(1);
-    expect(await f.read()).toEqual(placed);
+    const placed = await f.read();
+    expect(at(placed,365,120)).toEqual(['#ff0000','#0000ff','#ff0000']);
+    expect(at(placed,325,120)).toEqual(['#ff0000','#0000ff']);
     await page.evaluate(() => (window as unknown as { releasePaintMove: () => void }).releasePaintMove());
     await expect.poll(async()=>at(await f.read(),365,120)).toEqual(['#ff0000']);
     const moved=await f.read();
@@ -686,7 +702,8 @@ for (const pick of ['whole', 'marquee'] as const) {
     expect(moved.layers[0].keys[0].shapes.some(shape => shape.fill === '#ff0000' &&
       contains(vectorPolygons(shape), { x: 350, y: 140 }) &&
       contains(vectorPolygons(shape), { x: 365, y: 120 }))).toBe(true);
-    await f.canvas.focus();await page.keyboard.press('Control+z');await expect.poll(f.read).toEqual(dropped);
+    await f.canvas.focus();
+    if (region) {await page.keyboard.press('Control+z');await expect.poll(f.read).toEqual(dropped);}
     await page.keyboard.press('Control+z');await expect.poll(f.read).toEqual(p);
   });
 }

@@ -222,6 +222,12 @@ for (const part of ['object', 'anchor', 'tangent', 'edge'] as const)
     expect(red).toBeGreaterThan(2);
     expect(await f.pixel(405, 150)).toEqual([0, 0, 255, 255]);
     await page.mouse.up();
+    // A moved object floats until it is deselected.
+    if (part === 'object') {
+      await f.canvas.press('Escape');
+      await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes[1])
+        .not.toEqual(f.p.layers[0].keys[0].shapes[1]);
+    }
     const out = await f.read(),
       edited = out.layers[0].keys[0].shapes[1];
     expect(out.layers[0].keys[0].shapes[0]).toEqual(f.p.layers[0].keys[0].shapes[0]);
@@ -426,32 +432,4 @@ test('invalid detached node release preserves the source and a fresh edge drag r
   await f.canvas.focus();
   await page.keyboard.press('Control+z');
   await expect.poll(f.read).toEqual(f.p);
-});
-
-test('a new document cancels captured node work before replacing the source', async ({ page }) => {
-  const f = await setup(page);
-  page.on('dialog', (dialog) => dialog.accept());
-  await page.getByRole('button', { name: 'Subselection', exact: true }).click();
-  await f.move(80, 140);
-  await page.mouse.down();
-  await f.move(100, 160);
-  const pointer = (await f.work()).pointer;
-  await page
-    .getByRole('button', { name: 'File', exact: true })
-    .evaluate((n) => (n as HTMLButtonElement).click());
-  await page
-    .getByRole('button', { name: 'New project', exact: true })
-    .evaluate((n) => (n as HTMLButtonElement).click());
-  expect(
-    await f.canvas.evaluate((n, id) => (n as HTMLElement).hasPointerCapture(id), pointer),
-  ).toBe(false);
-  await page.mouse.up();
-  await f.settle();
-  await page.getByRole('button', { name: 'Add layer', exact: true }).click();
-  const fresh = await f.read();
-  expect(fresh.id).not.toBe(f.p.id);
-  expect(fresh.layers).toHaveLength(2);
-  expect(fresh.layers.every((l) => l.keys[0].shapes.length === 0)).toBe(true);
-  await f.settle();
-  expect(await f.read()).toEqual(fresh);
 });

@@ -141,7 +141,9 @@ for (const mode of ['object', 'merge'] as const)
       await page.keyboard.press('Control+a');
       await preview.click();
       await expect(apply).toBeEnabled();
+      // A typed tolerance applies on Enter, which cancels the preview made with the old one.
       await page.getByLabel('Contour fit tolerance').fill('0.3');
+      await page.getByLabel('Contour fit tolerance').press('Enter');
       await expect(apply).toHaveCount(0);
       expect(await read()).toEqual(before);
       await preview.click();
@@ -161,10 +163,8 @@ for (const mode of ['object', 'merge'] as const)
         await page.mouse.move(box.x + 690, box.y + 430);
         await page.mouse.up();
         await expect.poll(async () => (await read()).length).toBeGreaterThan(fitted.length);
-        expect((await read()).find((s) => s.id === 'fit')).toEqual({
-          ...fitted[0],
-          drawingMode: 'merge',
-        });
+        // New paint far from the fitted shape leaves it exactly as it was.
+        expect((await read()).find((s) => s.id === 'fit')).toEqual(fitted[0]);
         await page.keyboard.press('Control+z');
         await expect.poll(read).toEqual(fitted);
         await page.getByRole('button', { name: 'Brush', exact: true }).click();
@@ -174,10 +174,8 @@ for (const mode of ['object', 'merge'] as const)
         await page.mouse.move(box.x + 690, box.y + 430);
         await page.mouse.up();
         await expect.poll(async () => (await read()).length).toBeGreaterThan(fitted.length);
-        expect((await read()).find((s) => s.id === 'fit')).toEqual({
-          ...fitted[0],
-          drawingMode: 'merge',
-        });
+        // New paint far from the fitted shape leaves it exactly as it was.
+        expect((await read()).find((s) => s.id === 'fit')).toEqual(fitted[0]);
         await page.keyboard.press('Control+z');
         await expect.poll(read).toEqual(fitted);
       }

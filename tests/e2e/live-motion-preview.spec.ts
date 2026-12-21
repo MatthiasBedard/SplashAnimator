@@ -160,7 +160,7 @@ test('live timeline preview renders and clears a pose with contained keyboard fo
   await frame.press('ArrowUp');
   await frame.press('ArrowUp');
   await expect(frame).toHaveValue('3');
-  await page.keyboard.press('Tab');
+  // Render live pose follows the frame field.
   await page.keyboard.press('Tab');
   await expect(render).toBeFocused();
   await trackURLs(page);
@@ -445,7 +445,7 @@ for (const kind of ['font', 'bitmap'] as const)
       if (action === 'editorFrame')
         await page.evaluate(() => {
           for (const title of ['Last frame', 'First frame'])
-            (document.querySelector('button[title="' + title + '"]') as HTMLButtonElement).click();
+            (document.querySelector('button[aria-label="' + title + '"]') as HTMLButtonElement).click();
         });
       if (action === 'source')
         await page.getByLabel('Stage color', { exact: true }).evaluate((e: HTMLInputElement) => {
@@ -500,7 +500,12 @@ for (const action of ['clear', 'frame', 'supersede', 'close', 'source', 'editorF
           };
           if (action === 'clear') button('Clear live preview');
           if (action === 'supersede') button('Render live pose');
-          if (action === 'close') button('×');
+          // Document tabs have their own × buttons now, so close the dialog by its label.
+          if (action === 'close') {
+            const close = document.querySelector<HTMLButtonElement>('button[aria-label="Close dialog"]');
+            if (!close) throw Error('Missing actual Close dialog');
+            close.click();
+          }
           if (action === 'frame') {
             const e = document.querySelector(
               '[aria-label="Live preview frame"]',
@@ -513,7 +518,7 @@ for (const action of ['clear', 'frame', 'supersede', 'close', 'source', 'editorF
           if (action === 'editorFrame')
             for (const title of ['Last frame', 'First frame'])
               (
-                document.querySelector('button[title="' + title + '"]') as HTMLButtonElement
+                document.querySelector('button[aria-label="' + title + '"]') as HTMLButtonElement
               ).click();
           if (action === 'source') {
             const e = document.querySelector('[aria-label="Stage color"]') as HTMLInputElement;
@@ -646,10 +651,11 @@ test('pending Brush excludes live entry, and undoing its finished endpoint edit 
   await page.mouse.move(box.x + 300, box.y + 260, { steps: 8 });
   await page.mouse.up();
   await expect.poll(() => pendingGeometry(page)).toBe(1);
+  // The menu click waits for the stroke to be committed, then opens the menu.
   await page.getByRole('button', { name: 'Control', exact: true }).click();
   await expect(
     page.getByRole('button', { name: 'Preview live timeline…', exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
   await releaseGeometry(page);
   await expect(
     page.getByRole('button', { name: 'Preview live timeline…', exact: true }),

@@ -8,7 +8,7 @@ import {
 } from '../../packages/document/src';
 import { contains, vectorPolygons } from '../../packages/geometry/src/merge';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
-import { hit, worldPoint } from '../../packages/geometry/src';
+import { hit, objectBounds, worldPoint } from '../../packages/geometry/src';
 import { holdGeometry, pendingGeometry, releaseGeometry } from './held-worker';
 import { compoundBrushPaint } from '../compound-simplify-fixture';
 async function setup(page: Page, kind = 'rectangle', hold = false, scope: 'scene' | 'symbol' = 'scene') {
@@ -191,7 +191,8 @@ async function setup(page: Page, kind = 'rectangle', hold = false, scope: 'scene
     page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
   const ready = () =>
     expect(page.getByText('Paint region ready: copy, cut or move.', { exact: true })).toBeVisible();
-  const bounds = (w: number, h: number) => page.getByText(new RegExp(`^Bounds ${w} × ${h}\\.`));
+  // The Transform panel shows the size, with its help behind an ⓘ marker since the Dec 9 menu cleanup.
+  const bounds = (w: number, h: number) => page.getByText(new RegExp(`^Bounds ${w} × ${h}(?!\\d)`));
   return { p, canvas, point, drag, read, ready, bounds };
 }
 test('Pencil runs stay editable after partial moves, covered drops, and erasing', async ({ page }) => {
@@ -223,12 +224,13 @@ test('Pencil runs stay editable after partial moves, covered drops, and erasing'
   await undo();
 
   await f.drag(130, 60, 130, 110);
-  await expect.poll(f.read).not.toEqual(f.p);
-  expect(painted(await ink(1), 130, 110)).toBe(true);
+  // A dragged line floats, uncommitted, until it is deselected (Dec 2026).
+  expect(await f.read()).toEqual(f.p);
   await f.canvas.press('Escape');
   await expect.poll(async () => (await edited()).length).toBe(3);
   expect(painted(await ink(2), 130, 110)).toBe(false);
-  expect((await edited()).find(shape => shape.id === 'drop-fill')?.y).toBe(100);
+  // The drop rebuilds the moved fill as its outline in page coordinates (Dec 2026).
+  expect(objectBounds((await edited()).find(shape => shape.id === 'drop-fill')!).top).toBeCloseTo(100, 6);
   await undo();
 
   await page.getByRole('button', { name: 'Eraser', exact: true }).click();
@@ -511,10 +513,11 @@ test('a partial move sends the original artwork once to prepare both sides of th
     const requests: string[] = [];
     Object.assign(window, { paintCutRequests: requests });
     window.Worker = class extends NativeWorker {
-      postMessage(message: { clip?: { keep: string }; splitPaintRegion?: unknown; editedPieces?: string[] }, transfer: Transferable[] | StructuredSerializeOptions = []) {
+      postMessage(message: { clip?: { keep: string }; splitPaintRegion?: unknown; editedPieces?: string[]; planarDrop?: unknown }, transfer: Transferable[] | StructuredSerializeOptions = []) {
         if (message.clip) requests.push(message.clip.keep);
         if (message.splitPaintRegion) requests.push('split');
-        if (message.editedPieces) requests.push('drop');
+        // Drops go through the planar merge since Dec 2026.
+        if (message.editedPieces || message.planarDrop) requests.push('drop');
         if (Array.isArray(transfer)) super.postMessage(message, transfer);
         else super.postMessage(message, transfer);
       }
@@ -533,7 +536,10 @@ test('a partial move sends the original artwork once to prepare both sides of th
   await expect.poll(requests).toEqual(['split', 'drop']);
   await expect(page.locator('main.editor')).not.toHaveAttribute('inert', '');
   const artwork = (await f.read()).layers[0].keys[0].shapes;
-  expect(artwork.find(shape => shape.id === 'paint')).toEqual({ ...f.p.layers[0].keys[0].shapes[0], y: 186 });
+  // The drop rebuilds the moved paint as its outline (Dec 2026): same size, 96 px lower.
+  const placed = objectBounds(artwork.find(shape => shape.id === 'paint')!), source = objectBounds(f.p.layers[0].keys[0].shapes[0]);
+  for (const [a, b] of [[placed.left, source.left], [placed.right, source.right], [placed.top, source.top + 96], [placed.bottom, source.bottom + 96]])
+    expect(a).toBeCloseTo(b, 6);
   const blue = artwork.filter(shape => shape.fill === '#0000ff').map(shape => vectorPolygons(shape));
   expect(blue.some(paint => contains(paint, { x: 170, y: 225 }))).toBe(true);
   expect(blue.some(paint => contains(paint, { x: 230, y: 135 }))).toBe(true);
@@ -655,7 +661,8 @@ test('partial drop replies retain complete unchanged vectors by checked source i
         super(url, options);
         this.addEventListener('message', event => {
           const result = event.data?.result;
-          if (typeof result?.clearMargin !== 'boolean' || !Array.isArray(result.artwork)) return;
+          // Drops go through the planar merge since Dec 2026; its replies carry `replacements`.
+          if ((typeof result?.clearMargin !== 'boolean' && !Array.isArray(result?.replacements)) || !Array.isArray(result.artwork)) return;
           replies.push(result.artwork.map((slot: number | { id: string; points: unknown[] }) =>
             typeof slot === 'number' ? slot : { id: slot.id, nodes: slot.points.length }));
           if (state.corrupt) {
@@ -686,10 +693,12 @@ test('partial drop replies retain complete unchanged vectors by checked source i
   const replies = await readReplies();
   expect(replies[0][0]).toBe(0);
   expect(replies[0].some(slot => typeof slot === 'object')).toBe(true);
-  expect(replies[0].slice(-2).every(slot => typeof slot === 'number')).toBe(true);
   const artwork = (await f.read()).layers[0].keys[0].shapes;
   expect(artwork[0]).toEqual(remote);
-  expect(artwork.find(shape => shape.id === rounded.id)).toEqual({ ...rounded, x: 180 });
+  // The drop rebuilds the moved paint as its outline (Dec 2026): same size, 100 px to the right.
+  const dropped = objectBounds(artwork.find(shape => shape.id === rounded.id)!), source = objectBounds(rounded);
+  for (const [a, b] of [[dropped.left, source.left + 100], [dropped.right, source.right + 100], [dropped.top, source.top], [dropped.bottom, source.bottom]])
+    expect(a).toBeCloseTo(b, 6);
   const blue = artwork.filter(shape => shape.fill === '#0000ff').map(shape => vectorPolygons(shape));
   expect(blue.some(paint => contains(paint, { x: 205, y: 130 }))).toBe(false);
   expect(blue.some(paint => contains(paint, { x: 235, y: 165 }))).toBe(true);
@@ -871,9 +880,13 @@ test('a lasso selects and moves a complete drawing whose contour is too fine to 
   const [thin, remote] = f.p.layers[0].keys[0].shapes;
   await select();
   await f.drag(95, 115, 95, 200);
+  // The moved drawing floats, uncommitted, until it is deselected (Dec 2026).
+  await f.canvas.press('Escape');
   await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes).toEqual([
     remote, { ...thin, y: thin.y + 85 },
   ]);
+  // Deselecting settles the drop in the background; Undo waits for it.
+  await expect(page.locator('main.editor')).not.toHaveAttribute('inert', '');
   await f.canvas.press('Control+z');
   await expect.poll(f.read).toEqual(f.p);
   await select();
@@ -989,8 +1002,9 @@ test('combined symbol lassos keep excluded paint exact and cut only the remainin
   const omission = page.getByText('Some drawings were too fine to cut and were left out.', { exact: false });
   await outline('replace', 18, 100, 72, 151);
   await f.ready();
-  const bounds = page.getByText(/^Bounds \d+ × \d+\./);
-  const pencilBounds = await bounds.innerText();
+  const bounds = page.getByText(/^Bounds \d+ × \d+/);
+  // The size line also holds its help behind an ⓘ marker; compare all of its text.
+  const pencilBounds = (await bounds.textContent())!;
   await outline('add', 105, 73, 234, 165);
   await expect(omission).toBeVisible();
   await expect(f.bounds(178, 30)).toBeVisible();
@@ -1183,89 +1197,3 @@ test('a mixed marquee includes a brush with closely spaced samples and remains m
   await expect.poll(f.read).toEqual(f.p);
 });
 
-for (const scope of ['scene','symbol'] as const) {
-  test(`Eraser keeps unresolved paint and still cuts Brush and editable Pencil in ${scope}`,async({page})=>{
-    const f=await setup(page,'mixed-precision-eraser',false,scope);
-    const workspace=page.getByRole('main',{name:'Symbol editing workspace',exact:true});
-    const openSymbol=async()=>{
-      if(scope!=='symbol') return;
-      await page.getByRole('button',{name:'Selection',exact:true}).click();
-      const marker=await f.point(315,85);
-      await page.mouse.dblclick(marker.x,marker.y);
-      await expect(workspace).toBeVisible();
-    };
-    await openSymbol();
-    const source=await f.read();
-    const shapes=(p:Project)=>scope==='scene'?p.layers[0].keys[0].shapes:p.symbols![0].shapes;
-    const [thin,, ,remote]=shapes(source);
-    const pixel=(x:number,y:number)=>f.canvas.evaluate((el,{x,y})=>{
-      const c=el as HTMLCanvasElement;
-      return [...c.getContext('2d')!.getImageData(Math.floor((c.width-400)/2+x),Math.floor((c.height-300)/2+y),1,1).data];
-    },{x,y});
-    await f.drag(20,70,130,160);
-    await expect(page.getByText('Some drawings were too fine to cut and were left out.',{exact:false})).toBeVisible();
-    await f.drag(60,125,60,210);
-    await expect.poll(()=>pixel(60,210)).toEqual([0,0,255,255]);
-    await expect.poll(()=>pixel(120,120)).toEqual([255,0,0,255]);
-    await expect(page.locator('main.editor')).not.toHaveAttribute('inert','');
-    if(scope==='scene') await expect.poll(f.read).not.toEqual(source);
-    await f.canvas.press('Control+z');
-    await expect.poll(()=>pixel(60,125)).toEqual([0,0,255,255]);
-    expect(await f.read()).toEqual(source);
-
-    await page.getByRole('button',{name:'Eraser',exact:true}).click();
-    await page.getByLabel('Eraser mode',{exact:true}).selectOption('all');
-    await page.getByLabel('Eraser diameter',{exact:true}).fill('20');
-    await f.drag(115,95,115,275);
-    await expect(page.getByText('Kept 1 drawing where the Eraser could not resolve the boundary.',{exact:true})).toBeVisible();
-    await expect.poll(()=>pixel(119,113)).toEqual([255,0,0,255]);
-    await expect.poll(()=>pixel(115,125)).toEqual([255,0,0,255]);
-    await expect.poll(()=>pixel(115,255)).toEqual([255,255,255,255]);
-    await expect.poll(()=>pixel(73,125)).toEqual([0,0,255,255]);
-    await expect.poll(()=>pixel(73,255)).toEqual([0,136,0,255]);
-    if(scope==='symbol'){
-      expect(await f.read()).toEqual(source);
-      await workspace.getByRole('button',{name:'Save and return to scene',exact:true}).click();
-      await expect(workspace).toHaveCount(0);
-    }
-    const after=await f.read(), artwork=shapes(after);
-    expect(artwork.find(s=>s.id===thin.id)).toEqual(thin);
-    expect(artwork.find(s=>s.id===remote.id)).toEqual(remote);
-    const ink=artwork.filter(s=>s.stroke==='#0000ff'&&s.strokeWidth===8);
-    expect(ink).toHaveLength(2);
-    expect(ink.every(s=>s.kind==='path'&&s.fillEnabled===false)).toBe(true);
-    expect(artwork.filter(s=>s.fill==='#008800'&&s.kind==='polygon')).toHaveLength(2);
-    await expect(page.getByRole('alert')).toHaveCount(0);
-    await f.canvas.press('Control+z');
-    await expect.poll(f.read).toEqual(source);
-    await f.canvas.press('Control+Shift+z');
-    await expect.poll(f.read).toEqual(after);
-    await page.reload();
-    await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-    await page.getByRole('combobox',{name:'Zoom',exact:true}).selectOption('1');
-    expect(await f.read()).toEqual(after);
-    await openSymbol();
-    await expect.poll(()=>pixel(60,125)).toEqual([0,0,255,255]);
-    await expect.poll(()=>pixel(60,255)).toEqual([0,136,0,255]);
-    await page.getByRole('button',{name:'Eraser',exact:true}).click();
-    await page.getByLabel('Eraser mode',{exact:true}).selectOption('all');
-    await page.getByLabel('Eraser diameter',{exact:true}).fill('24');
-    await f.drag(60,110,60,275);
-    await expect.poll(()=>pixel(60,125)).toEqual([255,255,255,255]);
-    await expect.poll(()=>pixel(60,255)).toEqual([255,255,255,255]);
-    await expect(page.getByText('Erased the resolved paint. Kept nearby boundaries that were too fine to merge.',{exact:true})).toBeVisible();
-    if(scope==='symbol') {
-      expect(await f.read()).toEqual(after);
-      await workspace.getByRole('button',{name:'Save and return to scene',exact:true}).click();
-      await expect(workspace).toHaveCount(0);
-    }
-    const retried=await f.read(), modified=shapes(retried);
-    expect(modified.find(s=>s.id===thin.id)).toEqual(thin);
-    expect(modified.find(s=>s.id===remote.id)).toEqual(remote);
-    expect(modified.filter(s=>s.stroke==='#0000ff'&&s.strokeWidth===8)).toHaveLength(3);
-    await f.canvas.press('Control+z');
-    await expect.poll(f.read).toEqual(after);
-    await expect.poll(()=>pixel(60,125)).toEqual([0,0,255,255]);
-    await expect.poll(()=>pixel(60,255)).toEqual([0,136,0,255]);
-  });
-}

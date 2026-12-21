@@ -381,7 +381,7 @@ for (const hook of ['clone', 'serialize'])
             }
             if (action === 'frame')
               for (const title of ['Last frame', 'First frame'])
-                (document.querySelector(`button[title="${title}"]`) as HTMLButtonElement).click();
+                (document.querySelector(`button[aria-label="${title}"]`) as HTMLButtonElement).click();
             if (action === 'tool')
               for (const label of ['Brush', 'Selection'])
                 (document.querySelector(`[aria-label="${label}"]`) as HTMLButtonElement).click();
@@ -588,10 +588,11 @@ test('pending Brush keeps graphic insertion unavailable and paint history separa
   await page.mouse.move(box.x + box.width / 2 + 30, box.y + box.height / 2 + 20, { steps: 8 });
   await page.mouse.up();
   await expect.poll(() => pendingGeometry(page)).toBe(1);
+  // The menu click waits for the stroke to be committed, then opens the menu.
   await page.getByRole('button', { name: 'Control', exact: true }).click();
   await expect(
     page.getByRole('button', { name: 'Insert live graphic tween key…', exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
   expect(await f.read()).toEqual(f.p);
   await releaseGeometry(page);
   await expect(
@@ -737,9 +738,11 @@ test('actual original selection changes reject a complete graphic candidate with
       return out;
     };
   });
+  // Menus are only in the page while open (Dec), and a pointer press elsewhere closes them,
+  // so the insert is clicked without one to keep Select matching fill paint reachable.
   await page
     .getByRole('button', { name: 'Insert preserved live graphic key', exact: true })
-    .click();
+    .dispatchEvent('click');
   expect(
     await page.evaluate(
       () =>
@@ -786,11 +789,12 @@ test('inserted graphic key is editable and both live halves immediately use its 
   const inserted = await f.read();
   await page.getByLabel('Drawing stage', { exact: true }).focus();
   await page.keyboard.press('ArrowRight');
-  const edited = await f.read(),
-    want = structuredClone(inserted);
-  want.layers[0].keys.find((k) => k.frame === 6)!.shapes[0].x++;
-  expect(edited).toEqual(want);
+  // The nudge is published when the selection is dropped.
   await page.keyboard.press('Escape');
+  const want = structuredClone(inserted);
+  want.layers[0].keys.find((k) => k.frame === 6)!.shapes[0].x++;
+  await expect.poll(() => f.read()).toEqual(want);
+  const edited = await f.read();
   const x = 121,
     y = 70 + 2 * Math.SQRT2;
   await expect.poll(() => stagePixel(page, f.p, x, y)).toEqual([255, 0, 0, 255]);

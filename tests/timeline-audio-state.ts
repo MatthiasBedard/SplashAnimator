@@ -486,7 +486,8 @@ export async function verifyStereoTimelineWaveform(page: Page, checkReads?: () =
 
  const canvas = timeline.getByLabel('Timeline frames', { exact: true });
  const box = (await canvas.boundingBox())!;
- await page.mouse.move(box.x + 1, box.y + 10);
+ // The layer list divider covers the first pixels of the frames (Dec 3), so point a little further in.
+ await page.mouse.move(box.x + 12, box.y + 10);
  await page.mouse.wheel(0, -100);
  await expect(left).toHaveAttribute('d', path(144, 24, '18.00V23.00'));
  const rail = timeline.getByRole('scrollbar', { name: 'Timeline scroll', exact: true });

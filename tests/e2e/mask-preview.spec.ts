@@ -276,10 +276,11 @@ test('mask entry preserves pending Brush ownership and is available after worker
   await page.mouse.move(box.x + 300, box.y + 260, { steps: 8 });
   await page.mouse.up();
   await expect.poll(() => pendingGeometry(page)).toBe(1);
+  // The menu click waits for the stroke to be committed, then opens the menu.
   await page.getByRole('button', { name: 'Control', exact: true }).click();
   await expect(
     page.getByRole('button', { name: 'Preview layer mask…', exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
   expect(await f.read()).toEqual(f.p);
   await releaseGeometry(page);
   await expect(

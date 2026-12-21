@@ -974,7 +974,8 @@ export async function placeLibrarySoundsOnSeparateSymbolLayers(page: Page) {
   await beep.click();
   await harmony.click({ modifiers: ['Control'] });
   await harmony.press('Shift+F10');
-  await expect(place).toHaveCount(0);
+  // The selected layer is locked: the placement is listed but disabled.
+  await expect(place).toBeDisabled();
 
   await timeline.click({ position: { x: 26, y: 65 } });
   await beep.click();
@@ -1524,7 +1525,8 @@ export function expectSymbolAudioCut(project: Project, original: Project, action
   const [cue, locked] = original.symbols![0].timeline!.audioClips!;
   if (action !== 'end') expect(project.symbols![0].timeline!.keys.some(key => key.frame === 3 && !key.endOfLayer)).toBe(true);
   if (action === 'window' || action === 'stream') {
-    expect(project.schemaVersion).toBe(action === 'stream' ? 79 : 78);
+    // One schema version since the project format cleanup.
+    expect(project.schemaVersion).toBe(82);
     expect(project.symbols![0].timeline!.audioClips).toEqual([
       { ...cue, playbackWindowFrames: 2 },
       { ...cue, id: expect.any(String), startFrame: 3, playbackOffsetFrames: 2 },

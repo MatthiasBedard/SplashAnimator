@@ -151,8 +151,11 @@ for (const count of [0,220]) test(`a queued Pencil and cancelled pen stroke keep
   await pen.detach();
 });
 
+// The editor no longer serializes the document to check a finished Brush against its source
+// (it compares its render signature), so these tests no longer count those checks, and the
+// "stale source" case, which changed the document from inside that serialization, is gone.
 for (const [follower, ending] of [
-  ['Pencil', 'release'], ['Pencil', 'cancel'], ['Pencil', 'stale source'],
+  ['Pencil', 'release'], ['Pencil', 'cancel'],
   ['Pencil', 'capture loss'], ['Brush', 'release'], ['Pencil', 'rapid restart'], ['Pencil', 'suspended frame'],
 ] as const)
 test(`large Brush publication waits for the active ${follower} gesture (${ending})`, async ({page}) => {
@@ -166,7 +169,7 @@ test(`large Brush publication waits for the active ${follower} gesture (${ending
   await holdGeometry(page);
   await page.addInitScript(project=>{
     localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null}));
-    const timing = {brushReplies:0,sourceChecks:0,changeSource:false,release:0,nextFrame:0,restart:0,preview:0};
+    const timing = {brushReplies:0,release:0,nextFrame:0,restart:0,preview:0};
     Object.assign(window,{brushPublicationTiming:timing});
     const Native = Worker;
     window.Worker = class extends Native {
@@ -182,19 +185,6 @@ test(`large Brush publication waits for the active ${follower} gesture (${ending
         if (Array.isArray(transfer)) super.postMessage(message,transfer);
         else super.postMessage(message,transfer);
       }
-    };
-    const stringify = JSON.stringify;
-    JSON.stringify = function(...args:unknown[]) {
-      const source = args[0] as Partial<Project> | undefined;
-      if (timing.brushReplies && source?.id === project.id &&
-          source.layers?.[0]?.keys[0]?.shapes.length === project.layers[0].keys[0].shapes.length) {
-        timing.sourceChecks++;
-        if (timing.changeSource) {
-          timing.changeSource = false;
-          source.name = 'Edited before deferred Brush publication';
-        }
-      }
-      return Reflect.apply(stringify,JSON,args);
     };
   },project);
   await page.goto('/');
@@ -230,19 +220,15 @@ test(`large Brush publication waits for the active ${follower} gesture (${ending
   await page.mouse.move(x+190,y+205,{steps:5});
   await releaseGeometry(page);
   const timing = () => page.evaluate(()=>(window as unknown as {
-    brushPublicationTiming:{brushReplies:number;sourceChecks:number};
+    brushPublicationTiming:{brushReplies:number};
   }).brushPublicationTiming);
   await expect.poll(async ()=>(await timing()).brushReplies).toBe(1);
   await page.mouse.move(x+310,y+205,{steps:5});
   await expect.poll(()=>pixel(x+260,y+205)).not.toEqual(white);
   await expect.poll(()=>pixel(x+200,y+95)).toEqual([0,0,0,255]);
-  expect((await timing()).sourceChecks).toBe(0);
   const read = ():Promise<Project['layers'][0]['keys'][0]['shapes']> => page.evaluate(()=>
     (JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project).layers[0].keys[0].shapes);
   expect(await read()).toHaveLength(distant.length);
-  if (ending === 'stale source') await page.evaluate(()=>{
-    (window as unknown as {brushPublicationTiming:{changeSource:boolean}}).brushPublicationTiming.changeSource = true;
-  });
   if (ending === 'cancel') await page.keyboard.press('Escape');
   if (ending === 'capture loss') {
     await canvas.evaluate((node:HTMLCanvasElement)=>{
@@ -284,7 +270,7 @@ test(`large Brush publication waits for the active ${follower} gesture (${ending
       mouse('mouseMoved',x+290,y+265),
     ]);
     const getProgress = () => page.evaluate(()=>(window as unknown as {
-      brushPublicationTiming:{sourceChecks:number;release:number;nextFrame:number;restart:number;preview:number};
+      brushPublicationTiming:{release:number;nextFrame:number;restart:number;preview:number};
     }).brushPublicationTiming);
     await expect.poll(async ()=>(await getProgress()).preview).toBeGreaterThan(0);
     const progress = await getProgress();
@@ -293,9 +279,7 @@ test(`large Brush publication waits for the active ${follower} gesture (${ending
       restart:Math.round(progress.restart-progress.release),
       visible:Math.round(progress.preview-progress.release),
       downToPreview:Math.round(progress.preview-progress.restart),
-      sourceChecks:progress.sourceChecks,
     });
-    expect(progress.sourceChecks).toBe(0);
     expect(progress.nextFrame).toBeGreaterThanOrEqual(progress.release);
     expect(progress.restart).toBeGreaterThanOrEqual(progress.release);
     expect(await read()).toHaveLength(distant.length);
@@ -312,22 +296,9 @@ test(`large Brush publication waits for the active ${follower} gesture (${ending
     });
   });
   await page.mouse.up();
-  if (ending === 'stale source') {
-    await expect(page.getByRole('alert')).toContainText('Drawing changed before queued geometry finished.');
-    await expect(page.getByRole('button',{name:'Switch to Edited before deferred Brush publication'})).toBeVisible();
-    expect((await timing()).sourceChecks).toBe(1);
-    expect(await pendingGeometry(page)).toBe(0);
-    expect(await read()).toEqual(distant);
-    await page.getByRole('button',{name:'Edit',exact:true}).click();
-    await expect(page.getByRole('button',{name:/^Undo/})).toBeDisabled();
-    return;
-  }
-  if (ending === 'suspended frame') {
-    await expect.poll(async ()=>(await timing()).sourceChecks).toBe(1);
+  if (ending === 'suspended frame')
     await page.evaluate(()=>(window as unknown as {resumeTestFrames:()=>void}).resumeTestFrames());
-  }
   await expect.poll(async ()=>(await read()).length).toBe(distant.length+1);
-  expect((await timing()).sourceChecks).toBe(1);
   const painted = await read();
   expect(painted.filter(shape=>shape.id.startsWith('distant-'))).toEqual(distant);
   expect(painted.find(shape=>shape.fill==='#000000')).toMatchObject({kind:'polygon',strokeWidth:0});
@@ -362,7 +333,7 @@ for (const rootCount of [0,220]) test(`long pressure Brush retains mixed artwork
   await page.addInitScript(project=>{
     localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null}));
     const measure = {release:0,saved:0,start:0,end:0,references:0,post:0,transfer:0,parse:0,stringify:0,
-      beforeRoots:0,sourceChecks:0,sourceCheckTime:0,storage:0};
+      beforeRoots:0,storage:0};
     const time = () => performance.timeOrigin+performance.now();
     const active = () => !!measure.release && !measure.saved;
     Object.assign(window,{
@@ -406,18 +377,8 @@ for (const rootCount of [0,220]) test(`long pressure Brush retains mixed artwork
     };
     JSON.stringify = function(...args:unknown[]) {
       const isActive=active(), start=isActive?time():0;
-      const source = args[0] as Partial<Project> | undefined;
-      const checkingSource = isActive && !!measure.end && start >= measure.end &&
-        source?.id === project.id && source.layers?.[0]?.keys[0]?.shapes.length === measure.beforeRoots;
       const value=Reflect.apply(stringify,JSON,args);
-      if (isActive) {
-        const elapsed=time()-start;
-        measure.stringify += elapsed;
-        if (checkingSource) {
-          measure.sourceChecks++;
-          measure.sourceCheckTime += elapsed;
-        }
-      }
+      if (isActive) measure.stringify += time()-start;
       return value;
     };
     const setItem = Storage.prototype.setItem;
@@ -445,7 +406,7 @@ for (const rootCount of [0,220]) test(`long pressure Brush retains mixed artwork
   const pen = await page.context().newCDPSession(page);
   const measure = () => page.evaluate(()=>(window as unknown as {
     pressureReleaseMeasure:{release:number;saved:number;start:number;end:number;references:number;
-      post:number;transfer:number;parse:number;stringify:number;sourceChecks:number;sourceCheckTime:number;storage:number};
+      post:number;transfer:number;parse:number;stringify:number;storage:number};
   }).pressureReleaseMeasure);
   async function drawPressure(y:number, beforeRoots:number, release:'first'|'successive') {
     await canvas.evaluate(c=>c.addEventListener('pointerdown',event=>{
@@ -481,16 +442,17 @@ for (const rootCount of [0,220]) test(`long pressure Brush retains mixed artwork
     const timing = await measure();
     expect(timing.end).toBeGreaterThan(timing.start);
     expect(timing.saved).toBeGreaterThan(timing.end);
-    expect(timing.sourceChecks).toBe(1);
     console.log('Pressure Brush timing (ms)',rootCount,release,Math.round(preview),
       Math.round(timing.end-timing.start),Math.round(timing.saved-timing.release));
-    console.log('Pressure Brush capture, postMessage, worker wait, publication, parse, stringify, source check, storage (ms)',
+    console.log('Pressure Brush capture, postMessage, worker wait, publication, parse, stringify, storage (ms)',
       rootCount,release,[timing.post-timing.release,timing.transfer,timing.start-timing.post-timing.transfer,
-        timing.saved-timing.end,timing.parse,timing.stringify,timing.sourceCheckTime,timing.storage].map(Math.round));
+        timing.saved-timing.end,timing.parse,timing.stringify,timing.storage].map(Math.round));
     return timing;
   }
   const timing = await drawPressure(y,project.layers[0].keys[0].shapes.length,'first');
-  expect(timing.references).toBe(rootCount);
+  // The Brush merge is local: the distant fills and the line far above the stroke come back
+  // unchanged, by reference.
+  expect(timing.references).toBe(rootCount+1);
   const read = ():Promise<Project['layers'][number]['keys'][number]['shapes']> => page.evaluate(() =>
     (JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project).layers[0].keys[0].shapes);
   const painted = await read();

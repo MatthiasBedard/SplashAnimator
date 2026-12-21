@@ -553,6 +553,8 @@ test('idle scene Pen temporarily selects and moves artwork with Ctrl', async ({ 
   await page.keyboard.up('Control');
   await page.mouse.move(dragX + 40, dragY + 20);
   await page.mouse.up();
+  // The moved artwork floats until it is deselected.
+  await stage.press('Escape');
   await expect.poll(async () => (await read()).layers[0].keys[0].shapes[0].x).toBe(150);
   await expect(pen).toHaveAttribute('aria-pressed', 'true');
   await expect(stage).toHaveCSS('cursor', 'crosshair');
@@ -829,7 +831,10 @@ for (const endpoint of [0, 1])
     );
     const originalPixels = await pixels();
     await begin();
-    await expect.poll(pixels).toEqual(originalPixels);
+    // Continuing redraws the path as a draft, whose anti-aliased edge can differ slightly from
+    // the saved artwork's; the path itself must not move or change.
+    await expect.poll(async () => (await pixels()).every((value, index) => Math.abs(value - originalPixels[index]) <= 24))
+      .toBe(true);
     expect(await read()).toEqual(before);
     await page.keyboard.press('Enter');
     expect(await read()).toEqual(before);

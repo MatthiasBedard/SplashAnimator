@@ -1,26 +1,11 @@
 import { test, expect } from '@playwright/test';
-import fs from 'node:fs/promises';
-import { transformWithEsbuild } from 'vite';
+import { bundleForPage } from './page-bundle';
 test('numeric mixed predicates use real isolated runtime and preserve atomic replay', async ({
   page,
 }) => {
-  const files = await Promise.all(
-      ['timeline', 'isolated-frame', 'session'].map((name) =>
-        fs.readFile('packages/scripting/src/' + name + '.ts', 'utf8'),
-      ),
-    ),
-    input =
-      files
-        .map((source) => source.replace(/^import[^\n]+\n/gm, ''))
-        .join('\n')
-        .replace(/export /g, '') + '\nObject.assign(window,{createScriptSession});',
-    compiled = await transformWithEsbuild(input, 'numeric-session-test.ts', {
-      loader: 'ts',
-      target: 'es2022',
-      minify: true,
-    });
+  const code = await bundleForPage({ 'packages/scripting/src/session.ts': ['createScriptSession'] });
   await page.goto('/');
-  await page.addScriptTag({ content: compiled.code });
+  await page.addScriptTag({ content: code });
   const result = await page.evaluate(async () => {
     const session = (
         window as unknown as {

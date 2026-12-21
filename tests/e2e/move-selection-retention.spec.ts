@@ -198,6 +198,11 @@ for (const [mode, kind] of [
   }) => {
     const f = await setup(page, mode, kind),
       at = { x: 65, y: kind === 'line' || kind === 'curve' ? 80 : 85 };
+    // The Selection tool bends a Merge Drawing line that is not selected, so select it first.
+    if (mode === 'merge' && (kind === 'line' || kind === 'curve')) {
+      const line = await f.screen(at);
+      await page.mouse.click(line.x, line.y);
+    }
     await f.drag(at, { x: at.x + 30, y: at.y + 20 });
     const x = page.getByLabel('Shape X', { exact: true });
     await expect(x).toHaveCount(1);
@@ -220,18 +225,25 @@ for (const [mode, kind] of [
 
 test('dragging a Pencil curve onto a fill and off again leaves the original fill intact', async ({page}) => {
   const f = await setup(page,'merge','curve-over-fill');
-  await f.drag({x:90,y:80},{x:230,y:80});
-  await expect.poll(async()=>(await f.read()).layers[0].keys[0].shapes.at(-1)?.x).toBe(180);
-  const over = await f.read();
-  expect(over.layers[0].keys[0].shapes[0]).toEqual(f.p.layers[0].keys[0].shapes[1]);
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+  // The Selection tool bends a Merge Drawing line that is not selected, so select it first. The
+  // drag starts away from that click (not a double click) and from the handles at the middle.
+  const curve = await f.screen({x:116,y:77});
+  await page.mouse.click(curve.x,curve.y);
+  await f.drag({x:64,y:83},{x:204,y:83});
+  // The curve floats over the fill until it is deselected, so passing over it cuts nothing.
+  await expect.poll(()=>f.pixel({x:204,y:83})).toEqual([255,0,0,255]);
+  expect(await saved()).toEqual(f.p);
   await f.drag({x:204,y:83},{x:204,y:183});
   await expect.poll(()=>f.pixel({x:230,y:80})).toEqual([0,0,255,255]);
-  const away = await f.read();
-  expect(away.layers[0].keys[0].shapes).toEqual([
+  expect(await saved()).toEqual(f.p);
+  await f.canvas.press('Escape');
+  await f.settle();
+  await expect.poll(async()=>(await f.read()).layers[0].keys[0].shapes).toEqual([
     f.p.layers[0].keys[0].shapes[1], {...f.p.layers[0].keys[0].shapes[0],x:180,y:180}
   ]);
   await f.canvas.press('Control+z');
-  await expect.poll(f.read).toEqual(over);
+  await expect.poll(f.read).toEqual(f.p);
 });
 
 for (const deselect of ['Escape', 'click'] as const)
@@ -239,11 +251,14 @@ test(`deselecting a moved Pencil line with ${deselect} merges the crossing with 
   await holdGeometry(page);
   const f = await setup(page, 'merge', 'crossing-lines', false, true);
   const readStrokes = async () => (await f.read()).layers[0].keys[0].shapes;
-  await f.drag({x:90,y:80}, {x:260,y:125});
-  const placed = await f.read();
-  expect(placed.layers[0].keys[0].shapes).toEqual([
-    f.p.layers[0].keys[0].shapes[1], {...f.p.layers[0].keys[0].shapes[0],x:210,y:125},
-  ]);
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
+  // The Selection tool bends a Merge Drawing line that is not selected, so select it first. The
+  // drag starts away from that click (not a double click) and from the handles at the middle.
+  const line = await f.screen({x:115,y:80});
+  await page.mouse.click(line.x,line.y);
+  await f.drag({x:65,y:80}, {x:235,y:125});
+  // The moved line floats until it is deselected: nothing is published or merged before that.
+  expect(await saved()).toEqual(f.p);
   expect(await pendingGeometry(page)).toBe(0);
   if (deselect === 'Escape') await f.canvas.press('Escape');
   else {
@@ -271,9 +286,12 @@ test('Pencil lines merge on deselection across distant paint in their stack', as
   const f = await setup(page,'merge','crossing-lines-with-paint');
   const original = f.p.layers[0].keys[0].shapes;
   const readArtwork = async () => (await f.read()).layers[0].keys[0].shapes;
-  await f.drag({x:90,y:80},{x:260,y:125});
-  const placed = await readArtwork();
-  expect(placed.map(shape=>shape.id)).toEqual(['vertical','remote-paint','art']);
+  // Select the line before dragging it, away from where the drag starts (not a double click)
+  // and from the handles at the middle. The moved line floats until it is deselected, so it is
+  // moved and merged in one step.
+  const line = await f.screen({x:115,y:80});
+  await page.mouse.click(line.x,line.y);
+  await f.drag({x:65,y:80},{x:235,y:125});
   const blank = await f.screen({x:175,y:178});
   await page.mouse.click(blank.x,blank.y);
   await expect.poll(async()=>(await readArtwork()).length).toBe(5);
@@ -294,14 +312,17 @@ test('a malformed stroke merge reply keeps both placed lines editable', async ({
       constructor(url: string | URL, options?: WorkerOptions) {
         super(url, options);
         this.addEventListener('message', event => {
-          const merge = event.data?.result?.strokeMerges?.[0];
-          if (merge) merge.sources[1] = merge.sources[0];
+          // A planar drop names the pieces each moved line became; point one at nothing.
+          const replacement = event.data?.result?.replacements?.[0];
+          if (replacement) replacement[1] = ['not-in-the-reply'];
         });
       }
     };
   });
   const f = await setup(page, 'merge', 'crossing-lines');
-  await f.drag({x:90,y:80}, {x:260,y:125});
+  const line = await f.screen({x:115,y:80});
+  await page.mouse.click(line.x,line.y);
+  await f.drag({x:65,y:80}, {x:235,y:125});
   const placed = await f.read();
   await f.canvas.press('Escape');
   await expect(page.getByRole('alert')).toContainText('invalid paint drop');
@@ -376,9 +397,14 @@ test('partial paint selection survives successive moves and nudge, and clears on
   const before = await f.read();
   const blank = await f.screen({ x: 380, y: 230 });
   await page.mouse.click(blank.x, blank.y);
+  await f.settle();
+  // Dropping the region marks it as merged paint and changes nothing else.
+  const dropped = await f.read();
+  const plain = (project: Project) => project.layers[0].keys[0].shapes.map(({ drawingMode: _, ...shape }) => shape);
+  expect(plain(dropped)).toEqual(plain(before));
   await page.keyboard.press('ArrowRight');
   await f.settle();
-  expect(await f.read()).toEqual(before);
+  expect(await f.read()).toEqual(dropped);
 });
 
 test('a failed deselection merge keeps the drop and allows the artwork to be moved again', async ({
@@ -413,8 +439,8 @@ test('malformed rebuilt selection cannot publish artwork and leaves the original
     let invalid = true;
     window.Worker = class extends NativeWorker {
       postMessage(message: unknown, transfer: Transferable[] | StructuredSerializeOptions = []) {
-        const m = message as { id: number; shapes: unknown[]; editedPieces?: string[] };
-        if (invalid && m.editedPieces) {
+        const m = message as { id: number; shapes: unknown[]; editedPieces?: string[]; planarDrop?: unknown };
+        if (invalid && (m.editedPieces || m.planarDrop)) {
           invalid = false;
           document.documentElement.dataset.badMoveSelection = 'yes';
           queueMicrotask(() =>

@@ -3,6 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { newProject, type Project } from '../../packages/document/src';
 import { decodePcm16Wav } from '../../packages/audio/src/wav';
 import { changeKeyframeClipVolume, keyframeAudioFixture, keyframeVolumeFixture, placeSoundAtSelectedKeyframe } from '../keyframe-audio';
+import { useSceneAudioWorkspace } from '../scene-audio-workspace';
 
 test('Keyframe properties place and edit Library sound on the selected layer and frame', async ({ page }) => {
   const { project } = keyframeAudioFixture();
@@ -23,6 +24,8 @@ test('Keyframe properties assign a Library cue and change its sync to Start only
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Run with the isolated licensing test fixture.');
   const folder = 'C:/SplashTests/KeyframeStart.spl';
+  // The test reads the Scene Audio panel, which is opt-in since Dec 3.
+  await useSceneAudioWorkspace(page);
   await page.addInitScript(({ project, bytes, license, folder }) => {
     if (window !== window.top) return;
     localStorage.setItem('splash-recovery-v1', JSON.stringify({ project, folder, manifest: null }));
@@ -158,7 +161,8 @@ test('Keyframe properties target the selected key and reuse frame history and sc
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   const panel = page.locator('[data-keyframe-properties]');
   const cell = (at: number) => timeline.click({ position: { x: 18 * at + 8, y: 40 } });
-  const tween = panel.locator('dt:has-text("Tween type") + dd');
+  const tween = panel.locator('.prop-row', { has: page.locator('.prop-label', { hasText: /^Tween type$/ }) })
+    .locator('.prop-value');
   const label = panel.getByRole('textbox', { name: 'Frame label name', exact: true });
   const comment = panel.getByRole('textbox', { name: 'Frame comment text', exact: true });
 

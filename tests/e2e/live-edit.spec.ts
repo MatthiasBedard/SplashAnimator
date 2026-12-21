@@ -203,8 +203,9 @@ test('pending Brush cannot enter live editing and completed paint keeps separate
   await page.mouse.move(b.x + 300, b.y + 260, { steps: 8 });
   await page.mouse.up();
   await expect.poll(() => pendingGeometry(page)).toBe(1);
+  // The menu click waits for the stroke to be committed, then opens the menu.
   await page.getByRole('button', { name: 'Control', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Edit live tween…', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Edit live tween…', exact: true })).toHaveCount(0);
   expect(await f.read()).toEqual(f.p);
   await releaseGeometry(page);
   await expect(page.getByRole('button', { name: 'Edit live tween…', exact: true })).toBeEnabled();
@@ -501,7 +502,7 @@ for (const hook of ['clone', 'serialize'])
             }
             if (action === 'editorFrame')
               for (const title of ['Last frame', 'First frame'])
-                (document.querySelector(`button[title="${title}"]`) as HTMLButtonElement).click();
+                (document.querySelector(`button[aria-label="${title}"]`) as HTMLButtonElement).click();
             if (action === 'tool')
               for (const label of ['Brush', 'Selection'])
                 (document.querySelector(`[aria-label="${label}"]`) as HTMLButtonElement).click();

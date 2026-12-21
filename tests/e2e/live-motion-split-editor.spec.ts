@@ -301,7 +301,7 @@ for (const hook of ['clone', 'serialize'] as const)
             if (action === 'editorFrame')
               for (const title of ['Last frame', 'First frame'])
                 (
-                  document.querySelector('button[title="' + title + '"]') as HTMLButtonElement
+                  document.querySelector('button[aria-label="' + title + '"]') as HTMLButtonElement
                 ).click();
             if (action === 'close')
               (document.querySelector('[aria-label="Close dialog"]') as HTMLButtonElement).click();
@@ -373,10 +373,11 @@ test('pending Brush blocks sparse insertion and finished paint has separate hist
   await page.mouse.move(box.x + 300, box.y + 260, { steps: 8 });
   await page.mouse.up();
   await expect.poll(() => pendingGeometry(page)).toBe(1);
+  // The menu click waits for the stroke to be committed, then opens the menu.
   await page.getByRole('button', { name: 'Control', exact: true }).click();
   await expect(
     page.getByRole('button', { name: 'Insert live tween key…', exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
   await releaseGeometry(page);
   await expect(
     page.getByRole('button', { name: 'Insert live tween key…', exact: true }),

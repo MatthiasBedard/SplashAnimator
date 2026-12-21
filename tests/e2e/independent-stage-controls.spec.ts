@@ -1032,10 +1032,15 @@ for (const shift of [false, true])
         y: ((e.up.y - e.down.y) * (c.height / devicePixelRatio)) / r.height,
       };
     });
+    const out = await f.read(), path = out.layers[0].liveMotionSpans![0].groupPaths![0].path;
+    // The editor maps the pointer through the stage matrix, which can round the last digit
+    // differently from this sum.
+    expect(path.startX).toBeCloseTo(25 + delta.x, 9);
+    expect(path.startY).toBeCloseTo(-40 + (shift ? 0 : delta.y), 9);
     const q = structuredClone(f.p);
-    q.layers[0].liveMotionSpans![0].groupPaths![0].path.startX = 25 + delta.x;
-    q.layers[0].liveMotionSpans![0].groupPaths![0].path.startY = -40 + (shift ? 0 : delta.y);
-    expect(await f.read()).toEqual(q);
+    q.layers[0].liveMotionSpans![0].groupPaths![0].path.startX = path.startX;
+    q.layers[0].liveMotionSpans![0].groupPaths![0].path.startY = path.startY;
+    expect(out).toEqual(q);
     expect(await c.evaluate((n) => (n as HTMLCanvasElement).hasPointerCapture(1))).toBe(false);
     expect(f.errors).toEqual([]);
   });

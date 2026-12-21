@@ -114,7 +114,8 @@ test('file preferences organize live settings and persist touch, pen, workspace 
   const setBrush = dialog.getByRole('button', { name: 'Set shortcut for Brush tool', exact: true });
   await setBrush.tap();
   await expect(setBrush).toBeFocused();
-  await page.keyboard.press('u');
+  // U belongs to the Replace and shade brush, so the Brush gets a free key.
+  await page.keyboard.press('g');
   await expect(dialog.getByRole('status')).toHaveText('Shortcut saved.');
   await dialog.getByRole('button', { name: 'Done', exact: true }).tap();
   await expect(page.getByRole('button', { name: 'File', exact: true })).toBeFocused();
@@ -122,7 +123,7 @@ test('file preferences organize live settings and persist touch, pen, workspace 
 
   await page.reload();
   await recover(page);
-  await f.stage.press('u');
+  await f.stage.press('g');
   await expect(page.getByRole('button', { name: 'Brush', exact: true })).toHaveAttribute('aria-pressed', 'true');
   const reopened = await openPreferences(page);
   await expect(reopened.getByLabel('Show rulers')).not.toBeChecked();

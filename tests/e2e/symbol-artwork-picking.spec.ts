@@ -210,8 +210,11 @@ for (const mode of ['active', 'visible'] as const)
     if (mode === 'visible') project.layers.push(owner);
     owner.drawingMode = 'object';
     const instance = symbolInstance(definition, 70, 60);
-    instance.opacity = mode === 'active' ? 1 : 0;
-    instance.symbolPlayback = mode === 'active' ? { mode: 'loop', firstFrame: 0 } : { mode: 'movie', firstFrame: 1 };
+    // Since Dec 3 editing an instance on an in-between frame makes a keyframe there, which restarts
+    // a looping symbol at its first frame. The instance starts transparent and shows its second
+    // frame as a single frame, so the edits keep showing the same artwork.
+    instance.opacity = 0;
+    instance.symbolPlayback = mode === 'active' ? { mode: 'single', firstFrame: 1 } : { mode: 'movie', firstFrame: 1 };
     owner.keys[0].shapes = [instance];
     await page.addInitScript(project => localStorage.setItem('splash-recovery-v1',
       JSON.stringify({ project, folder: null, manifest: null })), project);
@@ -229,10 +232,6 @@ for (const mode of ['active', 'visible'] as const)
     const opacity = page.getByLabel('Object opacity', { exact: true });
     const crossSelection = page.getByRole('status').filter({ hasText: '1 cross-layer members selected' });
     const selection = mode === 'active' ? opacity : crossSelection;
-    if (mode === 'active') {
-      await opacity.fill('0');
-      await opacity.press('Tab');
-    }
     const hidden = () => read().then(saved =>
       saved.layers.find(layer => layer.id === owner.id)!.keys.flatMap(key => key.shapes)
         .find(shape => shape.opacity === 0));
@@ -269,7 +268,6 @@ for (const mode of ['active', 'visible'] as const)
     expect((await read()).symbols).toEqual(project.symbols);
     await stage.press('Control+z');
     await expect.poll(read).toEqual(transparent);
-    if (mode === 'active') await stage.press('Control+z');
     await expect.poll(read).toEqual(project);
   });
 

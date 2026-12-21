@@ -44,7 +44,7 @@ test('application menus scroll long lists and keep keyboard commands in view', a
     await expect(dropdown).toHaveCSS('overflow-y', 'auto');
     await expect(dropdown).toBeInViewport({ ratio: 1 });
     if (name === 'Control') {
-      const first = dropdown.getByRole('button', { name: /^Play\b/ });
+      const first = dropdown.getByRole('button', { name: /^Play\b/ }).first();
       const last = dropdown.getByRole('button', { name: 'Edit audio clips...', exact: true });
       const scrollTop = () => dropdown.evaluate(element => element.scrollTop);
       await expect(last).not.toBeInViewport();
@@ -91,7 +91,10 @@ test('compact editor keeps keyboard controls in view and important labels legibl
   const stage = page.getByLabel('Drawing stage', { exact: true });
   const zoom = page.getByRole('combobox', { name: 'Zoom', exact: true });
   const play = page.getByRole('button', { name: 'Play animation', exact: true });
-  await expect(page.getByRole('button', { name: 'Register Splash Animator' })).toBeInViewport({ ratio: 1 });
+  // A licensed build shows Export where an unregistered one offers Register.
+  await expect(page.getByRole('button', { name: 'Register Splash Animator' })
+    .or(page.getByRole('navigation', { name: 'Application menu' }).getByRole('button', { name: 'Export', exact: true })))
+    .toBeInViewport({ ratio: 1 });
   await expect.soft(page.getByRole('complementary', { name: 'Properties' })).toBeInViewport({ ratio: 0.95 });
   await expect.soft(play).toBeInViewport({ ratio: 1 });
   expect.soft(await page.evaluate(() => ({

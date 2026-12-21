@@ -29,17 +29,12 @@ async function setup(
     | 'open-closed'
     | 'brush' = 'closed',
   blank = false,
-  scripted = false,
 ) {
   const p = newProject();
   p.width = 300;
   p.height = 200;
   p.duration = 12;
   p.fps = 4;
-  if (scripted)
-    p.frameScripts = [
-      { frame: 4, source: "throw new Error('shape preview must stay script-free')" },
-    ];
   const a: Vector = {
     id: 'square',
     kind: 'rectangle',
@@ -460,10 +455,11 @@ for (const type of [
   });
 
 for (const type of ['hole-birth', 'count-birth'] as const)
-  test(`${type} topology morph also renders in script-free Test Movie without changing artwork`, async ({
+  test(`${type} topology morph also renders in the live Test Movie without changing artwork`, async ({
     page,
   }) => {
-    const f = await setup(page, 'object', type, false, true);
+    // A movie with scripts plays in the Splash player instead; this one has none.
+    const f = await setup(page, 'object', type, false);
     await f.convert();
     const q = await f.read();
     await f.seek(4);

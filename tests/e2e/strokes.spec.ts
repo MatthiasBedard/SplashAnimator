@@ -61,8 +61,10 @@ test('worker conversion and affine stroke erasure preserve paint, hollow interio
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
   await page.mouse.move(b.x + 40, b.y + 40);
   await expect.poll(() => pixel(edge)).toEqual([255, 255, 255, 255]);
+  // Since Dec 10 the eraser cuts a stroke's path where it covers the stroke, so the line stays a
+  // line; the stroke away from the cut keeps its paint.
   await expect
-    .poll(() => pixel(worldPoint(source, { x: source.width / 2, y: 0 })))
+    .poll(() => pixel(worldPoint(source, { x: source.width / 4, y: 0 })))
     .toEqual([0, 0, 255, 255]);
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual([source]);

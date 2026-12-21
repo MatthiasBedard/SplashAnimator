@@ -6,12 +6,12 @@ test('merge transforms preserve gradient pixels across rebuilding and undo', asy
   await page.goto('/');
   const canvas = page.getByLabel('Drawing stage'),
     b = (await canvas.boundingBox())!;
+  // The first recovery copy is written a moment after the first change.
   const read = () =>
-    page.evaluate(
-      () =>
-        (JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project).layers[0]
-          .keys[0].shapes,
-    );
+    page.evaluate(() => {
+      const saved = localStorage.getItem('splash-recovery-v1');
+      return saved ? (JSON.parse(saved).project as Project).layers[0].keys[0].shapes : [];
+    });
   await page.getByLabel('Drawing mode').selectOption('merge');
   await fillDrawingStrokeWidth(page, '0');
   await page.getByRole('button', { name: 'Rectangle', exact: true }).click();

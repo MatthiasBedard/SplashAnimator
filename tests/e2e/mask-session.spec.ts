@@ -458,7 +458,12 @@ for (const change of ['step', 'restart', 'restoredMode', 'close', 'document'])
         };
         if (change === 'step') button('Step mask presentation');
         if (change === 'restart') button('Restart mask session');
-        if (change === 'close') button('×');
+        // Document tabs have their own × buttons now, so close the dialog by its label.
+        if (change === 'close') {
+          const close = document.querySelector<HTMLButtonElement>('button[aria-label="Close dialog"]');
+          if (!close) throw Error('Missing actual Close dialog');
+          close.click();
+        }
         if (change === 'restoredMode') {
           const c = document.querySelector(
             '[aria-label="Use stepped mask session"]',

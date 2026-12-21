@@ -8,6 +8,8 @@ import { holdGeometry, pendingGeometry, releaseGeometry } from './held-worker';
 async function setup(page: Page, mode = 'plain') {
   await page.setViewportSize({ width: 1500, height: 1100 });
   const p = mode === 'movie' ? livePresentationFixture('movie') : liveSplitFixture();
+  // Test Movie plays a movie with scripts in the Splash player; this covers the live Test Movie.
+  delete p.frameScripts;
   delete p.layers[0].liveMotionSpans;
   p.layers[0].name = 'Main';
   p.layers[0].drawingMode = mode === 'merge' ? 'merge' : 'object';
@@ -416,7 +418,7 @@ test('matched gradient stop keys render independently, recover and remove with u
     await d.getByLabel('Gradient stop',{exact:false}).first().selectOption({index:stop});
     await d.getByLabel('Gradient key action').selectOption('set');
     await d.getByLabel('Gradient key frame').fill(stop===0 ? '3' : '5');
-    await d.getByLabel('Gradient key color').fill(color);
+    await d.getByLabel('Gradient key color', { exact: true }).fill(color);
     await apply(d);
   }
   await setColor(0,'#00ff00'); await setColor(1,'#ffff00');
@@ -650,7 +652,7 @@ test('fill and stroke keys coexist at separate times and fill edits recover inde
     await dialog.getByText(name+' color keys',{exact:true}).click();
     await dialog.getByLabel(name+' key action').selectOption('set');
     await dialog.getByLabel(name+' key frame').fill(frame);
-    await dialog.getByLabel(name+' key color').fill(color);
+    await dialog.getByLabel(name+' key color', { exact: true }).fill(color);
   }
   await apply(dialog);
   const saved=await f.read();
@@ -877,7 +879,7 @@ for (const hook of ['clone', 'serialize'])
             }
             if (action === 'editorFrame')
               for (const title of ['Last frame', 'First frame'])
-                (document.querySelector(`button[title="${title}"]`) as HTMLButtonElement).click();
+                (document.querySelector(`button[aria-label="${title}"]`) as HTMLButtonElement).click();
             if (action === 'tool')
               for (const label of ['Brush', 'Selection'])
                 (document.querySelector(`[aria-label="${label}"]`) as HTMLButtonElement).click();
@@ -1121,10 +1123,11 @@ test('pending Brush blocks live creation and its completed paint remains a separ
   await page.mouse.move(b.x + 300, b.y + 260, { steps: 8 });
   await page.mouse.up();
   await expect.poll(() => pendingGeometry(page)).toBe(1);
+  // The menu click waits for the stroke to be committed, then opens the menu.
   await page.getByRole('button', { name: 'Control', exact: true }).click();
   await expect(
     page.getByRole('button', { name: 'Create live tween…', exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
   expect(await f.read()).toEqual(f.p);
   await releaseGeometry(page);
   await expect(page.getByRole('button', { name: 'Create live tween…', exact: true })).toBeEnabled();
@@ -1228,7 +1231,7 @@ test('live solid fill and stroke interval easing survive recovery and render ind
     await dialog.getByText(name+' color keys',{exact:true}).click();
     await dialog.getByLabel(name+' key action').selectOption('set');
     await dialog.getByLabel(name+' key frame').fill('5');
-    await dialog.getByLabel(name+' key color').fill(color);
+    await dialog.getByLabel(name+' key color', { exact: true }).fill(color);
   }
   await apply();const linear=await f.read();
   await edit();

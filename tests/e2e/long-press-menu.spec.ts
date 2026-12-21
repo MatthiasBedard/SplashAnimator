@@ -11,7 +11,7 @@ async function hold(page: Page, x: number, y: number, ms = 700) {
   await cdp.detach();
 }
 
-test('press and hold opens the context menu in the timeline, and on the canvas once turned on', async ({ page }) => {
+test('press and hold opens the context menu in the timeline, and on the canvas with Selection or once turned on', async ({ page }) => {
   await page.goto('/');
   const launch = page.getByRole('button', { name: 'Open editor', exact: true });
   const select = page.getByRole('button', { name: 'Selection', exact: true });
@@ -25,8 +25,15 @@ test('press and hold opens the context menu in the timeline, and on the canvas o
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
 
-  // Off on the canvas by default.
+  // With the Selection tool, holding still on the canvas always opens it.
   const stage = (await page.getByLabel('Drawing stage').boundingBox())!;
+  await hold(page, stage.x + 300, stage.y + 250);
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+
+  // With a drawing tool it is off by default, since holding still can be part of drawing.
+  await page.getByRole('button', { name: 'Brush', exact: true }).click();
   await hold(page, stage.x + 300, stage.y + 250);
   await page.waitForTimeout(200);
   await expect(menu).toHaveCount(0);

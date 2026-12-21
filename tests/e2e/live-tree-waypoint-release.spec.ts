@@ -616,6 +616,8 @@ for (const bridge of ['loop', 'once', 'single'] as const)
     page,
   }) => {
     const p = treeSplitFixture('reflected', bridge);
+    // Test Movie plays a movie with scripts in the Splash player; this covers the live Test Movie.
+    delete p.frameScripts;
     p.layers[0].liveMotionSpans![0].path = {
       startX: 3,
       startY: 7,

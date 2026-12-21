@@ -432,6 +432,8 @@ test('browser Open dialog contains keyboard focus and restores the invoker on Es
 
   const file = page.getByRole('button', { name: 'File', exact: true });
   await page.keyboard.press('F10');
+  // New project, Sample projects…, then Open .spl folder…
+  await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');

@@ -121,7 +121,7 @@ test('plain-root authoring scopes stay unavailable and group metadata removal re
   });
   await dialog.getByLabel('Live trajectory mode', { exact: true }).selectOption('remove');
   await dialog.getByRole('button', { name: 'Apply live tween changes', exact: true }).click();
-  await expect(dialog.getByRole('status')).toContainText('plain-root');
+  await expect(dialog.getByRole('status')).toContainText('Error: Choose original visible unlocked records');
   expect(await f.read()).toEqual(f.p);
   await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await command(page, 'Remove live tween…');

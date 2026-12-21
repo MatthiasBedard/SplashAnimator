@@ -22,20 +22,28 @@ AGENTS.md above is the working agreement and wins over anything here. This file 
 - Browser, iterating: `pnpm test:iterate tests/e2e/<file>.spec.ts -g '<case>'`. First page load can take >10 s; tests use `toBeVisible({ timeout: 30_000 })` on the first button.
 - Before committing changes to App.svelte or shared packages: `pnpm check:types`, `pnpm test`, `pnpm test:regression` (AGENTS.md).
 
-## Known failing browser tests (as of the symbol export commit)
-These failed before the latest changes too (checked in a Linux cloud copy with the iteration config; re-check once on Windows). Compare against them instead of re-running the previous commit:
-- `script-editor.spec.ts` (against a build, Windows, 2026-12-19): only "Monaco blur save rejects an actual intervening document Undo and retains the draft".
-- `script-order-stops.spec.ts`: "numeric mixed predicates..." (needs the `createScriptSession` test hook).
-- `production.spec.ts` (against a build, 2026-12-19): about 140 of its 370 tests fail, nearly all in main-timeline motion, path, audio-worker and old script-engine tests that predate the Splash player. Before chasing one, run it on the commit you started from.
-- `text-authoring.spec.ts` (dev server): about a dozen pixel and width comparisons (mixed-direction text, color ranges, Indic fallback, text-width reflow).
-- `symbol-menu.spec.ts`: 2 detached paint-extraction worker tests ("Cancel during detached paint extraction cannot publish a symbol" and its sibling).
-- `cross-layer-group.spec.ts`: 4 (keyboard groups; same-layer Group/Ungroup movie clock; movie/graphic with movie playback grouped onto another layer).
-- `cross-layer-selection.spec.ts`: "merged publication rejects actual late policy/source after all detached worker results exist" (2).
-- `timeline-range.spec.ts`: "Insert frame and Remove keyframe ... publish valid changes once" (since removed with opacity bindings).
-- `editor-accessibility.spec.ts`: "application menus scroll long lists..." (two "Play" buttons in the Control menu).
-- `timeline-tween-automatic.spec.ts`: "mixed merged paint and Pencil curves..." and one audio-commands test.
-- `export-window.spec.ts`: 11 export tests (single-frame formats, configured PNG/GIF/HTML downloads, HTML sizing, live tween HTML, frame range). Probably because the cloud run had no export licence; not confirmed.
-- `symbol-frame-sources.spec.ts`: "timeline Script attaches a starter and saves on blur, tab switch and window exit" and "root source Apply Undo and recovery preserve complete inactive symbol-local bodies".
+## Writing browser tests (learned clearing old failures, Dec 2026)
+- A moved or nudged selection floats until it is dropped (Escape, or a click elsewhere); only then does the recovery copy (`splash-recovery-v1`) change. Press Escape before reading it.
+- The editor ignores shortcuts while it is busy (`main.editor` gets `inert`): wait for `not.toHaveAttribute('inert', '')` before Undo.
+- Menus exist in the page only while open, and a press elsewhere closes them; to keep one open while clicking another control, use `locator.dispatchEvent('click')`.
+- Document tabs have their own "×" buttons: close a dialog with `button[aria-label="Close dialog"]`. Popups scroll inside `.popup-body`, the Export dialog inside `.export-layout`.
+- To use real app modules in a test page, bundle them with `bundleForPage` (`tests/e2e/page-bundle.ts`) instead of pasting source files. Compare worker geometry with geometry computed in the page, not in Node: the last digit can round differently.
+- A view moved by part of a pixel shows the earlier scene image and is drawn exactly once it rests for 150 ms (`viewSettleDelay`). Tests that count scene paints should let it settle first.
+- HTML export defaults to the Splash player; the previous player's options need `previousHtmlPlayer(page)` from `tests/e2e/export-settings.ts`.
+
+## Known failing browser tests (against a build, Windows, 2026-12-21)
+Every spec file was run against a production build (`vite build` with a throwaway test licence, then `vite preview`; 4 workers) and the failures were sorted into outdated tests (updated or removed, each with a comment naming the change) and app bugs (fixed). These still fail; compare against them instead of re-running the previous commit:
+- Need the dev server on port 1420, because its project folder bridge accepts only that host: the 4 "Saved to folder" tests in `audio-import.spec.ts`. Its test on line 37 is sensitive to load and passes alone.
+- The previous player's HTML (`exportHTML`, "Animation only"): `nested-movies.spec.ts` "held graphic" and "mapped button Up" (HTML at ticks 4 and 6); `symbols.spec.ts` "published HTML loops Movie Clip-local Event and Start cues", "movie clips advance with the root paused and export across root loops" and "exported buttons cancel skipped reentry while whole-timeline holds keep movie continuity".
+- `symbols.spec.ts`: "Test Movie plays one synchronized pass with Graphic inside Movie Clip sound" (the timeline waveform path stays empty), "button authoring preview animates nested movies and restarts changed state frames" (no "Edit symbol timeline" button in its group any more) and "stage button poses run nested movies independently and restart changed states".
+- `timeline-range.spec.ts`: "multi-layer range batches..." (Remove frames fits the scene duration since Nov 30, 4e2e699; the rest of the test needs replanning), "explicit multi-track mapping..." (Copy mapped frame tracks says destinations must be separate from the sources while the frame selection has grown to the destination layer: probably an app bug), and both "distribute artwork to layers preserves ... exposure history and undo" (pixels).
+- `gradient-preview.spec.ts`: the 2 accelerated text-rich tile cases (error about 10 against a limit of 8; depends on the GPU).
+- `curve-snap.spec.ts`: "Pen previews and saves a true tangent from the previous anchor" (the cue check reads a blended pixel).
+- `property-selection-retention.spec.ts`: "failed property rebuild restores..." (a fill edit on Merge Drawing paint no longer goes through the geometry worker, so the simulated failure never happens).
+- `timeline-tween-automatic.spec.ts`: "mixed merged paint and Pencil curves..." (blue reads 15,15,255).
+- `editor-page-zoom.spec.ts`: an app layout problem. At 200% page zoom on a 1024×768 window the stage column (tool bar, tool options, a canvas of at least 116 px) and the bottom dock (a 31 px header plus the timeline's 130 px minimum from `workspaceSizing`) need about 360 px of a 268 px work area, so the timeline is half below the window. Needs a design decision.
+- Unchanged from before: `script-editor.spec.ts` "Monaco blur save rejects an actual intervening document Undo and retains the draft"; `symbol-menu.spec.ts` 2 detached paint-extraction worker tests; `cross-layer-selection.spec.ts` "merged publication rejects actual late policy/source after all detached worker results exist" (2); `text-authoring.spec.ts` 2 pixel and width comparisons.
+- Not a failure, but noted: in `bucket.spec.ts`, deselecting after a recolor joins same-color paint adds an Undo step that changes nothing visible; the test steps over it (see its comment).
 
 ## Where things live (symbol parity work, Dec 2026)
 - `apps/editor/src/App.svelte` is ~23,500 lines. Search for a function by name; don't read it whole.

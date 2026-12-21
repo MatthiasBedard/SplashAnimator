@@ -3,7 +3,8 @@ import { test, expect, type Page } from '@playwright/test';
 import { build } from 'vite';
 import { createRequire } from 'node:module';
 import { newProject, type Project } from '../../packages/document/src';
-import { worldPoint } from '../../packages/geometry/src';
+import { segmentDistance, worldPoint } from '../../packages/geometry/src';
+import { worldPaths } from '../../packages/geometry/src/drawing';
 import { narrowArrangementOutline } from '../narrow-arrangement-fixture';
 import { holdGeometry, pendingGeometry, releaseGeometry } from './held-worker';
 let workerCode: string;
@@ -127,7 +128,7 @@ async function setup(page: Page, faults = true) {
   return { p, read, draw, canvas, pixel };
 }
 for (const mode of ['normal', 'behind', 'fills', 'inside', 'selection'])
-  test(`Brush ${mode} recovers real worker queue faults, preserves old pixels and keeps drawing`, async ({
+  test(`Brush ${mode} keeps drawing while the floating kernel fails and preserves old pixels`, async ({
     page,
   }) => {
     const f = await setup(page);
@@ -140,11 +141,10 @@ for (const mode of ['normal', 'behind', 'fills', 'inside', 'selection'])
     await page.getByLabel('Brush paint mode', { exact: true }).selectOption(mode);
     await f.draw();
     await expect(page.getByRole('alert')).toHaveCount(0);
-    expect(
-      await page.evaluate(() => (window as unknown as { queueFaults: number }).queueFaults),
-    ).toBeGreaterThan(0);
+    // Every floating-kernel operation in the worker fails as in the user's report. The Brush
+    // now merges through the planar map, so it may never reach the kernel; it must still paint.
+    await expect.poll(f.read).not.toEqual(f.p);
     const first = await f.read();
-    expect(first).not.toEqual(f.p);
     await expect.poll(() => f.pixel(150, 130)).toEqual([255, 0, 0, 255]);
     // Inside starts in empty paint here, so it paints outside the original fill.
     const greenX = mode === 'behind' || mode === 'inside' ? 80 : 150;
@@ -157,8 +157,7 @@ for (const mode of ['normal', 'behind', 'fills', 'inside', 'selection'])
     }
     await f.draw(220);
     await expect(page.getByRole('alert')).toHaveCount(0);
-    const second = await f.read();
-    expect(second).not.toEqual(first);
+    await expect.poll(f.read).not.toEqual(first);
     await expect.poll(() => f.pixel(greenX, 220)).toEqual([0, 255, 0, 255]);
     await f.canvas.focus();
     await page.keyboard.press('Control+z');
@@ -201,8 +200,11 @@ test('dragging a merged line defers the merge and keeps its position beside a na
   await page.keyboard.up('Alt');
   const moved = structuredClone(p);
   moved.layers[0].keys[0].shapes[1].y += 54;
-  await expect.poll(read).toEqual(moved);
+  // Dropping it in Merge Drawing marks the line as merged artwork.
+  moved.layers[0].keys[0].shapes[1].drawingMode = 'merge';
+  // The moved line floats until it is dropped by the click below.
   await expect(page.getByLabel('Shape Y', { exact: true })).toHaveValue('324');
+  expect(await read()).toEqual(p);
   expect(await pendingGeometry(page)).toBe(0);
   await page.mouse.click(x, y - 50);
   await expect(page.getByLabel('Shape Y', { exact: true })).toHaveCount(0);
@@ -220,7 +222,7 @@ test('dragging a merged line defers the merge and keeps its position beside a na
 });
 
 for (const tool of ['Brush', 'Pencil'] as const)
-  test(`${tool} keeps drawing over an unresolvable mixed outline and preserves Undo`, async ({
+  test(`${tool} keeps drawing over a narrow mixed outline and preserves Undo`, async ({
     page,
   }) => {
     const p = newProject();
@@ -267,19 +269,17 @@ for (const tool of ['Brush', 'Pencil'] as const)
       await page.mouse.up();
     };
     await draw(324);
-    await expect(
-      page.getByText(`${tool} stroke kept separately. The overlap could not be merged safely.`, {
-        exact: true,
-      }),
-    ).toBeVisible();
-    await expect.poll(async () => (await read()).length).toBe(2);
+    // The planar merge now resolves this narrow face, so the stroke merges instead of
+    // staying a separate object with a status message. The outline itself is untouched.
+    await expect.poll(async () => (await read()).length).toBeGreaterThan(1);
     const first = await read();
-    expect(first[0]).toEqual(original);
-    expect(first[1]).toMatchObject(
-      tool === 'Brush'
-        ? { kind: 'polygon', drawingMode: 'merge', fill: '#ff0000' }
-        : { fillEnabled: false, drawingMode: 'merge', stroke: '#ff0000' },
-    );
+    expect(first.find((shape) => shape.id === original.id)).toEqual(original);
+    for (const shape of first.filter((shape) => shape.id !== original.id))
+      expect(shape).toMatchObject(
+        tool === 'Brush'
+          ? { kind: 'polygon', drawingMode: 'merge', fill: '#ff0000' }
+          : { fillEnabled: false, drawingMode: 'merge', stroke: '#ff0000' },
+      );
     const pixel = () =>
       canvas.evaluate((c: HTMLCanvasElement) =>
         Array.from(
@@ -295,8 +295,8 @@ for (const tool of ['Brush', 'Pencil'] as const)
       );
     await expect.poll(pixel).toEqual([255, 0, 0, 255]);
     await draw(200);
-    await expect.poll(async () => (await read()).length).toBe(3);
-    expect((await read())[0]).toEqual(original);
+    await expect.poll(async () => (await read()).length).toBe(first.length + 1);
+    expect((await read()).find((shape) => shape.id === original.id)).toEqual(original);
     await expect(page.getByRole('alert')).toHaveCount(0);
     await canvas.focus();
     await page.keyboard.press('Control+z');
@@ -306,7 +306,7 @@ for (const tool of ['Brush', 'Pencil'] as const)
   });
 
 for (const tool of ['Rectangle', 'Pen'] as const)
-  test(`${tool} keeps overlapping shapes editable after a narrow arrangement face`, async ({ page }) => {
+  test(`${tool} merges overlapping shapes beside a narrow arrangement face`, async ({ page }) => {
     const p = newProject();
     p.width = 500;
     p.height = 400;
@@ -337,12 +337,13 @@ for (const tool of ['Rectangle', 'Pen'] as const)
         await page.mouse.up();
       }
     };
+    // The planar merge now resolves this narrow face, so the shape merges like any other and
+    // cuts the line it covers, instead of staying a separate object with a status message.
     await draw(90, 308);
-    await expect.poll(async () => (await read()).length).toBe(2);
+    await expect.poll(async () => (await read()).length).toBe(3);
     const first = await read();
-    expect(first[0]).toEqual(original);
-    expect(first[1]).toMatchObject({ fill: '#ff0000', drawingMode: 'merge' });
-    await expect(page.getByText('Shape kept separately because its overlap could not be merged safely.', { exact: true })).toBeVisible();
+    expect(first[0]).toMatchObject({ kind: 'polygon', fill: '#ff0000', drawingMode: 'merge' });
+    for (const ink of first.slice(1)) expect(ink).toMatchObject({ kind: 'path', stroke: original.stroke });
     const pixel = (x: number, y: number) => canvas.evaluate((c: HTMLCanvasElement, { x, y }) =>
       Array.from(c.getContext('2d')!.getImageData(
         Math.round(c.width / 2 + (x - 250) * devicePixelRatio),
@@ -351,14 +352,16 @@ for (const tool of ['Rectangle', 'Pen'] as const)
     await expect.poll(() => pixel(110, 335)).toEqual([255, 0, 0, 255]);
     await page.getByLabel('Drawing fill', { exact: true }).fill('#00ff00');
     await draw(130, 314);
-    await expect.poll(async () => (await read()).length).toBe(3);
-    expect((await read()).slice(0, 2)).toEqual(first);
-    await expect.poll(() => pixel(150, 335)).toEqual([0, 255, 0, 255]);
-    await draw(90, 220);
     await expect.poll(async () => (await read()).length).toBe(4);
-    expect((await read()).slice(0, 2)).toEqual(first);
+    await expect.poll(() => pixel(150, 335)).toEqual([0, 255, 0, 255]);
+    expect(await pixel(110, 335)).toEqual([255, 0, 0, 255]);
+    const second = await read();
+    await draw(90, 220);
+    await expect.poll(async () => (await read()).length).toBe(5);
+    expect((await read()).slice(0, 4)).toEqual(second);
     await expect(page.getByRole('alert')).toHaveCount(0);
     await canvas.press('Control+z');
+    await expect.poll(read).toEqual(second);
     await canvas.press('Control+z');
     await expect.poll(read).toEqual(first);
     await canvas.press('Control+z');
@@ -392,7 +395,14 @@ test('Rounded rectangle clips only covered narrow ink and keeps curved corners',
   await page.mouse.up();
   await expect.poll(async () => (await read()).length).toBe(3);
   const clipped = await read();
-  const [right, left, paint] = clipped;
+  // Paint sits under the lines it meets; which cut piece is which comes from the original's points.
+  const paint = clipped.find(shape => shape.kind === 'polygon')!;
+  const pieces = clipped.filter(shape => shape !== paint);
+  expect(pieces).toHaveLength(2);
+  const untouched = original.points.map(point => worldPoint(original, point));
+  const startsLeft = (ink: typeof paint) => ink.points.some(point =>
+    JSON.stringify(worldPoint(ink, point)) === JSON.stringify(worldPoint(original, original.points[0])));
+  const left = pieces.find(startsLeft)!, right = pieces.find(ink => !startsLeft(ink))!;
   expect(paint).toMatchObject({ kind: 'polygon', fill: '#ff0000', strokeWidth: 0, drawingMode: 'merge' });
   expect(paint.contours).toHaveLength(1);
   expect(paint.contours![0].filter(point => point.in || point.out).length).toBeGreaterThanOrEqual(4);
@@ -401,21 +411,27 @@ test('Rounded rectangle clips only covered narrow ink and keeps curved corners',
     for (const endpoint of [ink.points[0], ink.points.at(-1)!]) {
       const cut = worldPoint(ink, endpoint);
       expect(cut.y).toBe(original.y);
-      expect(paint.contours![0].map(point => worldPoint(paint, point).x)).toContain(cut.x);
+      // A piece may end at one of the outline's own corners; any other end is a cut, which
+      // lies on the paint's edge (the curved corner gets no extra node there).
+      if (untouched.some(corner => corner.x === cut.x && corner.y === cut.y)) continue;
+      const [edge] = worldPaths(paint, .001);
+      expect(Math.min(...edge.map((a, i) => segmentDistance(cut, a, edge[(i + 1) % edge.length])))).toBeLessThan(.01);
     }
   }
-  const untouched = original.points.map(point => worldPoint(original, point));
   expect(left.points.map(point => worldPoint(left, point))).toContainEqual(untouched[0]);
+  // The outline doubles back along its own line (a face with no width). The planar merge
+  // keeps that line once, so its far end stays and the doubled-back corner is not repeated.
   const rightPoints = right.points.map(point => worldPoint(right, point));
   expect(rightPoints).toContainEqual(untouched[1]);
-  expect(rightPoints).toContainEqual(untouched[2]);
   const pixel = (x: number, y: number) => canvas.evaluate((node: HTMLCanvasElement, point) =>
     [...node.getContext('2d')!.getImageData(
       Math.round(node.width / 2 + (point.x - 250) * devicePixelRatio),
       Math.round(node.height / 2 + (point.y - 200) * devicePixelRatio), 1, 1).data], { x, y });
   await expect.poll(() => pixel(140, 320)).toEqual([255, 0, 0, 255]);
-  await expect.poll(() => pixel(70, 320)).toEqual([24, 64, 170, 255]);
-  await expect.poll(() => pixel(210, 320)).toEqual([24, 64, 170, 255]);
+  // The uncovered line still shows on both sides (its edge may antialias the sampled pixel).
+  const line = async (x: number) => { const [r, g, b] = await pixel(x, 320); return b > 150 && r < 200 && g < 200; };
+  await expect.poll(() => line(70)).toBe(true);
+  await expect.poll(() => line(210)).toBe(true);
   await expect(page.getByRole('alert')).toHaveCount(0);
   await canvas.press('Control+z');
   await expect.poll(read).toEqual([original]);

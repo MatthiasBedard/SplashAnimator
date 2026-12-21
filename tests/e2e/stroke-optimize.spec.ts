@@ -8,6 +8,21 @@ import { commitBrushPaint, type BrushCommit } from '../../packages/geometry/src/
 import { matrix, mapPoint } from '../../packages/geometry/src/affine';
 import { normalizeVector } from '../../packages/geometry/src/drawing';
 import { holdGeometry, pendingGeometry, releaseGeometry } from './held-worker';
+import { bundleForPage } from './page-bundle';
+
+let commitBundle: Promise<string> | undefined;
+/** Commits Brush paint in the page, as the editor's worker does: Node can round the last digit of a curve differently. */
+const browserCommit = async (page: Page, shapes: Vector[], commit: BrushCommit) => {
+  if (!(await page.evaluate(() => 'commitBrushPaint' in window)))
+    await page.addScriptTag({
+      content: await (commitBundle ??= bundleForPage({ 'packages/geometry/src/brush-commit.ts': ['commitBrushPaint'] })),
+    });
+  return page.evaluate(
+    ({ shapes, commit }) =>
+      (window as unknown as { commitBrushPaint: typeof commitBrushPaint }).commitBrushPaint(shapes, commit),
+    { shapes, commit },
+  );
+};
 
 type Packet = { shapes: Vector[]; pencil?: PencilDrawing; brushCommit?: BrushCommit };
 const count = (s: Vector) => s.contours?.flat().length ?? s.nodes?.length ?? s.points.length;
@@ -77,7 +92,7 @@ async function setup(
     exact: true,
   });
   const option = page.getByLabel(
-    (`${tool} optimize`),
+    (`${tool} optimize in Properties (Quick Menu)`),
     { exact: true },
   );
   async function draw(mid?: () => Promise<void>, offset = 0) {
@@ -137,7 +152,7 @@ for (const tool of ['Pencil', 'Brush'] as const)
       if (expected) expect(out.layers[0].keys[0].shapes).toEqual([expected]);
       else
         expect(geometry(out.layers[0].keys[0].shapes)).toEqual(
-          geometry(commitBrushPaint(packet.shapes, packet.brushCommit!)),
+          geometry(await browserCommit(page, packet.shapes, packet.brushCommit!)),
         );
       if (optimize) {
         const plain = packet.pencil
@@ -227,7 +242,7 @@ test(`main overlapping optimized Brush strokes keep curves and substantially few
             const packet = (await packets(page))[i];
             return (
               JSON.stringify(geometry(shapes)) ===
-              JSON.stringify(geometry(commitBrushPaint(packet.shapes, packet.brushCommit!)))
+              JSON.stringify(geometry(await browserCommit(page, packet.shapes, packet.brushCommit!)))
             );
           })
           .toBe(true);
@@ -251,7 +266,7 @@ test(`main overlapping optimized Brush strokes keep curves and substantially few
     const shapes = (result.layers[0].keys[0].shapes);
     const plain = commitBrushPaint(packet.shapes, { ...packet.brushCommit!, optimize: false });
     expect(geometry(shapes)).toEqual(
-      geometry(commitBrushPaint(packet.shapes, packet.brushCommit!)),
+      geometry(await browserCommit(page, packet.shapes, packet.brushCommit!)),
     );
     expect(shapes.reduce((n, s) => n + count(s), 0)).toBeLessThan(
       plain.reduce((n, s) => n + count(s), 0) * 0.5,
@@ -358,8 +373,9 @@ for (const overlap of [false, true]) test(`main ${overlap ? 'overlapping coloure
       tessellated: plain.reduce((n, s) => n + count(s), 0),
     });
     if (!overlap) expect(shapes.reduce((n, s) => n + count(s), 0)).toBeLessThan(80);
+    // Since Dec 9 Simplify fits ring-shaped strokes too, so Optimize has less left to remove.
     expect(shapes.reduce((n, s) => n + count(s), 0)).toBeLessThan(
-      plain.reduce((n, s) => n + count(s), 0) * (overlap ? 0.8 : 0.5),
+      plain.reduce((n, s) => n + count(s), 0) * 0.8,
     );
     for (const color of ['#0000ff', '#ff0000'])
       expect(
@@ -368,7 +384,7 @@ for (const overlap of [false, true]) test(`main ${overlap ? 'overlapping coloure
           .some((s) => s.contours?.some((r) => r.some((n) => n.in || n.out))),
       ).toBe(true);
     expect(geometry(shapes)).toEqual(
-      geometry(commitBrushPaint(packet.shapes, packet.brushCommit!)),
+      geometry(await browserCommit(page, packet.shapes, packet.brushCommit!)),
     );
     if (overlap) {
       const old = packet.shapes
@@ -493,7 +509,7 @@ for (const optimize of [false, true])
           packet = (await packets(page)).at(-1)!;
         expect(packet.brushCommit!.optimize).toBe(optimize);
         expect(geometry(shapes)).toEqual(
-          geometry(commitBrushPaint(packet.shapes, packet.brushCommit!)),
+          geometry(await browserCommit(page, packet.shapes, packet.brushCommit!)),
         );
         const originals = overlap ? [old.contours![0][1]] : old.contours![0];
         for (const n of originals) {

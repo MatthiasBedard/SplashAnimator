@@ -12,6 +12,8 @@ async function setup(page: Page, mode = 'graphic', wait = true, beforeOpen?: () 
       : 'graphic',
   );
   p.fps = 1;
+  // Test Movie plays a movie with scripts in the Splash player; this covers the live Test Movie.
+  delete p.frameScripts;
   if (mode === 'hidden') p.layers[0].visible = false;
   if (mode === 'locked') p.layers[0].locked = true;
   if (mode === 'bad')
@@ -391,7 +393,7 @@ for (const kind of ['font', 'bitmap'])
       else
         await page.evaluate(() => {
           for (const title of ['Last frame', 'First frame'])
-            (document.querySelector(`button[title="${title}"]`) as HTMLButtonElement).click();
+            (document.querySelector(`button[aria-label="${title}"]`) as HTMLButtonElement).click();
         });
       await expect(f.d).toBeHidden();
       await release(page);
@@ -511,7 +513,7 @@ for (const change of ['source', 'close', 'restored'])
             (document.querySelector('[aria-label="Close dialog"]') as HTMLButtonElement).click();
           else
             for (const title of ['Last frame', 'First frame'])
-              (document.querySelector(`button[title="${title}"]`) as HTMLButtonElement).click();
+              (document.querySelector(`button[aria-label="${title}"]`) as HTMLButtonElement).click();
         }
       };
       CanvasRenderingContext2D.prototype.drawImage = function (
@@ -685,6 +687,7 @@ test('restored containing-dialog scroll cancels native button capture and preser
 }) => {
   const f = await setup(page, 'interactive');
   await step(page, 1);
+  // Since Dec 2 the dialog scrolls inside its body, below the header.
   await f.d.evaluate((el) => {
     (el as HTMLElement).style.maxHeight = '450px';
   });
@@ -699,7 +702,7 @@ test('restored containing-dialog scroll cancels native button capture and preser
   await expect(c).toHaveAttribute('aria-disabled', 'false');
   expect(await c.evaluate((el) => (el as HTMLCanvasElement).hasPointerCapture(1))).toBe(true);
   const changed = await f.d.evaluate((el) => {
-    const d = el as HTMLElement;
+    const d = (el.querySelector('.popup-body') ?? el) as HTMLElement;
     d.scrollTop = 40;
     const moved = d.scrollTop > 0;
     d.dispatchEvent(new Event('scroll'));

@@ -263,7 +263,9 @@ for (const mode of ['zero', 'one', 'clamped'])
       expect(await f.read()).toEqual(out);
       expect(f.errors).toEqual([]);
     });
-for (const special of ['geometry', 'button', 'nestedMovie', 'nestedButton', 'locked', 'hidden'])
+// A button nested inside the movie clip is no longer refused (Dec 7 tweened buttons): it moves
+// with the clip, as in Flash.
+for (const special of ['geometry', 'button', 'nestedMovie', 'locked', 'hidden'])
   test(`movie editing retains ${special} rejection and source recovery`, async ({ page }) => {
     const f = await setup(page, 'loop', 'plain', special);
     await f.timing();

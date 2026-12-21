@@ -520,7 +520,8 @@ test('busy Export keeps its disabled Close button visible during scrolling', asy
   await dialog.getByLabel('Export format').selectOption('still');
   await dialog.getByRole('button', { name: 'Export frame…', exact: true }).click();
   await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, 'finishStillExport'))).toBe('function');
-  const body = dialog.locator('.popup-body');
+  // Since Dec 4 the settings scroll inside the dialog body, above its fixed status footer.
+  const body = dialog.locator('.export-layout');
   await expect.poll(() => body.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
   await body.evaluate(element => { element.scrollTop = element.scrollHeight; });
   expect(await body.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
@@ -684,7 +685,8 @@ test('Web folder download plays locally and over HTTP with separate media', asyn
     page.waitForEvent('download'),
     dialog.getByRole('button', { name: 'Export HTML animation…', exact: true }).click(),
   ]);
-  expect(download.suggestedFilename()).toBe('Folder-demo-web.zip');
+  // Folder names keep spaces since Dec 10 (HTML export folder naming).
+  expect(download.suggestedFilename()).toBe('Folder demo-web.zip');
   const files = await readWebDownload(download);
   expect(Array.from(files.keys()).sort()).toEqual([
     'assets/audio/soundtrack.wav', 'assets/fonts/font-1.ttf', 'assets/images/image-1.png',
@@ -704,9 +706,20 @@ test('Web folder download plays locally and over HTTP with separate media', asyn
     const play = viewer.getByRole('button', { name: 'Play animation' });
     await expect(play).toBeEnabled();
     await play.click();
-    await expect.poll(() => viewer.locator('canvas').evaluate(canvas =>
-      Array.from((canvas as HTMLCanvasElement).getContext('2d')!.getImageData(8, 8, 1, 1).data)
-    )).toEqual([255, 0, 0, 255]);
+    // Opened from disk, the page draws plain images straight from their files (Dec 10), which
+    // bars reading the canvas, so read the picture from a screenshot.
+    const canvas = viewer.locator('canvas');
+    const pixel = async () => {
+      const scale = await canvas.evaluate(element => element.getBoundingClientRect().width / (element as HTMLCanvasElement).width);
+      const shot = (await canvas.screenshot()).toString('base64');
+      return page.evaluate(async ({ shot, scale }) => {
+        const image = await createImageBitmap(new Blob([Uint8Array.from(atob(shot), c => c.charCodeAt(0))], { type: 'image/png' }));
+        const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+        context.drawImage(image, 0, 0);
+        return Array.from(context.getImageData(Math.floor(8.5 * scale), Math.floor(8.5 * scale), 1, 1).data);
+      }, { shot, scale });
+    };
+    await expect.poll(pixel).toEqual([255, 0, 0, 255]);
     await expect(viewer.getByRole('alert')).toHaveCount(0);
     expect(requests.some(url => url.endsWith('/data/local-media.js'))).toBe(mode === 'local');
     await viewer.close();
@@ -1189,6 +1202,8 @@ test('desktop HTML chooser cancellation keeps keyboard focus and permits an exac
     await page.keyboard.press('Enter');
     const settings = page.getByRole('dialog', { name: 'Export', exact: true });
     await expect(settings.getByLabel('Export format')).toHaveValue('html');
+    // The web folder chooser tested here belongs to the previous player; the Splash player is the default.
+    await previousHtmlPlayer(page);
     return settings;
   }
   const quick = await quickExport();

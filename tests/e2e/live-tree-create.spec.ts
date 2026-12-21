@@ -685,10 +685,11 @@ test('pending Brush blocks nested creation and completed paint retains a separat
   await page.mouse.move(b.x + b.width / 2 + 20, b.y + b.height / 2 + 10, { steps: 8 });
   await page.mouse.up();
   await expect.poll(() => pendingGeometry(page)).toBe(1);
+  // The menu click waits for the stroke to be committed, then opens the menu.
   await page.getByRole('button', { name: 'Control', exact: true }).click();
   await expect(
     page.getByRole('button', { name: 'Create live tween…', exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
   expect(await f.read()).toEqual(f.p);
   await releaseGeometry(page);
   await expect(page.getByRole('button', { name: 'Create live tween…', exact: true })).toBeEnabled();
