@@ -37,7 +37,7 @@ test('application menus scroll long lists and keep keyboard commands in view', a
   await page.goto('/');
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
 
-  for (const name of ['Control', 'Window', 'File', 'Edit', 'View', 'Insert', 'Help']) {
+  for (const name of ['Control', 'Window', 'File', 'Edit', 'View', 'Insert', 'Commands', 'Help']) {
     const trigger = page.getByRole('button', { name, exact: true });
     await trigger.click();
     const dropdown = page.locator(`#application-menu-${name}`);

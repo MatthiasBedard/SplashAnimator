@@ -9,7 +9,7 @@ test('application menus sit above workspace resize borders', async ({ page }) =>
   const menubar = page.getByRole('navigation', { name: 'Application menu', exact: true });
   await expect(splash.or(menubar)).toBeVisible({ timeout: 30_000 });
   if (await splash.isVisible()) await splash.click();
-  for (const name of ['File', 'Edit', 'View', 'Insert', 'Modify', 'Control', 'Window']) {
+  for (const name of ['File', 'Edit', 'View', 'Insert', 'Modify', 'Commands', 'Control', 'Window']) {
     const trigger = menubar.getByRole('button', { name, exact: true });
     if (!(await trigger.count())) continue;
     await trigger.click();

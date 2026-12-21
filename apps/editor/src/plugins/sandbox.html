@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><!--splash-csp--><title>Splash plugin</title></head><body><script>
+// Runs a plugin's code in a worker of this sealed page. The page has no origin of its own, so the
+// worker can reach nothing of the editor: it talks to it only through the port the editor sends.
+(() => {
+  'use strict';
+  const report = message => parent.postMessage({ splashPluginFailed: String(message).slice(0, 2000) }, '*');
+  addEventListener('message', function boot(event) {
+    const data = event.data;
+    if (event.source !== parent || !data || data.splashPluginBoot !== 1 || typeof data.runtime !== 'string' || !event.ports[0]) return;
+    removeEventListener('message', boot);
+    try {
+      const url = URL.createObjectURL(new Blob([data.runtime], { type: 'text/javascript' }));
+      const worker = new Worker(url, { name: String(data.name || 'Splash plugin').slice(0, 100) });
+      worker.onerror = error => { error.preventDefault(); report(error.message || 'The plugin stopped with an error.'); };
+      worker.postMessage({ splashPluginStart: 1, code: data.code, plugin: data.plugin, source: data.source }, [event.ports[0]]);
+    } catch (error) {
+      report(error && error.message || error);
+    }
+  });
+  parent.postMessage({ splashPluginSandbox: 1 }, '*');
+})();
+</script></body></html>

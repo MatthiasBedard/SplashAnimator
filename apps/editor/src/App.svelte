@@ -19,6 +19,12 @@
   import { loadKnownColors } from './known-colors.svelte';
   import { desktopUpdate } from './desktop-update';
   import PluginsDialog from './PluginsDialog.svelte';
+  import PluginFields from './PluginFields.svelte';
+  import PluginFormDialog from './PluginFormDialog.svelte';
+  import PluginPanelWindow from './PluginPanelWindow.svelte';
+  import { PluginManager } from './plugins/manager.svelte';
+  import type { PluginEditor, PluginExportFile, PluginForm } from './plugins/api';
+  import { checkFieldValues, fieldDefaults, type PluginFieldValue, type PluginManifest } from './plugins/manifest';
   import EncoderSourcePreference from './EncoderSourcePreference.svelte';
   import UpdateDialog from './UpdateDialog.svelte';
   import ProjectFileDialog from './ProjectFileDialog.svelte';
@@ -16285,6 +16291,313 @@
     } finally { pngExport = null; busy = false; }
   }
   /** Export through the Splash player: as a page, or as a build kit for an app. */
+  // Plugins: the editor's side of the plugin API (plugins/*). Plugin code runs in a sealed
+  // sandbox, and its calls reach these functions only after plugins/api.ts checked them.
+  const pluginsAvailable = !android;
+  const pluginManager = new PluginManager(desktop);
+  let pluginRevisionMark = { signature: '', revision: 0 };
+  /** Goes up whenever the document's content changes, Undo and Redo included. */
+  function pluginDocumentRevision() {
+    const signature = projectRenderSignature;
+    if (signature !== pluginRevisionMark.signature) pluginRevisionMark = { signature, revision: pluginRevisionMark.revision + 1 };
+    return pluginRevisionMark.revision;
+  }
+  let pluginFormRequest = $state.raw<{ plugin: PluginManifest; form: PluginForm; resolve: (values: Record<string, PluginFieldValue> | null) => void } | null>(null);
+  function closePluginForm(values: Record<string, PluginFieldValue> | null) {
+    const request = pluginFormRequest;
+    pluginFormRequest = null;
+    request?.resolve(values);
+  }
+  // A plugin that stops takes its form with it.
+  $effect(() => {
+    const request = pluginFormRequest;
+    if (request && !pluginManager.running[request.plugin.id]) untrack(() => closePluginForm(null));
+  });
+  function pluginEditorIdle() {
+    if (gesture || busy || pendingDrawingJobs || penDraft) throw Error('Wait for the current edit to finish.');
+  }
+  const openScriptTab = (path: string) => scriptSessionView.workspace.tabs.find(tab => tab.path === path);
+  const pluginEditor: PluginEditor = {
+    document: () => ({
+      project: $state.snapshot(project) as Project,
+      revision: pluginDocumentRevision(),
+      editingSymbol: !!scopedSymbol,
+      hasFolder: !!projectFolder,
+    }),
+    applyDocument(plugin, candidate, label, revision) {
+      if (scopedSymbol) throw Error('Plugins cannot change a symbol while you edit it. Return to the scene first.');
+      pluginEditorIdle();
+      if (revision !== pluginDocumentRevision())
+        throw Error('The document changed since the plugin read it. Read it again with splash.document.get().');
+      const next = validateProject(candidate);
+      if (next.id !== project.id) throw Error("Keep the document's id: a plugin changes the open document and cannot swap in another.");
+      if (JSON.stringify(next) === projectRenderSignature) return;
+      const before = new HistoryCapture<Project>(projectRenderSignature), keep = new Set(selected);
+      showReplacedProject(next);
+      selected = expandSelection(shapes, [...keep], groupScope);
+      recordChange(before, `${plugin.name}: ${label}`);
+    },
+    selection: () => ({ layerId, frame, shapeIds: [...selected] }),
+    select(next) {
+      pluginEditorIdle();
+      if (next.layerId !== undefined && next.layerId !== layerId) {
+        if (!project.layers.some(layer => layer.id === next.layerId)) throw Error('The document has no layer with that id.');
+        selected = [];
+        groupScope = [];
+        paintRegion = [];
+        layerId = next.layerId;
+        frameAnchorLayer = layerId;
+      }
+      if (next.frame !== undefined && next.frame !== frame) {
+        if (next.frame >= project.duration) throw Error(`The document has ${project.duration} frames, counted from 0.`);
+        playing = false;
+        liveStageSerial++;
+        frame = next.frame;
+        frameAnchor = frame;
+        selected = [];
+        paintRegion = [];
+        frameStart = Math.max(0, frame - 4);
+      }
+      if (next.shapeIds) {
+        // A shape of a group selects its group, as a click does.
+        const wanted = new Set(next.shapeIds);
+        const found = shapes.filter(shape => wanted.has(shape.id) && inScope(shape, groupScope)).map(shape => shape.id);
+        if (found.length < wanted.size) throw Error('Some of those shapes are not on the active layer at this frame.');
+        if (found.length && tool !== 'select' && tool !== 'subselect') chooseTool('select');
+        paintRegion = [];
+        nodeSelection = null;
+        nodeIndices = [];
+        selected = expandSelection(shapes, found, groupScope);
+      }
+    },
+    notify(plugin, message, failed) {
+      if (failed) error = `${plugin.name}: ${message}`;
+      else status = `${plugin.name}: ${message}`;
+    },
+    form(plugin, form) {
+      if (pluginFormRequest) return Promise.reject(Error('Another plugin form is open.'));
+      return new Promise(resolve => { pluginFormRequest = { plugin, form, resolve }; });
+    },
+    async renderFrame({ frame: at, scale, transparent }) {
+      license.assertOutputAllowed();
+      const { exportPNGFrame } = await import('./export-png');
+      const blob = await exportPNGFrame(structuredClone($state.snapshot(project)) as Project, at, undefined, transparent, scale);
+      license.assertOutputAllowed();
+      return new Uint8Array(await blob.arrayBuffer());
+    },
+    async exportPlayer({ format, scaleMode }) {
+      license.assertOutputAllowed();
+      const settings = $state.snapshot(movieExport), job = new AbortController();
+      const sources = await movieSources(job.signal);
+      const [output, pictures] = await Promise.all([import('./player-output'),
+        prepareWebImages(sources.project, { size: settings.imageSize, quality: settings.imageQuality }, job.signal)]);
+      const sound = settings.sound || (htmlOpusAvailable ? 'opus' : 'wav');
+      const pages = await output.publish({ ...sources, project: pictures }, format,
+        { scaleMode: scaleMode ?? settings.scaleMode, sound, ...(settings.surround ? { surround: settings.surround } : {}) });
+      license.assertOutputAllowed();
+      return [...pages].map(([path, data]) => ({ path, data }));
+    },
+    openPanel(plugin, panel) { pluginManager.openPanel(plugin.id, panel); },
+    postToPanel: (plugin, panel, data) => pluginManager.postToPanel(plugin.id, panel, data),
+    scripts: {
+      async list() {
+        const folder = projectFolder;
+        if (!folder) return [];
+        const listed = await request<string[] | null>('listScripts', { project: folder, content: 'tree' });
+        return (Array.isArray(listed) ? listed.filter(isScriptPath) : []).map(path => path.slice('scripts/'.length));
+      },
+      async read(path) {
+        const full = 'scripts/' + path, tab = openScriptTab(full);
+        if (tab) return tab.text;
+        const folder = projectFolder;
+        if (!folder) return null;
+        const store = directory(folder);
+        return await store.exists(full) ? store.read(full) : null;
+      },
+      write: (path, text) => writeProjectScript('scripts/' + path, text),
+    },
+  };
+  pluginManager.attach(pluginEditor);
+  /** Writes a script file of the project folder, unless the Script Editor holds unsaved changes to it. */
+  async function writeProjectScript(full: string, text: string, expected?: string | null) {
+    const folder = projectFolder;
+    if (!folder) throw Error('Save the project to a folder first: script files live in its scripts folder.');
+    const tab = openScriptTab(full);
+    if (tab && tab.text !== tab.original) throw Error(`Save or close ${full} in the Script Editor first.`);
+    license.assertOutputAllowed();
+    const store = directory(folder);
+    const current = expected !== undefined ? expected : await store.exists(full) ? await store.read(full) : null;
+    if (current === text) return;
+    if (projectFolder !== folder) throw Error('The project changed.');
+    const receipt = await store.commit(full, text, current);
+    if (receipt?.warning) error = receipt.warning;
+  }
+  /** Copies a plugin's script library into the scripts folder. Returns the files it would replace instead, unless told to. */
+  async function addPluginLibrary(pluginId: string, libraryId: string, replace: boolean): Promise<string[]> {
+    const folder = projectFolder;
+    if (!folder) throw Error('Save the project to a folder first: script files live in its scripts folder.');
+    const files = await pluginManager.libraryFiles(pluginId, libraryId), store = directory(folder);
+    const current = await Promise.all(files.map(async file => {
+      const full = 'scripts/' + file.path;
+      return await store.exists(full) ? store.read(full) : null;
+    }));
+    const conflicts = files.filter((file, index) => current[index] !== null && current[index] !== file.text).map(file => 'scripts/' + file.path);
+    if (conflicts.length && !replace) return conflicts;
+    for (const [index, file] of files.entries()) await writeProjectScript('scripts/' + file.path, file.text, current[index]);
+    status = `Added ${files.length} script ${files.length === 1 ? 'file' : 'files'} from ${pluginManager.manifest(pluginId)?.name ?? 'the plugin'}`;
+    return [];
+  }
+  /** The user pressed Stop or Cancel: not a failure to report. */
+  const stoppedByUser = (cause: unknown) => cause instanceof DOMException && cause.name === 'AbortError';
+  async function runPluginCommand(pluginId: string, commandId: string) {
+    menu = '';
+    error = '';
+    try {
+      await pluginManager.runCommand(pluginId, commandId);
+    } catch (cause) {
+      if (stoppedByUser(cause)) status = `Stopped ${pluginManager.manifest(pluginId)?.name ?? 'the plugin'}`;
+      else error = cause instanceof Error ? cause.message : String(cause);
+    }
+  }
+  let commandFileInput = $state<HTMLInputElement>();
+  /** Commands > Run command file…: a script the user wrote or was given, run once. */
+  async function runCommandFile(event: Event & { currentTarget: HTMLInputElement }) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file) return;
+    error = '';
+    const running = `Running ${file.name}…`;
+    try {
+      if (file.size > 4 * 1024 * 1024) throw Error('A command file is limited to 4 MiB.');
+      status = running;
+      await pluginManager.runCommandFile(file.name, await file.text());
+      if (status === running) status = `Ran ${file.name}`;
+    } catch (cause) {
+      if (stoppedByUser(cause)) status = `Stopped ${file.name}`;
+      else {
+        if (status === running) status = '';
+        error = `${file.name}: ${cause instanceof Error ? cause.message : String(cause)}`;
+      }
+    }
+  }
+  function togglePluginPanel(pluginId: string, panelId: string) {
+    menu = '';
+    const key = `${pluginId}/${panelId}`;
+    if (pluginManager.panels.some(open => open.key === key)) pluginManager.closePanel(key);
+    else {
+      try {
+        pluginManager.openPanel(pluginId, panelId);
+      } catch (cause) {
+        error = cause instanceof Error ? cause.message : String(cause);
+      }
+    }
+  }
+  // Plugins hear about the changes they listen for. A document change is sent once edits rest.
+  let pluginDocumentTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    void projectRenderSignature;
+    if (!untrack(() => pluginManager.listening('documentchange'))) return;
+    clearTimeout(pluginDocumentTimer);
+    pluginDocumentTimer = setTimeout(() => pluginManager.emit('documentchange', { revision: pluginDocumentRevision() }), 250);
+  });
+  $effect(() => {
+    const selection = { layerId, frame, shapeIds: [...selected] };
+    untrack(() => { if (pluginManager.listening('selectionchange')) pluginManager.emit('selectionchange', selection); });
+  });
+  onMount(() => {
+    if (pluginsAvailable) void pluginManager.scan();
+    return () => {
+      clearTimeout(pluginDocumentTimer);
+      pluginManager.stopAll();
+    };
+  });
+  // Exporters from plugins appear in the Export window as formats named plugin:<plugin>/<exporter>.
+  const pluginExport = $derived.by(() => {
+    if (!exportFormat.startsWith('plugin:')) return undefined;
+    const [pluginId, exporterId] = exportFormat.slice('plugin:'.length).split('/');
+    return pluginManager.exporters.find(item => item.plugin.id === pluginId && item.exporter.id === exporterId);
+  });
+  let pluginExportOptions = $state<Record<string, PluginFieldValue>>({});
+  let pluginExportJob = $state<AbortController | null>(null);
+  const pluginExportKey = (plugin: string, exporter: string) => `splash-plugin-export-options-v1:${plugin}/${exporter}`;
+  $effect(() => {
+    const chosen = pluginExport;
+    if (!chosen) {
+      // A plugin that was turned off takes its formats with it.
+      if (exportFormat.startsWith('plugin:') && pluginManager.scanned && !pluginManager.scanning) exportFormat = 'png';
+      return;
+    }
+    untrack(() => {
+      const defaults = fieldDefaults(chosen.exporter.options);
+      try {
+        const saved: unknown = JSON.parse(localStorage.getItem(pluginExportKey(chosen.plugin.id, chosen.exporter.id)) ?? 'null');
+        pluginExportOptions = saved && typeof saved === 'object' ? checkFieldValues(chosen.exporter.options, { ...defaults, ...saved }) : defaults;
+      } catch {
+        pluginExportOptions = defaults;
+      }
+    });
+  });
+  /** Types a plugin export may be saved as on its own. Others, and folders of files, go in a ZIP. */
+  const pluginSaveTypes = new Set(['zip', 'json', 'txt', 'csv', 'tsv', 'xml', 'svg', 'png', 'gif', 'jpg', 'jpeg', 'webp', 'html', 'css', 'md', 'wav', 'ogg', 'mp3', 'webm', 'mp4', 'atlas', 'fnt']);
+  async function savePluginExport(files: PluginExportFile[], zipName: string, signal: AbortSignal) {
+    const single = files.length === 1 && !files[0].path.includes('/') ? files[0] : undefined;
+    const part = (data: string | Uint8Array) => typeof data === 'string' ? data : new Uint8Array(data);
+    let blob: Blob, name: string;
+    if (single && pluginSaveTypes.has(single.path.split('.').pop()!.toLowerCase())) {
+      blob = new Blob([part(single.data)]);
+      name = single.path;
+    } else {
+      const { PNGArchive } = await import('./png-archive');
+      const zip = PNGArchive.forFileTree();
+      for (const file of files) await zip.add(file.path, new Blob([part(file.data)]), signal);
+      blob = zip.finish();
+      name = `${zipName}.zip`;
+    }
+    signal.throwIfAborted();
+    license.assertOutputAllowed();
+    if (desktop) {
+      const { invoke } = await import('@tauri-apps/api/core');
+      return invoke<boolean>('save_plugin_export', await blob.arrayBuffer(), { headers: { 'x-splash-filename': name } });
+    }
+    const url = URL.createObjectURL(blob), link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    try { link.click(); } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+    return true;
+  }
+  async function exportWithPlugin() {
+    const chosen = pluginExport;
+    if (!chosen || busy || modal !== 'export' || !canPublishOutput()) return false;
+    const { plugin, exporter } = chosen, job = new AbortController();
+    let options: Record<string, PluginFieldValue>;
+    try {
+      options = checkFieldValues(exporter.options, pluginExportOptions);
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : String(cause);
+      return false;
+    }
+    try { localStorage.setItem(pluginExportKey(plugin.id, exporter.id), JSON.stringify(options)); } catch { /* Not remembered. */ }
+    const range = { start: Math.max(0, exportRangeStart - 1), end: Math.min(project.duration - 1, Math.max(exportRangeStart, exportRangeEnd) - 1) };
+    pluginExportJob = job;
+    busy = true;
+    playing = false;
+    error = '';
+    status = `Exporting with ${plugin.name}…`;
+    try {
+      const files = await pluginManager.runExporter(plugin.id, exporter.id, options, range, job.signal);
+      const base = project.name.replace(/[^a-zA-Z0-9 _-]/g, '_').trim().slice(0, 120) || 'export';
+      const saved = await savePluginExport(files, `${base}-${exporter.id}`, job.signal);
+      status = saved ? `Exported ${exporter.title}` : 'Export cancelled.';
+      return saved;
+    } catch (cause) {
+      if (job.signal.aborted || stoppedByUser(cause)) status = 'Export cancelled.';
+      else error = cause instanceof Error ? cause.message : String(cause);
+      return false;
+    } finally {
+      if (pluginExportJob === job) pluginExportJob = null;
+      busy = false;
+    }
+  }
   async function exportMovie(app?:import('./export-project-app').ProjectAppTarget) {
     if ((app && desktop) || busy || scopedSymbol || modal !== 'export' || !canPublishOutput()) return false;
     const { files, scaleMode, surround, imageSize, imageQuality, network, sites } = $state.snapshot(movieExport);
@@ -19636,7 +19949,7 @@
 {:else if helpDialog === 'update'}
   <UpdateDialog {desktop} onclose={closeHelpDialog} getBlock={updateBlocked} />
 {:else if helpDialog === 'plugins'}
-  <PluginsDialog onclose={closeHelpDialog} />
+  <PluginsDialog manager={pluginManager} onclose={closeHelpDialog} onaddlibrary={addPluginLibrary} />
 {/if}
 {#if connectWebServerOpen}
   <ConnectWebServerWindow connection={remoteConnection} onconnect={connectToWebServer} ondisconnect={disconnectFromWebServer} onclose={() => {
@@ -19657,7 +19970,7 @@
   <PreferencesWindow close={closePreferences} {desktop}>
     {#snippet camera()}<CameraPreferences bind:prefs={cameraPrefs}/>{/snippet}
     {#snippet encoder()}<div class="preference-fields"><EncoderSourcePreference /></div>{/snippet}
-    {#snippet plugins()}<PluginPreferences />{/snippet}
+    {#snippet plugins()}<PluginPreferences onchange={() => void pluginManager.scan()} />{/snippet}
     {#snippet themes()}<ThemePreferences />{/snippet}
     {#snippet accessibility()}<AccessibilityPreferences />{/snippet}
     {#snippet general()}
@@ -20174,7 +20487,11 @@
               >
             {:else if name === 'Window'}
               <button aria-pressed={!!panelLayout.sceneAudioVisible} onclick={toggleSceneAudio}>Scene Audio<span class="menu-check" aria-hidden="true">{panelLayout.sceneAudioVisible ? '✓' : '　'}</span></button>
-              {#if desktop}<button onclick={() => { menu = ''; helpDialog = 'plugins'; }}>Plugins…</button>{/if}
+              {#if pluginsAvailable}<button onclick={() => { menu = ''; helpDialog = 'plugins'; }}>Plugins…</button>{/if}
+              {#each pluginManager.panelList as { plugin, panel } (plugin.id + '/' + panel.id)}
+                {@const shown = pluginManager.panels.some(open => open.key === plugin.id + '/' + panel.id)}
+                <button aria-pressed={shown} title={plugin.name} onclick={() => togglePluginPanel(plugin.id, panel.id)}>{panel.title}<span class="menu-check" aria-hidden="true">{shown ? '✓' : '　'}</span></button>
+              {/each}
               {#if android}<button onclick={() => { menu = ''; connectWebServerOpen = true; }}>Connect to Web Server…<span class="menu-check" aria-hidden="true">{remoteConnection?.state === 'connected' ? '●' : '　'}</span></button>{/if}
               {#if remoteHost}<button onclick={() => { menu = ''; webServerOpen = true; }}>Web Server…<span class="menu-check" aria-hidden="true">{webServerStatus.running ? '●' : '　'}</span></button>{/if}
               <button disabled={documentActionBlocked()} onclick={event => openSceneManager(event.currentTarget)}>Scenes…</button>
@@ -20323,6 +20640,18 @@
               >
               {#if scopedSymbol && librarySymbolType(scopedSymbol.session.definition)==='movie'}
                 <button disabled={project.layers.some(layer=>layer.collisionLayer)} onclick={()=>{addTimelineTrack(true);menu='';}}>Collision layer</button>
+              {/if}
+            {:else if name === 'Commands'}
+              {#if pluginsAvailable}
+                {#each pluginManager.commands as { plugin, command } (plugin.id + '/' + command.id)}
+                  <button title={command.description ?? plugin.name} onclick={() => runPluginCommand(plugin.id, command.id)}>{command.title}</button>
+                {/each}
+                {#if pluginManager.commands.length}<hr />{/if}
+                {#each pluginManager.activities as activity (activity.key)}<button onclick={() => { menu = ''; activity.stop(); }}>Stop {activity.title}</button>{/each}
+                <button title="Runs a JavaScript file that uses the plugin API, once. It can change the document but not reach the network." onclick={() => { menu = ''; commandFileInput?.click(); }}>Run command file…</button>
+                <button onclick={() => { menu = ''; helpDialog = 'plugins'; }}>Manage plugins…</button>
+              {:else}
+                <button disabled>Plugins run in the desktop app and in browsers</button>
               {/if}
             {:else if name === 'Control'}<button title={shortcutTitle('Play or stop timeline','play')}
                 disabled={pendingDrawingJobs}
@@ -22212,10 +22541,11 @@
       onpointercancel={e=>endRegrab(e)} onlostpointercapture={e=>endRegrab(e)}></button>
   {/if}
   <!-- The Window menu can hide the status bar; it still appears while it holds a Cancel button for running work. -->
-  {#if !panelLayout.statusBarHidden || crossLayerJob || smoothArtworkJob || videoExport || gifExport || pngExport}<!-- A hidden bar that shows only for running work floats over the bottom edge, so the layout does not move. -->
+  {#if !panelLayout.statusBarHidden || crossLayerJob || smoothArtworkJob || videoExport || gifExport || pngExport || pluginManager.activities.length}<!-- A hidden bar that shows only for running work floats over the bottom edge, so the layout does not move. -->
   <footer class="statusbar" class:floating={panelLayout.statusBarHidden}>
     {#if crossLayerMode}<button aria-label="Cancel cross-layer edit" disabled={!crossLayerJob} onclick={cancelCrossLayerChange}>Cancel edit</button>{/if}
     {#if smoothArtworkJob}<button onclick={cancelArtworkSimplification}>Cancel simplification</button>{/if}
+    {#each pluginManager.activities as activity (activity.key)}<button title={activity.plugin} onclick={activity.stop}>Stop {activity.title}</button>{/each}
     <span class="accent-dot"></span>{#if modal!=='export'}<span class="status-message">{status}</span>{/if}
     {#if historyNotice}<span role="status" title="Undo and Redo use a 16 MiB history budget per document.">{historyNotice}</span>{/if}
     {#if liveVisibleInterior || liveActiveInterior}
@@ -22330,6 +22660,13 @@
             </optgroup>
             <option value="ffmpeg">FFmpeg input bundle</option>
             <option value="all">All formats</option>
+            {#if pluginManager.exporters.length}
+              <optgroup label="Plugins">
+                {#each pluginManager.exporters as { plugin, exporter } (plugin.id + '/' + exporter.id)}
+                  <option value={`plugin:${plugin.id}/${exporter.id}`}>{exporter.title}</option>
+                {/each}
+              </optgroup>
+            {/if}
           </select>
         </label>
         {#if !['still','windows-app','android-app','ios-app'].includes(exportFormat)}
@@ -22368,6 +22705,8 @@
             {htmlAudioFormat==='none'?'Choose WAV or Opus to include the timeline soundtrack.':'The export includes the timeline soundtrack.'}
           {:else if ['windows-app','android-app','ios-app'].includes(exportFormat)}
             Include project audio below to embed a WAV soundtrack. Viewers press Play to start synchronized sound and animation.
+          {:else if pluginExport}
+            {pluginExport.plugin.name} makes this export. What it contains is up to the plugin.
           {:else if exportFormat==='ffmpeg'}
             Audio is optional. Enable Include project audio when creating a bundle or capturing the desktop timeline; leaving it unchecked produces silent output. Encoding an existing bundle uses the audio already included in that bundle.
           {:else}
@@ -22674,6 +23013,12 @@
 {/if}
 
 </fieldset>{/if}
+{#if pluginExport}<fieldset class="plugin-export"><legend>{pluginExport.exporter.title}</legend>
+  <p>From {pluginExport.plugin.name} {pluginExport.plugin.version}{#if pluginExport.exporter.description}: {pluginExport.exporter.description}{/if}</p>
+  {#if pluginExport.exporter.options.length}<PluginFields fields={pluginExport.exporter.options} bind:values={pluginExportOptions} disabled={busy} />{/if}
+  {#if license.savingAllowed}<button class="primary-button" disabled={busy} onclick={()=>runConfiguredExport(exportWithPlugin)}>Export…</button>{/if}
+  {#if pluginExportJob}<button onclick={()=>pluginExportJob?.abort()}>Cancel export</button>{/if}
+</fieldset>{/if}
 </div>
     </div>
     <footer class="export-footer">
@@ -22695,6 +23040,9 @@
 
   </PopupWindow>
 {/if}
+{#each pluginManager.panels as open (open.key)}<PluginPanelWindow manager={pluginManager} {open} />{/each}
+{#if pluginFormRequest}{#key pluginFormRequest}<PluginFormDialog plugin={pluginFormRequest.plugin} form={pluginFormRequest.form} onclose={closePluginForm} />{/key}{/if}
+<input class="command-file-input" type="file" accept=".js,text/javascript" aria-label="Command file" hidden bind:this={commandFileInput} onchange={runCommandFile} />
 {#if testedMovie}
   {#key testedMovie}<TestMovieWindow movie={testedMovie.movie} saved={testedMovie.saved} save={testedMovie.keep} close={()=>testedMovie=undefined}
     go={(place,line,column)=>{testedMovie=undefined;void openScriptPlace(place,{line,column});}}/>{/key}

@@ -1,0 +1,12 @@
+{
+  "id": "example.document-stats",
+  "name": "Document Stats",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "description": "A panel that counts what is in the document and on the current frame, and selects everything on the active layer.",
+  "author": "Splash Animator examples",
+  "main": "main.js",
+  "contributes": {
+    "panels": [{ "id": "stats", "title": "Document stats", "html": "panel.html", "width": 280, "height": 360 }]
+  }
+}

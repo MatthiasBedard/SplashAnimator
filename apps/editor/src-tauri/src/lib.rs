@@ -12,6 +12,8 @@ mod export_file;
 #[cfg(desktop)]
 mod desktop_plugins;
 #[cfg(desktop)]
+mod plugin_sandbox;
+#[cfg(desktop)]
 mod desktop_themes;
 #[cfg(desktop)]
 mod desktop_update;
@@ -786,6 +788,7 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("splash-theme", desktop_themes::serve)
         .manage(script_playback::ScriptPlayback::default())
         .register_uri_scheme_protocol(script_playback::SCHEME, script_playback::serve)
+        .register_uri_scheme_protocol(plugin_sandbox::SCHEME, plugin_sandbox::serve)
         .manage(desktop_update::DesktopUpdates::default());
     #[cfg(feature = "native-smoke")]
     let builder = native_smoke::attach(builder);
@@ -823,7 +826,7 @@ pub fn run() {
             window.state::<script_playback::ScriptPlayback>().clear();
         }
     }).manage(Projects::default()).manage(native_ffmpeg::FFmpeg::default()).manage(web_server::WebServer::default()).manage(remote_client::RemoteClient::default()).invoke_handler({
-        let route: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![script_panel_window, frame_picker_window, documentation_window, script_playback::open_script_playback, project_operation, export_file::save_script_preview, export_file::save_image_export, audio_export::export_audio_file, audio_storage::project_audio_read, audio_storage::project_audio_write, audio_storage::project_audio_read_chunk, audio_storage::project_audio_begin_upload, audio_storage::project_audio_write_chunk, audio_storage::project_audio_finish_upload, audio_storage::project_audio_abort_upload, font_catalog::installed_font_families, read_license, write_license, desktop_plugins::desktop_plugins_discover, desktop_plugins::desktop_plugins_choose_folder, desktop_themes::desktop_theme_catalog, desktop_themes::desktop_theme_choose_folder, desktop_themes::desktop_theme_select, known_colors::desktop_known_colors, encoder_update::encoder_installed, encoder_update::encoder_check, encoder_update::encoder_install, desktop_update::desktop_update_check, desktop_update::desktop_update_download, desktop_update::desktop_update_install, native_ffmpeg::ffmpeg_choose, native_ffmpeg::ffmpeg_choose_capture, native_ffmpeg::ffmpeg_push_frame, native_ffmpeg::ffmpeg_push_audio, native_ffmpeg::ffmpeg_encode, native_ffmpeg::ffmpeg_publish, native_ffmpeg::ffmpeg_cancel, web_server::web_server_status, web_server::web_server_start, web_server::web_server_stop, web_server::web_server_send, remote_client::remote_client_connect, remote_client::remote_client_send, remote_client::remote_client_close];
+        let route: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![script_panel_window, frame_picker_window, documentation_window, script_playback::open_script_playback, project_operation, export_file::save_script_preview, export_file::save_image_export, export_file::save_plugin_export, audio_export::export_audio_file, audio_storage::project_audio_read, audio_storage::project_audio_write, audio_storage::project_audio_read_chunk, audio_storage::project_audio_begin_upload, audio_storage::project_audio_write_chunk, audio_storage::project_audio_finish_upload, audio_storage::project_audio_abort_upload, font_catalog::installed_font_families, read_license, write_license, desktop_plugins::desktop_plugins_discover, desktop_plugins::desktop_plugins_choose_folder, desktop_plugins::desktop_plugins_load, desktop_themes::desktop_theme_catalog, desktop_themes::desktop_theme_choose_folder, desktop_themes::desktop_theme_select, known_colors::desktop_known_colors, encoder_update::encoder_installed, encoder_update::encoder_check, encoder_update::encoder_install, desktop_update::desktop_update_check, desktop_update::desktop_update_download, desktop_update::desktop_update_install, native_ffmpeg::ffmpeg_choose, native_ffmpeg::ffmpeg_choose_capture, native_ffmpeg::ffmpeg_push_frame, native_ffmpeg::ffmpeg_push_audio, native_ffmpeg::ffmpeg_encode, native_ffmpeg::ffmpeg_publish, native_ffmpeg::ffmpeg_cancel, web_server::web_server_status, web_server::web_server_start, web_server::web_server_stop, web_server::web_server_send, remote_client::remote_client_connect, remote_client::remote_client_send, remote_client::remote_client_close];
         move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
             if invoke.message.webview().label() == script_playback::LABEL {
                 invoke.resolver.reject("Script Preview has no access to editor commands.");

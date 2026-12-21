@@ -58,6 +58,53 @@ pub fn save_image_export(window: WebviewWindow, request: Request<'_>) -> Result<
     Ok(true)
 }
 
+/// Types a plugin's export may be saved as. Anything else comes as a ZIP, so nothing a plugin
+/// saves runs when it is opened.
+const PLUGIN_EXPORT_TYPES: [&str; 22] = [
+    "zip", "json", "txt", "csv", "tsv", "xml", "svg", "png", "gif", "jpg", "jpeg", "webp", "html", "css", "md", "wav", "ogg",
+    "mp3", "webm", "mp4", "atlas", "fnt",
+];
+
+fn plugin_export_type(name: &str, bytes: &[u8]) -> Result<String> {
+    if name.len() > 240 || name.starts_with('.') || !name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b" _-.".contains(&byte)) {
+        return Err("Invalid export filename.".into());
+    }
+    let extension = name.rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase()).unwrap_or_default();
+    if !PLUGIN_EXPORT_TYPES.contains(&extension.as_str()) {
+        return Err("Plugins can save media, data and archive files only.".into());
+    }
+    let signed = match extension.as_str() {
+        "zip" => bytes.starts_with(b"PK\x03\x04") || bytes.starts_with(b"PK\x05\x06"),
+        "png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "gif" => bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
+        _ => true,
+    };
+    if !signed {
+        return Err(format!("The export is not a .{extension} file."));
+    }
+    if bytes.len() > 512 * 1024 * 1024 {
+        return Err("Export exceeds the 512 MiB output limit.".into());
+    }
+    Ok(extension)
+}
+
+/// Saves what a plugin's exporter made, where the user chooses.
+#[tauri::command]
+pub fn save_plugin_export(window: WebviewWindow, request: Request<'_>) -> Result<bool> {
+    crate::audio_storage::main_editor(&window)?;
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected export data.".into());
+    };
+    let name = request.headers().get("x-splash-filename").and_then(|value| value.to_str().ok())
+        .ok_or("Missing export filename.")?;
+    let extension = plugin_export_type(name, bytes)?;
+    let Some(file) = crate::project_dialog(&window, "Save plugin export", "SPLASH_NATIVE_PROJECT_SAVE_FOLDER")
+        .set_file_name(name).add_filter(format!("{} file", extension.to_ascii_uppercase()), &[extension.as_str()]).save_file()
+    else { return Ok(false); };
+    publish(&file, &extension, bytes)?;
+    Ok(true)
+}
+
 pub fn publish(selection: &Path, extension: &str, bytes: &[u8]) -> Result<PathBuf> {
     let appended = selection.extension().is_none();
     let file = if appended {
@@ -97,4 +144,29 @@ pub fn publish(selection: &Path, extension: &str, bytes: &[u8]) -> Result<PathBu
         staged.persist(&file).map_err(err)?;
     }
     Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plugin_export_type;
+
+    #[test]
+    fn plugin_exports_are_media_data_or_archives() {
+        assert_eq!(plugin_export_type("atlas.png", b"\x89PNG\r\n\x1a\nrest").unwrap(), "png");
+        assert_eq!(plugin_export_type("level 1.JSON", b"{}").unwrap(), "json");
+        assert_eq!(plugin_export_type("game.zip", b"PK\x03\x04").unwrap(), "zip");
+        for (name, bytes) in [
+            ("tool.exe", &b"MZ"[..]),
+            ("run.js", b""),
+            ("setup.bat", b""),
+            ("page.hta", b""),
+            ("noext", b""),
+            (".png", b"\x89PNG\r\n\x1a\n"),
+            ("../x.png", b"\x89PNG\r\n\x1a\n"),
+            ("fake.png", b"GIF89a"),
+            ("fake.zip", b"MZ"),
+        ] {
+            assert!(plugin_export_type(name, bytes).is_err(), "{name}");
+        }
+    }
 }
