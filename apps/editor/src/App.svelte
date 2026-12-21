@@ -3714,6 +3714,11 @@
   let applicationMenuOrigin: HTMLElement | undefined;
   const applicationMenuTrigger = (name: string) =>
     document.querySelector<HTMLButtonElement>(`[data-application-menu="${name}"]`);
+  /** A menu near the window's right edge opens to the left as far as it must to stay in view. */
+  function keepApplicationMenuInView(dropdown: HTMLElement) {
+    const box = dropdown.getBoundingClientRect(), overflow = box.right - (document.documentElement.clientWidth - 4);
+    if (overflow > 0) dropdown.style.left = `${dropdown.offsetLeft - Math.min(overflow, box.left - 4)}px`;
+  }
   const applicationMenuActions = (trigger: HTMLButtonElement) =>
     [...(trigger.parentElement?.querySelectorAll<HTMLButtonElement>('.dropdown button:not(:disabled)') ?? [])];
   async function focusApplicationMenuAction(name: ApplicationMenu, last = false) {
@@ -20041,7 +20046,7 @@
           onclick={(event) => toggleApplicationMenu(name,event)}
           >{name}</button
         >
-        {#if menu === name}<div class="dropdown" class:window-menu={name==='Window'} id={`application-menu-${name}`}>
+        {#if menu === name}<div class="dropdown" class:window-menu={name==='Window'} id={`application-menu-${name}`} use:keepApplicationMenuInView>
             {#if name === 'File'}<button disabled={documentActionBlocked()} onclick={newDocument}>New project</button>
               <button title="Opens the web page with finished projects to take apart: games and an interactive card. Download one and open its .spl folder." onclick={openSampleProjects}>Sample projects…</button>
               <hr /><button title={shortcutTitle('Open project','open')}
