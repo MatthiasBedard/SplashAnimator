@@ -135,6 +135,35 @@ for (const files of ['html', 'web-folder'] as const)
     await viewer.close();
   });
 
+test('the desktop app saves the one HTML file as a file, not as a folder', async ({ page }) => {
+  const license = process.env.SPLASH_TEST_LICENSE;
+  test.skip(!license, 'Requires a signed export fixture.');
+  await page.addInitScript((token) => {
+    const saved: { command: string; name?: string; start?: string; op?: string }[] = [];
+    Object.assign(window, { savedExports: saved });
+    Reflect.set(window, '__TAURI_INTERNALS__', {
+      metadata: { currentWindow: { label: 'main' } },
+      invoke: (command: string, args?: ArrayBuffer | { request?: { op: string } }, options?: { headers?: Record<string, string> }) => {
+        if (command === 'read_license') return Promise.resolve(token);
+        if (command === 'save_image_export') {
+          saved.push({ command, name: options?.headers?.['x-splash-filename'], start: new TextDecoder().decode((args as ArrayBuffer).slice(0, 15)) });
+          return Promise.resolve(true);
+        }
+        if (command === 'project_operation' && (args as { request: { op: string } }).request.op.startsWith('export')) saved.push({ command, op: (args as { request: { op: string } }).request.op });
+        return Promise.resolve(null);
+      },
+    });
+  }, license);
+  await open(page, scene('stop();'));
+  const settings = await openExportSettings(page, 'splash');
+  await settings.getByLabel('Export format').selectOption('html');
+  await settings.getByLabel('HTML export files').selectOption('html');
+  await settings.getByLabel('HTML export name').fill('my game');
+  await settings.getByRole('button', { name: 'Export movie…', exact: true }).click();
+  await expect(page.getByText('Exported HTML file', { exact: true })).toBeVisible({ timeout: 30_000 });
+  expect(await page.evaluate(() => Reflect.get(window, 'savedExports'))).toEqual([{ command: 'save_image_export', name: 'my game.html', start: '<!doctype html>' }]);
+});
+
 test('an export with a mistake in a script says where it is', async ({ page }) => {
   const license = process.env.SPLASH_TEST_LICENSE;
   test.skip(!license, 'Requires a signed export fixture.');

@@ -16292,7 +16292,7 @@
       } else {
         const pages = await output.publish(movie, files, options);
         check();
-        if (desktop || files === 'web-folder') {
+        if (files === 'web-folder') {
           const done = await publishWebFolder(folderName, pages, () => {
             check();
             if (desktop) htmlAudioExport = null;
@@ -16302,6 +16302,12 @@
         }
         download = new Blob([pages.get('index.html') as string], { type: 'text/html' });
         name = folderName.replace(/-web$/, '') + '.html';
+        if (desktop) {
+          // The desktop app asks where to save the one file.
+          const done = await publishImageExport(download, name, check, () => { htmlAudioExport = null; });
+          status = done ? 'Exported HTML file' : 'Export cancelled.';
+          return done;
+        }
       }
       check();
       const url = URL.createObjectURL(download), link = document.createElement('a');
