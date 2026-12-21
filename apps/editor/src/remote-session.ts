@@ -80,6 +80,10 @@ export class RemoteHost {
    */
   confirm: 'note' | 'full' = 'note';
   private setStatus(status: WebServerStatus) {
+    // Keep the last good status when the desktop side answers with anything else, so the
+    // Window menu and the Web Server window always have one to show.
+    if (!status || typeof status.running !== 'boolean' || !Array.isArray(status.urls))
+      throw Error('The web server sent an invalid status.');
     this.status = status;
     this.editor.changed(status);
   }

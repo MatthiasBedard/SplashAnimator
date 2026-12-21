@@ -21,7 +21,10 @@ test('desktop discovers packages and remembers their enable state per folder', a
     Object.assign(window, { pluginScans: scans });
     Reflect.set(window, '__TAURI_INTERNALS__', {
       metadata: { currentWindow: { label: 'main' } },
+      transformCallback: () => 0,
       async invoke(command: string, args?: { folder: string | null }) {
+        if (command === 'web_server_status')
+          return { running: false, port: 0, https: false, urls: [], qrSvg: null, clients: 0 };
         if (command === 'desktop_plugins_choose_folder') return 'D:/Plugins';
         if (command !== 'desktop_plugins_discover') return null;
         const folder = args?.folder ?? null;
