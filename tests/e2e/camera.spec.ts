@@ -1,4 +1,3 @@
-import { pathToFileURL } from 'node:url';
 import { exportHtmlFromShortcut } from './export-settings';
 import { openWebExport, readWebDownload } from './web-export-files';
 import { test, expect, type Locator, type Page } from '@playwright/test';
@@ -1054,7 +1053,7 @@ test('Test Movie can select a named Movie Clip through a camera variable', async
   p.camera = { ...defaultCamera, target: { kind: 'variable', name: 'focusActor' } };
   p.frameScripts = [{
     frame: 0,
-    source: 'if (stage?.getMovieClip("Hero")) splashCamera.setTarget("focusActor","Hero"); timeline.stop();',
+    source: "stage.cameraTargets.focusActor = 'Hero';\nstop();",
   }];
   validateProject(p);
   await page.addInitScript((project) => {
@@ -1071,10 +1070,21 @@ test('Test Movie can select a named Movie Clip through a camera variable', async
   if (await splash.isVisible()) await splash.click();
   await recover.click();
   await page.getByRole('button', { name: 'Control', exact: true }).click();
-  await page.getByRole('button', { name: 'Test movie' }).first().click();
-  const canvas = page.frameLocator('iframe[title="Interactive Movie Clip playback"]').locator('canvas');
-  await expect(canvas).toHaveAttribute('data-script-artwork', 'ready', { timeout: 15000 });
-  await expect.poll(() => pixel(canvas, 200), { timeout: 10000 }).toEqual([255, 0, 0, 255]);
+  await page.getByRole('button', { name: /^Test movie/ }).click();
+  const win = page.getByRole('dialog', { name: 'Test Movie', exact: true });
+  const canvas = win.frameLocator('iframe[title]').locator('canvas');
+  await expect(canvas).toBeVisible({ timeout: 60000 });
+  // The movie is drawn by the GPU, so its middle is read from a picture of it.
+  const middle = async () => {
+    const shot = (await canvas.screenshot()).toString('base64');
+    return page.evaluate(async (data) => {
+      const image = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: 'image/png' }));
+      const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+      ctx.drawImage(image, 0, 0);
+      return Array.from(ctx.getImageData(image.width >> 1, image.height >> 1, 1, 1).data);
+    }, shot);
+  };
+  await expect.poll(middle, { timeout: 15000 }).toEqual([255, 0, 0, 255]);
 });
 
 test('interactive artwork can retarget its camera and return to manual aim', async ({ page }) => {
@@ -1119,9 +1129,7 @@ test('published camera follows a cubic arc between matching endpoints', async ({
   expect(await pixel(surface, 200)).toEqual([255, 255, 255, 255]);
 });
 
-test('camera target choices follow named instances and script variables in rendered frames', async ({
-  page,
-}, testInfo) => {
+test('camera target choices follow named instances and script variables', async ({ page }) => {
   const fixture = process.env.SPLASH_TEST_LICENSE;
   if (fixture)
     await page.addInitScript((token) => localStorage.setItem('splash-license-v1', token), fixture);
@@ -1199,49 +1207,6 @@ test('camera target choices follow named instances and script variables in rende
   await expect
     .poll(async () => (await saved()).layers[1].keys[0].spatial.camera.target)
     .toEqual({ kind: 'variable', name: 'focusActor' });
-  await page.getByRole('button', { name: 'Control', exact: true }).click();
-  await page.getByRole('button', { name: 'Preview saved scripts…', exact: true }).click();
-  const preview = page.getByRole('dialog', { name: 'Preview saved scripts', exact: true });
-  await preview.getByRole('checkbox', { name: 'Render detached artwork' }).check();
-  await preview.getByRole('button', { name: 'Prepare script preview' }).click();
-  const image = preview.getByRole('img', { name: 'Script preview artwork' });
-  await expect(image).toBeVisible({ timeout: 15000 });
-  const center = () =>
-    image.evaluate(async (img: HTMLImageElement) => {
-      await img.decode();
-      const c = document.createElement('canvas');
-      c.width = 400;
-      c.height = 240;
-      const ctx = c.getContext('2d')!;
-      ctx.drawImage(img, 0, 0);
-      return [...ctx.getImageData(200, 120, 1, 1).data];
-    });
-  expect(await center()).toEqual([255, 255, 255, 255]);
-  await preview.getByRole('button', { name: 'Step script tick' }).click();
-  await expect.poll(center, { timeout: 10000 }).toEqual([255, 0, 0, 255]);
-
-  const interactive = preview.getByRole('button', { name: 'Download interactive script HTML' });
-  if (fixture && (await interactive.getAttribute('title')) !== 'Requires a built editor') {
-    const [download] = await Promise.all([
-      page.waitForEvent('download'),
-      interactive.click(),
-    ]);
-    const output = testInfo.outputPath('camera.html');
-    await download.saveAs(output);
-    const offline = await page.context().browser()!.newContext({ offline: true });
-    try {
-      const player = await offline.newPage();
-      await player.goto(pathToFileURL(output).href);
-      const canvas = player.locator('canvas');
-      await expect(canvas).toHaveAttribute('data-tick', '0');
-      expect(await pixel(canvas, 200)).toEqual([255, 255, 255, 255]);
-      await player.getByRole('button', { name: 'Step script', exact: true }).click();
-      await expect(canvas).toHaveAttribute('data-tick', '1');
-      expect(await pixel(canvas, 200)).toEqual([255, 0, 0, 255]);
-    } finally {
-      await offline.close();
-    }
-  }
 });
 
 test('3D preview follows consecutive tween samples, playback and live edits', async ({ page }) => {

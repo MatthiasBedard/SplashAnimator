@@ -24,8 +24,10 @@ AGENTS.md above is the working agreement and wins over anything here. This file 
 
 ## Known failing browser tests (as of the symbol export commit)
 These failed before the latest changes too (checked in a Linux cloud copy with the iteration config; re-check once on Windows). Compare against them instead of re-running the previous commit:
-- `script-editor.spec.ts`: 12 Monaco/heap tests.
-- `script-order-stops.spec.ts`: 2 numeric-run tests (need the `createScriptSession` test hook).
+- `script-editor.spec.ts` (against a build, Windows, 2026-12-19): only "Monaco blur save rejects an actual intervening document Undo and retains the draft".
+- `script-order-stops.spec.ts`: "numeric mixed predicates..." (needs the `createScriptSession` test hook).
+- `production.spec.ts` (against a build, 2026-12-19): about 140 of its 370 tests fail, nearly all in main-timeline motion, path, audio-worker and old script-engine tests that predate the Splash player. Before chasing one, run it on the commit you started from.
+- `text-authoring.spec.ts` (dev server): about a dozen pixel and width comparisons (mixed-direction text, color ranges, Indic fallback, text-width reflow).
 - `symbol-menu.spec.ts`: 2 detached paint-extraction worker tests ("Cancel during detached paint extraction cannot publish a symbol" and its sibling).
 - `cross-layer-group.spec.ts`: 4 (keyboard groups; same-layer Group/Ungroup movie clock; movie/graphic with movie playback grouped onto another layer).
 - `cross-layer-selection.spec.ts`: "merged publication rejects actual late policy/source after all detached worker results exist" (2).
@@ -77,6 +79,14 @@ These failed before the latest changes too (checked in a Linux cloud copy with t
 - Color wells and `data-color` swatches have `touch-action: none` (set in `ColorPickerHost.svelte`). Without it the browser takes a finger or pen drag as a scroll and cancels the press, which ended color drags.
 - Press and hold (`long-press.ts`, host rules in App.svelte) is the right-click of a finger or a pen everywhere. In the timeline and on the canvas (`'gesture'`) it cancels the started gesture first; on the canvas only with the Selection and Subselection tools unless the preference turns it on for every tool, and a pen never with the other tools. Anywhere else (`'menu'`) it sends `contextmenu` and takes the press over only when a handler prevented the default, so a slow tap on a plain button is still a tap. A menu opened this way must not close on a release: the swatch menu is a `popover="manual"` for that reason (an auto popover is dismissed by the lifting finger).
 - Browser tests: `tests/e2e/eraser-pressure.spec.ts`, `tests/e2e/touch-pen-interactions.spec.ts` (a finger through CDP `Input.dispatchTouchEvent`, which the browser can still turn into a scroll; a pen through `Input.dispatchMouseEvent` with `pointerType: 'pen'`).
+
+## Scripts and the Splash player (splash-player-scripting, Dec 2026)
+- Scripts run in `packages/player` (Flash-style API: `stop()`, `gotoAndPlay()`, instance names as variables). Control > Test movie plays a scripted movie in the Test Movie window, Control > Check scripts lists mistakes, and the script editor asks one shared language worker (`packages/player/src/language/language-worker.ts`, ended 1.5 s after the last editor closes).
+- The older engine in `packages/scripting` only serves the "Animation only (previous player)" HTML export. Its preview window (`ScriptPreview.svelte` and the files only it imports) is no longer opened by anything; the browser tests that drove it were removed.
+- Browser tests that type scripts must use the new API: `timeline.stop()` and `state.x` are reported as mistakes.
+- Tab order and the focus ring of a played movie: `packages/player/src/runtime/focus.ts` (`core.tab`, linked in for buttons, input text and click actions). Layer masks under a camera are drawn through `core.lens.order/paint/soft` (`scene-camera.ts`, `movieclip.ts` `_renderLayers`).
+- On desktop the "One HTML file" export saves through `save_image_export` (it accepts `.html`); only "Web folder" uses `publishWebFolder`.
+- Some spec files only work against a build (`**/assets/language-worker-*.js` routes, `dist/assets`): `script-editor.spec.ts`, `production.spec.ts`.
 
 ## Project format (Dec 2026 cleanup)
 - One schema version: 82. `validateProject` asserts it and `storage.validateManifest` rejects any other manifest or document version. There are no migrations; older projects don't open. The user asked for this while the app is early: don't add migrations or version gates unless asked.

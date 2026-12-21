@@ -31,7 +31,7 @@ class LanguageClient {
   }
   request<R extends LanguageRequest>(request: R): Promise<Reply<R['kind']>> {
     if (!this.worker) {
-      this.worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'splash-script-language' });
+      this.worker = new Worker(new URL('./language-worker.ts', import.meta.url), { type: 'module', name: 'splash-script-language' });
       this.worker.onmessage = ({ data }) => {
         const job = this.pending.get(data.id);
         if (!job) return;

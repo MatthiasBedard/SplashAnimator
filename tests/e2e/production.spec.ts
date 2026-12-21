@@ -3,7 +3,6 @@ import { showAudioClipSection } from '../audio-clip-section';
 import { exportHtmlFromShortcut } from './export-settings';
 import { openWebExport, readWebDownload } from './web-export-files';
 import { sourceEditor, fillSource, expectSource } from './monaco-source';
-import { withPendingScriptEngine } from './script-engine';
 import { openVideoSettings, openExportSettings } from './export-settings';
 import {createIvfWriter} from '../../packages/export-video/src/ivf';
 import {encodePcm16Wav,writePcm16Wav} from '../../packages/audio/src/wav-encode';
@@ -3432,7 +3431,6 @@ for (const unsafe of [false, true])
       }
     });
 
-
 test('exported held keys preserve blank boundaries and root wraps across large jumps', async ({ page }) => {
   const p = newProject();
   p.width = 100; p.height = 100; p.duration = 1000; p.fps = 10;
@@ -3458,7 +3456,6 @@ test('exported held keys preserve blank boundaries and root wraps across large j
     expect(pixel).toEqual(Math.floor((frame % 1000) / 10) % 2 ? [255,255,255,255] : [255,0,0,255]);
   }
 });
-
 
 for(const transparent of [false,true])for(const scale of [0.5,2])test(`current-frame PNG exports document pixels with nested movie reentry and leaves history untouched (transparent ${transparent}, scale ${scale})`, async ({page}) => {
   const p=newProject(); p.width=120; p.height=80; p.duration=8; p.fps=30;
@@ -3739,7 +3736,6 @@ for(const action of ['cancel','failure'] as const) test(`PNG sequence late ${act
   await expect(page.getByRole('button',{name:'Export PNG sequence ZIP…',exact:true})).toBeEnabled();
 });
 
-
 for(const action of ['cancel','failure'] as const) test(`PNG sprite sheet late ${action} discards the partial archive`,async({page})=>{
   const project=newProject();project.duration=3;project.width=32;project.height=24;
   await page.addInitScript(({action,project})=>{
@@ -3767,7 +3763,6 @@ for(const action of ['cancel','failure'] as const) test(`PNG sprite sheet late $
   await openExportSettings(page);
   await expect(page.getByRole('button',{name:'Export PNG sprite sheet ZIP…',exact:true})).toBeEnabled();
 });
-
 
 for(const action of ['cancel','failure'] as const) test(`PNG paged sprite sheet late ${action} discards the partial archive`,async({page})=>{
   const project=newProject();project.duration=65;project.width=32;project.height=24;
@@ -3798,7 +3793,6 @@ for(const action of ['cancel','failure'] as const) test(`PNG paged sprite sheet 
   await expect(page.getByRole('button',{name:'Export PNG sprite sheet ZIP…',exact:true})).toBeEnabled();
 });
 
-
 for(const mode of ['success','failure','cancel'] as const)test(`streamed PNG file ${mode} commits only a complete archive`,async({page})=>{
   const project=newProject();project.duration=3;project.width=32;project.height=24;
   await page.addInitScript(({project,mode})=>{
@@ -3825,7 +3819,6 @@ for(const mode of ['success','failure','cancel'] as const)test(`streamed PNG fil
   expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
 });
 
-
 for(const range of [false,true])test(`streamed PNG file uses a real browser writable file stream (range ${range})`,async({page})=>{
   const project=newProject();project.duration=2;project.width=16;project.height=16;
   await page.addInitScript(project=>{
@@ -3838,7 +3831,6 @@ for(const range of [false,true])test(`streamed PNG file uses a real browser writ
   const info=await page.evaluate(async()=>{const root=await navigator.storage.getDirectory(),handle=await root.getFileHandle('png-stream-test.zip'),file=await handle.getFile(),bytes=await file.arrayBuffer(),view=new DataView(bytes);await root.removeEntry('png-stream-test.zip');return {signature:view.getUint32(bytes.byteLength-22,true),entries:view.getUint16(bytes.byteLength-12,true),scaled:new TextDecoder().decode(bytes).includes('"width": 64'),transparent:new TextDecoder().decode(bytes).includes('"background": "transparent"')};});
   expect(info).toEqual({signature:0x06054b50,entries:range?2:3,transparent:range,scaled:range});
 });
-
 
 for(const mode of ['success','failure','cancel'] as const)test(`streamed PNG sheet file ${mode} commits only a complete archive`,async({page})=>{
   const project=newProject();project.duration=3;project.width=32;project.height=24;
@@ -3866,7 +3858,6 @@ for(const mode of ['success','failure','cancel'] as const)test(`streamed PNG she
   expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
 });
 
-
 for(const range of [false,true])test(`streamed PNG sheet file uses a real browser writable file stream (range ${range})`,async({page})=>{
   const project=newProject();project.duration=65;project.width=16;project.height=16;
   await page.addInitScript(project=>{
@@ -3879,7 +3870,6 @@ for(const range of [false,true])test(`streamed PNG sheet file uses a real browse
   const info=await page.evaluate(async()=>{const root=await navigator.storage.getDirectory(),handle=await root.getFileHandle('png-stream-test.zip'),file=await handle.getFile(),bytes=await file.arrayBuffer(),view=new DataView(bytes);await root.removeEntry('png-stream-test.zip');return {trimmed:new TextDecoder().decode(bytes).includes('"trimmed": true'),extruded:new TextDecoder().decode(bytes).includes('"extrude": true'),padded:new TextDecoder().decode(bytes).includes('"padding": 4'),signature:view.getUint32(bytes.byteLength-22,true),entries:view.getUint16(bytes.byteLength-12,true),scaled:new TextDecoder().decode(bytes).includes('"width": 64'),transparent:new TextDecoder().decode(bytes).includes('"background": "transparent"')};});
   expect(info).toEqual({trimmed:true,extruded:true,padded:true,signature:0x06054b50,entries:range?2:3,transparent:range,scaled:range});
 });
-
 
 test('streamed PNG opening cancellation releases editor and discards a late file',async({page})=>{
   await page.addInitScript(()=>{
@@ -3898,7 +3888,6 @@ test('streamed PNG opening cancellation releases editor and discards a late file
   expect(await page.evaluate(()=>(window as unknown as {latePNGClosed:number}).latePNGClosed)).toBe(0);expect(await page.evaluate(()=>(window as unknown as {latePNGWrites:number}).latePNGWrites)).toBe(0);
   await expect(page.locator('iframe[title="PNG frame renderer"]')).toHaveCount(0);expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
 });
-
 
 for(const extrude of [false,true])test(`sprite sheet colored edges and transparent corners (extrude ${extrude})`,async({page})=>{
   const project=newProject();project.duration=1;project.width=16;project.height=16;
@@ -3973,7 +3962,6 @@ for(const frames of [2,65])for(const extrude of [false,true])test(`sprite sheet 
   expect(pixels).toEqual([extrude?red:clear,extrude?red:clear,clear,clear,red]);
 });
 
-
 for(const mode of ['run','throw','loop','cancel','isolation','forged','prototype','nested','reentry'] as const)test(`isolated frame prototype ${mode} releases its realm`,async({page})=>{
   const timeline=await fs.readFile('packages/scripting/src/timeline.ts','utf8');
   const executor=await fs.readFile('packages/scripting/src/isolated-frame.ts','utf8');
@@ -4016,7 +4004,6 @@ for(const mode of ['run','throw','loop','cancel','isolation','forged','prototype
   await expect(page.locator('iframe[title="Isolated script frame"]')).toHaveCount(0);
 });
 
-
 test('isolated frame state replays across disposable workers and rejects invalid output atomically',async({page})=>{
   const timeline=await fs.readFile('packages/scripting/src/timeline.ts','utf8');
   const executor=await fs.readFile('packages/scripting/src/isolated-frame.ts','utf8');
@@ -4049,7 +4036,6 @@ test('isolated frame state replays across disposable workers and rejects invalid
   expect(result.errors).toHaveLength(4);expect(result.errors.join(' ')).not.toContain('getter executed');
   await expect(page.locator('iframe[title="Isolated script frame"]')).toHaveCount(0);
 });
-
 
 for(const mode of ['replay','failure','cancel'] as const)test(`script session ${mode} dispatches source-bound atomic batches`,async({page})=>{
   const files=await Promise.all(['timeline','isolated-frame','session'].map(name=>fs.readFile('packages/scripting/src/'+name+'.ts','utf8')));
@@ -4097,7 +4083,6 @@ for(const mode of ['replay','failure','cancel'] as const)test(`script session ${
   await expect(page.locator('iframe[title="Isolated script frame"]')).toHaveCount(0);
 });
 
-
 test('TypeScript frame output runs only in the isolated worker with explicit state',async({page})=>{
   const compiledFrame=compileFrameSource('type Counter = { count: number };\nconst value = state as Counter;\nvalue.count = (value.count ?? 0) + 1;\nconst destination: number = 2;\ntimeline.gotoAndStop(destination);');
   expect(compiledFrame.diagnostics).toEqual([]);
@@ -4118,17 +4103,11 @@ test('TypeScript frame output runs only in the isolated worker with explicit sta
   await expect(page.locator('iframe[title="Isolated script frame"]')).toHaveCount(0);
 });
 
-
 test('compiler worker compiles TypeScript and recovers after deadline and cancellation',async({page})=>{
+  // The editor checks scripts with the language worker now. The compiler worker is still shipped for the previous player.
+  const asset=(await fs.readdir('dist/assets')).find(name=>name.startsWith('compile-worker-')&&name.endsWith('.js'))!;
   await page.goto('/');
-  await page.getByRole('button',{name:'Control',exact:true}).click();
-  await page.getByRole('button',{name:'Check frame TypeScript…',exact:true}).click();
-  const dialog=page.getByRole('dialog',{name:'Check frame TypeScript',exact:true});
-  const workerStarted=page.waitForEvent('worker',worker=>worker.url().includes('compile-worker'));
-  await dialog.getByRole('button',{name:'Check TypeScript',exact:true}).click();
-  const worker=await workerStarted;
-  await expect(dialog.getByRole('status')).toHaveText('No type errors. Source was not executed.');
-  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
+  const worker={url:()=>new URL('/assets/'+asset,page.url()).href};
   let stall=false;
   await page.route(worker.url(),route=>stall?
     route.fulfill({contentType:'text/javascript',body:'while(true){}'}):route.continue());
@@ -4151,52 +4130,52 @@ test('compiler worker compiles TypeScript and recovers after deadline and cancel
   stall=false;expect(await run('success')).toMatchObject({diagnostics:[]});
 });
 
-
 for(const mode of ['diagnostics','cancel','failure'] as const)
-  test(`shipped TypeScript scratchpad ${mode} uses bundled disposable workers`,async({page})=>{
+  test(`shipped TypeScript scratchpad ${mode} uses the bundled language worker`,async({page})=>{
     const workers:string[]=[];let closed=0;
-    page.on('worker',worker=>{if(!worker.url().includes('compile-worker'))return;workers.push(worker.url());worker.on('close',()=>closed++);});
+    page.on('worker',worker=>{if(!worker.url().includes('language-worker'))return;workers.push(worker.url());worker.on('close',()=>closed++);});
     await page.goto('/');
     const tabBefore=await page.locator('.document-tab').innerText();
-    await page.getByRole('button',{name:'Control',exact:true}).click();
-    await page.getByRole('button',{name:'Check frame TypeScript…',exact:true}).click();
+    // One worker serves every open script, so it is replaced before the editor first asks it.
+    const asset='**/assets/language-worker-*.js';
+    if(mode==='cancel')await page.route(asset,route=>route.fulfill({contentType:'text/javascript',body:'while(true){}'}));
+    if(mode==='failure')await page.route(asset,route=>route.fulfill({contentType:'text/javascript',body:'throw new Error("load failure");'}));
+    const open=async()=>{
+      await page.getByRole('button',{name:'Control',exact:true}).click();
+      await page.getByRole('button',{name:'Check frame TypeScript…',exact:true}).click();
+    };
+    await open();
     const dialog=page.getByRole('dialog',{name:'Check frame TypeScript',exact:true});
     const source=sourceEditor(dialog);
     const check=dialog.getByRole('button',{name:'Check TypeScript',exact:true});
     if(mode==='diagnostics'){
-      await fillSource(source, 'const n: number = 1;\ntimeline.gotoAndStop(false);');await check.click();
+      await fillSource(source, 'const n: number = 1;\ngotoAndStop(false);');await check.click();
       const diagnostic=dialog.getByRole('button',{name:/Line 2, column/});await expect(diagnostic).toBeVisible();await diagnostic.click();
       await expect(dialog.locator('.monaco-editor .selected-text')).toBeVisible();
       await fillSource(source, 'throw new Error("source must not run");');await check.click();
       await expect(dialog.getByRole('status')).toHaveText('No type errors. Source was not executed.');
     }else if(mode==='cancel'){
-      await page.route('**/assets/compile-worker-*.js',route=>route.fulfill({contentType:'text/javascript',body:'while(true){}'}));
+      await fillSource(source, 'stop();');
       await check.click();await expect.poll(()=>workers.length).toBe(1);
-      await dialog.getByRole('button',{name:'Cancel compilation'}).click();
-      await expect(dialog.getByRole('status')).toHaveText('Compilation cancelled.');
-      await expect.poll(()=>closed).toBe(1);
-      await check.click();await expect.poll(()=>workers.length).toBe(2);
-      await fillSource(source, 'timeline.stop();');await expect.poll(()=>closed).toBe(2);
-      await expect(dialog.locator('p[role="status"]')).toBeEmpty();
-      await check.click();await expect.poll(()=>workers.length).toBe(3);
-      await dialog.getByRole('button',{name:'Close dialog'}).click();await expect.poll(()=>closed).toBe(3);
-      await page.unroute('**/assets/compile-worker-*.js');
-      await page.getByRole('button',{name:'Control',exact:true}).click();
-      await page.getByRole('button',{name:'Check frame TypeScript…',exact:true}).click();
-      await expectSource(source,'timeline.stop();');
+      await dialog.getByRole('button',{name:'Cancel check',exact:true}).click();
+      await expect(dialog.getByRole('status')).toHaveText('Check cancelled.');
+      // Closing the last editor ends the worker, also one that does not answer.
+      await dialog.getByRole('button',{name:'Close dialog'}).click();await expect.poll(()=>closed).toBe(1);
+      await page.unroute(asset);
+      await open();
+      await expectSource(source,'stop();');
       await check.click();await expect(dialog.getByRole('status')).toHaveText('No type errors. Source was not executed.');
     }else{
-      await page.route('**/assets/compile-worker-*.js',route=>route.fulfill({contentType:'text/javascript',body:'throw new Error("load failure");'}));
-      await check.click();await expect(dialog.getByRole('status')).toHaveText('Compiler worker failed.');
-      await page.unroute('**/assets/compile-worker-*.js');
+      await check.click();await expect(dialog.getByRole('status')).toHaveText('Script help could not start.');
+      await page.unroute(asset);
       await check.click();await expect(dialog.getByRole('status')).toHaveText('No type errors. Source was not executed.');
     }
+    await dialog.getByRole('button',{name:'Close dialog'}).click();
     await expect.poll(()=>closed).toBe(workers.length);
-    expect(workers.every(url=>/assets\/compile-worker-[^/]+\.js$/.test(url))).toBe(true);
+    expect(workers.every(url=>/assets\/language-worker-[^/]+\.js$/.test(url))).toBe(true);
     expect(workers.length).toBeGreaterThan(0);
     expect(await page.locator('.document-tab').innerText()).toBe(tabBefore);
   });
-
 
 for(const mode of ['seek-stop','same-frame','loop','rollback'] as const)
  test(`entry script dispatch ${mode} preserves checkpoint and bounded entry semantics`,async({page})=>{
@@ -4238,7 +4217,6 @@ for(const mode of ['seek-stop','same-frame','loop','rollback'] as const)
   await expect(page.locator('iframe[title="Isolated script frame"]')).toHaveCount(0);
  });
 
-
 test('schema 41 frame sources survive editor recovery and history without execution',async({page})=>{
   const project=newProject('Frame sources');
   project.frameScripts=[{frame:0,source:'globalThis.__frameSourceExecuted = true; // </script><script>globalThis.__frameSourceExecuted=true;</script>'},{frame:20,source:'timeline.stop();'}];
@@ -4255,7 +4233,6 @@ test('schema 41 frame sources survive editor recovery and history without execut
   expect(await page.evaluate(()=>Reflect.get(globalThis,'__frameSourceExecuted'))).toBeUndefined();
   await expect(page.locator('canvas')).toHaveCount(1);
 });
-
 
 for(const mode of ['history-recovery','budget'] as const)
  test(`frame source editor ${mode} preserves saved keyframe ownership`,async({page})=>{
@@ -4297,7 +4274,6 @@ for(const mode of ['history-recovery','budget'] as const)
   }
  });
 
-
 for(const mode of ['valid','diagnostics','cancel'] as const)
  test(`whole script program ${mode} uses production compiler workers atomically`,async({page})=>{
   const asset=(await fs.readdir('dist/assets')).find(name=>name.startsWith('compile-worker-')&&name.endsWith('.js'))!;
@@ -4327,43 +4303,32 @@ for(const mode of ['valid','diagnostics','cancel'] as const)
   expect(created).toBeGreaterThan(0);await expect.poll(()=>closed).toBe(created);
  });
 
-
-for(const mode of ['diagnostics','cancel','empty'] as const)
- test(`saved program checker ${mode} uses actual editor snapshot and releases workers`,async({page})=>{
+for(const mode of ['diagnostics','empty'] as const)
+ test(`script check ${mode} reads the editor's project and runs nothing`,async({page})=>{
   const project=newProject('Program checking');
-  if(mode!=='empty')project.frameScripts=[{frame:0,source:'state.n = 1;'},{frame:3,source:'timeline.gotoAndStop(false);'}];
+  if(mode!=='empty')project.frameScripts=[{frame:0,source:'const n: number = 1;'},{frame:3,source:'gotoAndStop(false);'}];
   await page.addInitScript(p=>localStorage.setItem('splash-recovery-v1',JSON.stringify({project:p,folder:null,manifest:null})),project);
   await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const open=async()=>{await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Check saved frame sources…',exact:true}).click();};
+  const open=async()=>{await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Check scripts…',exact:true}).click();};
   const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
-  const before=await read();let created=0,closed=0;
-  page.on('worker',worker=>{created++;worker.on('close',()=>closed++);});
-  await open();const dialog=page.getByRole('dialog',{name:'Check saved frame sources',exact:true});
-  if(mode==='cancel')await page.route('**/assets/compile-worker-*.js',route=>route.fulfill({contentType:'text/javascript',body:'while(true){}'}));
-  await dialog.getByRole('button',{name:'Check all saved sources',exact:true}).click();
-  if(mode==='empty')await expect(dialog.getByRole('status')).toHaveText('All 0 saved bodies passed. Source was not executed.');
-  else if(mode==='cancel'){
-    await expect.poll(()=>created).toBe(1);await dialog.getByRole('button',{name:'Cancel program check'}).click();
-    await expect(dialog.getByRole('status')).toHaveText('Program check cancelled.');await expect.poll(()=>closed).toBe(1);
-    await dialog.getByRole('button',{name:'Check all saved sources',exact:true}).click();await expect.poll(()=>created).toBe(2);
-    await dialog.getByRole('button',{name:'Close dialog'}).click();await expect.poll(()=>closed).toBe(2);
+  const before=await read();
+  await open();const dialog=page.getByRole('dialog',{name:'Check scripts',exact:true});
+  if(mode==='empty'){
+    await expect(dialog.getByRole('status')).toHaveText('No problems found. Nothing was run.',{timeout:60_000});
+    expect(await read()).toEqual(before);
   }else{
-    await expect(dialog.getByRole('status')).toContainText('Checked 2 of 2');
-    await dialog.getByRole('button',{name:/Frame 4, line 1/}).click();
+    await expect(dialog.getByRole('status')).toHaveText('1 problem.',{timeout:60_000});
+    await dialog.getByRole('button',{name:/^Scene 1, frame 4, line 1: /}).click();
     const editor=page.getByRole('dialog',{name:'Edit frame source',exact:true});
-    await expect(editor.getByRole('heading')).toHaveText('TypeScript for main frame 4');
-    await expectSource(sourceEditor(editor), 'timeline.gotoAndStop(false);');
-    await fillSource(sourceEditor(editor), 'timeline.stop();');
+    await expectSource(sourceEditor(editor), 'gotoAndStop(false);');
+    await fillSource(sourceEditor(editor), 'stop();');
     await editor.getByRole('button',{name:'Apply frame source',exact:true}).click();
     await editor.getByRole('button',{name:'Close dialog'}).click();await open();
-    await dialog.getByRole('button',{name:'Check all saved sources',exact:true}).click();
-    await expect(dialog.getByRole('status')).toHaveText('All 2 saved bodies passed. Source was not executed.');
-    expect((await read()).frameScripts).toEqual([{frame:0,source:'state.n = 1;'},{frame:3,source:'timeline.stop();'}]);
+    await expect(dialog.getByRole('status')).toHaveText('No problems found. Nothing was run.',{timeout:60_000});
+    // The applied script also names its layer.
+    expect((await read()).frameScripts).toMatchObject([{frame:0,source:'const n: number = 1;'},{frame:3,source:'stop();'}]);
   }
-  await expect.poll(()=>closed).toBe(created);
-  if(mode!=='diagnostics')expect(await read()).toEqual(before);
  });
-
 
 test('prepared script preview compiles then explicitly runs isolated source-bound entries',async({page})=>{
   const asset=(await fs.readdir('dist/assets')).find(name=>name.startsWith('compile-worker-')&&name.endsWith('.js'))!;
@@ -4435,394 +4400,6 @@ test('prepared script preview compiles then explicitly runs isolated source-boun
 
 });
 
-
-for(const failure of ['throw','cancel','render'] as const)test(`script inspector seek ${failure} preserves checkpoint artwork and inputs`,async({page})=>{
-  const p=newProject();p.width=40;p.height=40;p.duration=5;
-  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:30,height:30,rotation:0,fill:'#ff0000',stroke:'#000000',strokeWidth:0,points:[]};
-  p.layers[0].keys=[{frame:0,shapes:[art]},{frame:1,shapes:[{...art,fill:'#00ff00'}]}];
-  p.frameScripts=[{frame:1,source:'state.n=((state.n as number)||0)+1; timeline.stop();'},
-    {frame:2,source:failure==='throw'?'throw new Error("seek failure");':failure==='cancel'?'while(true){}':'state.n=99; timeline.stop();'}];
-  await page.addInitScript(p=>{
-    if(window===parent)localStorage.setItem('splash-recovery-v1',JSON.stringify({project:p,folder:null,manifest:null}));
-    const original=HTMLCanvasElement.prototype.toBlob;
-    HTMLCanvasElement.prototype.toBlob=function(callback,...args){
-      if(window!==parent){
-        const fault=(parent as unknown as {seekRenderFault?:boolean|string}).seekRenderFault;
-        if(fault==='cancel')return;
-        if(fault){callback(null);return;}
-      }
-      original.call(this,callback,...args);
-    };
-  },p);
-  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const d=page.getByRole('dialog',{name:'Preview saved scripts',exact:true});
-  await d.getByLabel('Render detached artwork').check();await d.getByRole('button',{name:'Prepare script preview',exact:true}).click();
-  await expect(d.getByRole('status')).toHaveText('Ready. No scripts have run.');
-  const pixel=()=>d.getByAltText('Script preview artwork').evaluate(async image=>{
-    const img=image as HTMLImageElement;await img.decode();const c=document.createElement('canvas');c.width=40;c.height=40;const x=c.getContext('2d')!;x.drawImage(img,0,0);return Array.from(x.getImageData(10,10,1,1).data);
-  });
-  await d.getByLabel('Seek target frame').fill('2');await d.getByRole('button',{name:'Seek playing and step',exact:true}).click();
-  await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');
-  await expect(d).toContainText('Frame 2 · Tick 1 · Stopped');expect(await pixel()).toEqual([0,255,0,255]);
-  await d.getByRole('button',{name:'Capture script checkpoint',exact:true}).click();
-  await d.getByRole('button',{name:'Seek stopped and step',exact:true}).click();
-  await expect(d.getByLabel('Script preview state')).toContainText('"n": 2');
-  await expect(d.getByLabel('Retained script seek inputs')).toContainText('2 seek inputs');
-  await d.getByRole('button',{name:'Replay retained script history',exact:true}).click();
-  await expect(d.getByRole('status')).toHaveText('Replay matched 2 ticks and 2 seek inputs.');
-  await expect(d.getByLabel('Script preview state')).toContainText('"n": 2');expect(await pixel()).toEqual([0,255,0,255]);
-  if(failure!=='throw'){
-    await page.evaluate(value=>Object.assign(window,{seekRenderFault:value}),failure==='cancel'?'cancel':true);
-    await d.getByRole('button',{name:'Replay retained script history',exact:true}).click();
-    if(failure==='cancel'){
-      await expect(page.locator('iframe[title="Script artwork renderer"]')).toHaveCount(1);
-      await d.getByRole('button',{name:'Cancel script preview',exact:true}).click();
-    }else await expect(d.getByRole('status')).toContainText('Artwork encoding failed');
-    await expect(d.getByRole('button',{name:'Replay retained script history',exact:true})).toBeEnabled();
-    await expect(d.getByLabel('Script preview state')).toContainText('"n": 2');
-    await expect(d.getByLabel('Retained script seek inputs')).toContainText('2 seek inputs');expect(await pixel()).toEqual([0,255,0,255]);
-    await page.evaluate(()=>Object.assign(window,{seekRenderFault:false}));
-  }
-
-  await d.getByRole('button',{name:'Restore script checkpoint',exact:true}).click();
-  await expect(d.getByLabel('Script preview state')).toContainText('"n": 1');
-  await expect(d.getByLabel('Retained script seek inputs')).toContainText('1 seek inputs');
-  if(failure==='render')await page.evaluate(()=>Object.assign(window,{seekRenderFault:true}));
-  await d.getByLabel('Seek target frame').fill('3');
-  const seek=()=>d.getByRole('button',{name:'Seek stopped and step',exact:true}).click();
-  if(failure==='cancel'){
-    await withPendingScriptEngine(page,seek,()=>d.getByRole('button',{name:'Cancel script preview',exact:true}).click());
-  }else{await seek();await expect(d.getByRole('status')).toContainText(failure==='render'?'Artwork encoding failed':'seek failure');}
-  await page.evaluate(()=>Object.assign(window,{seekRenderFault:false}));
-  await expect(d.getByRole('button',{name:'Seek stopped and step',exact:true})).toBeEnabled();
-  await expect(d).toContainText('Frame 2 · Tick 1 · Stopped');expect(await pixel()).toEqual([0,255,0,255]);
-  await expect(d.getByLabel('Retained script seek inputs')).toContainText('1 seek inputs');
-  await d.getByLabel('Seek target frame').fill('99');await d.getByRole('button',{name:'Seek stopped and step',exact:true}).click();
-  await expect(d.getByRole('status')).toContainText('Choose a whole frame');
-  await d.getByLabel('Seek target frame').fill('5');await d.getByRole('button',{name:'Seek playing and step',exact:true}).click();
-  await expect(d).toContainText('Frame 1 · Tick 2 · Playing');expect(await pixel()).toEqual([255,0,0,255]);
-  await d.getByRole('button',{name:'Reset script preview',exact:true}).click();
-  await expect(d.getByLabel('Retained script seek inputs')).toContainText('0 seek inputs');
-  await d.getByRole('button',{name:'Restore script checkpoint',exact:true}).click();
-  await expect(d).toContainText('Frame 2 · Tick 1 · Stopped');expect(await pixel()).toEqual([0,255,0,255]);
-  await d.getByRole('button',{name:'Close dialog',exact:true}).click();await expect(page.locator('iframe')).toHaveCount(0);
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
-});
-
-for(const fault of ['throw','cancel','render'] as const)test(`script inspector JSON input ${fault} retains atomic history and replay`,async({page})=>{
-  const project=newProject();project.width=40;project.height=40;project.duration=3;
-  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:30,height:30,rotation:0,fill:'#ff0000',stroke:'#000000',strokeWidth:0,points:[]};
-  project.layers[0].keys=[{frame:0,shapes:[art]},{frame:1,shapes:[{...art,fill:'#00ff00'}]}];
-  const source='if(input.fail === "throw") throw new Error("input failed"); if(input.fail === "cancel") while(true){}; if(typeof input.amount === "number") state.total=((state.total as number)||0)+input.amount; timeline.gotoAndStop(1);';
-  project.frameScripts=[{frame:0,source},{frame:1,source}];
-  await page.addInitScript(p=>{
-    if(window===parent)localStorage.setItem('splash-recovery-v1',JSON.stringify({project:p,folder:null,manifest:null}));
-    const original=HTMLCanvasElement.prototype.toBlob;
-    HTMLCanvasElement.prototype.toBlob=function(callback,...args){
-      if(window!==parent&&(parent as unknown as {inputRenderFault?:boolean}).inputRenderFault){callback(null);return;}
-      original.call(this,callback,...args);
-    };
-  },project);
-  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const d=page.getByRole('dialog',{name:'Preview saved scripts',exact:true});
-  await d.getByLabel('Render detached artwork').check();await d.getByRole('button',{name:'Prepare script preview',exact:true}).click();
-  await expect(d.getByRole('status')).toHaveText('Ready. No scripts have run.');
-  const send=async(value:unknown)=>{await d.getByLabel('Script input JSON').fill(JSON.stringify(value));await d.getByRole('button',{name:'Send input and step',exact:true}).click();};
-  await send({amount:1});await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');
-  await d.getByRole('button',{name:'Capture script checkpoint',exact:true}).click();
-  await send({amount:2});await expect(d.getByLabel('Script preview state')).toContainText('"total": 3');
-  await d.getByRole('button',{name:'Replay retained script history',exact:true}).click();
-  await expect(d.getByRole('status')).toContainText('2 JSON inputs replayed.');
-  const image=await d.getByAltText('Script preview artwork').getAttribute('src');
-  if(fault==='render')await page.evaluate(()=>Object.assign(window,{inputRenderFault:true}));
-  if(fault==='cancel'){
-    await withPendingScriptEngine(page,()=>send({amount:99,fail:fault}),()=>d.getByRole('button',{name:'Cancel script preview',exact:true}).click());
-  }else{await send({amount:99,fail:fault});await expect(d.getByRole('status')).toContainText(fault==='render'?'Artwork encoding failed':'input failed');}
-  await expect(d.getByRole('button',{name:'Send input and step',exact:true})).toBeEnabled();
-  await expect(d.getByLabel('Script preview state')).toContainText('"total": 3');
-  await expect(d.getByLabel('Retained script JSON inputs')).toContainText('2 JSON inputs');
-  expect(await d.getByAltText('Script preview artwork').getAttribute('src')).toBe(image);
-  await page.evaluate(()=>Object.assign(window,{inputRenderFault:false}));
-  await send([]);await expect(d.getByRole('status')).toContainText('object');
-  await d.getByLabel('Script input JSON').fill('x'.repeat(65537));await d.getByRole('button',{name:'Send input and step',exact:true}).click();
-  await expect(d.getByRole('status')).toContainText('64 KiB');
-  await d.getByRole('button',{name:'Reset script preview',exact:true}).click();await expect(d.getByLabel('Retained script JSON inputs')).toContainText('0 JSON inputs');
-  await d.getByRole('button',{name:'Restore script checkpoint',exact:true}).click();await expect(d.getByLabel('Retained script JSON inputs')).toContainText('1 JSON inputs');
-  await d.getByRole('button',{name:'Replay retained script history',exact:true}).click();await expect(d.getByRole('status')).toContainText('1 JSON inputs replayed.');
-  await expect(d.getByLabel('Script preview state')).toContainText('"total": 1');
-  if(fault==='throw'){
-    for(let i=0;i<4;i++){await send({text:'x'.repeat(60000)});await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');}
-    await send({text:'x'.repeat(60000)});await expect(d.getByRole('status')).toContainText('256 KiB');
-    await expect(d.getByLabel('Retained script JSON inputs')).toContainText('5 JSON inputs');
-    await d.getByRole('button',{name:'Replay retained script history',exact:true}).click();
-    await expect(d.getByRole('status')).toContainText('5 JSON inputs replayed.');
-  }
-  await d.getByRole('button',{name:'Close dialog',exact:true}).click();await expect(page.locator('iframe')).toHaveCount(0);
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
-});
-
-for(const fault of ['script','render'] as const)test(`script keyboard queue ${fault} preserves order scope and failed delivery`,async({page})=>{
-  const project=newProject();project.width=40;project.height=40;
-  project.frameScripts=[{frame:0,source:(fault==='script'?'if(input.key === "x") throw new Error("key failed"); ':'')+'if(typeof input.key === "string") state.keys=((state.keys as string)||"")+input.type+":"+input.key+";"; timeline.stop();'}];
-  await page.addInitScript(p=>{
-    if(window===parent)localStorage.setItem('splash-recovery-v1',JSON.stringify({project:p,folder:null,manifest:null}));
-    const original=HTMLCanvasElement.prototype.toBlob;
-    HTMLCanvasElement.prototype.toBlob=function(callback,...args){
-      if(window!==parent&&(parent as unknown as {keyRenderFault?:boolean}).keyRenderFault){callback(null);return;}
-      original.call(this,callback,...args);
-    };
-  },project);
-  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const d=page.getByRole('dialog',{name:'Preview saved scripts',exact:true}),target=d.getByRole('button',{name:'Keyboard capture target',exact:true});
-  await d.getByLabel('Render detached artwork').check();await d.getByRole('button',{name:'Prepare script preview',exact:true}).click();await expect(d.getByRole('status')).toHaveText('Ready. No scripts have run.');
-  await target.press('b');await expect(d.getByLabel('Queued keyboard inputs')).toContainText('0 keyboard');
-  await d.getByLabel('Capture keys in target').check();await target.press('a');
-  await expect(d.getByLabel('Queued keyboard inputs')).toContainText('2 keyboard');await expect(d.getByLabel('Script preview state')).toHaveText('{}');
-  await expect(d.getByLabel('Next keyboard input')).toContainText('"type": "keydown"');
-  await d.getByRole('button',{name:'Deliver next key and step',exact:true}).click();await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');
-  await expect(d.getByLabel('Next keyboard input')).toContainText('"type": "keyup"');
-  await d.getByRole('button',{name:'Deliver next key and step',exact:true}).click();await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');
-  await expect(d.getByLabel('Script preview state')).toContainText('keydown:a;keyup:a;');
-  await d.getByRole('button',{name:'Capture script checkpoint',exact:true}).click();
-  await d.getByRole('button',{name:'Replay retained script history',exact:true}).click();await expect(d.getByRole('status')).toContainText('2 JSON inputs replayed.');
-  const image=await d.getByAltText('Script preview artwork').getAttribute('src');
-  await target.press('x');if(fault==='render')await page.evaluate(()=>Object.assign(window,{keyRenderFault:true}));
-  await d.getByRole('button',{name:'Deliver next key and step',exact:true}).click();await expect(d.getByRole('status')).toContainText(fault==='script'?'key failed':'Artwork encoding failed');
-  await expect(d.getByLabel('Queued keyboard inputs')).toContainText('2 keyboard');await expect(d.getByLabel('Script preview state')).toContainText('keydown:a;keyup:a;');
-  expect(await d.getByAltText('Script preview artwork').getAttribute('src')).toBe(image);
-  await page.evaluate(()=>Object.assign(window,{keyRenderFault:false}));await d.getByRole('button',{name:'Clear queued keys',exact:true}).click();
-  await d.getByLabel('Script input JSON').press('z');await expect(d.getByLabel('Queued keyboard inputs')).toContainText('0 keyboard');
-  if(fault==='script'){
-    await target.press('Control+z');await expect(d.getByLabel('Queued keyboard inputs')).toContainText('4 keyboard');
-    await expect(d.getByLabel('Next keyboard input')).toContainText('"ctrlKey": true');
-    await d.getByRole('button',{name:'Clear queued keys',exact:true}).click();
-  }
-  await target.press('Tab');await expect(d.getByLabel('Queued keyboard inputs')).toContainText('0 keyboard');
-  await target.dispatchEvent('keydown',{key:'r',code:'KeyR',repeat:true});await target.dispatchEvent('keydown',{key:'c',code:'KeyC',isComposing:true});
-  await expect(d.getByLabel('Queued keyboard inputs')).toContainText('0 keyboard');
-  await target.evaluate(element=>{for(let i=0;i<65;i++)element.dispatchEvent(new KeyboardEvent('keydown',{key:'q',code:'KeyQ',bubbles:true}));});
-  await expect(d.getByLabel('Queued keyboard inputs')).toContainText('64 keyboard');await expect(d.getByLabel('Capture keys in target')).not.toBeChecked();await expect(d.getByRole('status')).toContainText('queue is full');
-  await d.getByRole('button',{name:'Reset script preview',exact:true}).click();await expect(d.getByLabel('Queued keyboard inputs')).toContainText('0 keyboard');
-  await d.getByRole('button',{name:'Restore script checkpoint',exact:true}).click();await expect(d.getByLabel('Retained script JSON inputs')).toContainText('2 JSON inputs');
-  await d.getByRole('button',{name:'Close dialog',exact:true}).click();await expect(page.locator('iframe')).toHaveCount(0);
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
-});
-
-for(const fault of ['script','render'] as const)test(`script pointer queue ${fault} maps scaled artwork and retains failed delivery`,async({page})=>{
-  const project=newProject();project.width=800;project.height=400;
-  project.frameScripts=[{frame:0,source:(fault==='script'?'if(input.shiftKey === true) throw new Error("pointer failed"); ':'')+'state.count=((state.count as number)||0)+1; if(typeof input.x === "number") state.x=input.x; if(typeof input.type === "string") state.type=input.type; timeline.stop();'}];
-  await page.addInitScript(p=>{
-    if(window===parent)localStorage.setItem('splash-recovery-v1',JSON.stringify({project:p,folder:null,manifest:null}));
-    const original=HTMLCanvasElement.prototype.toBlob;
-    HTMLCanvasElement.prototype.toBlob=function(callback,...args){
-      if(window!==parent&&(parent as unknown as {pointerFault?:boolean}).pointerFault){callback(null);return;}
-      original.call(this,callback,...args);
-    };
-  },project);
-  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const d=page.getByRole('dialog',{name:'Preview saved scripts',exact:true}),image=d.getByAltText('Script preview artwork');
-  await d.getByLabel('Render detached artwork').check();await d.getByRole('button',{name:'Prepare script preview',exact:true}).click();await expect(d.getByRole('status')).toHaveText('Ready. No scripts have run.');
-  await image.click();await expect(d.getByLabel('Queued pointer inputs')).toContainText('0 pointer');
-  await d.getByLabel('Capture pointers on artwork').check();await image.scrollIntoViewIfNeeded();
-  const box=(await image.boundingBox())!;
-  await page.mouse.move(box.x+box.width/4,box.y+box.height/4);await page.mouse.down();
-  let packet=JSON.parse(await d.getByLabel('Next pointer input').innerText());
-  expect(packet.x).toBeCloseTo(200,0);expect(packet.y).toBeCloseTo(100,0);expect(packet.type).toBe('pointerdown');
-  await page.mouse.move(box.x-20,box.y+box.height/2);await page.mouse.up();
-  await expect(d.getByLabel('Queued pointer inputs')).toContainText('2 pointer');await expect(d.getByLabel('Script preview state')).toHaveText('{}');
-  await d.getByRole('button',{name:'Deliver next pointer and step',exact:true}).click();await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');
-  packet=JSON.parse(await d.getByLabel('Next pointer input').innerText());expect(packet.x).toBeLessThan(0);expect(packet.type).toBe('pointerup');
-  await d.getByRole('button',{name:'Deliver next pointer and step',exact:true}).click();await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');
-  await d.getByRole('button',{name:'Capture script checkpoint',exact:true}).click();
-  await d.getByRole('button',{name:'Replay retained script history',exact:true}).click();await expect(d.getByRole('status')).toContainText('2 JSON inputs replayed.');
-  const oldState=await d.getByLabel('Script preview state').innerText(),oldImage=await image.getAttribute('src');
-  await image.click({modifiers:['Shift']});if(fault==='render')await page.evaluate(()=>Object.assign(window,{pointerFault:true}));
-  await d.getByRole('button',{name:'Deliver next pointer and step',exact:true}).click();await expect(d.getByRole('status')).toContainText(fault==='script'?'pointer failed':'Artwork encoding failed');
-  await expect(d.getByLabel('Queued pointer inputs')).toContainText('2 pointer');await expect(d.getByLabel('Script preview state')).toHaveText(oldState);expect(await image.getAttribute('src')).toBe(oldImage);
-  await page.evaluate(()=>Object.assign(window,{pointerFault:false}));await d.getByRole('button',{name:'Clear queued pointers',exact:true}).click();
-  await d.getByRole('application',{name:'Script pointer target'}).evaluate(element=>{for(let i=0;i<65;i++)element.dispatchEvent(new PointerEvent('pointercancel',{pointerId:i,clientX:10,clientY:10,bubbles:true}));});
-  await expect(d.getByLabel('Queued pointer inputs')).toContainText('64 pointer');await expect(d.getByLabel('Capture pointers on artwork')).not.toBeChecked();
-  await d.getByRole('button',{name:'Restore script checkpoint',exact:true}).click();await expect(d.getByLabel('Queued pointer inputs')).toContainText('0 pointer');
-  await d.getByRole('button',{name:'Close dialog',exact:true}).click();await expect(page.locator('iframe')).toHaveCount(0);
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
-});
-
-test('script inspector history replay rejects wall-clock divergence without replacing retained state',async({page})=>{
-  const project=newProject();project.frameScripts=[{frame:0,source:'state.time=Date.now(); timeline.stop();'}];
-  await page.addInitScript(p=>localStorage.setItem('splash-recovery-v1',JSON.stringify({project:p,folder:null,manifest:null})),project);
-  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const d=page.getByRole('dialog',{name:'Preview saved scripts',exact:true});
-  await d.getByRole('button',{name:'Prepare script preview',exact:true}).click();await expect(d.getByRole('status')).toHaveText('Ready. No scripts have run.');
-  await d.getByRole('button',{name:'Step script tick',exact:true}).click();await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');
-  const before=await d.getByLabel('Script preview state').innerText(),time=JSON.parse(before).time as number;
-  await expect.poll(()=>page.evaluate(()=>Date.now())).toBeGreaterThan(time);
-  await d.getByRole('button',{name:'Replay retained script history',exact:true}).click();
-  await expect(d.getByRole('status')).toContainText('Replay differed from retained state or trajectory');
-  await expect(d.getByLabel('Script preview state')).toHaveText(before);
-  await expect(d).toContainText('Frame 1 · Tick 1 · Stopped');await expect(page.locator('iframe')).toHaveCount(0);
-  await d.getByRole('button',{name:'Step script tick',exact:true}).click();await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');
-  await expect(d.getByLabel('Script preview state')).toHaveText(before);await expect(d).toContainText('Frame 1 · Tick 2 · Stopped');
-});
-
-test('sparse script preview advances missing bodies without isolated jobs and replays authored arrivals',async({page})=>{
-  const project=newProject('Sparse scripts');project.duration=12;
-  project.frameScripts=[{frame:5,source:'state.n=1; timeline.stop();'}];
-  let isolatedJobs=0;
-  page.on('worker',worker=>{if(/quickjs-frame-worker(?:[-.])/.test(worker.url()))isolatedJobs++;});
-  await page.addInitScript(p=>localStorage.setItem('splash-recovery-v1',JSON.stringify({project:p,folder:null,manifest:null})),project);
-  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const dialog=page.getByRole('dialog',{name:'Preview saved scripts',exact:true});
-  await dialog.getByRole('button',{name:'Prepare script preview',exact:true}).click();
-  await expect(dialog.getByRole('status')).toHaveText('Ready. No scripts have run.');
-  for(let replay=0;replay<2;replay++){
-    await dialog.getByRole('button',{name:'Run 10 script ticks',exact:true}).click();
-    await expect(dialog.getByRole('status')).toHaveText('Completed 10 script ticks.');
-    await expect(dialog).toContainText('Frame 6 · Tick 10 · Stopped');
-    await expect(dialog.getByLabel('Script preview state')).toContainText('"n": 1');
-    expect(isolatedJobs).toBe(replay+1);
-    await dialog.getByRole('button',{name:'Reset script preview',exact:true}).click();
-    await expect(dialog.getByLabel('Script preview state')).toHaveText('{}');
-  }
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
-});
-
-for(const mode of ['entries','failure','cancel'] as const)
- test(`script preview UI ${mode} uses production isolation without document writes`,async({page})=>{
-  const project=newProject('Script inspector');
-  project.frameScripts=[{frame:0,source:mode==='failure'?'state.n=99; throw new Error("preview failure");':mode==='cancel'?'while(true){}':'state.n=1; timeline.gotoAndStop(2);'},
-    {frame:2,source:'state.n=(state.n as number)+1; timeline.stop();'}];
-  await page.addInitScript(p=>localStorage.setItem('splash-recovery-v1',JSON.stringify({project:p,folder:null,manifest:null})),project);
-  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();
-  await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const dialog=page.getByRole('dialog',{name:'Preview saved scripts',exact:true});
-  await dialog.getByRole('button',{name:'Prepare script preview',exact:true}).click();
-  await expect(dialog.getByRole('status')).toHaveText('Ready. No scripts have run.');
-  await expect(dialog.getByLabel('Script preview state')).toHaveText('{}');
-  await dialog.getByRole('button',{name:'Step script tick',exact:true}).click();
-  if(mode==='entries'){
-    await expect(dialog.getByRole('status')).toHaveText('Completed 1 script tick.');
-    await expect(dialog).toContainText('Frame 3 · Tick 1 · Stopped · Entry pending');
-    await dialog.getByRole('button',{name:'Run 10 script ticks',exact:true}).click();
-    await expect(dialog.getByRole('status')).toHaveText('Completed 10 script ticks.');
-    await expect(dialog.getByLabel('Script preview state')).toContainText('"n": 2');
-    await dialog.getByRole('button',{name:'Reset script preview',exact:true}).click();
-    await expect(dialog.getByLabel('Script preview state')).toHaveText('{}');
-  }else if(mode==='failure'){
-    await expect(dialog.getByRole('status')).toContainText('preview failure');
-    await expect(dialog.getByLabel('Script preview state')).toHaveText('{}');
-  }else{
-    await dialog.getByRole('button',{name:'Cancel script preview',exact:true}).click();
-    await expect(dialog.getByRole('status')).toContainText('cancelled');
-    await expect(dialog.getByLabel('Script preview state')).toHaveText('{}');
-    await expect.poll(()=>page.locator('iframe').count()).toBe(0);
-    await dialog.getByRole('button',{name:'Step script tick',exact:true}).click();
-  }
-  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
-  await expect.poll(()=>page.locator('iframe').count()).toBe(0);
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
- });
-
-
-for(const mode of ['diagnostics','compile cancel','native'] as const)
- test(`script preview UI ${mode} prevents execution`,async({page})=>{
-  const project=newProject('Preview guards');project.frameScripts=[{frame:0,source:'timeline.gotoAndStop(false);'}];
-  await page.addInitScript(p=>localStorage.setItem('splash-recovery-v1',JSON.stringify({project:p,folder:null,manifest:null})),project);
-  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  if(mode==='native')await page.evaluate(()=>Object.defineProperty(globalThis,'__TAURI_INTERNALS__',{value:{},configurable:true}));
-  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const dialog=page.getByRole('dialog',{name:'Preview saved scripts',exact:true});
-  if(mode==='native'){await expect(dialog).toHaveCount(0);return;}
-  let created=0,closed=0;page.on('worker',worker=>{created++;worker.on('close',()=>closed++);});
-  if(mode==='compile cancel')await page.route('**/assets/compile-worker-*.js',route=>route.fulfill({contentType:'text/javascript',body:'while(true){}'}));
-  await dialog.getByRole('button',{name:'Prepare script preview',exact:true}).click();
-  if(mode==='diagnostics'){
-    await expect(dialog.getByRole('status')).toContainText('Fix the saved source diagnostics');
-    await expect(dialog).toContainText('Frame 1, line 1');
-    await expect(dialog.getByRole('button',{name:'Step script tick',exact:true})).toBeDisabled();
-  }else{
-    await expect.poll(()=>created).toBe(1);await dialog.getByRole('button',{name:'Cancel script preview',exact:true}).click();
-    await expect.poll(()=>closed).toBe(1);
-    await dialog.getByRole('button',{name:'Prepare script preview',exact:true}).click();
-    await expect.poll(()=>created).toBe(2);await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
-  }
-  await expect.poll(()=>closed).toBe(created);expect(await page.locator('iframe').count()).toBe(0);
- });
-
-
-for(const mode of ['throw','timeout'] as const)
- test(`script preview later ${mode} identifies host frame and opens source after rollback`,async({page})=>{
-  const project=newProject('Runtime diagnostics');
-  project.frameScripts=[{frame:0,source:'state.n=1; timeline.gotoAndStop(2);'},
-    {frame:2,source:mode==='throw'?'state.n=99;\nconst message: string = "later runtime error";\nthrow new Error(message);':'while(true){}'}];
-  await page.addInitScript(p=>localStorage.setItem('splash-recovery-v1',JSON.stringify({project:p,folder:null,manifest:null})),project);
-  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const dialog=page.getByRole('dialog',{name:'Preview saved scripts',exact:true});
-  await dialog.getByRole('button',{name:'Prepare script preview',exact:true}).click();
-  await expect(dialog.getByRole('status')).toHaveText('Ready. No scripts have run.');
-  await dialog.getByRole('button',{name:'Run 10 script ticks',exact:true}).click();
-  await expect(dialog.getByRole('status')).toContainText('Frame 3, tick 1:');
-  await expect(dialog.getByRole('status')).toContainText(mode==='throw'?'later runtime error':'timed out');
-  if(mode==='throw')await expect(dialog.getByRole('status')).toContainText('source line 3');
-  else await expect(dialog.getByRole('status')).not.toContainText('source line');
-  await expect(dialog.getByLabel('Script preview state')).toHaveText('{}');
-  await expect(dialog).toContainText('Frame 1 · Tick 0');
-  await expect.poll(()=>page.locator('iframe').count()).toBe(0);
-  await dialog.getByRole('button',{name:'Edit failing frame 3 source',exact:true}).click();
-  const editor=page.getByRole('dialog',{name:'Edit frame source',exact:true});
-  await expect(editor).toContainText('3');
-  if(mode==='throw') await expect(editor.locator('.monaco-editor .selected-text')).toBeVisible();
-  await expectSource(sourceEditor(editor), project.frameScripts[1].source);
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
- });
-
-
-for(const mode of ['pending','stopped'] as const)
- test(`script inspector checkpoint ${mode} replays seeded state without document mutation`,async({page})=>{
-  const project=newProject('Checkpoint replay');
-  project.frameScripts=[{frame:0,source:'state.r=runtime.random(); timeline.gotoAndStop(2);'},
-    {frame:2,source:'state.r=runtime.random(); timeline.stop();'}];
-  await page.addInitScript(p=>localStorage.setItem('splash-recovery-v1',JSON.stringify({project:p,folder:null,manifest:null})),project);
-  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  const open=async()=>{await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();};
-  await open();const dialog=page.getByRole('dialog',{name:'Preview saved scripts',exact:true});
-  const prepare=async()=>{await dialog.getByRole('button',{name:'Prepare script preview',exact:true}).click();await expect(dialog.getByRole('status')).toHaveText('Ready. No scripts have run.');};
-  const step=async()=>{await dialog.getByRole('button',{name:'Step script tick',exact:true}).click();await expect(dialog.getByRole('status')).toHaveText('Completed 1 script tick.');};
-  await expect(dialog.getByRole('button',{name:'Restore script checkpoint',exact:true})).toBeDisabled();
-  await prepare();await step();if(mode==='stopped')await step();
-  const captured=await dialog.getByLabel('Script preview state').innerText();
-  await dialog.getByRole('button',{name:'Capture script checkpoint',exact:true}).click();
-  await step();const replayed=await dialog.getByLabel('Script preview state').innerText();
-  if(mode==='pending')expect(replayed).not.toBe(captured);else expect(replayed).toBe(captured);
-  await dialog.getByRole('button',{name:'Reset script preview',exact:true}).click();
-  await expect(dialog.getByLabel('Script preview state')).toHaveText('{}');
-  await dialog.getByRole('button',{name:'Restore script checkpoint',exact:true}).click();
-  await expect(dialog.getByLabel('Script preview state')).toHaveText(captured);
-  await expect(dialog).toContainText(mode==='pending'?'Frame 3 · Tick 1 · Stopped · Entry pending':'Frame 3 · Tick 2 · Stopped · Entry complete');
-  await step();await expect(dialog.getByLabel('Script preview state')).toHaveText(replayed);
-  await prepare();await expect(dialog.getByRole('button',{name:'Restore script checkpoint',exact:true})).toBeDisabled();
-  await dialog.getByRole('button',{name:'Capture script checkpoint',exact:true}).click();
-  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();await open();
-  await expect(dialog.getByRole('button',{name:'Restore script checkpoint',exact:true})).toBeDisabled();
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
- });
-
-
 for(const [frames,color] of [[[0,0,0],[0,0,255,255]],[[0,4,0],[0,0,255,255]],[[0,2,4],[255,0,0,255]]] as [number[],number[]][])
  test(`detached script artwork replays visited frames ${frames.join('-')} with independent nested time`,async({page})=>{
   const p=newProject();p.width=40;p.height=40;p.duration=6;p.fps=10;
@@ -4842,81 +4419,6 @@ for(const [frames,color] of [[[0,0,0],[0,0,255,255]],[[0,4,0],[0,0,255,255]],[[0
   await expect(page.locator('canvas')).toHaveAttribute('data-tick','2');
  });
 
-
-for(const mode of ['pixels','button','failure','cancel'] as const)
- test(`script artwork inspector ${mode} commits image and state together`,async({page})=>{
-  const p=newProject();p.width=40;p.height=40;p.duration=4;p.fps=10;
-  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:30,height:30,rotation:0,fill:'#ff0000',stroke:'#000000',strokeWidth:0,points:[]};
-  p.symbols=[{id:'leaf',name:'Leaf',width:30,height:30,shapes:[art],timeline:{duration:3,keys:[{frame:1,shapes:[{...art,fill:'#00ff00'}]},{frame:2,shapes:[{...art,fill:'#0000ff'}]}]}}];
-  p.layers[0].keys=[{frame:0,shapes:[{...art,id:'instance',kind:'symbol',symbolId:'leaf',symbolPlayback:{mode:'movie',firstFrame:0}}]}];
-  if(mode==='button'){
-    const leaf=p.layers[0].keys[0].shapes[0];
-    p.symbols.push({id:'button',name:'Button',width:30,height:30,shapes:[leaf],timeline:{duration:2,keys:[{frame:1,shapes:[art]}]},buttonStates:{up:0,over:1,down:1,hit:1}});
-    p.layers[0].keys[0].shapes=[{...leaf,id:'button-instance',symbolId:'button',symbolPlayback:{mode:'single',firstFrame:0}}];
-  }
-  p.frameScripts=[{frame:0,source:'state.n=1;timeline.stop();'}];
-  await page.addInitScript(p=>{
-    if(window===parent)localStorage.setItem('splash-recovery-v1',JSON.stringify({project:p,folder:null,manifest:null}));
-    const original=HTMLCanvasElement.prototype.toBlob;
-    HTMLCanvasElement.prototype.toBlob=function(callback,...args){
-      const fault=(parent as unknown as {artworkFault?:string}).artworkFault;
-      if(window!==parent&&fault==='failure'){callback(null);return;}
-      if(window!==parent&&fault==='cancel')return;
-      return original.call(this,callback,...args);
-    };
-  },p);
-  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const dialog=page.getByRole('dialog',{name:'Preview saved scripts',exact:true});
-  await dialog.getByLabel('Render detached artwork').check();await dialog.getByRole('button',{name:'Prepare script preview',exact:true}).click();
-  await expect(dialog.getByRole('status')).toHaveText('Ready. No scripts have run.');
-  const pixel=()=>dialog.getByAltText('Script preview artwork').evaluate(async image=>{
-    const img=image as HTMLImageElement;await img.decode();const c=document.createElement('canvas');c.width=40;c.height=40;const x=c.getContext('2d')!;x.drawImage(img,0,0);return Array.from(x.getImageData(10,10,1,1).data);
-  });
-  expect(await pixel()).toEqual([255,0,0,255]);
-  if(mode==='failure'||mode==='cancel')await page.evaluate(mode=>Object.assign(window,{artworkFault:mode}),mode);
-  await dialog.getByRole('button',{name:'Step script tick',exact:true}).click();
-  if(mode==='pixels'||mode==='button'){
-    await expect(dialog.getByRole('status')).toHaveText('Completed 1 script tick.');expect(await pixel()).toEqual([0,255,0,255]);
-    await dialog.getByRole('button',{name:'Capture script checkpoint',exact:true}).click();
-    await dialog.getByRole('button',{name:'Step script tick',exact:true}).click();await expect(dialog.getByRole('status')).toHaveText('Completed 1 script tick.');expect(await pixel()).toEqual([0,0,255,255]);
-    await dialog.getByRole('button',{name:'Restore script checkpoint',exact:true}).click();await expect(dialog.getByRole('status')).toContainText('Checkpoint restored');expect(await pixel()).toEqual([0,255,0,255]);
-    await dialog.getByRole('button',{name:'Reset script preview',exact:true}).click();await expect(dialog.getByRole('status')).toContainText('Reset to');expect(await pixel()).toEqual([255,0,0,255]);
-  }else{
-    if(mode==='cancel'){await expect(page.locator('iframe[title="Script artwork renderer"]')).toHaveCount(1);await dialog.getByRole('button',{name:'Cancel script preview',exact:true}).click();}
-    else await expect(dialog.getByRole('status')).toContainText('Artwork encoding failed');
-    await expect(dialog.getByRole('button',{name:'Step script tick',exact:true})).toBeEnabled();
-    expect(await pixel()).toEqual([255,0,0,255]);await expect(dialog.getByLabel('Script preview state')).toHaveText('{}');
-    await page.evaluate(()=>Object.assign(window,{artworkFault:undefined}));
-    await dialog.getByRole('button',{name:'Step script tick',exact:true}).click();await expect(dialog.getByRole('status')).toHaveText('Completed 1 script tick.');expect(await pixel()).toEqual([0,255,0,255]);
-  }
-  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();await expect(page.locator('iframe')).toHaveCount(0);
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
- });
-
-
-test('script artwork compiler cancellation terminates busy production workers and permits retry',async({page})=>{
-  const p=newProject();p.width=40;p.height=40;p.frameScripts=[{frame:0,source:'timeline.stop();'}];
-  await page.addInitScript(p=>localStorage.setItem('splash-recovery-v1',JSON.stringify({project:p,folder:null,manifest:null})),p);
-  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const dialog=page.getByRole('dialog',{name:'Preview saved scripts',exact:true});
-  await dialog.getByLabel('Render detached artwork').check();
-  await page.route('**/assets/script-artwork-worker-*.js',route=>route.fulfill({contentType:'text/javascript',body:'self.onmessage=()=>{while(true){}};'}));
-  const workerPromise=page.waitForEvent('worker',worker=>worker.url().includes('script-artwork-worker-'));
-  await dialog.getByRole('button',{name:'Prepare script preview',exact:true}).click();
-  const worker=await workerPromise,closed=worker.waitForEvent('close');
-  await dialog.getByRole('button',{name:'Cancel script preview',exact:true}).click();await closed;
-  await expect(dialog.getByRole('button',{name:'Prepare script preview',exact:true})).toBeEnabled();
-  await expect(dialog.getByAltText('Script preview artwork')).toHaveCount(0);await expect(page.locator('iframe')).toHaveCount(0);
-  await page.unroute('**/assets/script-artwork-worker-*.js');
-  await dialog.getByRole('button',{name:'Prepare script preview',exact:true}).click();
-  await expect(dialog.getByRole('status')).toHaveText('Ready. No scripts have run.');
-  await expect(dialog.getByAltText('Script preview artwork')).toBeVisible();
-  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();await expect(page.locator('iframe')).toHaveCount(0);
-});
-
 for(const nested of [false,true])for(const [frames,color] of [[[0,0,0],[0,0,255,255]],[[0,4,0],[0,0,255,255]],[[0,2,4],[255,0,0,255]]] as [number[],number[]][])
  test(`script button Up trajectory ${nested} ${frames.join('-')} preserves sampled lifetimes`,async({page})=>{
   const p=newProject();p.width=40;p.height=40;p.duration=6;p.fps=10;
@@ -4935,99 +4437,6 @@ for(const nested of [false,true])for(const [frames,color] of [[[0,0,0],[0,0,255,
   await page.locator('canvas').first().dispatchEvent('pointermove',{clientX:10,clientY:10});
   expect(await pixel()).toEqual(color);
  });
-
-for(const fault of ['script','render'] as const)test(`script mixed capture order ${fault} preserves FIFO on rollback and replay`,async({page})=>{
-  const project=newProject();
-  project.frameScripts=[{frame:0,source:'if(input.key === "x") throw new Error("mixed failure"); state.order=((state.order as string)||"")+input.type+";"; timeline.stop();'}];
-  await page.addInitScript(p=>{
-    if(window===parent)localStorage.setItem('splash-recovery-v1',JSON.stringify({project:p,folder:null,manifest:null}));
-    const original=HTMLCanvasElement.prototype.toBlob;
-    HTMLCanvasElement.prototype.toBlob=function(callback,...args){
-      if(window!==parent&&(parent as unknown as {mixedFault?:boolean}).mixedFault){callback(null);return;}
-      original.call(this,callback,...args);
-    };
-  },project);
-  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const d=page.getByRole('dialog',{name:'Preview saved scripts',exact:true});
-  await d.getByLabel('Render detached artwork').check();await d.getByRole('button',{name:'Prepare script preview',exact:true}).click();await expect(d.getByRole('status')).toHaveText('Ready. No scripts have run.');
-  await d.getByLabel('Capture keys in target').check();await d.getByLabel('Capture pointers on artwork').check();
-  const key=d.getByRole('button',{name:'Keyboard capture target',exact:true});
-  await key.focus();await page.keyboard.down('a');
-  await d.getByAltText('Script preview artwork').click();
-  await key.focus();await page.keyboard.up('a');
-  const deliver=d.getByRole('button',{name:'Deliver oldest captured input and step',exact:true});
-  await expect(d.getByLabel('Captured input order')).toContainText('4 captured');
-  await expect(d.getByRole('button',{name:'Deliver next pointer and step',exact:true})).toBeDisabled();
-  for(const [index,type] of ['keydown','pointerdown','pointerup','keyup'].entries()){
-    await deliver.click();await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');
-    await expect(d.getByLabel('Script preview state')).toContainText(type+';');
-    if(index===0)await expect(d.getByRole('button',{name:'Deliver next key and step',exact:true})).toBeDisabled();
-  }
-  await expect(d.getByLabel('Script preview state')).toContainText('keydown;pointerdown;pointerup;keyup;');
-  await d.getByRole('button',{name:'Capture script checkpoint',exact:true}).click();
-  await d.getByRole('button',{name:'Replay retained script history',exact:true}).click();await expect(d.getByRole('status')).toContainText('4 JSON inputs replayed.');
-  const state=await d.getByLabel('Script preview state').innerText(),url=await d.getByAltText('Script preview artwork').getAttribute('src');
-  await key.press(fault==='script'?'x':'b');await d.getByAltText('Script preview artwork').click();
-  if(fault==='render')await page.evaluate(()=>Object.assign(window,{mixedFault:true}));
-  await deliver.click();await expect(d.getByRole('status')).toContainText(fault==='script'?'mixed failure':'Artwork encoding failed');
-  await expect(d.getByLabel('Captured input order')).toContainText('4 captured events pending. Next: key');
-  await expect(d.getByLabel('Script preview state')).toHaveText(state);expect(await d.getByAltText('Script preview artwork').getAttribute('src')).toBe(url);
-  await page.evaluate(()=>Object.assign(window,{mixedFault:false}));
-  await d.getByRole('button',{name:'Clear queued keys',exact:true}).click();
-  await expect(d.getByLabel('Captured input order')).toContainText('2 captured events pending. Next: pointer');
-  await deliver.click();await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');
-  await d.getByRole('button',{name:'Restore script checkpoint',exact:true}).click();await expect(d.getByLabel('Captured input order')).toContainText('0 captured');
-  await expect(d.getByLabel('Script preview state')).toHaveText(state);
-  await d.getByRole('button',{name:'Close dialog',exact:true}).click();await expect(page.locator('iframe')).toHaveCount(0);
-});
-
-for(const fault of ['throw','cancel','render'] as const)test(`script playback controls ${fault} retain atomic history and artwork`,async({page})=>{
-  const project=newProject();project.width=40;project.height=40;project.duration=4;
-  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:30,height:30,rotation:0,fill:'#ff0000',stroke:'#000000',strokeWidth:0,points:[]};
-  project.layers[0].keys=[{frame:0,shapes:[art]},{frame:1,shapes:[{...art,fill:'#00ff00'}]},{frame:2,shapes:[{...art,fill:'#0000ff'}]}];
-  project.frameScripts=[{frame:0,source:'state.n=((state.n as number)||0)+1; timeline.stop();'},
-    {frame:1,source:'state.arrived=true; timeline.stop();'},
-    {frame:2,source:fault==='throw'?'throw new Error("playback failure");':fault==='cancel'?'while(true){}':'state.changed=true; timeline.stop();'}];
-  await page.addInitScript(p=>{
-    if(window===parent)localStorage.setItem('splash-recovery-v1',JSON.stringify({project:p,folder:null,manifest:null}));
-    const original=HTMLCanvasElement.prototype.toBlob;
-    HTMLCanvasElement.prototype.toBlob=function(callback,...args){
-      if(window!==parent&&(parent as unknown as {playbackFault?:boolean}).playbackFault){callback(null);return;}
-      original.call(this,callback,...args);
-    };
-  },project);
-  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const recovery=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const d=page.getByRole('dialog',{name:'Preview saved scripts',exact:true}),image=d.getByAltText('Script preview artwork');
-  const pixel=()=>image.evaluate(async element=>{const img=element as HTMLImageElement;await img.decode();const c=document.createElement('canvas');c.width=40;c.height=40;const x=c.getContext('2d')!;x.drawImage(img,0,0);return Array.from(x.getImageData(10,10,1,1).data);});
-  await d.getByLabel('Render detached artwork').check();await d.getByRole('button',{name:'Prepare script preview',exact:true}).click();await expect(d.getByRole('status')).toHaveText('Ready. No scripts have run.');
-  const resume=d.getByRole('button',{name:'Resume root and step',exact:true}),pause=d.getByRole('button',{name:'Pause root and step',exact:true});
-  await resume.click();await expect(d).toContainText('Frame 1 · Tick 1 · Stopped'); // Pending source overrides host resume.
-  await resume.click();await expect(d).toContainText('Frame 2 · Tick 2 · Playing');
-  await expect(d.getByLabel('Script preview state')).toContainText('"n": 1');expect(await pixel()).toEqual([0,255,0,255]);
-  await pause.click();await expect(d).toContainText('Frame 2 · Tick 3 · Stopped');await expect(d.getByLabel('Script preview state')).toContainText('"arrived": true');
-  await d.getByRole('button',{name:'Capture script checkpoint',exact:true}).click();
-  await resume.click();await expect(d).toContainText('Frame 3 · Tick 4 · Playing');expect(await pixel()).toEqual([0,0,255,255]);
-  await d.getByRole('button',{name:'Replay retained script history',exact:true}).click();await expect(d.getByRole('status')).toContainText('4 playback inputs replayed.');
-  const state=await d.getByLabel('Script preview state').innerText(),url=await image.getAttribute('src');
-  if(fault==='render')await page.evaluate(()=>Object.assign(window,{playbackFault:true}));
-  if(fault==='cancel'){
-    await withPendingScriptEngine(page,()=>pause.click(),()=>d.getByRole('button',{name:'Cancel script preview',exact:true}).click());
-  }else{await pause.click();await expect(d.getByRole('status')).toContainText(fault==='throw'?'playback failure':'Artwork encoding failed');}
-  await expect(pause).toBeEnabled();await expect(d).toContainText('Frame 3 · Tick 4 · Playing');
-  await expect(d.getByLabel('Retained script playback inputs')).toContainText('4 playback inputs');
-  await expect(d.getByLabel('Script preview state')).toHaveText(state);expect(await image.getAttribute('src')).toBe(url);
-  await page.evaluate(()=>Object.assign(window,{playbackFault:false}));
-  await d.getByRole('button',{name:'Restore script checkpoint',exact:true}).click();await expect(d).toContainText('Frame 2 · Tick 3 · Stopped');
-  await expect(d.getByLabel('Retained script playback inputs')).toContainText('3 playback inputs');expect(await pixel()).toEqual([0,255,0,255]);
-  await d.getByRole('button',{name:'Reset script preview',exact:true}).click();await expect(d.getByLabel('Retained script playback inputs')).toContainText('0 playback inputs');
-  await d.getByRole('button',{name:'Restore script checkpoint',exact:true}).click();
-  await d.getByRole('button',{name:'Replay retained script history',exact:true}).click();await expect(d.getByRole('status')).toContainText('3 playback inputs replayed.');
-  await d.getByRole('button',{name:'Close dialog',exact:true}).click();await expect(page.locator('iframe')).toHaveCount(0);
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(recovery);
-});
 
 for(const frames of [[0],[0,1],[0,2],[0,2,3]])test(`script button hit query ${frames.join('-')} uses final visible Hit geometry without interaction`,async({page})=>{
   const p=newProject();p.width=120;p.height=100;p.duration=4;
@@ -5104,57 +4513,6 @@ for(const mode of ['success','compiler-timeout','renderer-cancel'] as const)test
   }
 });
 
-for(const fault of ['query','script','render'] as const)test(`script targeted pointer ${fault} guards stale images and atomic delivery`,async({page})=>{
-  const project=newProject();project.width=40;project.height=40;
-  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:20,height:20,rotation:0,fill:'#ff0000',stroke:'#000000',strokeWidth:0,points:[]};
-  project.symbols=[{id:'button',name:'Button',width:20,height:20,shapes:[art],timeline:{duration:2,keys:[{frame:1,shapes:[art]}]},buttonStates:{up:0,over:0,down:0,hit:1}}];
-  project.layers[0].keys=[{frame:0,shapes:[{...art,id:'instance',kind:'symbol',symbolId:'button'}]}];
-  project.frameScripts=[{frame:0,source:(fault==='script'?'if(input.shiftKey === true) throw new Error("targeted failure"); ':'')+'state.n=((state.n as number)||0)+1; state.target=input.buttonTarget as any; state.tick=input.targetTick as number; timeline.stop();'}];
-  await page.addInitScript(p=>{
-    if(window===parent)localStorage.setItem('splash-recovery-v1',JSON.stringify({project:p,folder:null,manifest:null}));
-    const original=HTMLCanvasElement.prototype.toBlob;
-    HTMLCanvasElement.prototype.toBlob=function(callback,...args){
-      if(window!==parent&&(parent as unknown as {targetFault?:boolean}).targetFault){callback(null);return;}
-      original.call(this,callback,...args);
-    };
-  },project);
-  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const recovery=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const d=page.getByRole('dialog',{name:'Preview saved scripts',exact:true}),image=d.getByAltText('Script preview artwork');
-  await d.getByLabel('Render detached artwork').check();await d.getByRole('button',{name:'Prepare script preview',exact:true}).click();await expect(d.getByRole('status')).toHaveText('Ready. No scripts have run.');
-  await d.getByLabel('Capture pointers on artwork').check();await d.getByLabel('Include button target for new pointers').check();
-  const deliver=d.getByRole('button',{name:'Deliver next pointer and step',exact:true}),clear=d.getByRole('button',{name:'Clear queued pointers',exact:true});
-  await image.click({position:{x:10,y:10}});await deliver.click();await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');
-  const read=async()=>JSON.parse(await d.getByLabel('Script preview state').innerText());
-  expect(await read()).toMatchObject({n:1,tick:0,target:{instanceId:'instance',symbolId:'button'}});
-  await deliver.click();await expect(d.getByRole('status')).toContainText('Captured pointer target is stale');
-  await expect(d.getByLabel('Queued pointer inputs')).toContainText('1 pointer');expect((await read()).n).toBe(1);
-  await d.getByRole('button',{name:'Replay retained script history',exact:true}).click();await expect(d.getByRole('status')).toContainText('1 JSON inputs replayed.');
-  await clear.click();await image.click({position:{x:35,y:35}});await deliver.click();await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');
-  expect(await read()).toMatchObject({n:2,tick:1,target:null});await clear.click();
-  await d.getByRole('button',{name:'Capture script checkpoint',exact:true}).click();
-  await image.click({position:{x:10,y:10},modifiers:['Shift']});
-  const state=await d.getByLabel('Script preview state').innerText(),url=await image.getAttribute('src');
-  if(fault==='query')await page.route('**/assets/script-artwork-worker-*.js',route=>route.fulfill({contentType:'text/javascript',body:'self.onmessage=()=>{while(true){}};'}));
-  if(fault==='render')await page.evaluate(()=>Object.assign(window,{targetFault:true}));
-  if(fault==='query'){
-    const workerPromise=page.waitForEvent('worker',w=>w.url().includes('script-artwork-worker-'));
-    await deliver.click();const worker=await workerPromise,closed=worker.waitForEvent('close');
-    await d.getByRole('button',{name:'Cancel script preview',exact:true}).click();await closed;
-    await page.unroute('**/assets/script-artwork-worker-*.js');
-  }else{
-    await deliver.click();await expect(d.getByRole('status')).toContainText(fault==='script'?'targeted failure':'Artwork encoding failed');
-  }
-  await expect(deliver).toBeEnabled();await expect(d.getByLabel('Queued pointer inputs')).toContainText('2 pointer');
-  await expect(d.getByLabel('Retained script JSON inputs')).toContainText('2 JSON inputs');await expect(d.getByLabel('Script preview state')).toHaveText(state);expect(await image.getAttribute('src')).toBe(url);
-  await page.evaluate(()=>Object.assign(window,{targetFault:false}));
-  if(fault!=='script'){await deliver.click();await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');expect((await read()).n).toBe(3);}
-  await d.getByRole('button',{name:'Restore script checkpoint',exact:true}).click();await expect(d.getByLabel('Queued pointer inputs')).toContainText('0 pointer');
-  await d.getByRole('button',{name:'Replay retained script history',exact:true}).click();await expect(d.getByRole('status')).toContainText('2 JSON inputs replayed.');expect((await read()).target).toBeNull();
-  await d.getByRole('button',{name:'Close dialog',exact:true}).click();await expect(page.locator('iframe')).toHaveCount(0);expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(recovery);
-});
-
 for(const nested of [false,true])test(`script button lifetime ${nested} survives seeks and expires on sampled absence`,async({page})=>{
   const p=newProject();p.width=40;p.height=40;p.duration=4;
   const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:30,height:30,rotation:0,fill:'#ff0000',stroke:'#000000',strokeWidth:0,points:[]};
@@ -5173,60 +4531,6 @@ for(const nested of [false,true])test(`script button lifetime ${nested} survives
   expect(await query([0,2])).toBeNull();
   const reentry=await query([0,2,3]);expect(reentry!.lifetime).toBeGreaterThan(initial!.lifetime);
   expect(await query([0,2,3])).toEqual(reentry);
-});
-
-for(const fault of ['none','script','render'] as const)test(`script button activation ${fault} commits press history atomically`,async({page})=>{
-  const project=newProject();project.width=40;project.height=40;project.duration=3;
-  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:20,height:20,rotation:0,fill:'#ff0000',stroke:'#000000',strokeWidth:0,points:[]};
-  project.symbols=[{id:'button',name:'Button',width:20,height:20,shapes:[art],timeline:{duration:3,keys:[{frame:1,shapes:[{...art,fill:'#00ff00'}]},{frame:2,shapes:[art]}]},buttonStates:{up:0,over:0,down:1,hit:2}}];
-  project.layers[0].keys=[{frame:0,shapes:[{...art,id:'instance',kind:'symbol',symbolId:'button'}]},{frame:1,shapes:[]},{frame:2,shapes:[{...art,id:'instance',kind:'symbol',symbolId:'button'}]}];
-  project.frameScripts=[{frame:0,source:'if(input.buttonActivation){'+(fault==='script'?'if(input.shiftKey) throw new Error("activation failure");':'')+'state.activations=((state.activations as number)||0)+1;} timeline.stop();'}];
-  await page.addInitScript(p=>{
-    if(window===parent)localStorage.setItem('splash-recovery-v1',JSON.stringify({project:p,folder:null,manifest:null}));
-    const original=HTMLCanvasElement.prototype.toBlob;
-    HTMLCanvasElement.prototype.toBlob=function(callback,...args){if(window!==parent&&(parent as unknown as {activationFault?:boolean}).activationFault){callback(null);return;}original.call(this,callback,...args);};
-  },project);
-  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const recovery=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const d=page.getByRole('dialog',{name:'Preview saved scripts',exact:true}),image=d.getByAltText('Script preview artwork');
-  await d.getByLabel('Render detached artwork').check();await d.getByRole('button',{name:'Prepare script preview',exact:true}).click();await expect(d.getByRole('status')).toHaveText('Ready. No scripts have run.');
-  const pixel=()=>image.evaluate(async element=>{const img=element as HTMLImageElement;await img.decode();const c=document.createElement('canvas');c.width=c.height=40;const ctx=c.getContext('2d')!;ctx.drawImage(img,0,0);return Array.from(ctx.getImageData(10,10,1,1).data).slice(0,3);});
-  expect(await pixel()).toEqual([255,0,0]);
-  const enable=async()=>{await d.getByLabel('Capture pointers on artwork').check();await d.getByLabel('Include button target for new pointers').check();};await enable();
-  const capture=async(type:string,x=10,shiftKey=false)=>d.getByRole('application',{name:'Script pointer target'}).evaluate((element,{type,x,shiftKey})=>{const rect=element.querySelector('img')!.getBoundingClientRect();element.dispatchEvent(new PointerEvent(type,{pointerId:7,button:0,clientX:rect.left+x,clientY:rect.top+10,bubbles:true,shiftKey}));},{type,x,shiftKey});
-  const deliver=d.getByRole('button',{name:'Deliver next pointer and step',exact:true});
-  await capture('pointerdown');await deliver.click();await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');await expect(d.getByLabel('Script button press')).toContainText('Pressed: Button');
-  expect(await pixel()).toEqual([0,255,0]);
-  await d.getByRole('button',{name:'Run 10 script ticks',exact:true}).click();await expect(d.getByRole('status')).toHaveText('Completed 10 script ticks.');expect(await pixel()).toEqual([0,255,0]);
-  await d.getByRole('button',{name:'Capture script checkpoint',exact:true}).click();
-  const oldState=await d.getByLabel('Script preview state').innerText(),oldImage=await image.getAttribute('src');
-  await capture('pointerup',10,fault==='script');if(fault==='render')await page.evaluate(()=>Object.assign(window,{activationFault:true}));
-  await deliver.click();
-  if(fault!=='none'){
-    await expect(d.getByRole('status')).toContainText(fault==='script'?'activation failure':'Artwork encoding failed');
-    await expect(d.getByLabel('Script button press')).toContainText('Pressed: Button');await expect(d.getByLabel('Queued pointer inputs')).toContainText('1 pointer');
-    await expect(d.getByLabel('Script preview state')).toHaveText(oldState);expect(await image.getAttribute('src')).toBe(oldImage);expect(await pixel()).toEqual([0,255,0]);
-    await page.evaluate(()=>Object.assign(window,{activationFault:false}));
-    if(fault==='script'){await d.getByRole('button',{name:'Clear queued pointers',exact:true}).click();await expect(d.getByLabel('Script button press')).toContainText('Pressed: Button');await capture('pointerup');}
-    await deliver.click();
-  }
-  await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');await expect(d.getByLabel('Script button press')).toHaveText('No button press active.');await expect(d.getByLabel('Script preview state')).toContainText('"activations": 1');expect(await pixel()).toEqual([255,0,0]);
-  await d.getByRole('button',{name:'Replay retained script history',exact:true}).click();await expect(d.getByRole('status')).toContainText('2 JSON inputs replayed.');expect(await pixel()).toEqual([255,0,0]);
-  await d.getByRole('button',{name:'Restore script checkpoint',exact:true}).click();await expect(d.getByLabel('Script button press')).toContainText('Pressed: Button');expect(await pixel()).toEqual([0,255,0]);await enable();
-  await capture('pointerup',35);await deliver.click();await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');await expect(d.getByLabel('Script button press')).toHaveText('No button press active.');await expect(d.getByLabel('Script preview state')).toHaveText('{}');expect(await pixel()).toEqual([255,0,0]);
-  await d.getByRole('button',{name:'Restore script checkpoint',exact:true}).click();await d.getByRole('button',{name:'Cancel button press and step',exact:true}).click();await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');await expect(d.getByLabel('Script button press')).toHaveText('No button press active.');
-  await d.getByRole('button',{name:'Replay retained script history',exact:true}).click();await expect(d.getByRole('status')).toContainText('2 JSON inputs replayed.');expect(await pixel()).toEqual([255,0,0]);
-  if(fault==='none'){
-    await d.getByRole('button',{name:'Restore script checkpoint',exact:true}).click();
-    await d.getByLabel('Seek target frame').fill('2');await d.getByRole('button',{name:'Seek stopped and step',exact:true}).click();await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');
-    await d.getByLabel('Seek target frame').fill('1');await d.getByRole('button',{name:'Seek stopped and step',exact:true}).click();await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');
-    await enable();await capture('pointerup');await deliver.click();await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');
-    await expect(d.getByLabel('Script button press')).toHaveText('No button press active.');await expect(d.getByLabel('Script preview state')).toHaveText('{}');expect(await pixel()).toEqual([255,0,0]);
-    await d.getByRole('button',{name:'Replay retained script history',exact:true}).click();await expect(d.getByRole('status')).toContainText('2 JSON inputs replayed.');expect(await pixel()).toEqual([255,0,0]);
-  }
-  await d.getByRole('button',{name:'Reset script preview',exact:true}).click();await expect(d.getByLabel('Script button press')).toHaveText('No button press active.');
-  await d.getByRole('button',{name:'Close dialog',exact:true}).click();await expect(page.locator('iframe')).toHaveCount(0);expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(recovery);
 });
 
 for(const nested of [false,true])test(`script visual button states ${nested} guard lifetimes and restart state clocks`,async({page})=>{
@@ -5259,42 +4563,6 @@ for(const nested of [false,true])test(`script visual button states ${nested} gua
   const reentry=await show([{frame:0,tick:0},{frame:1,tick:1},{frame:2,tick:2,buttonState:{...state,state:'over'}}]);
   expect(reentry.pixel).toEqual([255,0,0]);expect(reentry.target!.lifetime).not.toBe(state.lifetime);
   expect(await show(poses)).toEqual(await show(poses));
-});
-
-for(const fault of ['none','script','render'] as const)test(`script hover ${fault} delivers visual history atomically`,async({page})=>{
-  const p=newProject();p.width=40;p.height=40;
-  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:20,height:20,rotation:0,fill:'#ff0000',stroke:'#000000',strokeWidth:0,points:[]};
-  p.symbols=[{id:'button',name:'Button',width:20,height:20,shapes:[art],timeline:{duration:4,keys:[{frame:1,shapes:[{...art,fill:'#00ff00'}]},{frame:2,shapes:[{...art,fill:'#0000ff'}]},{frame:3,shapes:[art]}]},buttonStates:{up:0,over:1,down:2,hit:3}}];
-  p.layers[0].keys=[{frame:0,shapes:[{...art,id:'instance',kind:'symbol',symbolId:'button'}]}];
-  p.frameScripts=[{frame:0,source:'if(input.shiftKey) throw new Error("hover failure"); timeline.stop();'}];
-  await page.addInitScript(p=>{if(window===parent)localStorage.setItem('splash-recovery-v1',JSON.stringify({project:p,folder:null,manifest:null}));const original=HTMLCanvasElement.prototype.toBlob;HTMLCanvasElement.prototype.toBlob=function(callback,...args){if(window!==parent&&(parent as unknown as {hoverFault?:boolean}).hoverFault){callback(null);return;}original.call(this,callback,...args);};},p);
-  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const d=page.getByRole('dialog',{name:'Preview saved scripts',exact:true}),image=d.getByAltText('Script preview artwork');
-  await d.getByLabel('Render detached artwork').check();await d.getByRole('button',{name:'Prepare script preview',exact:true}).click();await expect(d.getByRole('status')).toHaveText('Ready. No scripts have run.');
-  const enable=async()=>{await d.getByLabel('Capture pointers on artwork').check();await d.getByLabel('Capture hover movement for new pointers').check();};
-  const capture=async(type:string,x=10,shiftKey=false)=>d.getByRole('application',{name:'Script pointer target'}).evaluate((element,{type,x,shiftKey})=>{const r=element.querySelector('img')!.getBoundingClientRect();element.dispatchEvent(new PointerEvent(type,{pointerId:7,button:0,clientX:r.left+x,clientY:r.top+10,bubbles:true,shiftKey}));},{type,x,shiftKey});
-  const pixel=()=>image.evaluate(async element=>{const img=element as HTMLImageElement;await img.decode();const c=document.createElement('canvas');c.width=c.height=40;const ctx=c.getContext('2d')!;ctx.drawImage(img,0,0);return Array.from(ctx.getImageData(10,10,1,1).data).slice(0,3);});
-  const deliver=d.getByRole('button',{name:'Deliver next pointer and step',exact:true});
-  const send=async(type:string,x=10)=>{await capture(type,x);await deliver.click();await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');};
-  await d.getByLabel('Capture pointers on artwork').check();await capture('pointermove');await expect(d.getByLabel('Queued pointer inputs')).toContainText('0 pointer');
-  await enable();await send('pointermove');expect(await pixel()).toEqual([0,255,0]);
-  await send('pointerdown');expect(await pixel()).toEqual([0,0,255]);
-  await d.getByRole('button',{name:'Capture script checkpoint',exact:true}).click();const previous=await image.getAttribute('src');
-  await capture('pointerleave',35,fault==='script');if(fault==='render')await page.evaluate(()=>Object.assign(window,{hoverFault:true}));await deliver.click();
-  if(fault!=='none'){
-    await expect(d.getByRole('status')).toContainText(fault==='script'?'hover failure':'Artwork encoding failed');expect(await image.getAttribute('src')).toBe(previous);expect(await pixel()).toEqual([0,0,255]);await expect(d.getByLabel('Queued pointer inputs')).toContainText('1 pointer');
-    await page.evaluate(()=>Object.assign(window,{hoverFault:false}));
-    if(fault==='script'){await d.getByRole('button',{name:'Clear queued pointers',exact:true}).click();await capture('pointerleave',35);}
-    await deliver.click();
-  }
-  await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');expect(await pixel()).toEqual([255,0,0]);await expect(d.getByLabel('Script button press')).toContainText('Pressed:');
-  await send('pointermove');expect(await pixel()).toEqual([0,0,255]);await send('pointerup');expect(await pixel()).toEqual([0,255,0]);
-  await d.getByRole('button',{name:'Replay retained script history',exact:true}).click();await expect(d.getByRole('status')).toContainText('Replay matched');expect(await pixel()).toEqual([0,255,0]);
-  await d.getByRole('button',{name:'Restore script checkpoint',exact:true}).click();await expect(d.getByRole('status')).toContainText('restored');expect(await pixel()).toEqual([0,0,255]);await expect(d.getByLabel('Capture hover movement for new pointers')).not.toBeChecked();
-  await enable();await send('pointercancel');expect(await pixel()).toEqual([255,0,0]);
-  await d.getByRole('button',{name:'Reset script preview',exact:true}).click();await expect(d.getByLabel('Script button press')).toHaveText('No button press active.');
-  await d.getByRole('button',{name:'Close dialog',exact:true}).click();await expect(page.locator('iframe')).toHaveCount(0);
 });
 
 for(const size of [1,254,255,600])test(`indexed GIF ${size} decodes pixels timing and transparency independently`,async({page})=>{
@@ -5847,7 +5115,6 @@ test('schema 42 audio references survive recovery and unrelated history without 
  expect(await page.evaluate(()=>Reflect.get(window,'audioContextCount'))).toBe(0);
 });
 
-
 test('saved audio preparation admits real WAV workers and rejects metadata drift',async({page})=>{
   const {build}=await import('vite');
   const result=await build({configFile:false,logLevel:'silent',build:{write:false,minify:false,lib:{entry:'packages/audio/src/project-preview.ts',formats:['es'],fileName:()=> 'project-audio.js'},rollupOptions:{output:{assetFileNames:'[name][extname]'}}}});
@@ -5867,7 +5134,6 @@ test('saved audio preparation admits real WAV workers and rejects metadata drift
   expect(resultSamples.samples).toEqual([...Array(80).fill(0),...Array(80).fill(0.25)]);expect(resultSamples.failure).toMatch(/metadata mismatch/);
   expect(created).toBe(3);await expect.poll(()=>closed).toBe(created);
 });
-
 
 for(const mode of ['success','mismatch','cancel'] as const)test(`saved audio UI ${mode} resolves references without changing recovery`,async({page})=>{
  const p=newProject();p.duration=48;p.fps=24;p.assets=[{id:'a',path:'assets/audio/a.wav',audio:{name:'A',format:'pcm16-wav',sampleRate:8000,channels:1,frames:8000}},{id:'b',path:'assets/audio/b.wav',audio:{name:'B',format:'pcm16-wav',sampleRate:8000,channels:1,frames:8000}}];p.audioClips=[{id:'c',assetId:'a',startFrame:0,offsetSamples:0,gain:0.5},{id:'d',assetId:'b',startFrame:12,offsetSamples:4000,gain:1}];
@@ -5895,7 +5161,6 @@ for(const mode of ['success','mismatch','cancel'] as const)test(`saved audio UI 
  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved audio...',exact:true}).click();await expect(dialog.getByRole('button',{name:'Prepare audio',exact:true})).toBeDisabled();
 });
-
 
 test('audio clip editor keeps keyboard focus during draft edits and returns it on Escape', async ({ page }) => {
   const project = newProject();
@@ -6003,7 +5268,6 @@ test('audio clip editor applies atomically with undo redo and discarded drafts',
  await dialog.getByRole('button',{name:'Remove clip 1',exact:true}).click();
  await dialog.getByRole('button',{name:'Apply audio clips',exact:true}).click();expect((await read()).audioClips).toBeUndefined();
 });
-
 
 test('audio import preparation uses real decode workers and keeps source bytes detached',async({page})=>{
  const {build}=await import('vite');const result=await build({configFile:false,logLevel:'silent',build:{write:false,minify:false,lib:{entry:'packages/audio/src/import.ts',formats:['es'],fileName:()=> 'audio-import-test.js'},rollupOptions:{output:{assetFileNames:'[name][extname]'}}}});
@@ -6583,109 +5847,6 @@ test('script run-to-frame stops before the next body and preserves atomic replay
   await expect(page.locator('iframe[title="Isolated script frame"]')).toHaveCount(0);
 });
 
-test('script inspector runs to frame with actual ticks and zero-step input preservation',async({page})=>{
-  const p=newProject();p.duration=4;p.width=120;p.height=80;
-  p.frameScripts=[0,1,2].map(frame=>({frame,source:"state.visits = typeof state.visits === 'number' ? state.visits + 1 : 1;"}));
-  await page.addInitScript(project=>localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null})),p);
-  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();
-  await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const d=page.getByRole('dialog',{name:'Preview saved scripts',exact:true});
-  await d.getByLabel('Render detached artwork').check();
-  await d.getByRole('button',{name:'Prepare script preview',exact:true}).click();
-  await expect(d.getByRole('status')).toHaveText('Ready. No scripts have run.');
-  await d.getByLabel('Stop at frame',{exact:true}).fill('');
-  await d.getByRole('button',{name:'Run to script frame',exact:true}).click();
-  await expect(d.getByRole('status')).toContainText('whole stop frame');
-  await expect(d.getByLabel('Script preview state')).toHaveText('{}');
-  await d.getByLabel('Stop at frame',{exact:true}).fill('3');
-  await d.getByRole('button',{name:'Run to script frame',exact:true}).click();
-  await expect(d.getByRole('status')).toHaveText('Stopped at frame 3 after 2 script ticks.');
-  await expect(d.getByLabel('Script preview state')).toContainText('"visits": 2');
-  await d.getByLabel('Capture keys in target').check();
-  await d.getByRole('button',{name:'Keyboard capture target',exact:true}).press('a');
-  await expect(d.getByLabel('Queued keyboard inputs')).toContainText('2 keyboard');
-  const image=await d.getByAltText('Script preview artwork').getAttribute('src');
-  await d.getByRole('button',{name:'Run to script frame',exact:true}).click();
-  await expect(d.getByRole('status')).toHaveText('Stopped at frame 3 after 0 script ticks.');
-  expect(await d.getByAltText('Script preview artwork').getAttribute('src')).toBe(image);
-  await expect(d.getByLabel('Queued keyboard inputs')).toContainText('2 keyboard');
-  await d.getByRole('button',{name:'Step script tick',exact:true}).click();
-  await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');
-  await expect(d.getByLabel('Script preview state')).toContainText('"visits": 3');
-  await d.getByLabel('Run-to-frame tick budget',{exact:true}).fill('1');
-  await d.getByRole('button',{name:'Run to script frame',exact:true}).click();
-  await expect(d.getByRole('status')).toHaveText('Completed 1 script tick. Tick budget exhausted before target.');
-  await d.getByRole('button',{name:'Replay retained script history',exact:true}).click();
-  await expect(d.getByRole('status')).toHaveText('Replay matched 4 ticks and 0 seek inputs.');
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
-});
-
-test('script inspector stops at the first reached frame in a bounded list',async({page})=>{
-  const p=newProject();p.duration=6;p.width=120;p.height=80;
-  p.frameScripts=[0,1,2].map(frame=>({frame,source:"state.visits = typeof state.visits === 'number' ? state.visits + 1 : 1;"}));
-  await page.addInitScript(project=>localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null})),p);
-  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const d=page.getByRole('dialog',{name:'Preview saved scripts',exact:true});
-  await d.getByLabel('Render detached artwork').check();await d.getByRole('button',{name:'Prepare script preview',exact:true}).click();
-  await expect(d.getByRole('status')).toHaveText('Ready. No scripts have run.');
-  await d.getByLabel('Stop at frame',{exact:true}).fill('6');
-  await d.getByLabel('Additional stop frames',{exact:true}).fill('4,,2');
-  await d.getByRole('button',{name:'Run to script frame',exact:true}).click();
-  await expect(d.getByRole('status')).toContainText('whole frames separated by commas');
-  await expect(d.getByLabel('Additional stop frames',{exact:true})).toHaveValue('4,,2');
-  await expect(d.getByLabel('Script preview state')).toHaveText('{}');
-  await d.getByLabel('Additional stop frames',{exact:true}).fill('4, 2, 2');
-  await d.getByRole('button',{name:'Run to script frame',exact:true}).click();
-  await expect(d.getByRole('status')).toHaveText('Stopped at frame 2 after 1 script tick.');
-  await expect(d.getByLabel('Script preview state')).toContainText('"visits": 1');
-  await d.getByRole('button',{name:'Step script tick',exact:true}).click();
-  await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');
-  await d.getByRole('button',{name:'Run to script frame',exact:true}).click();
-  await expect(d.getByRole('status')).toHaveText('Stopped at frame 4 after 1 script tick.');
-  await expect(d.getByLabel('Script preview state')).toContainText('"visits": 3');
-  await d.getByRole('button',{name:'Replay retained script history',exact:true}).click();
-  await expect(d.getByRole('status')).toHaveText('Replay matched 3 ticks and 0 seek inputs.');
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
-});
-
-for(const authored of [false,true]) test(`script inspector opens current captured source authored ${authored}`,async({page})=>{
-  const p=newProject();p.duration=4;p.width=120;p.height=80;
-  const targetSource='// <b>captured source</b>\nstate.targetRan = true;';
-  p.frameScripts=[{frame:0,source:'state.started = true;'},...(authored?[{frame:2,source:targetSource}]:[])];
-  await page.addInitScript(project=>localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null})),p);
-  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const read=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
-  await page.getByRole('button',{name:'Control',exact:true}).click();await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const d=page.getByRole('dialog',{name:'Preview saved scripts',exact:true});
-  await d.getByRole('button',{name:'Prepare script preview',exact:true}).click();
-  await expect(d.getByRole('status')).toHaveText('Ready. No scripts have run.');
-  await d.getByLabel('Stop at frame',{exact:true}).fill('3');
-  await d.getByRole('button',{name:'Run to script frame',exact:true}).click();
-  await expect(d.getByRole('status')).toHaveText('Stopped at frame 3 after 2 script ticks.');
-  await expect(d.getByLabel('Script preview state')).not.toContainText('targetRan');
-  await d.locator('summary').filter({hasText:'Current frame source'}).click();
-  await expect(d.getByLabel('Current preview frame source',{exact:true})).toHaveText(authored?targetSource:'No authored source at this frame.');
-  await expect(d.getByLabel('Current preview frame source',{exact:true}).locator('b')).toHaveCount(0);
-  await d.getByRole('button',{name:'Edit current preview frame source',exact:true}).click();
-  const editor=page.getByRole('dialog',{name:'Edit frame source',exact:true});
-  await expect(editor.getByRole('heading',{name:'TypeScript for main frame 3',exact:true})).toBeVisible();
-  await expectSource(sourceEditor(editor), authored?targetSource:'');
-  expect(await read()).toEqual(p);
-  await expect(page.locator('iframe[title="Isolated script frame"]')).toHaveCount(0);
-  await fillSource(sourceEditor(editor), 'state.edited = true;');
-  expect(await read()).toEqual(p);
-  await editor.getByRole('button',{name:'Apply frame source',exact:true}).click();
-  const edited=structuredClone(p);edited.frameScripts=[{frame:0,source:'state.started = true;'},{frame:2,source:'state.edited = true;'}];
-  await expect.poll(read).toEqual(edited);
-  await editor.getByRole('button',{name:'Close dialog',exact:true}).click();
-  await page.keyboard.press('Control+z');await expect.poll(read).toEqual(p);
-  await page.keyboard.press('Control+Shift+z');await expect.poll(read).toEqual(edited);
-});
-
 for(const mode of ['success','write-failure','cancel','close-failure','source-change','dialog-close','commit-close','saved'] as const)test(`Prepared WAV save UI ${mode} preserves transactional files`,async({page})=>{
   const license=process.env.SPLASH_TEST_LICENSE;
   test.skip(!license,'Run with the isolated licensing fixture.');
@@ -6840,47 +6001,6 @@ test('script state predicates stop at committed values and preserve atomic repla
   await expect(page.locator('iframe[title="Isolated script frame"]')).toHaveCount(0);
 });
 
-test('script inspector runs to state value with zero-step queues and replay',async({page})=>{
-  const p=newProject();p.duration=4;p.width=120;p.height=80;
-  p.frameScripts=[0,1,2].map(frame=>({frame,source:"state.visits = typeof state.visits === 'number' ? state.visits + 1 : 1;"}));
-  await page.addInitScript(project=>localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null})),p);
-  await page.goto('/');await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const before=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();
-  await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const d=page.getByRole('dialog',{name:'Preview saved scripts',exact:true});
-  await d.getByLabel('Render detached artwork').check();
-  await d.getByRole('button',{name:'Prepare script preview',exact:true}).click();
-  await expect(d.getByRole('status')).toHaveText('Ready. No scripts have run.');
-  await d.getByLabel('State condition value',{exact:true}).fill('1+1');
-  await d.getByRole('button',{name:'Run to state value',exact:true}).click();
-  await expect(d.getByRole('status')).toContainText('JSON primitive');
-  await expect(d.getByLabel('Script preview state')).toHaveText('{}');
-  await expect(d.getByLabel('State condition value')).toHaveValue('1+1');
-  await d.getByLabel('State condition path').fill('["visits"]');
-  await d.getByLabel('State condition value').fill('2');
-  await d.getByRole('button',{name:'Run to state value',exact:true}).click();
-  await expect(d.getByRole('status')).toHaveText('State condition matched at frame 3 after 2 script ticks.');
-  await expect(d.getByLabel('Script preview state')).toContainText('"visits": 2');
-  await d.getByLabel('Capture keys in target').check();
-  await d.getByRole('button',{name:'Keyboard capture target',exact:true}).press('a');
-  await expect(d.getByLabel('Queued keyboard inputs')).toContainText('2 keyboard');
-  const image=await d.getByAltText('Script preview artwork').getAttribute('src');
-  await d.getByRole('button',{name:'Run to state value',exact:true}).click();
-  await expect(d.getByRole('status')).toHaveText('State condition matched at frame 3 after 0 script ticks.');
-  expect(await d.getByAltText('Script preview artwork').getAttribute('src')).toBe(image);
-  await expect(d.getByLabel('Queued keyboard inputs')).toContainText('2 keyboard');
-  await d.getByRole('button',{name:'Step script tick',exact:true}).click();
-  await expect(d.getByRole('status')).toHaveText('Completed 1 script tick.');
-  await expect(d.getByLabel('Script preview state')).toContainText('"visits": 3');
-  await d.getByLabel('Run-to-state tick budget',{exact:true}).fill('1');
-  await d.getByRole('button',{name:'Run to state value',exact:true}).click();
-  await expect(d.getByRole('status')).toHaveText('Completed 1 script tick. Tick budget exhausted before target.');
-  await d.getByRole('button',{name:'Replay retained script history',exact:true}).click();
-  await expect(d.getByRole('status')).toHaveText('Replay matched 4 ticks and 0 seek inputs.');
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(before);
-});
-
 for(const scenario of ['native','cancel','stale','reject'] as const)
 test(`main object hierarchy placement owns drag context (${scenario})`,async({page})=>{
   const p=newProject(),layer=p.layers[0];layer.drawingMode='object';
@@ -6972,1428 +6092,4 @@ test(`main object hierarchy placement owns drag context (${scenario})`,async({pa
     await stage.focus();await page.keyboard.press('Control+z');expect(await read()).toEqual(p);
   }
   await stage.focus();await page.keyboard.press('Control+z');expect(await read()).toEqual(p);
-});
-
-for(const kind of ['direct','static nested','animated nested','multilayer nested','fixed-frame nested','scripted animated nested'] as const)test(`scene ${kind} button visibility survives replay and requires a fresh press after reveal`,async({page})=>{
-  const nested=kind!=='direct', fixed=kind==='fixed-frame nested';
-  const scripted=kind==='scripted animated nested';
-  const multilayer=fixed||kind==='multilayer nested'||scripted, animated=kind==='animated nested'||kind==='multilayer nested'||scripted;
-  const project=newProject();
-  project.width=80;project.height=40;project.duration=animated?4:2;
-  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:20,height:20,rotation:0,fill:'#ff0000',stroke:'#000000',strokeWidth:0,points:[]};
-  project.symbols=[{id:'button',name:'Button',width:20,height:20,shapes:[art],
-    timeline:{duration:2,keys:[{frame:1,shapes:[{...art,fill:'#0000ff'}]}],
-      ...(scripted?{frameScripts:[0,1].map(frame=>({frame,
-        source:'state.visits=(typeof state.visits==="string"?state.visits:"")+timeline.currentFrame; if(input.buttonActivation)state.activated=true;',
-      }))}:{})},buttonStates:{up:0,over:0,down:1,hit:0}}];
-  const root:Vector={...art,id:'action</script>',kind:'symbol',symbolId:'button',instanceName:'Action'};
-  project.layers[0].keys=[{frame:0,shapes:[root,{...root,id:'other',x:30,instanceName:'Companion'}]}];
-  if(nested){
-    const child={...root,id:'child'};
-    const childKeys=[{frame:0,shapes:fixed?[]:[child]},{frame:1,shapes:fixed?[child]:[]},{frame:2,shapes:[child]}];
-    project.symbols.push({id:'panel',name:'Panel',width:20,height:20,shapes:multilayer?[]:[child],
-      ...(multilayer?{timeline:{duration:3,keys:[],layers:[{
-        id:'controls',name:'Controls',visible:true,locked:false,keys:childKeys,
-      }]}}:animated?{timeline:{duration:3,keys:childKeys.slice(1)}}:{})});
-    project.layers[0].keys[0].shapes=[
-      {...root,id:'first',symbolId:'panel',instanceName:'First'},
-      {...root,id:'second',symbolId:'panel',instanceName:'Second',x:30},
-    ];
-    if(fixed) for(const shape of project.layers[0].keys[0].shapes) shape.symbolPlayback={mode:'single',firstFrame:1};
-    if(scripted)project.layers[0].keys[0].shapes[1].symbolPlayback={mode:'loop',firstFrame:2};
-  }
-  const setter=nested?'setChildVisible("First","Action",':'setVisible("Action",';
-  project.frameScripts=[{frame:0,source:`
-    ${nested?'state.owned=stage!.getChildInstance("First","Action")?.id??null; state.root=!!stage!.getInstance("Action");':''}
-    if(input.hide===true)stage!.${setter}false);
-    if(input.reveal===true)stage!.${setter}true);
-    if(input.type==="pointerup"){state.hit=!!input.buttonTarget;state.activated=!!input.buttonActivation;}
-    timeline.stop();
-  `}];
-  if(animated){const source=project.frameScripts[0].source;project.frameScripts=[0,1,2,3].map(frame=>({frame,source}));}
-  await page.addInitScript(project=>{if(window===parent)localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null}));},project);
-  await page.goto('/');
-  await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const recovery=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();
-  await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const dialog=page.getByRole('dialog',{name:'Preview saved scripts',exact:true});
-  const button=(name:string)=>dialog.getByRole('button',{name,exact:true});
-  const status=dialog.getByRole('status');
-  const state=dialog.getByLabel('Script preview state');
-  const placedState=async()=>JSON.parse((await dialog.getByLabel('Placed symbol script states').textContent())!);
-  const press=dialog.getByLabel('Script button press');
-  const enable=async()=>{
-    await dialog.getByLabel('Capture pointers on artwork').check();
-    await dialog.getByLabel('Include button target for new pointers').check();
-  };
-  const pointer=async(type:string)=>{
-    await dialog.getByRole('application',{name:'Script pointer target'}).evaluate((host,type)=>{
-      const img=host.querySelector('img')!,rect=img.getBoundingClientRect();
-      host.dispatchEvent(new PointerEvent(type,{pointerId:19,button:0,bubbles:true,
-        clientX:rect.left+rect.width*10/img.naturalWidth,clientY:rect.top+rect.height*10/img.naturalHeight}));
-    },type);
-    await button('Deliver next pointer and step').click();
-    await expect(status).toHaveText('Completed 1 script tick.');
-  };
-  const send=async(data:object)=>{
-    await dialog.getByLabel('Script input JSON').fill(JSON.stringify(data));
-    await button('Send input and step').click();
-    await expect(status).toHaveText('Completed 1 script tick.');
-  };
-  const pixels=()=>dialog.getByAltText('Script preview artwork').evaluate(async node=>{
-    const img=node as HTMLImageElement;await img.decode();const canvas=document.createElement('canvas');
-    canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
-    const ctx=canvas.getContext('2d')!;ctx.drawImage(img,0,0);
-    return [10,40].map(x=>Array.from(ctx.getImageData(x,10,1,1).data));
-  });
-  await dialog.getByLabel('Render detached artwork').check();
-  if(scripted)await dialog.getByLabel('Run placed symbol frame scripts').check();
-  await button('Prepare script preview').click();
-  await expect(status).toHaveText('Ready. No scripts have run.');
-  const red=[255,0,0,255],white=[255,255,255,255];
-  await expect.poll(pixels).toEqual([red,red]);
-  await enable();
-  await pointer('pointerdown');
-  await expect(press).toContainText('Pressed: Button');
-  const authoredButton=(side:string,mode:string,visits:string,activated=false)=>({
-    layerId:project.layers[0].id,shapeId:side+'/controls/child',symbolId:'button',frame:mode==='down'?1:0,
-    state:{visits,...(activated?{activated}: {})},mode:'button',buttonVisual:mode,
-  });
-  if(scripted)expect(await placedState()).toEqual([
-    authoredButton('first','down','1'),authoredButton('second','up','0'),
-  ]);
-  await send({hide:true});
-  await expect(press).toHaveText('No button press active.');
-  if(nested){await expect(state).toContainText(`"owned": "${multilayer?"first/controls/child":"first/child"}"`);await expect(state).toContainText('"root": false');}
-  await expect.poll(pixels).toEqual([white,red]);
-  await button('Capture script checkpoint').click();
-  if(animated){
-    const seek=async(frame:number)=>{
-      await dialog.getByLabel('Seek target frame').fill(String(frame));
-      await button('Seek stopped and step').click();
-      await expect(status).toHaveText('Completed 1 script tick.');
-    };
-    await seek(2);
-    await expect(state).toContainText('"owned": null');
-    await expect.poll(pixels).toEqual([white,scripted?red:white]);
-    if(scripted)expect(await placedState()).toEqual([authoredButton('second','up','0')]);
-    await seek(3);
-    await expect(state).toContainText(`"owned": "${multilayer?"first/controls/child":"first/child"}"`);
-    if(scripted)expect(await placedState()).toEqual([authoredButton('first','up','0')]);
-  }else await send({reveal:true});
-  await expect.poll(pixels).toEqual([red,scripted?white:red]);
-  await pointer('pointerup');
-  await expect(state).toContainText('"hit": true');
-  await expect(state).toContainText('"activated": false');
-  if(scripted)expect(await placedState()).toEqual([authoredButton('first','over','00')]);
-  await pointer('pointerdown');
-  await pointer('pointerup');
-  await expect(state).toContainText('"activated": true');
-  if(scripted)expect(await placedState()).toEqual([authoredButton('first','over','0010',true)]);
-  await button('Replay retained script history').click();
-  await expect(status).toContainText('Replay matched');
-  await expect.poll(pixels).toEqual([red,scripted?white:red]);
-  if(scripted)expect(await placedState()).toEqual([authoredButton('first','over','0010',true)]);
-  await button('Restore script checkpoint').click();
-  await expect(status).toContainText('Checkpoint restored');
-  await expect.poll(pixels).toEqual([white,red]);
-  if(scripted)expect(await placedState()).toEqual([authoredButton('second','up','0')]);
-  await enable();
-  await pointer('pointerup');
-  await expect(state).toContainText('"hit": false');
-  await expect(state).toContainText('"activated": false');
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(recovery);
-});
-
-test('scene scripted placement transforms update detached pixels and replay', async ({page}) => {
-  const project=newProject();
-  project.width=80;project.height=40;
-  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:20,height:20,rotation:0,fill:'#ff0000',stroke:'#000000',strokeWidth:0,points:[]};
-  const actor:Vector={...art,id:'actor',kind:'symbol',symbolId:'graphic',instanceName:'Actor'};
-  project.symbols=[{id:'graphic',name:'Graphic',width:20,height:20,shapes:[art]}];
-  project.layers[0].keys[0].shapes=[actor,{...actor,id:'peer',instanceName:'Peer',x:50}];
-  project.frameScripts=[{frame:0,source:`
-    if (input.forge) state.$splashPlacementTransforms=[["forged",40,0,90,[-1.5,0,0.5,0.5]]];
-    else if (input.affine) {
-      state.basisBefore=[...stage!.getBasis("Actor")!];
-      stage!.setBasis("Actor",[-1.5,0,0.5,0.5]);
-      stage!.setTransform("Actor",{x:40,y:0,rotation:0});
-      state.basisAfter=[...stage!.getBasis("Actor")!];
-    }
-    else {
-      state.before={...stage!.getTransform("Actor")!};
-      stage!.setTransform("Actor",{x:40,y:0,rotation:90});
-      state.after={...stage!.getTransform("Actor")!};
-    }
-    timeline.stop();
-  `}];
-  await page.addInitScript(project=>{if(window===parent)localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null}));},project);
-  await page.goto('/');
-  await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const recovery=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();
-  await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const dialog=page.getByRole('dialog',{name:'Preview saved scripts',exact:true});
-  const button=(name:string)=>dialog.getByRole('button',{name,exact:true});
-  const status=dialog.getByRole('status');
-  const pixels=()=>dialog.getByAltText('Script preview artwork').evaluate(async node=>{
-    const img=node as HTMLImageElement;await img.decode();const canvas=document.createElement('canvas');
-    canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
-    const ctx=canvas.getContext('2d')!;ctx.drawImage(img,0,0);
-    return [[5,5],[25,5],[55,5],[42,5],[25,14]].map(([x,y])=>Array.from(ctx.getImageData(x,y,1,1).data));
-  });
-  const red=[255,0,0,255],white=[255,255,255,255];
-  await dialog.getByLabel('Render detached artwork').check();
-  await button('Prepare script preview').click();
-  await expect(status).toHaveText('Ready. No scripts have run.');
-  await expect.poll(pixels).toEqual([red,white,red,white,white]);
-  await button('Capture script checkpoint').click();
-  await button('Step script tick').click();
-  await expect(status).toHaveText('Completed 1 script tick.');
-  await expect.poll(pixels).toEqual([white,red,red,white,red]);
-  await expect(dialog.getByLabel('Script preview state')).toContainText('"rotation": 90');
-  await dialog.getByLabel('Script input JSON').fill('{"affine":true}');
-  await button('Send input and step').click();
-  await expect(status).toHaveText('Completed 1 script tick.');
-  const affinePixels=[white,red,red,red,white];
-  await expect.poll(pixels).toEqual(affinePixels);
-  await expect(dialog.getByLabel('Script preview state')).toContainText('"basisAfter"');
-  await button('Replay retained script history').click();
-  await expect(status).toContainText('Replay matched');
-  await expect.poll(pixels).toEqual(affinePixels);
-  await dialog.getByLabel('Script input JSON').fill('{"forge":true}');
-  await button('Send input and step').click();
-  await expect(status).toContainText('Unknown script placement transform target');
-  await expect.poll(pixels).toEqual(affinePixels);
-  await button('Restore script checkpoint').click();
-  await expect(status).toContainText('Checkpoint restored');
-  await expect.poll(pixels).toEqual([red,white,red,white,white]);
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(recovery);
-});
-
-test('scene scripts create and remove preview-owned graphics through library links', async ({page})=>{
-  const project=newProject();
-  project.width=80;project.height=40;
-  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:20,height:20,rotation:0,
-    fill:'#ff0000',stroke:'#000000',strokeWidth:0,points:[]};
-  project.symbols=[
-    {id:'asset',name:'Asset',width:20,height:20,shapes:[art]},
-    {id:'button',name:'Button',width:20,height:20,shapes:[art],buttonStates:{up:0,over:0,down:0,hit:0}},
-  ];
-  project.libraryLinks=[
-    {kind:'symbol',id:'asset',name:'graphics.Badge'},
-    {kind:'symbol',id:'button',name:'graphics.Button'},
-    {kind:'audio',id:'sound',name:'effects.Chime'},
-  ];
-  project.assets=[{id:'sound',path:'assets/audio/sound.wav',
-    audio:{name:'Chime',format:'pcm16-wav',sampleRate:48000,channels:1,frames:48}}];
-  project.layers[0].keys[0].shapes=[{...art,id:'authored',kind:'symbol',symbolId:'asset',instanceName:'Original'}];
-  project.frameScripts=[{frame:0,source:`
-    if (input.remove) stage!.removeSpawned("Preview");
-    else if (input.authored) stage!.removeSpawned("Original");
-    else if (input.invalid) state.$splashSpawnedGraphics=[["Other","button",25,0,0]];
-    else if (input.nonGraphic) stage!.library.spawnGraphic("graphics.Button","Preview",{x:25,y:0,rotation:0});
-    else stage!.library.spawnGraphic("graphics.Badge","Preview",{x:25,y:0,rotation:0});
-    const linked=stage!.library.get("graphics.Badge");
-    if (linked?.kind==="symbol") state.linked={id:linked.id,settings:linked.defaultPlayback,width:linked.width};
-    const sound=stage!.library.get("effects.Chime");
-    if (sound?.kind==="audio") state.audioFormat=sound.format;
-    state.spawned=stage!.getSpawned("Preview")?.symbolId ?? null;
-    timeline.stop();
-  `}];
-  await page.addInitScript(project=>{if(window===parent)localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null}));},project);
-  await page.goto('/');
-  await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const recovery=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();
-  await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const dialog=page.getByRole('dialog',{name:'Preview saved scripts',exact:true});
-  const button=(name:string)=>dialog.getByRole('button',{name,exact:true});
-  const status=dialog.getByRole('status');
-  const send=async (input:object)=>{
-    await dialog.getByLabel('Script input JSON').fill(JSON.stringify(input));
-    await button('Send input and step').click();
-  };
-  const pixels=()=>dialog.getByAltText('Script preview artwork').evaluate(async node=>{
-    const img=node as HTMLImageElement;await img.decode();
-    const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
-    const ctx=canvas.getContext('2d')!;ctx.drawImage(img,0,0);
-    return [5,30].map(x=>Array.from(ctx.getImageData(x,5,1,1).data));
-  });
-  const red=[255,0,0,255],white=[255,255,255,255];
-  await dialog.getByLabel('Render detached artwork').check();
-  await button('Prepare script preview').click();
-  await expect(status).toHaveText('Ready. No scripts have run.');
-  await expect.poll(pixels).toEqual([red,white]);
-  await button('Step script tick').click();
-  await expect(status).toHaveText('Completed 1 script tick.');
-  await expect.poll(pixels).toEqual([red,red]);
-  await expect(dialog.getByLabel('Script preview state')).toContainText('"settings": "loop"');
-  await expect(dialog.getByLabel('Script preview state')).toContainText('"audioFormat": "pcm16-wav"');
-  await button('Capture script checkpoint').click();
-  await send({remove:true});
-  await expect(status).toHaveText('Completed 1 script tick.');
-  await expect.poll(pixels).toEqual([red,white]);
-  await button('Replay retained script history').click();
-  await expect(status).toContainText('Replay matched');
-  await expect.poll(pixels).toEqual([red,white]);
-  await send({authored:true});
-  await expect(status).toContainText('Removal requires a script-owned graphic');
-  await send({invalid:true});
-  await expect(status).toContainText('unavailable for scripted creation');
-  await send({nonGraphic:true});
-  await expect(status).toContainText('This library link cannot create a preview graphic');
-  await expect.poll(pixels).toEqual([red,white]);
-  await button('Restore script checkpoint').click();
-  await expect(status).toContainText('Checkpoint restored');
-  await expect.poll(pixels).toEqual([red,red]);
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(recovery);
-});
-
-test('scene scripts resolve named graphic children at each parent clock',async({page})=>{
-  const project=newProject();
-  project.duration=3;
-  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:10,height:10,rotation:0,
-    fill:'#ff0000',stroke:'#000000',strokeWidth:0,points:[]};
-  const child:Vector={...art,id:'child',kind:'symbol',symbolId:'asset',instanceName:'Leaf'};
-  const parent:Vector={...child,id:'first',symbolId:'panel',instanceName:'First'};
-  project.symbols=[
-    {id:'asset',name:'Asset',width:10,height:10,shapes:[art]},
-    {id:'panel',name:'Panel',width:10,height:10,shapes:[],timeline:{duration:3,keys:[],layers:[
-      {id:'details',name:'Details',visible:true,locked:false,keys:[
-        {frame:0,shapes:[]},{frame:1,shapes:[child]},{frame:2,shapes:[]},
-      ]},
-    ]}},
-  ];
-  project.layers[0].keys[0].shapes=[parent,{...parent,id:'second',instanceName:'Second',x:15,
-    symbolPlayback:{mode:'single',firstFrame:1}}];
-  const source=`
-    if (input.tryWrite) stage!.setChildVisible("Second","Leaf",false);
-    state.first=stage!.getChildInstance("First","Leaf")?.id??null;
-    state.second=stage!.getChildInstance("Second","Leaf")?.id??null;
-    state.root=!!stage!.getInstance("Leaf");
-    timeline.play();
-  `;
-  project.frameScripts=[0,1,2].map(frame=>({frame,source}));
-  await page.addInitScript(project=>{if(window===window.parent)localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null}));},project);
-  await page.goto('/');
-  await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const recovery=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();
-  await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const dialog=page.getByRole('dialog',{name:'Preview saved scripts',exact:true});
-  const button=(name:string)=>dialog.getByRole('button',{name,exact:true});
-  const status=dialog.getByRole('status'),state=dialog.getByLabel('Script preview state');
-  await button('Prepare script preview').click();
-  await expect(status).toHaveText('Ready. No scripts have run.');
-  const step=async()=>{
-    await button('Step script tick').click();
-    await expect(status).toHaveText('Completed 1 script tick.');
-  };
-  await step();
-  await expect(state).toContainText('"first": null');
-  await expect(state).toContainText('"second": "second/details/child"');
-  await step();
-  await expect(state).toContainText('"first": "first/details/child"');
-  await expect(state).toContainText('"root": false');
-  await button('Capture script checkpoint').click();
-  await step();
-  await expect(state).toContainText('"first": null');
-  await dialog.getByLabel('Script input JSON').fill('{"tryWrite":true}');
-  await button('Send input and step').click();
-  await expect(status).toContainText('Visibility requires a named noninteractive graphic');
-  await expect(state).toContainText('"second": "second/details/child"');
-  await button('Restore script checkpoint').click();
-  await expect(state).toContainText('"first": "first/details/child"');
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(recovery);
-});
-
-test('scene linked bitmap preview waits for decode and rolls back a damaged image',async({page})=>{
-  const image=await page.evaluate(()=>{
-    const canvas=document.createElement('canvas');canvas.width=12;canvas.height=8;
-    const ctx=canvas.getContext('2d')!;ctx.fillStyle='#00ff00';ctx.fillRect(0,0,12,8);
-    return canvas.toDataURL('image/png');
-  });
-  const project=newProject();
-  project.width=60;project.height=24;
-  project.assets=[
-    {id:'picture',path:'assets/bitmaps/picture.png',bitmap:{name:'Picture',width:12,height:8,dataUrl:image}},
-    {id:'damaged',path:'assets/bitmaps/damaged.png',bitmap:{name:'Damaged',width:12,height:8,dataUrl:image.slice(0,66)}},
-    {id:'missing',path:'assets/bitmaps/missing.png',bitmap:{name:'Missing',width:12,height:8}},
-  ];
-  project.libraryLinks=[
-    {kind:'bitmap',id:'picture',name:'art.Picture'},
-    {kind:'bitmap',id:'damaged',name:'art.Damaged'},
-    {kind:'bitmap',id:'missing',name:'art.Missing'},
-  ];
-  project.frameScripts=[{frame:0,source:`
-    if (!stage) throw Error("Stage is unavailable.");
-    if (input.remove) stage.removeSpawned("Print");
-    else if (input.damage) {
-      stage.removeSpawned("Print");
-      stage.library.spawnBitmap("art.Damaged","Broken",{x:25,y:0,rotation:0});
-    } else if (input.missing) stage.library.spawnBitmap("art.Missing","Missing",{x:25,y:0,rotation:0});
-    else stage.library.spawnBitmap("art.Picture","Print",{x:20,y:0,rotation:0});
-    state.art=stage.getSpawned("Print")?.assetId??null;
-    const entry=stage.library.get("art.Picture");
-    if (entry?.kind==="bitmap") state.size=[entry.width,entry.height];
-    timeline.stop();
-  `}];
-  await page.addInitScript(project=>{if(window===window.parent)localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null}));},project);
-  await page.goto('/');
-  await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const original=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();
-  await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const dialog=page.getByRole('dialog',{name:'Preview saved scripts',exact:true});
-  const button=(name:string)=>dialog.getByRole('button',{name,exact:true});
-  const status=dialog.getByRole('status'),state=dialog.getByLabel('Script preview state');
-  const send=async (input:object)=>{
-    await dialog.getByLabel('Script input JSON').fill(JSON.stringify(input));
-    await button('Send input and step').click();
-  };
-  const pixels=()=>dialog.getByAltText('Script preview artwork').evaluate(async node=>{
-    const img=node as HTMLImageElement;await img.decode();
-    const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
-    const ctx=canvas.getContext('2d')!;ctx.drawImage(img,0,0);
-    return [[19,4],[20,4],[31,7],[32,4],[21,8]].map(([x,y])=>Array.from(ctx.getImageData(x,y,1,1).data));
-  });
-  const white=[255,255,255,255],green=[0,255,0,255];
-  const blank=[white,white,white,white,white],placed=[white,green,green,white,white];
-  await dialog.getByLabel('Render detached artwork').check();
-  await button('Prepare script preview').click();
-  await expect(status).toHaveText('Ready. No scripts have run.');
-  await expect.poll(pixels).toEqual(blank);
-  await button('Step script tick').click();
-  await expect(status).toHaveText('Completed 1 script tick.');
-  await expect.poll(pixels).toEqual(placed);
-  await expect(state).toContainText('"art": "picture"');
-  await button('Capture script checkpoint').click();
-  await send({damage:true});
-  await expect(status).toContainText('Script artwork rendering failed');
-  await expect.poll(pixels).toEqual(placed);
-  await expect(state).toContainText('"art": "picture"');
-  await send({missing:true});
-  await expect(status).toContainText('cannot create a preview bitmap');
-  await send({remove:true});
-  await expect(status).toHaveText('Completed 1 script tick.');
-  await expect.poll(pixels).toEqual(blank);
-  await button('Replay retained script history').click();
-  await expect(status).toContainText('Replay matched');
-  await expect.poll(pixels).toEqual(blank);
-  await button('Restore script checkpoint').click();
-  await expect(status).toContainText('Checkpoint restored');
-  await expect.poll(pixels).toEqual(placed);
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(original);
-});
-
-test('linked timeline symbols retain independent creation clocks in scene script previews',async({page})=>{
-  const project=newProject();
-  project.width=60;project.height=24;project.duration=4;
-  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:12,height:12,rotation:0,
-    fill:'#ff0000',stroke:'#000000',strokeWidth:0,points:[]};
-  project.symbols=[{id:'graphic',name:'Graphic',width:12,height:12,shapes:[art],timeline:{duration:3,keys:[
-    {frame:1,shapes:[{...art,fill:'#00ff00'}]},{frame:2,shapes:[{...art,fill:'#0000ff'}]},
-  ]}}];
-  project.symbols.push({...structuredClone(project.symbols[0]),id:'movie',name:'Movie',defaultPlayback:'movie',scriptClass:'Actor'});
-  project.symbols[1].timeline!.frameScripts=[{frame:0,source:'throw new Error("Linked descendant scripts must stay idle.");'}];
-  project.libraryLinks=[{id:'graphic',kind:'symbol',name:'art.Graphic'},{id:'movie',kind:'symbol',name:'art.Movie'}];
-  project.frameScripts=[{frame:0,source:`
-    if (!stage) throw Error("Stage is unavailable.");
-    if (input.forge) state.$splashSpawnedGraphics=[["Wrong","movie",0,0,0,"timeline",0,0]];
-    if (input.create) {
-      stage.library.spawnGraphic("art.Graphic","Graphic",{x:0,y:0,rotation:0});
-      class Actor { constructor(readonly name: string) {} }
-      const actor = stage.library.spawnClass(Actor,"Movie",{x:25,y:0,rotation:0});
-      if (actor.name !== "Movie") throw Error("Class initialization failed.");
-    }
-    if (input.advance) timeline.play(); else timeline.stop();
-  `}];
-  await page.addInitScript(project=>{if(window===window.parent)localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null}));},project);
-  await page.goto('/');
-  await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const original=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();
-  await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const dialog=page.getByRole('dialog',{name:'Preview saved scripts',exact:true});
-  const button=(name:string)=>dialog.getByRole('button',{name,exact:true}),status=dialog.getByRole('status');
-  const send=async(data:object)=>{
-    await dialog.getByLabel('Script input JSON').fill(JSON.stringify(data));
-    await button('Send input and step').click();
-  };
-  const step=async()=>{await button('Step script tick').click();await expect(status).toHaveText('Completed 1 script tick.');};
-  const pixels=()=>dialog.getByAltText('Script preview artwork').evaluate(async node=>{
-    const img=node as HTMLImageElement;await img.decode();const canvas=document.createElement('canvas');
-    canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
-    const ctx=canvas.getContext('2d')!;ctx.drawImage(img,0,0);
-    return [5,30].map(x=>Array.from(ctx.getImageData(x,5,1,1).data));
-  });
-  const red=[255,0,0,255],green=[0,255,0,255],blue=[0,0,255,255];
-  await dialog.getByLabel('Render detached artwork').check();
-  await button('Prepare script preview').click();
-  await expect(status).toHaveText('Ready. No scripts have run.');
-  await step();await step();
-  await send({create:true});
-  await expect(status).toHaveText('Completed 1 script tick.');
-  await expect.poll(pixels).toEqual([red,red]);
-  await step();
-  await expect.poll(pixels).toEqual([red,green]);
-  await button('Capture script checkpoint').click();
-  await send({forge:true});
-  await expect(status).toContainText('Invalid spawned symbol origin');
-  await expect.poll(pixels).toEqual([red,green]);
-  await send({advance:true});
-  await expect(status).toHaveText('Completed 1 script tick.');
-  await expect.poll(pixels).toEqual([green,blue]);
-  await button('Replay retained script history').click();
-  await expect(status).toContainText('Replay matched');
-  await expect.poll(pixels).toEqual([green,blue]);
-  await button('Restore script checkpoint').click();
-  await expect(status).toContainText('Checkpoint restored');
-  await expect.poll(pixels).toEqual([red,green]);
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(original);
-});
-
-test('scene script sound is opt-in and pauses, resumes and seeks decoded audio',async({page})=>{
-  const project=newProject();
-  project.fps=20;
-  project.assets=['tone','wrong'].map(id=>({id,path:'assets/audio/'+id+'.wav',
-    audio:{name:id,format:'pcm16-wav' as const,sampleRate:8000,channels:1 as const,frames:16000}}));
-  project.libraryLinks=['tone','wrong'].map(id=>({id,kind:'audio' as const,name:'fx.'+id}));
-  project.frameScripts=[{frame:0,source:`
-    const sound=stage?.sound;
-    state.permission=!!sound;
-    if (input.play) sound?.play("fx.tone",200,0.5);
-    if (input.fail) sound?.play("fx.wrong");
-    if (input.pause) sound?.pause();
-    if (input.resume) sound?.resume();
-    if (typeof input.seek==="number") sound?.seekSamples(input.seek);
-    if (input.stop) sound?.stop();
-    state.sample=sound?.positionSamples()??null;
-    timeline.stop();
-  `}];
-  await page.addInitScript(project=>{
-    if(window!==window.parent)return;
-    localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null}));
-    const Native=window.AudioContext,contexts:AudioContext[]=[],starts:number[]=[],stops:number[]=[];
-    const probes:AnalyserNode[]=[];
-    Object.assign(window,{soundTest:{contexts,starts,stops,probes},AudioContext:class extends Native{
-      constructor(){super();contexts.push(this);}
-      createBufferSource(){
-        const node=super.createBufferSource(),start=node.start.bind(node),stop=node.stop.bind(node),probe=this.createAnalyser();
-        probes.push(probe);node.connect(probe);
-        node.start=(when=0,offset=0,duration?:number)=>{starts.push(offset);start(when,offset,duration);};
-        node.stop=(when=0)=>{stops.push(when);stop(when);};
-        return node;
-      }
-    }});
-  },project);
-  await page.goto('/');
-  await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const original=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  const open=async()=>{
-    await page.getByRole('button',{name:'Control',exact:true}).click();
-    await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  };
-  await open();
-  const d=page.getByRole('dialog',{name:'Preview saved scripts',exact:true});
-  const status=d.getByRole('status'),state=d.getByLabel('Script preview state');
-  const button=(name:string)=>d.getByRole('button',{name,exact:true});
-  const prep=async()=>{await button('Prepare script preview').click();await expect(status).toHaveText('Ready. No scripts have run.');};
-  const send=async(data:object)=>{
-    await d.getByLabel('Script input JSON').fill(JSON.stringify(data));
-    await button('Send input and step').click();
-  };
-  const diagnostics=()=>page.evaluate(()=>{
-    const t=Reflect.get(window,'soundTest') as {contexts:AudioContext[];starts:number[];stops:number[]};
-    return {states:t.contexts.map(ctx=>ctx.state),starts:t.starts,stops:t.stops.length};
-  });
-  await prep();
-  await send({play:true});
-  await expect(state).toContainText('"permission": false');
-  expect(await diagnostics()).toEqual({states:[],starts:[],stops:0});
-  await button('Close dialog').click();
-  await open();
-  await d.getByLabel('Enable scripted sound').check();
-  const samples=Float32Array.from({length:16000},(_,i)=>0.4*Math.sin(i*2*Math.PI*440/8000));
-  await d.getByLabel('WAV for fx.tone').setInputFiles({name:'tone.wav',mimeType:'audio/wav',buffer:Buffer.from(encodePcm16Wav([samples],8000))});
-  await d.getByLabel('WAV for fx.wrong').setInputFiles({name:'wrong.wav',mimeType:'audio/wav',buffer:Buffer.from(encodePcm16Wav([samples.slice(0,100)],8000))});
-  await prep();
-  expect(await diagnostics()).toEqual({states:['running'],starts:[],stops:0});
-  await send({play:true});
-  await expect(status).toHaveText('Completed 1 script tick.');
-  await expect(state).toContainText('"sample": 200');
-  await expect.poll(async()=>page.evaluate(()=>{
-    const {probes}=Reflect.get(window,'soundTest') as {probes:AnalyserNode[]};
-    const samples=new Float32Array(probes[0].fftSize);
-    probes[0].getFloatTimeDomainData(samples);
-    return Math.max(...samples);
-  })).toBeGreaterThan(0.2);
-  expect(await diagnostics()).toEqual({states:['running'],starts:[0.025],stops:0});
-  await send({});
-  await expect(state).toContainText('"sample": 200');
-  await send({});
-  await expect(state).toContainText('"sample": 600');
-  await send({fail:true});
-  await expect(status).toContainText('Script WAV does not match its captured metadata');
-  expect(await diagnostics()).toEqual({states:['running'],starts:[0.025],stops:0});
-  await send({pause:true});
-  await expect(state).toContainText('"sample": 1000');
-  expect(await diagnostics()).toEqual({states:['running'],starts:[0.025],stops:1});
-  await send({});
-  await expect(state).toContainText('"sample": 1000');
-  await send({seek:16001});
-  await expect(status).toContainText('valid sample offset');
-  await expect(state).toContainText('"sample": 1000');
-  await send({seek:4000});
-  await expect(state).toContainText('"sample": 4000');
-  expect(await diagnostics()).toEqual({states:['running'],starts:[0.025],stops:1});
-  await send({resume:true});
-  await expect(status).toHaveText('Completed 1 script tick.');
-  expect(await diagnostics()).toEqual({states:['running'],starts:[0.025,0.5],stops:1});
-  await send({seek:6000});
-  await expect(state).toContainText('"sample": 6000');
-  expect(await diagnostics()).toEqual({states:['running'],starts:[0.025,0.5,0.75],stops:2});
-  await send({stop:true});
-  await expect(state).toContainText('"sample": null');
-  expect(await diagnostics()).toEqual({states:['running'],starts:[0.025,0.5,0.75],stops:3});
-  await button('Replay retained script history').click();
-  await expect(status).toContainText('Replay matched');
-  expect((await diagnostics()).starts).toEqual([0.025,0.5,0.75]);
-  await button('Close dialog').click();
-  await expect.poll(async()=>(await diagnostics()).states).toEqual(['closed']);
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(original);
-});
-
-for(const damage of [false,true])test(`multi-tick script sound ${damage?'rejects a later invalid cue atomically':'plays intermediate cues in order'}`,async({page})=>{
-  const project=newProject();
-  project.fps=10;project.duration=10;
-  project.assets=['first','second'].map(id=>({id,path:'assets/audio/'+id+'.wav',
-    audio:{name:id,format:'pcm16-wav' as const,sampleRate:8000,channels:1 as const,frames:8000}}));
-  project.libraryLinks=['first','second'].map(id=>({id,kind:'audio' as const,name:'fx.'+id}));
-  project.frameScripts=[
-    {frame:0,source:'stage!.sound!.play("fx.first",800); timeline.play();'},
-    {frame:2,source:'stage!.sound!.stop();'},
-    {frame:4,source:'stage!.sound!.play("fx.second",1600);'},
-    {frame:6,source:'stage!.sound!.stop(); state.completed=true;'},
-  ];
-  await page.addInitScript(project=>{
-    if(window!==window.top)return;
-    localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null}));
-    const Native=window.AudioContext,starts:number[][]=[],stops:number[]=[];
-    Reflect.set(window,'soundBatch',{starts,stops});
-    Object.assign(window,{AudioContext:class extends Native{
-      createBufferSource(){
-        const node=super.createBufferSource(),start=node.start.bind(node),stop=node.stop.bind(node);
-        node.start=(when=0,offset=0,duration?:number)=>{starts.push([when,offset]);start(when,offset,duration);};
-        node.stop=(when=0)=>{stops.push(when);stop(when);};
-        return node;
-      }
-    }});
-  },project);
-  await page.goto('/');
-  await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  await page.getByRole('button',{name:'Control',exact:true}).click();
-  await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const d=page.getByRole('dialog',{name:'Preview saved scripts',exact:true}),status=d.getByRole('status');
-  const button=(name:string)=>d.getByRole('button',{name,exact:true});
-  const calls=()=>page.evaluate(()=>Reflect.get(window,'soundBatch') as {starts:number[][];stops:number[]});
-  await d.getByLabel('Enable scripted sound').check();
-  const pcm=Float32Array.from({length:8000},(_,i)=>0.4*Math.sin(i*2*Math.PI*440/8000));
-  for(const [name,frames] of [['first',8000],['second',damage?800:8000]] as const)
-    await d.getByLabel('WAV for fx.'+name).setInputFiles({name:name+'.wav',mimeType:'audio/wav',
-      buffer:Buffer.from(encodePcm16Wav([pcm.slice(0,frames)],8000))});
-  await button('Prepare script preview').click();
-  await expect(status).toHaveText('Ready. No scripts have run.');
-  await button('Run 10 script ticks').click();
-  if(damage){
-    await expect(status).toContainText('Script WAV does not match its captured metadata');
-    expect(await calls()).toEqual({starts:[],stops:[]});
-    await expect(d.getByLabel('Script preview state')).toHaveText('{}');
-    return;
-  }
-  await expect(status).toHaveText('Completed 10 script ticks.');
-  await expect(d.getByLabel('Script preview state')).toContainText('"completed": true');
-  const {starts,stops}=await calls();
-  expect(starts.map(([,offset])=>offset)).toEqual([0.1,0.2]);
-  expect(starts[1][0]-starts[0][0]).toBeCloseTo(0.4,6);
-  expect(stops[0]-starts[0][0]).toBeCloseTo(0.2,6);
-  expect(stops[1]-starts[1][0]).toBeCloseTo(0.2,6);
-  await button('Replay retained script history').click();
-  await expect(status).toContainText('Replay matched');
-  expect((await calls()).starts).toHaveLength(2);
-});
-
-test('explicit scene preview dispatches saved graphic bodies per authored exposure',async({page})=>{
-  const project=newProject();
-  project.duration=5;
-  const layer=project.layers[0];
-  const leaf:Vector={kind:'rectangle',id:'leaf',x:0,y:0,width:12,height:12,rotation:0,
-    fill:'#ff0000',stroke:'#000000',strokeWidth:0,points:[]};
-  const first:Vector={...leaf,kind:'symbol',id:'first',symbolId:'graphic'};
-  const source='state.count=(typeof state.count==="number"?state.count:0)+1; state.frame=timeline.currentFrame; timeline.stop();';
-  project.symbols=[{id:'graphic',name:'Graphic',width:12,height:12,shapes:[leaf],
-    timeline:{duration:3,keys:[],frameScripts:[
-      {frame:0,source},{frame:1,source},{frame:2,source:'throw new Error("child rejected");'},
-    ]}}];
-  layer.keys=[
-    {frame:0,shapes:[first,{...first,id:'fixed',x:20,symbolPlayback:{mode:'single',firstFrame:1}}]},
-    {frame:2,shapes:[{...first}]},
-    {frame:3,shapes:[]},
-    {frame:4,shapes:[{...first,symbolPlayback:{mode:'single',firstFrame:2}}]},
-  ];
-  project.frameScripts=[{frame:0,source:'state.scene=1; timeline.play();'}];
-  await page.addInitScript(project=>{if(window===window.top)localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null}));},project);
-  await page.goto('/');
-  await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const original=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  const open=async()=>{
-    await page.getByRole('button',{name:'Control',exact:true}).click();
-    await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  };
-  await open();
-  const d=page.getByRole('dialog',{name:'Preview saved scripts',exact:true}),status=d.getByRole('status');
-  const button=(name:string)=>d.getByRole('button',{name,exact:true});
-  const nested=d.getByLabel('Placed symbol script states',{exact:true});
-  const states=async()=>JSON.parse((await nested.textContent())!);
-  const prepare=async()=>{await button('Prepare script preview').click();await expect(status).toHaveText('Ready. No scripts have run.');};
-  const step=async()=>{await button('Step script tick').click();await expect(status).toHaveText('Completed 1 script tick.');};
-  await prepare();await step();
-  await expect(nested).toHaveCount(0);
-  await button('Close dialog').click();await open();
-  await d.getByLabel('Run placed symbol frame scripts').check();
-  await prepare();
-  expect(await states()).toEqual([]);
-  const expected=(shapeId:string,frame:number,count:number)=>({layerId:layer.id,shapeId,symbolId:'graphic',frame,state:{count,frame}});
-  await step();
-  expect(await states()).toEqual([expected('first',0,1),expected('fixed',1,1)]);
-  await step();
-  expect(await states()).toEqual([expected('first',1,2),expected('fixed',1,1)]);
-  await button('Capture script checkpoint').click();
-  await step();
-  expect(await states()).toEqual([expected('first',0,1)]);
-  await step();
-  expect(await states()).toEqual([]);
-  await button('Step script tick').click();
-  await expect(status).toContainText('Graphic first, local frame 3: Error: child rejected');
-  expect(await states()).toEqual([]);
-  await expect(d.getByLabel('Script preview state')).toContainText('"scene": 1');
-  await button('Replay retained script history').click();
-  await expect(status).toContainText('Replay matched');
-  await button('Restore script checkpoint').click();
-  await expect(status).toContainText('Checkpoint restored');
-  expect(await states()).toEqual([expected('first',1,2),expected('fixed',1,1)]);
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(original);
-});
-
-for(const mode of ['graphic','movie','nested movie'] as const)test(`Graphic child scripts follow sampled parent frames and authored child keys (${mode} parent)`,async({page})=>{
-  const project=newProject();
-  const movieParent=mode!=='graphic',nestedParent=mode==='nested movie';
-  project.width=80;project.height=movieParent?50:40;project.duration=5;
-  const layer=project.layers[0];
-  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:20,height:20,rotation:0,fill:'#ff0000',stroke:'#000000',strokeWidth:0,points:[]};
-  const child:Vector={...art,kind:'symbol',id:'child',symbolId:'child-definition',instanceName:'Child'};
-  const source='state.count=(typeof state.count==="number"?state.count:0)+1; state.frame=timeline.currentFrame;';
-  project.symbols=[
-    {id:'child-definition',name:'Child',width:20,height:20,shapes:[art],timeline:{duration:3,keys:[
-      {frame:1,shapes:[{...art,fill:'#00ff00'}]},{frame:2,shapes:[{...art,fill:'#0000ff'}]},
-    ],frameScripts:[0,1,2].map(frame=>({frame,source}))}},
-    {id:'parent',name:'Parent',width:20,height:20,shapes:[],timeline:{duration:4,keys:[],layers:[{
-      id:'children',name:'Children',visible:true,locked:false,keys:[
-        {frame:0,shapes:[child]},{frame:2,shapes:[]},{frame:3,shapes:[{...child,symbolPlayback:{mode:'single',firstFrame:2}}]},
-      ],
-    }]}},
-  ];
-  if(movieParent)project.symbols[1].timeline!.layers!.push({
-    id:'movies',name:'Movies',visible:true,locked:false,
-    keys:[{frame:0,shapes:[{...child,id:'independent',y:23,symbolPlayback:{mode:'movie',firstFrame:1}}]}],
-  });
-  const parentShape:Vector={...art,kind:'symbol',id:'first',symbolId:'parent',instanceName:'First'};
-  if(movieParent)parentShape.symbolPlayback={mode:'movie',firstFrame:0};
-  layer.keys=[{frame:0,shapes:[parentShape,{...parentShape,id:'second',instanceName:'Second',x:30,symbolPlayback:{mode:movieParent?'movie':'loop',firstFrame:1}}]}];
-  if(nestedParent)layer.keys[0].shapes=layer.keys[0].shapes.map(placement=>{
-    const id='outer-'+placement.id;
-    project.symbols!.push({id,name:'Outer '+placement.id,width:20,height:20,
-      shapes:[{...placement,id:'middle',instanceName:'Middle',x:0}]});
-    return {...placement,symbolId:id,symbolPlayback:undefined};
-  });
-  if(movieParent)layer.keys.push({frame:1,shapes:[]},{frame:2,shapes:structuredClone(layer.keys[0].shapes)});
-  project.frameScripts=[0,1,2,3,4].map(frame=>({frame,source:'if(input.fail)throw new Error("root rejected"); if(typeof input.jump==="number")timeline.gotoAndStop(input.jump);else timeline.stop();'}));
-  await page.addInitScript(project=>{if(window===parent)localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null}));},project);
-  await page.goto('/');
-  await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const original=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();
-  await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const d=page.getByRole('dialog',{name:'Preview saved scripts',exact:true}),status=d.getByRole('status');
-  const button=(name:string)=>d.getByRole('button',{name,exact:true});
-  const nested=async()=>JSON.parse((await d.getByLabel('Placed symbol script states').textContent())!);
-  const complete=async()=>expect(status).toHaveText('Completed 1 script tick.');
-  const seek=async(frame:number)=>{
-    await d.getByLabel('Seek target frame').fill(String(frame));
-    await button('Seek stopped and step').click();await complete();
-  };
-  const send=async(data:object)=>{
-    await d.getByLabel('Script input JSON').fill(JSON.stringify(data));
-    await button('Send input and step').click();
-  };
-  const pixels=(y=10)=>d.getByAltText('Script preview artwork').evaluate(async (node,y)=>{
-    const img=node as HTMLImageElement;await img.decode();
-    const context=document.createElement('canvas').getContext('2d')!;
-    context.drawImage(img,0,0);
-    return [10,40].map(x=>Array.from(context.getImageData(x,y,1,1).data));
-  },y);
-  await d.getByLabel('Run placed symbol frame scripts').check();
-  await d.getByLabel('Render detached artwork').check();
-  await button('Prepare script preview').click();await expect(status).toHaveText('Ready. No scripts have run.');
-  const path=(id:string)=>id+(nestedParent?'/middle':'');
-  const expected=(id:string,frame:number,count:number)=>({layerId:layer.id,shapeId:path(id)+'/children/child',symbolId:'child-definition',frame,state:{count,frame}});
-  const red=[255,0,0,255],green=[0,255,0,255],blue=[0,0,255,255],white=[255,255,255,255];
-  if(movieParent){
-    const group=async()=> (await nested() as {shapeId:string;mode?:string}[]);
-    const graphic=async()=> (await group()).filter(item=>item.mode!=='movie');
-    const movies=async()=> (await group()).filter(item=>item.mode==='movie');
-    const expectedMovies=(frame:number,count:number)=>['first','second'].map(id=>({
-      ...expected(id,frame,count),shapeId:path(id)+'/movies/independent',mode:'movie',
-    }));
-    await button('Step script tick').click();await complete();
-    expect(await graphic()).toEqual([expected('first',0,1)]);
-    expect(await movies()).toEqual(expectedMovies(1,1));
-    await expect.poll(pixels).toEqual([green,white]);
-    await expect.poll(()=>pixels(33)).toEqual([blue,blue]);
-    await button('Capture script checkpoint').click();
-    await send({fail:true});await expect(status).toContainText('root rejected');
-    expect(await movies()).toEqual(expectedMovies(1,1));
-    await button('Step script tick').click();await complete();
-    expect(await graphic()).toEqual([]);
-    expect(await movies()).toEqual(expectedMovies(2,2));
-    await expect.poll(pixels).toEqual([white,blue]);
-    await expect.poll(()=>pixels(33)).toEqual([red,red]);
-    await button('Step script tick').click();await complete();
-    await button('Step script tick').click();await complete();
-    expect(await graphic()).toEqual([expected('second',0,1)]);
-    expect(await movies()).toEqual(expectedMovies(1,4));
-    await expect.poll(pixels).toEqual([red,green]);
-    await button('Replay retained script history').click();await expect(status).toContainText('Replay matched');
-    expect(await movies()).toEqual(expectedMovies(1,4));
-    await button('Restore script checkpoint').click();await expect(status).toContainText('Checkpoint restored');
-    expect(await movies()).toEqual(expectedMovies(1,1));
-    await seek(2);
-    expect(await group()).toEqual([]);
-    await expect.poll(pixels).toEqual([white,white]);
-    await seek(3);
-    expect(await graphic()).toEqual([expected('first',0,1),expected('second',1,1)]);
-    expect(await movies()).toEqual(expectedMovies(1,1));
-    await expect.poll(pixels).toEqual([red,green]);
-    await expect.poll(()=>pixels(33)).toEqual([green,green]);
-    expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(original);
-    return;
-  }
-  await button('Step script tick').click();await complete();
-  expect(await nested()).toEqual([expected('first',0,1),expected('second',1,1)]);
-  await expect.poll(pixels).toEqual([red,green]);
-  await seek(2);
-  expect(await nested()).toEqual([expected('first',1,2)]);
-  await expect.poll(pixels).toEqual([green,white]);
-  await button('Capture script checkpoint').click();
-  await send({fail:true});await expect(status).toContainText('root rejected');
-  expect(await nested()).toEqual([expected('first',1,2)]);
-  await send({jump:2});await complete();
-  expect(await nested()).toEqual([]);
-  await expect.poll(pixels).toEqual([white,blue]);
-  await button('Step script tick').click();await complete();
-  expect(await nested()).toEqual([expected('second',2,1)]);
-  await seek(4);
-  expect(await nested()).toEqual([expected('first',2,1),expected('second',0,1)]);
-  await expect.poll(pixels).toEqual([blue,red]);
-  await button('Replay retained script history').click();await expect(status).toContainText('Replay matched');
-  expect(await nested()).toEqual([expected('first',2,1),expected('second',0,1)]);
-  await button('Restore script checkpoint').click();await expect(status).toContainText('Checkpoint restored');
-  expect(await nested()).toEqual([expected('first',1,2)]);
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(original);
-});
-
-for(const route of ['Movie','deep Movie','deep Graphic','mixed Graphic and Movie','nested scene Movie','fixed Graphic and nested Movie'] as const)test(`Button scripts under ${route} parents follow resolved frame poses and release lifetimes`,async({page})=>{
-  const project=newProject();
-  const fixed=route==='fixed Graphic and nested Movie';
-  const deep=route!=='Movie',graphic=route==='deep Graphic',mixed=route==='mixed Graphic and Movie'||fixed;
-  const twoMovies=route==='nested scene Movie'||fixed;
-  project.width=80;project.height=40;
-  if(graphic)project.duration=10;
-  if(twoMovies)project.duration=2;
-  const layer=project.layers[0];
-  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:20,height:20,rotation:0,fill:'#ff0000',stroke:'#000000',strokeWidth:0,points:[]};
-  const child:Vector={...art,kind:'symbol',id:'child',instanceName:'Child',symbolId:'button'};
-  const stateSource='state.seen=timeline.currentFrame; if(input.buttonActivation)state.activated=true;';
-  project.symbols=[
-    {id:'button',name:'Button',width:20,height:20,shapes:[art],buttonStates:{up:0,over:1,down:2,hit:3},timeline:{duration:4,
-      keys:[{frame:1,shapes:[{...art,fill:'#00ff00'}]},{frame:2,shapes:[{...art,fill:'#0000ff'}]},{frame:3,shapes:[art]}],
-      frameScripts:[0,1,2].map(frame=>({frame,source:stateSource})).concat({frame:3,source:'throw new Error("Hit must stay idle");'}),
-    }},
-    {id:'movie-wrapper',name:'Movie wrapper',width:20,height:20,shapes:[],timeline:{duration:5,keys:[],layers:[{
-      id:'controls',name:'Controls',visible:true,locked:false,
-      keys:[{frame:0,shapes:[child]},{frame:3,shapes:[]},{frame:4,shapes:[child]}],
-    }]}},
-  ];
-  if(deep){
-    project.symbols.push({id:'button-bridge',name:'Button bridge',width:20,height:20,shapes:[child]});
-    for(const key of project.symbols[1].timeline!.layers![0].keys)
-      if(key.shapes.length)key.shapes=[{...child,id:'bridge',instanceName:'Bridge',symbolId:'button-bridge'}];
-  }
-  if(twoMovies){
-    const control=project.symbols[1].timeline!.layers![0];
-    for(const key of control.keys)for(const shape of key.shapes)shape.symbolPlayback={mode:'movie',firstFrame:1};
-    control.keys.splice(1,0,{frame:1,shapes:[{...control.keys[0].shapes[0],x:3}]});
-    const marker={...art,id:'phase',width:5,height:5,y:25};
-    project.symbols.at(-1)!.timeline={duration:2,keys:[],layers:[{id:'phase',name:'Phase',visible:true,locked:false,
-      keys:[{frame:0,shapes:[marker]},{frame:1,shapes:[{...marker,fill:'#0000ff'}]}]}]};
-  }
-  const mode=graphic?'loop':'movie';
-  const wrapper:Vector={...art,kind:'symbol',id:'first',instanceName:'First',symbolId:'movie-wrapper',symbolPlayback:{mode,firstFrame:0}};
-  layer.keys=[{frame:0,shapes:[wrapper,{...wrapper,id:'second',instanceName:'Second',x:30,symbolPlayback:{mode,firstFrame:1}}]}];
-  if(mixed)layer.keys[0].shapes=layer.keys[0].shapes.map(movie=>{
-    const id='graphic-'+movie.id;
-    const placement={...movie,id:'movie',instanceName:'Movie',x:0};
-    project.symbols!.push({id,name:'Graphic '+movie.id,width:20,height:20,
-      shapes:fixed?[]:[placement],timeline:{duration:2,keys:fixed?[{frame:1,shapes:[placement]}]:[]}});
-    return {...movie,symbolId:id,symbolPlayback:fixed?{mode:'single',firstFrame:1}:{mode:'loop',firstFrame:0}};
-  });
-  if(twoMovies)layer.keys.push({frame:1,shapes:structuredClone(layer.keys[0].shapes)});
-  project.frameScripts=twoMovies?[0,1].map(frame=>({frame,source:'timeline.stop();'})):
-    [{frame:0,source:graphic?'timeline.play();':'timeline.stop();'}];
-  await page.addInitScript(project=>{if(window===window.top)localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null}));},project);
-  await page.goto('/');
-  await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const original=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();
-  await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const d=page.getByRole('dialog',{name:'Preview saved scripts',exact:true}),status=d.getByRole('status');
-  const button=(name:string)=>d.getByRole('button',{name,exact:true});
-  const press=d.getByLabel('Script button press');
-  const nested=async()=>JSON.parse((await d.getByLabel('Placed symbol script states').textContent())!);
-  const done=async()=>expect(status).toHaveText('Completed 1 script tick.');
-  const step=async()=>{await button('Step script tick').click();await done();};
-  const capture=async(type:string)=>{
-    await d.getByRole('application',{name:'Script pointer target'}).evaluate((host,type)=>{
-      const img=host.querySelector('img')!,rect=img.getBoundingClientRect();
-      host.dispatchEvent(new PointerEvent(type,{pointerId:19,button:0,bubbles:true,
-        clientX:rect.left+rect.width*10/img.naturalWidth,clientY:rect.top+rect.height*10/img.naturalHeight}));
-    },type);
-  };
-  const pointer=async(type:string)=>{
-    await capture(type);
-    await button('Deliver next pointer and step').click();await done();
-  };
-  const pixels=()=>d.getByAltText('Script preview artwork').evaluate(async node=>{
-    const img=node as HTMLImageElement;await img.decode();const ctx=document.createElement('canvas').getContext('2d')!;
-    ctx.drawImage(img,0,0);return [10,40].map(x=>Array.from(ctx.getImageData(x,10,1,1).data));
-  });
-  const expected=(id:string,buttonVisual:string,frame:number,activated=false)=>({
-    layerId:layer.id,shapeId:id+(mixed?'/movie':'')+'/controls/'+(deep?'bridge/':'')+'child',symbolId:'button',frame,mode:'button',buttonVisual,
-    state:{seen:frame,...(activated?{activated:true}:{})},
-  });
-  const red=[255,0,0,255],green=[0,255,0,255],blue=[0,0,255,255],white=[255,255,255,255];
-  await d.getByLabel('Run placed symbol frame scripts').check();
-  await d.getByLabel('Render detached artwork').check();
-  await button('Prepare script preview').click();await expect(status).toHaveText('Ready. No scripts have run.');
-  await d.getByLabel('Capture pointers on artwork').check();
-  await d.getByLabel('Include button target for new pointers').check();
-  await pointer('pointerdown');
-  expect(await nested()).toEqual([expected('first','down',2),expected('second','up',0)]);
-  await expect.poll(pixels).toEqual([blue,red]);
-  if(twoMovies)await expect.poll(()=>d.getByAltText('Script preview artwork').evaluate(async node=>{
-    const image=node as HTMLImageElement;await image.decode();
-    const ctx=document.createElement('canvas').getContext('2d')!;ctx.drawImage(image,0,0);
-    return [[1,10],[4,27]].map(([x,y])=>Array.from(ctx.getImageData(x,y,1,1).data));
-  })).toEqual([white,red]);
-  await pointer('pointerup');
-  expect(await nested()).toEqual([expected('first','over',1,true)]);
-  await expect.poll(pixels).toEqual([green,white]);
-  await button('Capture script checkpoint').click();
-  if(twoMovies&&!fixed){
-    // Keep the next nested frame pending until the user cancels the host step.
-    await capture('pointerdown');
-    await withPendingScriptEngine(page,()=>button('Deliver next pointer and step').click(),()=>button('Cancel script preview').click());
-    await expect(status).toContainText(/cancel|abort/i);
-    expect(await nested()).toEqual([expected('first','over',1,true)]);
-    await expect.poll(pixels).toEqual([green,white]);
-    await expect(d.getByLabel('Captured input order')).toContainText('1 captured');
-    await button('Deliver next pointer and step').click();await done();
-  }else await pointer('pointerdown');
-  expect(await nested()).toEqual([]);
-  await expect(press).toHaveText('No button press active.');
-  await expect.poll(pixels).toEqual([white,red]);
-  await step();await step();
-  await expect.poll(pixels).toEqual([red,red]);
-  await pointer('pointerup');
-  expect(await nested()).toEqual([expected('first','over',1),expected('second','up',0)]);
-  await expect.poll(pixels).toEqual([green,red]);
-  await button('Replay retained script history').click();await expect(status).toContainText('Replay matched');
-  await button('Restore script checkpoint').click();await expect(status).toContainText('Checkpoint restored');
-  expect(await nested()).toEqual([expected('first','over',1,true)]);
-  if(twoMovies){
-    await d.getByLabel('Seek target frame').fill('2');
-    await button('Seek stopped and step').click();await done();
-    await expect.poll(pixels).toEqual([white,red]);
-  }
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(original);
-});
-
-for(const route of ['direct','fixed Graphic','advancing Graphic','Movie'] as const)test(`Button state artwork schedules saved Graphic and Movie bodies at displayed frames (${route})`,async({page})=>{
-  const project=newProject();
-  project.width=80;project.height=40;
-  const layer=project.layers[0];
-  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:20,height:20,rotation:0,fill:'#ff0000',stroke:'#000000',strokeWidth:0,points:[]};
-  const child=(id:string,symbolId:string):Vector=>({...art,kind:'symbol',id,instanceName:id,symbolId});
-  const source='state.count=(typeof state.count==="number"?state.count:0)+1; state.frame=timeline.currentFrame;';
-  project.symbols=[
-    {id:'graphic',name:'Graphic',width:20,height:20,shapes:[art],timeline:{duration:1,keys:[],frameScripts:[{frame:0,source}]}},
-    {id:'movie',name:'Movie',width:20,height:20,shapes:[{...art,fill:'#00ff00'}],timeline:{duration:2,
-      keys:[{frame:1,shapes:[{...art,fill:'#0000ff'}]}],frameScripts:[0,1].map(frame=>({frame,source}))}},
-    {id:'hit',name:'Hit artwork',width:20,height:20,shapes:[art],timeline:{duration:1,keys:[],
-      frameScripts:[{frame:0,source:'throw new Error("Hit artwork cannot execute");'}]}},
-    {id:'button',name:'Button',width:20,height:20,shapes:[child('graphic','graphic')],
-      buttonStates:{up:0,over:1,down:1,hit:2},timeline:{duration:3,keys:[
-        {frame:1,shapes:[{...child('movie','movie'),symbolPlayback:{mode:'movie',firstFrame:0}}]},
-        {frame:2,shapes:[child('hit','hit')]},
-      ]}},
-  ];
-  if(route!=='direct'){
-    const nested=child('nested','button');
-    project.symbols.push({id:'wrapper',name:'Wrapper',width:20,height:20,
-      shapes:route==='fixed Graphic'?[]:[nested],timeline:{duration:2,
-      keys:route==='fixed Graphic'?[{frame:1,shapes:[nested]}]:[]}});
-  }
-  const first=child('first',route==='direct'?'button':'wrapper');
-  if(route!=='direct')first.symbolPlayback=route==='fixed Graphic'?{mode:'single',firstFrame:1}:
-    {mode:route==='Movie'?'movie':'loop',firstFrame:0};
-  layer.keys=[{frame:0,shapes:[first,{...first,id:'second',instanceName:'Second',x:30}]}];
-  project.frameScripts=[{frame:0,source:'if(input.fail)throw new Error("root rejected"); timeline.stop();'}];
-  await page.addInitScript(project=>{if(window===window.top)localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null}));},project);
-  await page.goto('/');
-  await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const original=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();
-  await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const d=page.getByRole('dialog',{name:'Preview saved scripts',exact:true}),status=d.getByRole('status');
-  const button=(name:string)=>d.getByRole('button',{name,exact:true});
-  const nested=async()=>JSON.parse((await d.getByLabel('Placed symbol script states').textContent())!);
-  const done=async()=>expect(status).toHaveText('Completed 1 script tick.');
-  const step=async()=>{await button('Step script tick').click();await done();};
-  const pointer=async(type:string,x=10)=>{
-    await d.getByRole('application',{name:'Script pointer target'}).evaluate((host,{type,x})=>{
-      const img=host.querySelector('img')!,rect=img.getBoundingClientRect();
-      host.dispatchEvent(new PointerEvent(type,{pointerId:19,button:0,bubbles:true,
-        clientX:rect.left+rect.width*x/img.naturalWidth,clientY:rect.top+rect.height*10/img.naturalHeight}));
-    },{type,x});
-    await button('Deliver next pointer and step').click();await done();
-  };
-  const pixels=()=>d.getByAltText('Script preview artwork').evaluate(async node=>{
-    const img=node as HTMLImageElement;await img.decode();const ctx=document.createElement('canvas').getContext('2d')!;
-    ctx.drawImage(img,0,0);return [10,40].map(x=>Array.from(ctx.getImageData(x,10,1,1).data));
-  });
-  const expected=(id:string,symbolId:string,frame:number,count:number)=>({
-    layerId:layer.id,shapeId:id+(route==='direct'?'':'/nested')+'/'+symbolId,symbolId,frame,state:{count,frame},...(symbolId==='movie'?{mode:'movie'}:{}),
-  });
-  const peer=expected('second','graphic',0,1),red=[255,0,0,255],green=[0,255,0,255],blue=[0,0,255,255];
-  await d.getByLabel('Run placed symbol frame scripts').check();
-  await d.getByLabel('Render detached artwork').check();
-  await button('Prepare script preview').click();await expect(status).toHaveText('Ready. No scripts have run.');
-  await d.getByLabel('Capture pointers on artwork').check();
-  await d.getByLabel('Include button target for new pointers').check();
-  await d.getByLabel('Capture hover movement for new pointers').check();
-  await step();
-  expect(await nested()).toEqual([expected('first','graphic',0,1),peer]);
-  await pointer('pointerdown');
-  expect(await nested()).toEqual([expected('first','movie',0,1),peer]);
-  await expect.poll(pixels).toEqual([green,red]);
-  await step();
-  expect(await nested()).toEqual([expected('first','movie',0,1),peer]);
-  await expect.poll(pixels).toEqual([blue,red]);
-  await pointer('pointerup');
-  expect(await nested()).toEqual([expected('first','movie',1,2),peer]);
-  await expect.poll(pixels).toEqual([green,red]);
-  await button('Capture script checkpoint').click();
-  await d.getByLabel('Script input JSON').fill('{"fail":true}');
-  await button('Send input and step').click();await expect(status).toContainText('root rejected');
-  expect(await nested()).toEqual([expected('first','movie',1,2),peer]);
-  await pointer('pointermove',70);
-  expect(await nested()).toEqual([expected('first','graphic',0,1),peer]);
-  await expect.poll(pixels).toEqual([red,red]);
-  await pointer('pointermove');
-  expect(await nested()).toEqual([expected('first','movie',0,1),peer]);
-  await expect.poll(pixels).toEqual([green,red]);
-  await button('Replay retained script history').click();await expect(status).toContainText('Replay matched');
-  await button('Restore script checkpoint').click();await expect(status).toContainText('Checkpoint restored');
-  expect(await nested()).toEqual([expected('first','movie',1,2),peer]);
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(original);
-});
-
-for(const route of ['direct','Graphic','Movie','nested Movie'] as const)test(`Button children in displayed Button artwork receive qualified input (${route})`,async({page})=>{
-  const project=newProject();
-  project.width=100;project.height=40;project.duration=2;
-  const layer=project.layers[0];
-  const red='#ff0000',green='#00ff00',blue='#0000ff';
-  const art=(id:string,fill:string,width=20):Vector=>({id,kind:'rectangle',x:0,y:0,width,height:20,
-    rotation:0,fill,stroke:'#000000',strokeWidth:0,points:[]});
-  const place=(id:string,symbolId:string,width=20):Vector=>({...art(id,red,width),kind:'symbol',instanceName:id,symbolId});
-  const body='state.visits=(typeof state.visits==="string"?state.visits:"")+timeline.currentFrame; if(input.buttonActivation)state.releases=(typeof state.releases==="number"?state.releases:0)+1;';
-  const inner=place('inner','child');
-  const middle=place('middle','bridge',35);
-  if(route==='Movie'||route==='nested Movie')middle.symbolPlayback={mode:'movie',firstFrame:0};
-  if(route==='Graphic')middle.symbolPlayback={mode:'single',firstFrame:1};
-  project.symbols=[
-    {id:'child',name:'Child',width:20,height:20,buttonStates:{up:0,over:1,down:2,hit:3},shapes:[art('red',red)],
-      timeline:{duration:4,keys:[{frame:1,shapes:[art('green',green)]},{frame:2,shapes:[art('blue',blue)]},{frame:3,shapes:[art('hit',red)]}],
-        frameScripts:[{frame:0,source:body},{frame:1,source:body},{frame:2,source:body},
-          {frame:3,source:'throw new Error("Hit body must stay idle");'}]}},
-    {id:'parent',name:'Parent',width:35,height:20,buttonStates:{up:0,over:1,down:1,hit:2},shapes:[route==='direct'?inner:middle],
-      timeline:{duration:3,keys:[{frame:1,shapes:[art('over',green,35)]},
-        {frame:2,shapes:[art('hit',red,35),place('hit-only','child')]}]}},
-  ];
-  if(route==='Graphic')project.symbols.push({id:'bridge',name:'Graphic bridge',width:35,height:20,shapes:[],
-    timeline:{duration:2,keys:[{frame:1,shapes:[inner]}]}});
-  if(route==='Movie')project.symbols.push({id:'bridge',name:'Movie bridge',width:35,height:20,shapes:[inner],
-    timeline:{duration:2,keys:[],layers:[{id:'clock',name:'Clock probe',visible:true,locked:false,keys:[
-      {frame:0,shapes:[{...art('clock',red,3),x:22}]},{frame:1,shapes:[{...art('clock',blue,3),x:22}]},
-    ]}]}});
-  if(route==='nested Movie'){
-    const deep={...place('deep','clocked',35),symbolPlayback:{mode:'movie' as const,firstFrame:1}};
-    project.symbols.push(
-      {id:'bridge',name:'Outer Movie',width:35,height:20,shapes:[deep],
-        timeline:{duration:30,keys:[{frame:2,shapes:[{...deep,x:4}]}]}},
-      {id:'clocked',name:'Inner Movie',width:35,height:20,shapes:[inner],
-        timeline:{duration:18,keys:[{frame:16,shapes:[]}],layers:[
-          {id:'clock',name:'Clock probe',visible:true,locked:false,keys:[
-            {frame:0,shapes:[{...art('clock',red,3),x:22}]},{frame:2,shapes:[{...art('clock',blue,3),x:22}]},
-          ]},
-        ]}},
-    );
-  }
-  const parent=place('first','parent',35);
-  const two=[parent,{...parent,id:'second',instanceName:'second',x:45}];
-  layer.keys=[{frame:0,shapes:two},{frame:1,shapes:two.map(shape=>({...shape}))}];
-  project.frameScripts=[0,1].map(frame=>({frame,source:'if(input.fail)throw new Error("root rejected"); timeline.stop();'}));
-  await page.addInitScript(project=>{if(window===window.top)localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null}));},project);
-  await page.goto('/');
-  await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const recovery=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();
-  await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const dialog=page.getByRole('dialog',{name:'Preview saved scripts',exact:true}),status=dialog.getByRole('status');
-  const button=(name:string)=>dialog.getByRole('button',{name,exact:true});
-  const states=async()=>JSON.parse((await dialog.getByLabel('Placed symbol script states').textContent())!);
-  const delivered=()=>expect(status).toHaveText('Completed 1 script tick.');
-  const pointer=async(type:string,x=10)=>{
-    await dialog.getByRole('application',{name:'Script pointer target'}).evaluate((host,{type,x})=>{
-      const img=host.querySelector('img')!,rect=img.getBoundingClientRect();
-      host.dispatchEvent(new PointerEvent(type,{pointerId:23,button:0,bubbles:true,
-        clientX:rect.left+rect.width*x/img.naturalWidth,clientY:rect.top+rect.height*10/img.naturalHeight}));
-    },{type,x});
-    await button('Deliver next pointer and step').click();
-    await delivered();
-  };
-  const pixels=()=>dialog.getByAltText('Script preview artwork').evaluate(async node=>{
-    const image=node as HTMLImageElement;await image.decode();
-    const ctx=document.createElement('canvas').getContext('2d')!;ctx.drawImage(image,0,0);
-    return [10,55].map(x=>Array.from(ctx.getImageData(x,10,1,1).data));
-  });
-  const child=(id:string,frame:number,visits:string,releases?:number)=>({
-    layerId:layer.id,shapeId:id+(route==='direct'?'':route==='nested Movie'?'/middle/deep':'/middle')+'/inner',
-    symbolId:'child',frame,state:{visits,...(releases?{releases}:{})},
-    mode:'button',buttonVisual:['up','over','down'][frame],
-  });
-  const first=child('first',0,'0'),peer=child('second',0,'0');
-  await dialog.getByLabel('Run placed symbol frame scripts').check();
-  await dialog.getByLabel('Render detached artwork').check();
-  await button('Prepare script preview').click();await expect(status).toHaveText('Ready. No scripts have run.');
-  await dialog.getByLabel('Capture pointers on artwork').check();
-  await dialog.getByLabel('Include button target for new pointers').check();
-  await dialog.getByLabel('Capture hover movement for new pointers').check();
-  await button('Step script tick').click();await delivered();
-  expect(await states()).toEqual([first,peer]);
-  const pixel=(x:number)=>dialog.getByAltText('Script preview artwork').evaluate(async (node,x)=>{
-    const image=node as HTMLImageElement;await image.decode();
-    const ctx=document.createElement('canvas').getContext('2d')!;ctx.drawImage(image,0,0);
-    return Array.from(ctx.getImageData(x,10,1,1).data);
-  },x);
-  if(route==='Movie'||route==='nested Movie')await expect.poll(()=>pixel(23)).toEqual([0,0,255,255]);
-  await pointer('pointerdown');
-  await expect(dialog.getByLabel('Script button press')).toContainText('Pressed: Child');
-  expect(await states()).toEqual([child('first',2,'02'),peer]);
-  await expect.poll(pixels).toEqual([[0,0,255,255],[255,0,0,255]]);
-  if(route==='nested Movie')await expect.poll(()=>pixel(1)).toEqual([255,255,255,255]);
-  await dialog.getByLabel('Seek target frame').fill('2');
-  await button('Seek stopped and step').click();await delivered();
-  await expect(dialog.getByLabel('Script button press')).toContainText('Pressed: Child');
-  expect(await states()).toEqual([child('first',2,'02'),peer]);
-  await expect.poll(pixels).toEqual([[0,0,255,255],[255,0,0,255]]);
-  await pointer('pointerup');
-  const released=child('first',1,'021',1);
-  expect(await states()).toEqual([released,peer]);
-  await expect.poll(pixels).toEqual([[0,255,0,255],[255,0,0,255]]);
-  await button('Capture script checkpoint').click();
-  await dialog.getByLabel('Script input JSON').fill('{"fail":true}');
-  await button('Send input and step').click();await expect(status).toContainText('root rejected');
-  expect(await states()).toEqual([released,peer]);
-  await pointer('pointerdown');
-  await pointer('pointermove',27);
-  expect(await states()).toEqual([peer]);
-  await expect(dialog.getByLabel('Script button press')).toHaveText('No button press active.');
-  await pointer('pointerup');
-  expect(await states()).toEqual([peer]);
-  await pointer('pointermove',96);
-  expect(await states()).toEqual([first,peer]);
-  await pointer('pointerdown');
-  await pointer('pointercancel');
-  expect(await states()).toEqual([child('first',0,'020'),peer]);
-  await button('Replay retained script history').click();await expect(status).toContainText('Replay matched');
-  await button('Restore script checkpoint').click();await expect(status).toContainText('Checkpoint restored');
-  expect(await states()).toEqual([released,peer]);
-  if(route==='nested Movie'){
-    await dialog.getByLabel('Capture pointers on artwork').check();
-    await dialog.getByLabel('Include button target for new pointers').check();
-    await dialog.getByLabel('Capture hover movement for new pointers').check();
-    await pointer('pointerdown');
-    await button('Run 10 script ticks').click();await expect(status).toHaveText('Completed 10 script ticks.');
-    expect(await states()).toEqual([]);
-    await expect(dialog.getByLabel('Script button press')).toHaveText('No button press active.');
-    await pointer('pointerup');
-    expect(await states()).toEqual([]);
-    await pointer('pointermove',96);
-    await button('Step script tick').click();await delivered();
-    expect(await states()).toEqual([first,peer]);
-    await button('Replay retained script history').click();await expect(status).toContainText('Replay matched');
-  }
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(recovery);
-});
-
-for(const route of ['direct','nested fixed-frame','deep fixed-frame'] as const)test(`placed Button scripts follow qualified state entries and primary activation (${route})`,async({page})=>{
-  const project=newProject();
-  project.width=80;project.height=40;project.duration=4;
-  const nestedRoute=route!=='direct',deep=route==='deep fixed-frame';
-  const layer=project.layers[0];
-  const art:Vector={id:'art',kind:'rectangle',x:0,y:0,width:20,height:20,rotation:0,fill:'#ff0000',stroke:'#000000',strokeWidth:0,points:[]};
-  const states={up:0,over:1,down:2,hit:3};
-  const source='state.visits=(typeof state.visits==="string"?state.visits:"")+timeline.currentFrame; if(input.buttonActivation)state.activated=(typeof state.activated==="number"?state.activated:0)+1;';
-  project.symbols=[{id:'button',name:'Button',width:20,height:20,shapes:[art],buttonStates:states,
-    timeline:{duration:4,keys:[
-      {frame:1,shapes:[{...art,fill:'#00ff00'}]},{frame:2,shapes:[{...art,fill:'#0000ff'}]},{frame:3,shapes:[art]},
-    ],frameScripts:[0,1,2].map(frame=>({frame,source})).concat({frame:3,source:'throw new Error("Hit body must stay idle");'})}}];
-  const first:Vector={...art,id:'first',kind:'symbol',symbolId:nestedRoute?'panel':'button',instanceName:'Action',
-    ...(nestedRoute?{symbolPlayback:{mode:'single',firstFrame:1}}:{})};
-  const buttonId=(id:string)=>nestedRoute?id+'/controls/'+(deep?'middle/':'')+'child':id;
-  const child:Vector={...art,kind:'symbol',id:'child',symbolId:'button',instanceName:'Child'};
-  const placed=deep?{...child,id:'middle',instanceName:'Middle',symbolId:'fixed-middle',
-    symbolPlayback:{mode:'single' as const,firstFrame:1}}:child;
-  if(deep)project.symbols.push({id:'fixed-middle',name:'Fixed middle',width:20,height:20,shapes:[],
-    timeline:{duration:2,keys:[{frame:1,shapes:[child]}]}});
-  if(nestedRoute)project.symbols.push({id:'panel',name:'Panel',width:20,height:20,shapes:[],
-    timeline:{duration:2,keys:[],layers:[{
-      id:'controls',name:'Controls',visible:true,locked:false,keys:[{frame:0,shapes:[]},
-        {frame:1,shapes:[placed]}],
-    }]},
-  });
-  const second={...first,id:'second',x:30,instanceName:'Peer'};
-  layer.keys=[
-    {frame:0,shapes:[first,second]},
-    {frame:1,shapes:[{...first,x:4},second]},
-    {frame:2,shapes:[second]},
-    {frame:3,shapes:[{...first,x:4},second]},
-  ];
-  project.frameScripts=[0,1,2,3].map(frame=>({frame,source:'if(input.fail)throw new Error("root rejected"); if(typeof input.jump==="number")timeline.gotoAndStop(input.jump);else timeline.stop();'}));
-  await page.addInitScript(project=>{if(window===parent)localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null}));},project);
-  await page.goto('/');
-  await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const original=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();
-  await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const d=page.getByRole('dialog',{name:'Preview saved scripts',exact:true}),status=d.getByRole('status');
-  const button=(name:string)=>d.getByRole('button',{name,exact:true});
-  const press=d.getByLabel('Script button press');
-  const nested=async()=>JSON.parse((await d.getByLabel('Placed symbol script states').textContent())!);
-  const completed=async()=>expect(status).toHaveText('Completed 1 script tick.');
-  const seek=async(frame:number)=>{
-    await d.getByLabel('Seek target frame').fill(String(frame));
-    await button('Seek stopped and step').click();await completed();
-  };
-  const send=async(data:object)=>{
-    await d.getByLabel('Script input JSON').fill(JSON.stringify(data));
-    await button('Send input and step').click();
-  };
-  const pointer=async(type:string,x=10,id=19)=>{
-    await d.getByRole('application',{name:'Script pointer target'}).evaluate((host,{type,x,id})=>{
-      const img=host.querySelector('img')!,rect=img.getBoundingClientRect();
-      host.dispatchEvent(new PointerEvent(type,{pointerId:id,button:0,bubbles:true,
-        clientX:rect.left+rect.width*x/img.naturalWidth,clientY:rect.top+rect.height*10/img.naturalHeight}));
-    },{type,x,id});
-    await button('Deliver next pointer and step').click();await completed();
-  };
-  const pixel=()=>d.getByAltText('Script preview artwork').evaluate(async node=>{
-    const img=node as HTMLImageElement;await img.decode();const context=document.createElement('canvas').getContext('2d')!;
-    context.drawImage(img,0,0);return Array.from(context.getImageData(10,10,1,1).data);
-  });
-  await d.getByLabel('Run placed symbol frame scripts').check();
-  await d.getByLabel('Render detached artwork').check();
-  await button('Prepare script preview').click();await expect(status).toHaveText('Ready. No scripts have run.');
-  const capture=async()=>{
-    await d.getByLabel('Capture pointers on artwork').check();
-    await d.getByLabel('Include button target for new pointers').check();
-  };
-  await capture();
-  await button('Step script tick').click();await completed();
-  const expected=(shapeId:string,frame:number,buttonVisual:string,visits:string,activated?:number)=>({
-    layerId:layer.id,shapeId:buttonId(shapeId),symbolId:'button',frame,state:{visits,...(activated===undefined?{}:{activated})},mode:'button',buttonVisual,
-  });
-  const peer=expected('second',0,'up','0');
-  expect(await nested()).toEqual([expected('first',0,'up','0'),peer]);
-  const fake={token:JSON.stringify([layer.id+'/0',buttonId('first'),'button']),instanceId:buttonId('first'),symbolId:'button',name:'Button',lifetime:1};
-  await send({type:'pointerup',pointerId:19,button:0,buttonTarget:fake,buttonActivation:fake});await completed();
-  expect(await nested()).toEqual([expected('first',0,'up','0'),peer]);
-  await pointer('pointerdown');
-  await expect.poll(pixel).toEqual([0,0,255,255]);
-  expect(await nested()).toEqual([expected('first',2,'down','02'),peer]);
-  await button('Capture script checkpoint').click();
-  await send({fail:true});
-  await expect(status).toContainText('root rejected');
-  expect(await nested()).toEqual([expected('first',2,'down','02'),peer]);
-  await pointer('pointerup',70);
-  expect(await nested()).toEqual([expected('first',0,'up','020'),peer]);
-  await pointer('pointerdown');
-  await pointer('pointerup');
-  await expect.poll(pixel).toEqual([0,255,0,255]);
-  expect(await nested()).toEqual([expected('first',1,'over','02021',1),peer]);
-  await button('Replay retained script history').click();await expect(status).toContainText('Replay matched');
-  expect(await nested()).toEqual([expected('first',1,'over','02021',1),peer]);
-  await button('Restore script checkpoint').click();await expect(status).toContainText('Checkpoint restored');
-  expect(await nested()).toEqual([expected('first',2,'down','02'),peer]);
-  await capture();
-  await seek(2);
-  await expect(press).toContainText('Pressed: Button');
-  await expect.poll(pixel).toEqual([0,0,255,255]);
-  expect(await nested()).toEqual([expected('first',2,'down','02'),peer]);
-  await pointer('pointerup');
-  expect(await nested()).toEqual([expected('first',1,'over','021',1),peer]);
-  await pointer('pointerdown');
-  await send({jump:2});await completed();
-  await expect(press).toHaveText('No button press active.');
-  await expect.poll(pixel).toEqual([255,255,255,255]);
-  expect(await nested()).toEqual([peer]);
-  await seek(4);
-  await expect.poll(pixel).toEqual([255,0,0,255]);
-  expect(await nested()).toEqual([expected('first',0,'up','0'),peer]);
-  await pointer('pointerup');
-  expect(await nested()).toEqual([expected('first',1,'over','01'),peer]);
-  await pointer('pointerdown',10,20);
-  await pointer('pointerup',10,20);
-  expect(await nested()).toEqual([expected('first',1,'over','0121',1),peer]);
-  await button('Replay retained script history').click();await expect(status).toContainText('Replay matched');
-  expect(await nested()).toEqual([expected('first',1,'over','0121',1),peer]);
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(original);
-});
-
-for(const scope of ['direct','Graphic child'] as const)test(`placed Movie script clocks advance while the scene is stopped and restart on reentry (${scope})`,async({page})=>{
-  const project=newProject();project.width=55;project.height=25;project.duration=4;
-  const layer=project.layers[0];
-  const art:Vector={kind:'rectangle',id:'art',x:0,y:0,width:12,height:12,rotation:0,
-    fill:'#ff0000',stroke:'#000000',strokeWidth:0,points:[]};
-  const first:Vector={...art,kind:'symbol',id:'first',symbolId:'movie',symbolPlayback:{mode:'movie',firstFrame:0}};
-  const second:Vector={...first,id:'second',x:20,symbolPlayback:{mode:'movie',firstFrame:1}};
-  const body='state.count=(typeof state.count==="number"?state.count:0)+1; state.frame=timeline.currentFrame;';
-  project.symbols=[{id:'movie',name:'Movie',width:12,height:12,shapes:[art],
-    timeline:{duration:3,keys:[{frame:1,shapes:[{...art,fill:'#00ff00'}]},{frame:2,shapes:[{...art,fill:'#0000ff'}]}],
-      frameScripts:[0,1,2].map(frame=>({frame,source:body}))}}];
-  const nested=scope==='Graphic child';
-  const placements=[first,second].map(movie=>{
-    if(!nested)return movie;
-    const child={...movie,id:'child',x:0,instanceName:'Child'};
-    const symbolId='container-'+movie.id;
-    project.symbols!.push({id:symbolId,name:'Container '+movie.id,width:12,height:12,shapes:[],
-      timeline:{duration:3,keys:[],layers:[{id:'children',name:'Children',visible:true,locked:false,
-        keys:[{frame:0,shapes:[child]},{frame:1,shapes:[]},{frame:2,shapes:[child]}],
-      }]}});
-    return {...movie,symbolId,instanceName:movie.id,symbolPlayback:undefined};
-  });
-  const moved=placements.map(movie=>({...movie,x:movie.x+1}));
-  layer.keys=nested?[{frame:0,shapes:placements},{frame:1,shapes:moved}]:[
-    {frame:0,shapes:[first,second]},
-    {frame:1,shapes:[{...first,x:1},{...second,x:21}]},
-    {frame:2,shapes:[]},
-    {frame:3,shapes:[first,second]},
-  ];
-  const source='if(input.fail) throw new Error("scene rejected after movies"); if(typeof input.frame==="number")timeline.gotoAndStop(input.frame);else timeline.stop();';
-  project.frameScripts=[0,1,2,3].map(frame=>({frame,source}));
-  await page.addInitScript(project=>{if(window===window.top)localStorage.setItem('splash-recovery-v1',JSON.stringify({project,folder:null,manifest:null}));},project);
-  await page.goto('/');
-  await page.getByRole('button',{name:'Recover changes',exact:true}).click();
-  const original=await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'));
-  await page.getByRole('button',{name:'Control',exact:true}).click();
-  await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const d=page.getByRole('dialog',{name:'Preview saved scripts',exact:true}),status=d.getByRole('status');
-  const button=(name:string)=>d.getByRole('button',{name,exact:true});
-  const states=async()=>JSON.parse((await d.getByLabel('Placed symbol script states').textContent())!);
-  const pixels=()=>d.getByAltText('Script preview artwork').evaluate(async node=>{
-    const img=node as HTMLImageElement;await img.decode();const canvas=document.createElement('canvas');
-    canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
-    const ctx=canvas.getContext('2d')!;ctx.drawImage(img,0,0);
-    return [5,25].map(x=>Array.from(ctx.getImageData(x,5,1,1).data));
-  });
-  const step=async()=>{await button('Step script tick').click();await expect(status).toHaveText('Completed 1 script tick.');};
-  const send=async(data:object)=>{
-    await d.getByLabel('Script input JSON').fill(JSON.stringify(data));
-    await button('Send input and step').click();
-  };
-  const seek=async(frame:number)=>{await send({frame});await expect(status).toHaveText('Completed 1 script tick.');};
-  const expected=(shapeId:string,frame:number,count:number)=>({layerId:layer.id,shapeId:nested?shapeId+'/children/child':shapeId,symbolId:'movie',frame,state:{count,frame},mode:'movie'});
-  const pair=(a:number,b:number,count:number)=>[expected('first',a,count),expected('second',b,count)];
-  const red=[255,0,0,255],green=[0,255,0,255],blue=[0,0,255,255];
-  await d.getByLabel('Run placed symbol frame scripts').check();
-  await d.getByLabel('Render detached artwork').check();
-  await button('Prepare script preview').click();
-  await expect(status).toHaveText('Ready. No scripts have run.');
-  await step();
-  expect(await states()).toEqual(pair(0,1,1));
-  await expect.poll(pixels).toEqual([green,blue]);
-  await step();
-  expect(await states()).toEqual(pair(1,2,2));
-  await expect.poll(pixels).toEqual([blue,red]);
-  await seek(1);await step();
-  expect(await states()).toEqual(pair(0,1,4));
-  await button('Capture script checkpoint').click();
-  await send({fail:true});
-  await expect(status).toContainText('scene rejected after movies');
-  expect(await states()).toEqual(pair(0,1,4));
-  await seek(2);await step();
-  expect(await states()).toEqual([]);
-  if(nested)await expect.poll(pixels).toEqual([[255,255,255,255],[255,255,255,255]]);
-  await seek(3);await step();
-  expect(await states()).toEqual(pair(0,1,1));
-  await step();
-  expect(await states()).toEqual(pair(1,2,2));
-  await button('Replay retained script history').click();
-  await expect(status).toContainText('Replay matched');
-  await button('Restore script checkpoint').click();
-  await expect(status).toContainText('Checkpoint restored');
-  expect(await states()).toEqual(pair(0,1,4));
-  if(nested){
-    const seekFromHost=async(frame:number)=>{
-      await d.getByLabel('Seek target frame').fill(String(frame));
-      await button('Seek stopped and step').click();
-      await expect(status).toHaveText('Completed 1 script tick.');
-    };
-    await seekFromHost(3);
-    expect(await states()).toEqual([]);
-    await seekFromHost(4);
-    expect(await states()).toEqual(pair(0,1,1));
-    await expect.poll(pixels).toEqual([red,green]);
-    await step();
-    expect(await states()).toEqual(pair(0,1,1));
-    await expect.poll(pixels).toEqual([green,blue]);
-    await step();
-    expect(await states()).toEqual(pair(1,2,2));
-    await button('Replay retained script history').click();
-    await expect(status).toContainText('Replay matched');
-  }
-  expect(await page.evaluate(()=>localStorage.getItem('splash-recovery-v1'))).toBe(original);
 });

@@ -39,7 +39,7 @@ test('scrolling a popup keeps its title and close button visible', async ({ page
   await expect(help).toHaveCount(0);
 });
 
-test('editor help describes current authoring and the explicit script preview', async ({ page }) => {
+test('editor help describes current authoring and where scripts run', async ({ page }) => {
   await page.goto('/', { waitUntil: 'commit' });
   await page.getByRole('button', { name: 'Open editor', exact: true }).click();
   await page.getByRole('button', { name: 'Help', exact: true }).click();
@@ -47,7 +47,7 @@ test('editor help describes current authoring and the explicit script preview', 
   const help = page.getByRole('dialog', { name: 'Editor help', exact: true });
   await expect(help.getByRole('heading', { name: 'Default shortcuts' })).toBeVisible();
   await expect(help).toContainText('animate symbols with keyframes and tweens');
-  await expect(help).toContainText('HTML export supports main-timeline stop and play statements. Use script preview for other frame code.');
+  await expect(help).toContainText('Control → Test movie plays the movie with its scripts.');
   await help.getByRole('button', { name: 'Close dialog' }).click();
   await expect(page.getByLabel('Drawing stage', { exact: true })).toBeVisible();
   await expect(page.getByText('M2', { exact: true })).toHaveCount(0);
@@ -64,10 +64,10 @@ test('Help opens the bundled scripting documentation in a separate window', asyn
   await expect(docs.getByRole('heading', { name: 'Splash Animator Documentation' })).toBeVisible();
   await expect(docs.locator('html')).toHaveCSS('color-scheme', 'dark');
   expect(await docs.evaluate(() => window.opener)).toBeNull();
-  await docs.getByRole('link', { name: 'Scripting guide and API reference' }).click();
-  await docs.getByRole('link', { name: 'Stage and instances' }).click();
-  await expect(docs).toHaveURL(/\/docs\/scripting\.html#stage$/);
-  await expect(docs.getByText('getTransform(name, layerId?)', { exact: true })).toBeVisible();
+  await docs.getByRole('link', { name: 'Scripting guide', exact: true }).click();
+  await docs.getByRole('link', { name: 'Objects on the stage', exact: true }).click();
+  await expect(docs).toHaveURL(/\/docs\/scripting\.html#objects$/);
+  await expect(docs.getByRole('heading', { name: 'Objects on the stage', exact: true })).toBeVisible();
   await docs.getByRole('link', { name: 'All documentation' }).click();
   await expect(docs.getByRole('heading', { name: 'Splash Animator Documentation' })).toBeVisible();
   await expect(page.getByLabel('Drawing stage', { exact: true })).toBeVisible();

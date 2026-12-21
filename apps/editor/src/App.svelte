@@ -22424,7 +22424,7 @@
               {#if project.frameScripts?.length}
                 <p>HTML playback follows main-timeline keyframes scripted with <code>timeline.stop()</code> or <code>timeline.play()</code>.</p>
                 {@const unsupported = project.frameScripts.filter(script => !publishedFrameTransport(script.source))}
-                {#if unsupported.length}<p class="export-warning">Other frame code is available in script preview. HTML playback skips that code on frame{unsupported.length === 1 ? '' : 's'} {unsupported.map(script => script.frame + 1).join(', ')}.</p>{/if}
+                {#if unsupported.length}<p class="export-warning">Other frame code runs with the Splash player. This player skips that code on frame{unsupported.length === 1 ? '' : 's'} {unsupported.map(script => script.frame + 1).join(', ')}.</p>{/if}
               {/if}
               <label>Canvas size<select aria-label="HTML canvas size" disabled={busy} bind:value={htmlCanvasSizing}>
                 <option value="fit">Fit window</option>
@@ -22913,8 +22913,8 @@
     </dl>
     <p class="hint">Change bindings in File → Preferences → Keyboard Shortcuts.</p>
     <p class="hint">
-      In the browser editor, use Control → Preview saved scripts to run frame scripts.
-      HTML export supports main-timeline stop and play statements. Use script preview for other frame code.
+      Control → Test movie plays the movie with its scripts. The Splash player export runs them too;
+      the Animation only export follows main-timeline stop and play statements.
     </p>
   </PopupWindow>
 {/if}
