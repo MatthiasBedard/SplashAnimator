@@ -663,8 +663,13 @@ export class WebGLRenderer implements Renderer, View {
     const memory = node._gpu as Memory | undefined;
     return memory?.epoch === this.epoch ? memory : (node._gpu = { epoch: this.epoch, sx: NaN, sy: 0, x: 0, y: 0, still: 0, rest: 0 });
   }
-  masked(content: () => void, masks: DisplayObject[]): void {
+  masked(content: () => void, masks: DisplayObject[], paint?: () => void): void {
     const m = this.matrix();
+    if (paint) {
+      // A mask the camera blurs or tilts reaches past its own outline: the whole picture is in play.
+      this.composite([0, 0, this.target?.w ?? this.width, this.target?.h ?? this.height], content, paint, '');
+      return;
+    }
     if (masks.length === 1) {
       const rect = maskRect(masks[0], mul(m, masks[0]._seen()));
       if (rect) {

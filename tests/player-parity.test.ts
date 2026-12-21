@@ -52,7 +52,10 @@ const cases: Record<string, () => ReturnType<typeof project>> = {
     ['camera moved, turned and zoomed', { x: 30, y: -20, roll: 12, zoom: 130 }, {}],
     ['camera with depth, fog and blur', { x: 20, fog: true, fogStrength: 80, dof: true, focus: 0, focusRange: 50, blur: 10 }, {}],
     ['camera that is tilted', { yaw: 25, pitch: -15 }, { tilt: true, ry: 40, rx: 10 }],
-  ] as const).map(([name, camera, depth]) => [name, () => {
+    // Under a layer mask each layer keeps its place in depth, its fog and its blur.
+    ['camera with depth, fog and blur under a layer mask', { x: 20, fog: true, fogStrength: 80, dof: true, focus: 0, focusRange: 50, blur: 10 }, {}, true],
+    ['camera that is tilted under a layer mask', { yaw: 25, pitch: -15 }, { tilt: true, ry: 40, rx: 10 }, true],
+  ] as [string, object, object, boolean?][]).map(([name, camera, depth, masked]) => [name, () => {
     const leaf = symbol('leaf', [rectangle(0, 0, 20, 20, '#cc0000'), rectangle(20, 20, 20, 20, '#0000cc')]);
     const back = layer('back', [0, [rectangle(40, 40, 320, 220, '#ddeeff'), rectangle(60, 60, 60, 60, '#118833')]]), front = layer('front', [0, [instance(leaf, 120, 100, { depth: { ...defaultDepth, z: -90, ...depth } }), instance(leaf, 260, 120), rectangle(180, 200, 60, 40, '#ffaa00')]]);
     const hud = layer('hud', [0, [rectangle(5, 5, 60, 14, '#222222')]]);
@@ -60,7 +63,11 @@ const cases: Record<string, () => ReturnType<typeof project>> = {
     hud.detached = true;
     const shot = { ...layer('camera', [0, []]), cameraLayer: true as const };
     shot.keys[0].spatial = { camera: { ...defaultCamera, ...camera } };
-    return project({ symbols: [leaf], layers: [back, front, hud, shot] });
+    if (!masked) return project({ symbols: [leaf], layers: [back, front, hud, shot] });
+    // The far layer shows through a window that sits at its own depth.
+    const window = layer('window', [0, [{ ...rectangle(70, 50, 200, 170), kind: 'ellipse' as const }]]);
+    window.keys[0].spatial = { depth: { ...defaultDepth, z: 250 } };
+    return project({ symbols: [leaf], layers: [back, window, front, hud, shot], layerMasks: [{ maskLayerId: 'window', layerIds: ['back'] }] });
   }])),
 };
 

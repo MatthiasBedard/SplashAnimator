@@ -373,10 +373,12 @@ export class MovieClip extends Sprite {
       return;
     }
     this._graphics?._render(view);
-    this._renderLayers(view, this._children, undefined);
+    // Under a camera the layers are drawn in the camera's order, each with its fog, blur and tilt.
+    const lens = core.lens && this._isRoot() ? core.lens : undefined, seen = lens?.order();
+    this._renderLayers(view, seen ?? this._children, undefined, seen ? lens : undefined);
   }
   /** Draw the children a mask shows (or those without one) together, then the mask's group as one. */
-  private _renderLayers(view: View, children: DisplayObject[], mask: number | undefined): void {
+  private _renderLayers(view: View, children: DisplayObject[], mask: number | undefined, lens?: typeof core.lens): void {
     const layers = this._symbol!.layers, sources = new Set(layers.map((l) => l.mask));
     const layerOf = (c: DisplayObject) => (c._layer < 0 ? undefined : Math.floor(c._layer / LAYER));
     /** The outermost mask over a layer, inside the one being drawn. */
@@ -388,19 +390,31 @@ export class MovieClip extends Sprite {
       }
       return found;
     };
+    // Children that follow each other are drawn together, so the camera can treat a plane as one picture.
+    let run: DisplayObject[] = [];
+    const paint = (nodes: DisplayObject[]) => {
+      if (lens) lens.paint(view, nodes);
+      else for (const node of nodes) view.child(node);
+    };
+    const flush = () => {
+      if (run.length) paint(run);
+      run = [];
+    };
     for (let i = 0; i < children.length; i++) {
       const layer = layerOf(children[i]), over = maskOver(layer);
       if (over === undefined) {
         // A mask's own artwork only shows through what it masks.
-        if (layer === undefined || !sources.has(layer)) view.child(children[i]);
+        if (layer === undefined || !sources.has(layer)) run.push(children[i]);
         continue;
       }
+      flush();
       const group: DisplayObject[] = [];
       while (i < children.length && (layerOf(children[i]) === undefined || maskOver(layerOf(children[i])) === over)) group.push(children[i++]);
       i--;
       const shapes = children.filter((c) => layerOf(c) === over);
-      if (shapes.length) view.masked(() => this._renderLayers(view, group, over), shapes);
+      if (shapes.length) view.masked(() => this._renderLayers(view, group, over, lens), shapes, lens?.soft(shapes) ? () => lens.paint(view, shapes) : undefined);
     }
+    flush();
   }
 }
 function hitChild(child: DisplayObject, x: number, y: number): boolean {

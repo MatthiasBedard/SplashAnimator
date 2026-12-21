@@ -15,6 +15,8 @@ type Lens = ReturnType<typeof cameraRenderer>;
 type Plane = NonNullable<Batch<Item>['plane']>;
 type Item = { id: string; node: DisplayObject };
 let lens: Lens | undefined, batches: Batch<Item>[] = [], plain = true;
+/** The plane each child is on, and the children in drawing order when the scene has layer masks. */
+let planes = new Map<DisplayObject, Plane | undefined>(), ordered: DisplayObject[] | null = null;
 
 const layerOf = (node: DisplayObject) => (node._layer < 0 ? -1 : Math.floor(node._layer / 65536));
 const angled = (p: Plane) => !lens!.c.orthographic && Math.abs(p.u[2]) + Math.abs(p.v[2]) > 1e-8;
@@ -49,6 +51,7 @@ core.lens = {
     const { scene, _sceneIndex } = core.stage, camera = core.movie?.cameras?.[_sceneIndex];
     if (!scene || !camera) {
       lens = undefined;
+      ordered = null;
       return;
     }
     const children: DisplayObject[] = scene._children, rig = camera.rig as CameraRig;
@@ -60,8 +63,20 @@ core.lens = {
       if (runs.at(-1)?.id !== id) runs.push({ id, shapes: [] });
       runs.at(-1)!.shapes.push({ id: key(node), node });
     }
-    batches = lens.batches(runs, false);
+    // Under a layer mask a layer stays whole: depth sorts whole layers, and the instances inside one.
+    const masked = !!scene._symbol?.layers.some((l: { mask?: number }) => l.mask !== undefined);
+    batches = lens.batches(runs, masked);
     plain = batches.every(({ plane }) => !plane || (!angled(plane) && !plane.fog && !plane.blur));
+    planes = new Map(batches.flatMap(({ items, plane }) => items.map(({ node }) => [node, plane] as const)));
+    ordered = null;
+    if (masked) {
+      const groups: { id: string; nodes: DisplayObject[] }[] = [];
+      for (const { id, items } of batches) {
+        if (groups.at(-1)?.id !== id) groups.push({ id, nodes: [] });
+        groups.at(-1)!.nodes.push(...items.map(({ node }) => node));
+      }
+      ordered = lens.layerOrder(groups).flatMap(({ nodes }) => nodes);
+    }
     let moved = false;
     for (const { items, plane } of batches) {
       for (const { node } of items) {
@@ -80,23 +95,34 @@ core.lens = {
   },
   render(view: View): boolean {
     if (!lens) return false;
-    const gpu = 'gl' in view ? (view as unknown as WebGLRenderer) : undefined;
-    for (const { items, plane } of batches) {
-      const draw = () => { for (const { node } of items) view.child(node); };
-      if (!gpu || plain || !plane || (!plane.fog && !plane.blur && !angled(plane))) {
-        draw();
-        continue;
-      }
-      const shown = () => (angled(plane) ? tilted(gpu, plane, items) : draw());
-      const colored = () => (plane.fog ? gpu.tinted(lens!.c.fogColor, plane.fog, shown) : shown());
-      const blur: FilterData[] = [{ kind: 'blur', blurX: plane.blur, blurY: plane.blur, passes: 1 }];
-      if (plane.blur > 0.05) gpu.filtered(blur, colored);
-      else colored();
-    }
+    for (const { items, plane } of batches) draw(view, items.map(({ node }) => node), plane);
     return true;
   },
+  order: () => (lens ? ordered : null),
+  paint(view: View, nodes: DisplayObject[]): void {
+    for (let i = 0, next = 0; i < nodes.length; i = next) {
+      const plane = planes.get(nodes[i]);
+      for (next = i + 1; next < nodes.length && planes.get(nodes[next]) === plane;) next++;
+      draw(view, nodes.slice(i, next), plane);
+    }
+  },
+  soft: (nodes: DisplayObject[]) => !plain && nodes.some((node) => {
+    const plane = planes.get(node);
+    return !!plane && (plane.blur > 0.05 || angled(plane));
+  }),
 };
-core.hooks.reset.push(() => { lens = undefined; batches = []; });
+/** Draw the objects of one plane with its fog, blur and tilt. */
+function draw(view: View, nodes: DisplayObject[], plane: Plane | undefined): void {
+  const gpu = 'gl' in view ? (view as unknown as WebGLRenderer) : undefined;
+  const flat = () => { for (const node of nodes) view.child(node); };
+  if (!gpu || plain || !plane || (!plane.fog && !plane.blur && !angled(plane))) return flat();
+  const shown = () => (angled(plane) ? tilted(gpu, plane, nodes) : flat());
+  const colored = () => (plane.fog ? gpu.tinted(lens!.c.fogColor, plane.fog, shown) : shown());
+  const blur: FilterData[] = [{ kind: 'blur', blurX: plane.blur, blurY: plane.blur, passes: 1 }];
+  if (plane.blur > 0.05) gpu.filtered(blur, colored);
+  else colored();
+}
+core.hooks.reset.push(() => { lens = undefined; batches = []; planes = new Map(); ordered = null; });
 
 const VERTEX = `#version 300 es
 in vec4 p;in vec2 u;out vec2 U;void main(){gl_Position=p;U=u;}`;
@@ -118,7 +144,7 @@ function kitOf(r: WebGLRenderer): Kit {
   return kit;
 }
 /** Draw a plane flat into a texture, then that texture in perspective. */
-function tilted(r: WebGLRenderer, plane: Plane, items: Item[]): void {
+function tilted(r: WebGLRenderer, plane: Plane, nodes: DisplayObject[]): void {
   const { c, x0, y0, focal } = lens!, m = r.matrix(), w = r.target?.w ?? r.width, h = r.target?.h ?? r.height;
   const part = lens!.sourceRect({ getTransform: () => new DOMMatrix(m), canvas: { width: w, height: h } } as CanvasRenderingContext2D, plane);
   const tw = Math.ceil(part.width * part.ratio), th = Math.ceil(part.height * part.ratio);
@@ -126,7 +152,7 @@ function tilted(r: WebGLRenderer, plane: Plane, items: Item[]): void {
   r.flush();
   const flat: Target = r.acquire(tw, th);
   r.inside(flat, [part.ratio, 0, 0, part.ratio, -part.left * part.ratio, -part.top * part.ratio], () => {
-    for (const { node } of items) {
+    for (const node of nodes) {
       const was = node._lens;
       node._lens = null;
       r.child(node);

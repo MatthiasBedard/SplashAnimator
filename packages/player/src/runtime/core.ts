@@ -43,7 +43,16 @@ export const core = {
   /** Plays a sound of the movie by its number. */
   playIndex: undefined as ((sound: number) => void) | undefined,
   /** The camera layer, in movies that have one. */
-  lens: undefined as { update(): void; render(view: any): boolean } | undefined,
+  lens: undefined as {
+    update(): void;
+    render(view: any): boolean;
+    /** The scene's children in the order the camera draws them under layer masks, or null without a camera. */
+    order(): any[] | null;
+    /** Draw some of the scene's children as the camera sees them. */
+    paint(view: any, nodes: any[]): void;
+    /** Does the camera blur or tilt any of these? */
+    soft(nodes: any[]): boolean;
+  } | undefined,
   /** Gives an instance the click action set in the editor, in movies that have any. */
   act: undefined as ((node: any, clip: any, act: any) => void) | undefined,
   /** Finds an armature of a clip, when scripts pose them. */

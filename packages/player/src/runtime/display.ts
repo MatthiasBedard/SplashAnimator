@@ -34,8 +34,8 @@ export interface View {
   image(image: ImageSource, sx: number, sy: number, sw: number, sh: number, x: number, y: number, w: number, h: number): void;
   rect(x: number, y: number, w: number, h: number, rgb: number, alpha: number): void;
   child(node: DisplayObject): void;
-  /** Draw something only where the mask objects are. */
-  masked(content: () => void, mask: DisplayObject[]): void;
+  /** Draw something only where the mask objects are. `paint` draws the masks when they are not drawn plainly. */
+  masked(content: () => void, mask: DisplayObject[], paint?: () => void): void;
   /** Move the drawing origin, for particles and tiles: call `restore` after. */
   save(a: number, b: number, c: number, d: number, x: number, y: number, alpha: number, tint?: number): void;
   restore(): void;

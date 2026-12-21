@@ -69,10 +69,10 @@ export class CanvasView implements View {
       this.group(mask, 'destination-in');
     }, 'source-over');
   }
-  masked(content: () => void, masks: DisplayObject[]): void {
-    this.through(content, () => {
+  masked(content: () => void, masks: DisplayObject[], paint?: () => void): void {
+    this.through(content, paint ?? (() => {
       for (const mask of masks) if (mask._visible) this.node(mask);
-    });
+    }));
   }
   picture(p: Picture): void {
     this.objects++;
