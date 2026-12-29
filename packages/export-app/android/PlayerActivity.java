@@ -1,10 +1,13 @@
 package com.splashanimator.player;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.graphics.Insets;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -25,6 +28,8 @@ public final class PlayerActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedState) {
         super.onCreate(savedState);
+        // Playing with a controller does not touch the screen.
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         content = new FrameLayout(this);
         content.setBackgroundColor(BACKGROUND);
         content.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -41,7 +46,9 @@ public final class PlayerActivity extends Activity {
         player.setBackgroundColor(BACKGROUND);
         WebSettings settings = player.getSettings();
         settings.setJavaScriptEnabled(true);
-        settings.setMediaPlaybackRequiresUserGesture(true);
+        // Saved games and settings.
+        settings.setDomStorageEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
@@ -49,6 +56,16 @@ public final class PlayerActivity extends Activity {
         player.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                // Links the movie opens go to the browser, and only after a touch or key press.
+                String scheme = request.getUrl().getScheme();
+                if (request.hasGesture() && ("https".equals(scheme) || "http".equals(scheme) || "mailto".equals(scheme))
+                        && !request.getUrl().toString().startsWith(ORIGIN)) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl()));
+                    } catch (ActivityNotFoundException ignored) {
+                        // No app opens this link.
+                    }
+                }
                 return true;
             }
 
@@ -74,12 +91,13 @@ public final class PlayerActivity extends Activity {
         content.addView(player, new FrameLayout.LayoutParams(-1, -1));
         setContentView(content);
         player.loadUrl(ORIGIN + "index.html");
+        // Keys and controller buttons go to the focused view.
+        player.requestFocus();
     }
 
     @Override
     protected void onPause() {
-        // Keep background playback paused until the viewer presses Play again.
-        player.evaluateJavascript("document.querySelectorAll('audio').forEach(a => a.pause()); window.dispatchEvent(new Event('splash-app-pause'));", null);
+        player.evaluateJavascript("window.dispatchEvent(new Event('splash-app-pause'));", null);
         player.onPause();
         super.onPause();
     }
@@ -88,6 +106,7 @@ public final class PlayerActivity extends Activity {
     protected void onResume() {
         super.onResume();
         player.onResume();
+        player.evaluateJavascript("window.dispatchEvent(new Event('splash-app-resume'));", null);
     }
 
     @Override

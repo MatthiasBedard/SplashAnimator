@@ -945,6 +945,8 @@ for (const bridge of ['loop', 'once', 'single'] as const)
     page,
   }) => {
     const p = treeSplitFixture('reflected', bridge);
+    // Test Movie plays a movie with scripts in the Splash player; this covers the live Test Movie.
+    delete p.frameScripts;
     p.layers[0].liveMotionSpans![0].path = {
       startX: 3,
       startY: 7,
@@ -1126,10 +1128,11 @@ test('pending Brush blocks nested numeric waypoint authoring and retains separat
   await page.mouse.move(box.x + box.width / 2 + 30, box.y + box.height / 2 + 20, { steps: 8 });
   await page.mouse.up();
   await expect.poll(() => pendingGeometry(page)).toBe(1);
+  // The menu click waits for the stroke to be committed, then opens the menu.
   await page.getByRole('button', { name: 'Control', exact: true }).click();
   await expect(
     page.getByRole('button', { name: 'Edit live nested movie waypoint positions…', exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
   expect(await f.read()).toEqual(p);
   await releaseGeometry(page);
   await expect(

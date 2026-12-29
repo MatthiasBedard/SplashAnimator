@@ -80,6 +80,7 @@
         panel?.compositionBlocksSwitch('Finish entering text to return to the workspace.');
       }
       if (data.type === 'frameFiles' && ready) frameFiles = data.frameFiles;
+      if (data.type === 'openAt' && ready) void panel?.openAt(data.path, data.location);
       if (data.type === 'fileResult') {
         const call = fileCalls.get(data.id);
         fileCalls.delete(data.id);

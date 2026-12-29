@@ -47,7 +47,7 @@ export class PNGArchive {
     signal?.throwIfAborted();
     const key = this.fileTree ? name.toLowerCase() : name;
     const validName = this.fileTree
-      ? name.split('/').every(segment => /^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/.test(segment) &&
+      ? name.split('/').every(segment => /^[a-zA-Z0-9_-]+(?:[ .]+[a-zA-Z0-9_-]+)*$/.test(segment) &&
           !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment))
       : /^[a-zA-Z0-9_.-]+$/.test(name);
     const parents: string[] = [];

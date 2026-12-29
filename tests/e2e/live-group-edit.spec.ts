@@ -436,7 +436,7 @@ for (const hook of ['clone', 'serialize'] as const)
             } else if (action === 'frame')
               for (const title of ['Last frame', 'First frame'])
                 (
-                  document.querySelector('button[title="' + title + '"]') as HTMLButtonElement
+                  document.querySelector('button[aria-label="' + title + '"]') as HTMLButtonElement
                 ).click();
             else if (action === 'tool')
               for (const label of ['Brush', 'Selection'])

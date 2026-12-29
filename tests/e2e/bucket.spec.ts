@@ -1,7 +1,7 @@
 import { expectDrawingStrokeWidth, fillDrawingStrokeWidth } from './drawing-stroke-width';
 import { test, expect } from '@playwright/test';
 import { newProject, validateProject, type Vector, type Project, type SymbolDefinition } from '../../packages/document/src';
-import { hit, worldPoint } from '../../packages/geometry/src';
+import { hit, objectBounds, worldPoint } from '../../packages/geometry/src';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { brushInsert, compoundDividerFixture, compoundPaint, ovalInserts } from '../compound-divider-fixture';
 import { recoloredBrushFixture } from '../recolored-brush-fixture';
@@ -294,7 +294,9 @@ test(`the first Bucket click recolors the ${recolor} outlined square while the m
     window.Worker = class extends NativeWorker {
       postMessage(message: unknown, transfer: Transferable[] | StructuredSerializeOptions = []) {
         const send = () => Array.isArray(transfer) ? super.postMessage(message, transfer) : super.postMessage(message, transfer);
-        if (drop.hold && (message as { editedPieces?: string[] }).editedPieces) pending.push(send);
+        // A drop is sent as a planar drop or, when that does not apply, as edited pieces.
+        const m = message as { editedPieces?: string[]; planarDrop?: unknown };
+        if (drop.hold && (m.editedPieces || m.planarDrop)) pending.push(send);
         else send();
       }
     };
@@ -354,13 +356,9 @@ test(`the first Bucket click recolors the ${recolor} outlined square while the m
   await page.mouse.click(pick.x, pick.y);
   expect(await read()).toEqual(before);
   await drop('release');
-  await expect.poll(async () => (await fills()).map(s => s.fill)).toEqual([targetColor]);
-  const [joined] = await fills();
-  expect(joined.contours).toHaveLength(1);
-  const world = joined.contours![0].map(node => worldPoint(joined, node));
-  expect(world).toHaveLength(4);
-  for (const [x, y] of [[260, 50], [460, 50], [460, 250], [260, 250]])
-    expect(world.some(p => Math.hypot(p.x - x, p.y - y) < 1e-9)).toBe(true);
+  // Both squares are outlined, and as in Flash an outline divides fills: the recolored fill and
+  // the fill beside it stay two fills of the same color.
+  await expect.poll(async () => (await fills()).map(s => s.fill)).toEqual([targetColor, targetColor]);
   expect((await artwork()).filter(s => s.fillEnabled === false)).toHaveLength(2);
   const after = await read();
   await canvas.press('Control+z');
@@ -379,7 +377,8 @@ test('matching the fill of a moved square inside another square joins it while s
     drawingMode: 'merge', fill, stroke: '#000000', strokeWidth: 0,
   });
   p.layers[0].drawingMode = 'merge';
-  const underlay = square('underlay', 200, 75, 40, '#8844ff');
+  // Paint beside the outer square, sharing its edge: Merge Drawing paint never overlaps.
+  const underlay = square('underlay', 175, 75, 40, '#8844ff');
   p.layers[0].keys[0].shapes = [
     underlay,
     square('outer', 215, 55, 200, '#0088ff'),
@@ -400,19 +399,26 @@ test('matching the fill of a moved square inside another square joins it while s
   await page.mouse.down();
   await page.mouse.move(x + 310, y + 155, { steps: 8 });
   await page.mouse.up();
+  // The moved square floats until something needs the document. A press on the fill well
+  // drops it, as a user's press would, and the square stays selected.
+  expect(await read()).toEqual(p);
+  const selectedFill = page.getByLabel('Selected fill', { exact: true });
+  await selectedFill.click();
+  await expect(page.locator('main.editor')).not.toHaveAttribute('inert', '');
   await expect.poll(async () => (await art()).filter(s => s.fill === '#ff0000')
     .some(s => hit(s, { x: 310, y: 155 }, 0))).toBe(true);
   const before = await read();
-  await page.getByLabel('Selected fill', { exact: true }).fill('#0088ff');
+  await selectedFill.fill('#0088ff');
   await expect.poll(async () => (await art()).map(s => s.fill)).toEqual([underlay.fill, '#0088ff']);
   const [unchanged, joined] = await art();
   expect(unchanged).toEqual(underlay);
-  expect([joined.x, joined.y, joined.width, joined.height]).toEqual([215, 55, 200, 200]);
+  const joinedBounds = objectBounds(joined);
+  expect([joinedBounds.left, joinedBounds.top, joinedBounds.right - joinedBounds.left, joinedBounds.bottom - joinedBounds.top])
+    .toEqual([215, 55, 200, 200]);
   await expect(page.getByLabel('Selected fill', { exact: true })).toBeVisible();
   const after = await read();
-  await canvas.press('Escape');
-  await expect(page.locator('main.editor')).not.toHaveAttribute('inert', '');
-  expect(await read()).toEqual(after);
+  // The recolor and join are one Undo step. (Deselecting afterwards settles the joined square
+  // into the layer once more, which redraws the paint sharing its edge: see CLAUDE.md.)
   await canvas.press('Control+z');
   await expect.poll(read).toEqual(before);
   await canvas.press('Control+Shift+z');
@@ -457,10 +463,16 @@ for (const outer of [false, true])
       const pick = outer ? point(100, 75) : point(180, 155);
       await page.mouse.click(pick.x, pick.y);
       const paint = async () => (await art()).filter(s => s.fillEnabled !== false);
-      await expect.poll(async () => (await paint()).map(s => s.fill)).toEqual([outer ? red : blue]);
-      const [joined] = await paint();
-      expect(joined.contours).toHaveLength(1);
-      expect([joined.x, joined.y, joined.width, joined.height]).toEqual([80, 55, 200, 200]);
+      if (outline) {
+        // As in Flash, the inner square's outline divides the two fills, so they stay two fills.
+        await expect.poll(async () => (await paint()).map(s => s.fill)).toEqual([outer ? red : blue, outer ? red : blue]);
+      } else {
+        await expect.poll(async () => (await paint()).map(s => s.fill)).toEqual([outer ? red : blue]);
+        const [joined] = await paint();
+        expect(joined.contours).toHaveLength(1);
+        const { left, top, right, bottom } = objectBounds(joined);
+        expect([left, top, right - left, bottom - top]).toEqual([80, 55, 200, 200]);
+      }
       expect((await art()).filter(s => s.fillEnabled === false)).toEqual(previous.filter(s => s.fillEnabled === false));
       const after = await read();
       await canvas.press('Control+z');
@@ -591,7 +603,7 @@ for (const via of ['Bucket', 'Properties']) {
   });
 }
 
-test('Bucket recolors an intersecting curved fill without rebuilding either shape', async ({ page }) => {
+test('Bucket recolors an intersecting curved fill and joins it with the crossing fill of that color', async ({ page }) => {
   const p = newProject();
   p.width = 400;
   p.height = 280;
@@ -620,9 +632,13 @@ test('Bucket recolors an intersecting curved fill without rebuilding either shap
   const box = (await canvas.boundingBox())!;
   await page.mouse.click(box.x + box.width / 2 + 120 - 200, box.y + box.height / 2 + 120 - 140);
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project);
-  const expected = structuredClone(p);
-  expected.layers[0].keys[0].shapes[0].fill = crossing.fill;
-  await expect.poll(read).toEqual(expected);
+  // Recolored to the crossing's color, the two fills touch in one color and join, as same-color
+  // paint does in Merge Drawing. The joined outline keeps the curves and the curved hole.
+  await expect.poll(async () => (await read()).layers[0].keys[0].shapes.map(s => s.fill)).toEqual([crossing.fill]);
+  const expected = await read();
+  const [joined] = expected.layers[0].keys[0].shapes;
+  expect(joined.contours).toHaveLength(2);
+  expect(joined.contours!.every(ring => ring.some(node => node.in || node.out))).toBe(true);
   await canvas.press('Control+z');
   await expect.poll(read).toEqual(p);
   await canvas.press('Control+Shift+z');
@@ -663,6 +679,8 @@ test('scene Bucket and Ink Bottle temporarily select with Control and restore di
     expect(idle).toMatch(/data:image\/svg\+xml/);
     cursors.add(idle);
     await expect(tool).toHaveAttribute('aria-pressed', 'true');
+    // The moved object floats until it is deselected.
+    await canvas.press('Escape');
     await expect.poll(async () => (await read()).layers[0].keys[0].shapes)
       .toEqual([{ ...outlinedFill, x: 120, y: 90 }]);
     await canvas.press('Control+z');

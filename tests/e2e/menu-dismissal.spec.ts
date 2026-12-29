@@ -1,5 +1,5 @@
 import { expect, test } from './editor-test';
-import { openExportSettings } from './export-settings';
+import { openExportSettings, previousHtmlPlayer } from './export-settings';
 
 test('application dropdown dismisses on a non-focusable surface and switches on the first click', async ({ page }) => {
   await page.goto('/');
@@ -23,6 +23,7 @@ test('clicks beside a native dropdown do not activate it', async ({ page }) => {
   await page.goto('/');
   const dialog = await openExportSettings(page);
   await dialog.getByLabel('Export format').selectOption('html');
+  await previousHtmlPlayer(page);
   const select = dialog.getByLabel('HTML canvas size');
   const label = select.locator('..');
   const box = (await select.boundingBox())!;

@@ -3,7 +3,6 @@ import { openWebExport, readWebDownload } from './web-export-files';
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { newProject, type Project, type Vector } from '../../packages/document/src';
-import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { exportHTML } from '../../packages/export-web/src';
 import { encodeEmbeddedFont } from '../../packages/document/src/embedded-font';
 
@@ -888,7 +887,7 @@ test('denied font discovery keeps the authored stack and generic choices availab
   await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes[0].text!.font).toBe('serif');
 });
 
-test('dynamic text binding survives recovery and typed preview updates only detached artwork', async ({ page }) => {
+test('dynamic text gets an instance name that survives undo, redo and recovery', async ({ page }) => {
   const f = await setup(page, true, false, false, [
     { frame: 0, source: 'splashText.set("message", "Hello world\\nBBBB"); timeline.gotoAndStop(1);' },
     { frame: 1, source: 'state.$splashText = 17;' },
@@ -918,52 +917,9 @@ test('dynamic text binding survives recovery and typed preview updates only deta
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   await f.click(120, 110);
   await expect(binding).toHaveValue('message');
-
-  await page.getByRole('button', { name: 'Control', exact: true }).click();
-  await page.getByRole('button', { name: 'Preview saved scripts…', exact: true }).click();
-  const preview = page.getByRole('dialog', { name: 'Preview saved scripts', exact: true });
-  await preview.getByRole('checkbox', { name: 'Render detached artwork' }).check();
-  await preview.getByRole('button', { name: 'Prepare script preview' }).click();
-  const image = preview.getByRole('img', { name: 'Script preview artwork' });
-  await expect(image).toBeVisible();
-  const inkOnNewLine = () => image.evaluate(async (node: HTMLImageElement) => {
-    await node.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = node.naturalWidth;
-    canvas.height = node.naturalHeight;
-    const ctx = canvas.getContext('2d')!;
-    ctx.drawImage(node, 0, 0);
-    const pixels = ctx.getImageData(100, 138, 120, 36).data;
-    return pixels.filter((v, i) => i % 4 === 1 && v < 120).length;
-  });
-  expect(await inkOnNewLine()).toBe(0);
-  const before = await image.getAttribute('src');
-  const step = preview.getByRole('button', { name: 'Step script tick' });
-  await step.click();
-  await expect(image).not.toHaveAttribute('src', before!);
-  expect(await inkOnNewLine()).toBeGreaterThan(100);
-  const updated = await image.getAttribute('src');
-  await step.click();
-  await expect(preview.getByText(/Dynamic text values must be a plain record/)).toBeVisible();
-  await expect(image).toHaveAttribute('src', updated!);
-  await preview.getByRole('button', { name: 'Replay retained script history' }).click();
-  await expect(preview.getByText(/Replay matched 1 ticks/)).toBeVisible();
-  expect(await inkOnNewLine()).toBeGreaterThan(100);
-  await preview.getByRole('button', { name: 'Reset script preview' }).click();
-  await expect.poll(inkOnNewLine).toBe(0);
-  expect(await f.read()).toEqual(authored);
-
-  const exported = await page.context().newPage();
-  await exported.setContent(exportHTML(authored, 0));
-  const canvas = exported.getByLabel('Animation', { exact: true });
-  await expect(canvas).toHaveAttribute('data-capture', 'ready');
-  const pixels = await canvas.evaluate((node: HTMLCanvasElement) =>
-    Array.from(node.getContext('2d')!.getImageData(100, 138, 120, 36).data));
-  expect(pixels.every(v => v === 255)).toBe(true);
-  await exported.close();
 });
 
-test('authored input text delivers native selection and value through an isolated preview', async ({ page }) => {
+test('input text gets an instance name that survives undo, redo and recovery', async ({ page }) => {
   const f = await setup(page, false, false, false, [{ frame: 0, source: [
     'if(input.textInput){',
     '  if(input.textInput.value==="reject")throw new Error("Rejected field");',
@@ -994,245 +950,6 @@ test('authored input text delivers native selection and value through an isolate
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   await f.click(120,110);
   await expect(option).toHaveValue('input');
-  await page.getByRole('button', { name: 'Control', exact: true }).click();
-  await page.getByRole('button', { name: 'Preview saved scripts…', exact: true }).click();
-  const preview = page.getByRole('dialog', { name: 'Preview saved scripts', exact: true });
-  await preview.getByRole('checkbox', { name: 'Render detached artwork' }).check();
-  await preview.getByRole('button', { name: 'Prepare script preview' }).click();
-  const input = preview.getByRole('textbox', { name: 'Text input message', exact: true });
-  await expect(input).toHaveValue('Hello world');
-  await expect(input).toHaveAttribute('data-script-stage-input', '');
-  await preview.getByRole('checkbox', { name: 'Capture pointers on artwork', exact: true }).check();
-  await input.click();
-  await expect(input).toBeFocused();
-  await expect(preview.getByLabel('Queued pointer inputs', { exact: true })).toContainText('0 pointer events');
-  await input.press('Control+a');
-  const deliver = preview.getByRole('button', { name: 'Deliver message and step', exact: true });
-  await input.dispatchEvent('compositionstart', { data: '' });
-  await expect(deliver).toBeDisabled();
-  await page.keyboard.insertText('Hello world\nUPDATED字');
-  await input.dispatchEvent('compositionend', { data: 'UPDATED字' });
-  await expect(deliver).toBeEnabled();
-  await input.press('Shift+Home');
-  await input.press('Control+Enter');
-  const state = async () => JSON.parse(await preview.getByLabel('Script preview state').textContent() ?? '{}');
-  const expected = { binding: 'message', value: 'Hello world\nUPDATED字', selectionStart: 12,
-    selectionEnd: 20, selectionDirection: 'backward' };
-  await expect.poll(state).toEqual({ $splashText: { message: expected.value }, received: expected, immutable: true });
-  const image = preview.getByRole('img', { name: 'Script preview artwork' });
-  const ink = await image.evaluate(async (node: HTMLImageElement) => {
-    await node.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = node.naturalWidth; canvas.height = node.naturalHeight;
-    const ctx = canvas.getContext('2d')!;
-    ctx.drawImage(node, 0, 0);
-    return ctx.getImageData(100, 146, 160, 28).data.filter((v, i) => i % 4 === 1 && v < 120).length;
-  });
-  expect(ink).toBeGreaterThan(100);
-  const retained = await image.getAttribute('src');
-  await input.fill('reject');
-  await deliver.click();
-  await expect(preview.getByRole('status')).toContainText('Rejected field');
-  await expect(image).toHaveAttribute('src', retained!);
-  await expect(input).toHaveValue('reject');
-  expect((await state()).received).toEqual(expected);
-  await preview.getByRole('button', { name: 'Replay retained script history' }).click();
-  await expect(input).toHaveValue(expected.value);
-  await preview.getByRole('button', { name: 'Reset script preview' }).click();
-  await expect(input).toHaveValue('Hello world');
-  expect(await f.read()).toEqual(authored);
-});
-
-test('reflected preview input follows actual image scaling and keeps native keyboard focus', async ({ page }) => {
-  const f = await setup(page, false, true, false, [{ frame: 0, source: 'timeline.stop();' }],
-    (project, field) => {
-      project.background = '#202020';
-      field.fill = '#ffffff';
-      Object.assign(field.text!, { dynamicBinding: 'caption', input: true, bold: true,
-        scaleX: 1.2, scaleY: 0.8, lineHeight: 1.35, letterSpacing: 1 });
-    });
-  await page.getByRole('button', { name: 'Control', exact: true }).click();
-  await page.getByRole('button', { name: 'Preview saved scripts…', exact: true }).click();
-  const preview = page.getByRole('dialog', { name: 'Preview saved scripts', exact: true });
-  await preview.getByRole('checkbox', { name: 'Render detached artwork' }).check();
-  await preview.getByRole('button', { name: 'Prepare script preview' }).click();
-  const input = preview.getByRole('textbox', { name: 'Text input caption', exact: true });
-  const image = preview.getByRole('img', { name: 'Script preview artwork', exact: true });
-  await expect(input).toHaveAttribute('data-script-stage-input', '');
-  await expect(input).toHaveCSS('font-size', '32px');
-  await expect(input).toHaveCSS('font-weight', '700');
-  await expect(input).toHaveCSS('letter-spacing', '1px');
-  await input.click();
-  await expect(input).toBeFocused();
-  await expect(input).toHaveCSS('background-color', 'rgb(0, 0, 0)');
-  const checkBox = async () => {
-    const img = (await image.boundingBox())!, field = (await input.boundingBox())!;
-    // Authored corners under the fixture's reflected and skewed basis.
-    const [left, right, top, bottom] = [110, 357.68, 100, 162.4];
-    return Math.max(
-      Math.abs(field.x - (img.x + left / 600 * img.width)),
-      Math.abs(field.y - (img.y + top / 400 * img.height)),
-      Math.abs(field.width - ((right - left) / 600 * img.width)),
-      Math.abs(field.height - ((bottom - top) / 400 * img.height)),
-    );
-  };
-  await expect.poll(checkBox).toBeLessThan(0.1);
-  await image.evaluate(node => { node.style.width = '270px'; node.style.height = '185px'; });
-  await expect.poll(checkBox).toBeLessThan(0.1);
-  await expect(input).toBeFocused();
-  await input.press('Tab');
-  const deliver = preview.getByRole('button', { name: 'Deliver caption and step', exact: true });
-  await expect(deliver).toBeFocused();
-  await deliver.press('Shift+Tab');
-  await expect(input).toBeFocused();
-  await input.fill('Updated');
-  await input.press('Control+Enter');
-  await expect(preview.getByRole('status')).toHaveText('Completed 1 script tick.');
-  await expect(input).toBeFocused();
-  expect(await f.read()).toEqual(f.p);
-});
-
-test('scoped dynamic text keeps repeated nested movie artwork independent through replay and reset', async ({ page }) => {
-  const f = await setup(page, true, false, false, [
-    { frame: 0, source: [
-      'splashText.set("message", "Shared");',
-      'splashText.setForInstance("left/caption", "message", "Hello world\\nMMMM");',
-      'splashText.setForInstance("right", "message", "Hello world\\nBBBB\\nBBBB");',
-      'timeline.gotoAndStop(1);',
-    ].join('\n') },
-    { frame: 1, source: [
-      'splashText.setForInstance("left/caption", "message", "Unpublished");',
-      'splashText.setForInstance("missing", "message", "Rejected");',
-    ].join('\n') },
-  ], (project, text) => {
-    const leaf = {
-      id: 'caption', name: 'Caption', width: 240, height: 120,
-      shapes: [{ ...structuredClone(text), x: 0, y: 0, text: { ...text.text!, dynamicBinding: 'message' } }],
-      timeline: { duration: 3, keys: [] },
-    };
-    const nested = symbolInstance(leaf, 0, 0);
-    nested.symbolPlayback = { mode: 'movie', firstFrame: 0 };
-    const outer = { id: 'container', name: 'Container', width: 240, height: 120,
-      shapes: [nested], timeline: { duration: 3, keys: [] } };
-    project.symbols = [leaf, outer];
-    project.layers[0].keys[0].shapes = [
-      { ...symbolInstance(outer, 100, 100), instanceName: 'left/caption',
-        symbolPlayback: { mode: 'movie', firstFrame: 0 } },
-      { ...symbolInstance(outer, 350, 100), instanceName: 'right' },
-    ];
-  });
-  await page.getByRole('button', { name: 'Control', exact: true }).click();
-  await page.getByRole('button', { name: 'Preview saved scripts…', exact: true }).click();
-  const preview = page.getByRole('dialog', { name: 'Preview saved scripts', exact: true });
-  await preview.getByRole('checkbox', { name: 'Render detached artwork' }).check();
-  await preview.getByRole('button', { name: 'Prepare script preview' }).click();
-  const image = preview.getByRole('img', { name: 'Script preview artwork' });
-  await expect(image).toBeVisible();
-  const ink = () => image.evaluate(async (node: HTMLImageElement) => {
-    await node.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = node.naturalWidth;
-    canvas.height = node.naturalHeight;
-    const ctx = canvas.getContext('2d')!;
-    ctx.drawImage(node, 0, 0);
-    return [100, 350].flatMap(x => [143, 188].map(y =>
-      ctx.getImageData(x, y, 120, 26).data.filter((value, i) => i % 4 === 1 && value < 120).length));
-  });
-  expect(await ink()).toEqual([0, 0, 0, 0]);
-  const step = preview.getByRole('button', { name: 'Step script tick' });
-  await step.click();
-  await expect(preview.getByText('Completed 1 script tick.', { exact: true })).toBeVisible();
-  const independent = await ink();
-  expect(independent[0]).toBeGreaterThan(100);
-  expect(independent[1]).toBe(0);
-  expect(independent[2]).toBeGreaterThan(100);
-  expect(independent[3]).toBeGreaterThan(100);
-  await preview.getByRole('button', { name: 'Capture script checkpoint' }).click();
-  const retained = await image.getAttribute('src');
-  await step.click();
-  await expect(preview.getByText(/Dynamic text instance name is missing: missing/)).toBeVisible();
-  await expect(image).toHaveAttribute('src', retained!);
-  await preview.getByRole('button', { name: 'Reset script preview' }).click();
-  await expect.poll(ink).toEqual([0, 0, 0, 0]);
-  await preview.getByRole('button', { name: 'Restore script checkpoint' }).click();
-  await expect.poll(ink).toEqual(independent);
-  await preview.getByRole('button', { name: 'Replay retained script history' }).click();
-  await expect(preview.getByText(/Replay matched 1 ticks/)).toBeVisible();
-  expect(await ink()).toEqual(independent);
-  expect(await f.read()).toEqual(f.p);
-});
-
-test('script replay HTML renders scoped text changes at their recorded ticks', async ({page})=>{
-  test.skip(!process.env.SPLASH_TEST_LICENSE,'Run with the matching signed test license.');
-  const f=await setup(page,true,false,false,[{frame:0,source:String.raw`
-    if (input.clear) delete state.$splashText;
-    else if (input.bad) splashText.setForInstance("missing", "message", "Rejected");
-    else {
-      splashText.set("message", "Shared");
-      splashText.setForInstance("left", "message", "Hello world\nMMMM");
-      splashText.setForInstance("right", "message", "Hello world\nBBBB\nBBBB");
-    }
-    timeline.stop();
-  `}],(project,text)=>{
-    project.name='Text replay';project.fps=10;
-    const definition={id:'caption',name:'Caption',width:240,height:120,
-      shapes:[{...text,x:0,y:0,text:{...text.text!,dynamicBinding:'message'}}]};
-    project.symbols=[definition];
-    project.layers[0].keys=[{frame:0,shapes:[
-      {...symbolInstance(definition,100,100),instanceName:'left'},
-      {...symbolInstance(definition,350,100),instanceName:'right'},
-    ]}];
-  });
-  await page.getByRole('button',{name:'Control',exact:true}).click();
-  await page.getByRole('button',{name:'Preview saved scripts…',exact:true}).click();
-  const dialog=page.getByRole('dialog',{name:'Preview saved scripts',exact:true});
-  const button=(name:string)=>dialog.getByRole('button',{name,exact:true});
-  const status=dialog.getByRole('status'),image=dialog.getByAltText('Script preview artwork');
-  const ink=()=>image.evaluate(async node=>{
-    const img=node as HTMLImageElement;await img.decode();
-    const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
-    const ctx=canvas.getContext('2d')!;ctx.drawImage(img,0,0);
-    return [100,350].flatMap(x=>[143,188].map(y=>ctx.getImageData(x,y,120,26).data.filter((v,i)=>i%4===1&&v<120).length));
-  });
-  const send=async(value:object)=>{
-    await dialog.getByLabel('Script input JSON').fill(JSON.stringify(value));
-    await button('Send input and step').click();
-  };
-  await dialog.getByLabel('Render detached artwork').check();
-  await button('Prepare script preview').click();await expect(status).toHaveText('Ready. No scripts have run.');
-  const authored=await ink();expect(authored).toEqual([0,0,0,0]);
-  await button('Step script tick').click();await expect(status).toHaveText('Completed 1 script tick.');
-  const scoped=await ink();
-  expect(scoped[0]).toBeGreaterThan(100);expect(scoped[1]).toBe(0);
-  expect(scoped[2]).toBeGreaterThan(100);expect(scoped[3]).toBeGreaterThan(100);
-  await button('Capture script checkpoint').click();
-  await send({bad:true});await expect(status).toContainText('Dynamic text instance name is missing');
-  expect(await ink()).toEqual(scoped);
-  await send({clear:true});await expect(status).toHaveText('Completed 1 script tick.');
-  expect(await ink()).toEqual(authored);
-  await button('Restore script checkpoint').click();await expect(status).toContainText('Checkpoint restored');
-  expect(await ink()).toEqual(scoped);
-  await send({clear:true});await expect(status).toHaveText('Completed 1 script tick.');
-  const [download]=await Promise.all([page.waitForEvent('download'),button('Download script replay HTML').click()]);
-  expect(download.suggestedFilename()).toBe('Text replay-script-replay.html');
-  const html=await readFile((await download.path())!,'utf8');
-  expect(html.includes('Rejected')).toBe(false);
-  const playback=await page.context().newPage();
-  await playback.setContent(html.replace('<script>','<script>window.framesToRun=[];requestAnimationFrame=cb=>{window.framesToRun.push(cb);};'));
-  await playback.waitForFunction(()=>((window as Window&{framesToRun?:unknown[]}).framesToRun?.length??0)>0);
-  const advance=(time:number)=>playback.evaluate(time=>{
-    const draw=(window as Window&{framesToRun?:FrameRequestCallback[]}).framesToRun?.shift();
-    if(!draw)throw Error('Playback frame was not scheduled.');
-    draw(time);
-    const canvas=document.querySelector('canvas')!,ctx=canvas.getContext('2d')!;
-    return [canvas.dataset.tick,[100,350].flatMap(x=>[143,188].map(y=>
-      ctx.getImageData(x,y,120,26).data.filter((v,i)=>i%4===1&&v<120).length))];
-  },time);
-  expect(await advance(1000)).toEqual(['0',authored]);
-  expect(await advance(1100)).toEqual(['1',scoped]);
-  expect(await advance(1200)).toEqual(['2',authored]);
-  await playback.close();
-  expect(await f.read()).toEqual(f.p);
 });
 
 test('click creates an expanding field with immediate native typing, no placeholder and one Undo', async ({

@@ -94,6 +94,10 @@
   }
 </script>
 
+<!-- The menu closes on a press outside it, not on a release: the finger or pen whose hold opened it is still down. -->
+<svelte:window
+  onpointerdowncapture={event => { if (opened && popup && !event.composedPath().includes(popup)) popup.hidePopover(); }}
+  onblur={() => { if (opened) popup?.hidePopover(); }} />
 <div class="swatches" class:compact class:reordering={!!reorder} class:labelled={accessibility.colorBlindSwatches}
   role="group" aria-label={label} bind:this={grid}>
   {#each colors as color, index (color)}
@@ -114,7 +118,7 @@
   {/each}
 </div>
 {#if menu && opened}
-  <div class="swatch-menu" popover="auto" role="menu" tabindex="-1" aria-label={`${prefix} swatch actions`} bind:this={popup}
+  <div class="swatch-menu" popover="manual" role="menu" tabindex="-1" aria-label={`${prefix} swatch actions`} bind:this={popup}
     ontoggle={event => { if (event.newState === 'closed') opened = null; }}
     onkeydown={event => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); popup?.hidePopover(); }

@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { symbolStageSimplifyFixture } from '../symbol-stage-simplify-fixture';
 import type { Project } from '../../packages/document/src';
-import { prepareSmoothSelection } from '../../packages/geometry/src/smooth-selection';
+import type { prepareSmoothSelection } from '../../packages/geometry/src/smooth-selection';
 import { holdGeometry, pendingGeometry, releaseGeometry } from './held-worker';
+import { bundleForPage } from './page-bundle';
 const issues = new WeakMap<Page, string[]>();
 test.afterEach(async ({ page }) => expect(issues.get(page) ?? []).toEqual([]));
 test('shared nested single-frame Button Simplify can cancel and retry before saving', async ({ page }) => {
@@ -13,12 +14,16 @@ test('shared nested single-frame Button Simplify can cancel and retry before sav
   const button = project.symbols![0];
   button.buttonStates = { up: 0, over: 0, down: 0, hit: 0 };
   const expected = structuredClone(project);
-  const reduced = prepareSmoothSelection(button.shapes, { selected: button.shapes.map(shape => shape.id), simplify: true });
-  expect(reduced.removed).toBeGreaterThan(0);
-  expected.symbols![0].shapes = reduced.artwork;
   await holdGeometry(page);
   await page.addInitScript(p => localStorage.setItem('splash-recovery-v1', JSON.stringify({ project: p, folder: null, manifest: null })), project);
   await page.goto('/');
+  // Work the expected result out in the browser that runs the app's worker: rounding there can
+  // remove one vertex more or fewer than Node does for this artwork.
+  await page.addScriptTag({ content: await bundleForPage({ 'packages/geometry/src/smooth-selection.ts': ['prepareSmoothSelection'] }) });
+  const reduced = await page.evaluate(shapes => (window as unknown as { prepareSmoothSelection: typeof prepareSmoothSelection })
+    .prepareSmoothSelection(shapes, { selected: shapes.map(shape => shape.id), simplify: true }), button.shapes);
+  expect(reduced.removed).toBeGreaterThan(0);
+  expected.symbols![0].shapes = reduced.artwork;
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).selectOption('1');
   const stage = page.getByLabel('Drawing stage', { exact: true });

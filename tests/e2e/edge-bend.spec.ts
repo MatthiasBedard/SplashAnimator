@@ -163,7 +163,12 @@ for (const settle of ['Apply', 'deselect'] as const)
     }
     await expect.poll(async () => (await artwork())[0]).not.toEqual(bent[0]);
     const merged = await artwork();
-    expect(merged.at(-1)).toEqual(bent[1]);
+    // The planar merge gives the edited fill back as merged paint of the same region, with
+    // anchors where the paint below meets its curve.
+    const edited = bent[1], top = merged.at(-1)!;
+    expect([top.id, top.fill]).toEqual([edited.id, edited.fill]);
+    for (let x = 45; x < 240; x += 10) for (let y = 65; y < 180; y += 10)
+      expect(hitPart(top, { x, y }, 0) === 'fill', `${x}, ${y}`).toBe(hitPart(edited, { x, y }, 0) === 'fill');
     expect(merged[0].fill).toBe('#0000ff');
     await expect(apply).toBeDisabled();
     const inspector = page.getByLabel('Shape X', { exact: true });
@@ -182,7 +187,9 @@ test('Apply keeps the resolved Pencil pieces selected for further editing', asyn
   await f.drag(140, 80, 0, 60);
   const apply = page.getByRole('button', { name: 'Resolve edited paint', exact: true });
   await apply.click();
-  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.filter(shape => shape.kind === 'bezier')).toHaveLength(4);
+  // A line is cut only by other lines, not by the paint it crosses: the bent line is cut once,
+  // where it crosses the other line.
+  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.filter(shape => shape.kind === 'bezier')).toHaveLength(2);
   await expect(apply).toBeDisabled();
   await expect(page.getByLabel('Shape X', { exact: true })).toBeVisible();
 });
@@ -194,7 +201,9 @@ test('Apply keeps same-color paint selected when the edited fill joins its neigh
   await f.drag(140, 100, 0, 49);
   const apply = page.getByRole('button', { name: 'Resolve edited paint', exact: true });
   await apply.click();
-  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.map(shape => shape.id)).toEqual(['underpaint']);
+  // The joined paint is one shape (it keeps the edited fill's id).
+  await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.map(shape => [shape.id, shape.fill]))
+    .toEqual([['ink', '#ff0000']]);
   await expect(page.getByLabel('Shape X', { exact: true })).toBeVisible();
 });
 
@@ -215,11 +224,15 @@ test(`editing a Pencil ${edit} merges new curve crossings only on deselection`, 
     const blank = await f.pos(270, 180);
     await page.mouse.click(blank.x, blank.y);
   } else await f.canvas.press('Escape');
-  await expect.poll(async () => (await artwork()).filter(shape => shape.kind === 'bezier')).toHaveLength(4);
+  // A line is cut only by other lines, not by the paint it crosses: the bent line is cut once,
+  // where it crosses the other line.
+  await expect.poll(async () => (await artwork()).filter(shape => shape.kind === 'bezier')).toHaveLength(2);
   await expect(page.locator('main.editor')).not.toHaveAttribute('inert', '');
   const merged = await artwork();
   const paint = merged.filter(shape => shape.fillEnabled !== false && shape.strokeWidth === 0);
-  expect(paint).toHaveLength(2);
+  // Settling the edit resolves the whole crossing: the straight line divides the paint too, as
+  // every line does in Merge Drawing, so the two lines leave it in four pieces.
+  expect(paint).toHaveLength(4);
   for (const point of [{ x: 90, y: 114 }, { x: 195, y: 148 }]) {
     expect(paint.filter(shape => hitPart(shape, point, 0) === 'fill')).toHaveLength(1);
   }
@@ -261,8 +274,10 @@ test('deselecting a bent Pencil splits crossing ink across intervening paint', a
   await expect.poll(async () => (await read()).filter(s => s.strokeWidth === 4 && s.stroke === crossing.stroke)).toHaveLength(2);
   const settled = await read();
   expect(settled.filter(s => s.fillEnabled !== false)).toEqual([paint]);
+  // Settled paint goes below the lines it meets; the part of the crossing line the paint
+  // covered is gone, so this changes nothing on screen (see the pixels below).
   expect(settled.map(s => s.id === 'paint' ? 'paint' : s.stroke)).toEqual([
-    crossing.stroke, crossing.stroke, 'paint', ink.stroke, ink.stroke,
+    'paint', crossing.stroke, crossing.stroke, ink.stroke, ink.stroke,
   ]);
   const curves = settled.filter(s => s.strokeWidth === 4 && s.stroke === ink.stroke);
   expect(curves).toHaveLength(2);

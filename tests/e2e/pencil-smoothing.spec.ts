@@ -524,6 +524,10 @@ for (const drawingMode of ['merge', 'object'] as const)
         page.evaluate(
           () => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project as Project,
         );
+      // Since Dec 9 a view moved by part of a pixel (here by the closed recovery notice) is drawn
+      // exactly once it rests for 150 ms. Let that happen first, or it redraws the page edge while
+      // the stroke is pending.
+      await page.waitForTimeout(400);
       await page.mouse.move(box.x + 100, box.y + 100);
       await page.mouse.down();
       for (let i = 1; i <= 30; i++)

@@ -7,6 +7,8 @@ import { readFile } from 'node:fs/promises';
 async function setup(page: Page, mode = 'plain') {
   await page.setViewportSize({ width: 1500, height: 1100 });
   const p = mode === 'movie' ? livePresentationFixture('movie') : liveSplitFixture();
+  // Test Movie plays a movie with scripts in the Splash player; this covers the live Test Movie.
+  delete p.frameScripts;
   p.layers[0].name = 'Main';
   if (mode === 'merge') p.layers[0].drawingMode = 'merge';
   p.fps = 1;

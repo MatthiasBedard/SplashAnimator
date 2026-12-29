@@ -40,3 +40,23 @@ it('Pencil Simplify and Optimize apply at any length', () => {
     expect(pencilAnchors(loops, 50, true) / loops).toBeLessThan(perLoop * 1.5);
   }
 }, 60_000);
+
+// A long pen stroke with changing pressure, drawn zoomed out. Its outline comes back from the
+// nib sweep touching itself at two points, each around a tiny triangle. The contact fit took
+// only one such triangle, so every one of the stroke's ~23,000 outline points was saved.
+const penStroke = (): Vector => ({
+  id: 'pen', kind: 'brush', x: 0, y: 0, width: 0, height: 0, rotation: 0, fill: '#552211', stroke: '#552211',
+  strokeWidth: 24, brush: { pressure: true, minimum: 0.1, response: 2, aspect: 1, tilt: false, angle: 0 },
+  points: Array.from({ length: 4500 }, (_, i) => ({
+    x: i * 0.9, y: 150 + 40 * Math.sin(i / 60), pressure: 0.25 + 0.3 * (1 + Math.sin(i / 67)),
+  })),
+});
+
+it('Brush Optimize fits a long pen stroke drawn zoomed out and keeps each tiny loop exact', () => {
+  const paint = commitBrushPaint([], { brush: penStroke(), amount: 0.5, optimize: true, merge: true, mode: 'normal', selected: [], at: 0, viewScale: 0.25 });
+  expect(paint).toHaveLength(1);
+  const [outline, ...lobes] = paint[0].contours!;
+  expect(outline.length).toBeLessThan(500);
+  expect(lobes.length).toBeGreaterThan(1);
+  expect(lobes.every(lobe => lobe.length === 3 && lobe.every(node => !node.in && !node.out))).toBe(true);
+}, 60_000);

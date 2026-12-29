@@ -8,6 +8,8 @@ import { readFile } from 'node:fs/promises';
 async function setup(page: Page, mode = 'plain') {
   await page.setViewportSize({ width: 1500, height: 1100 });
   const p = mode === 'movie' ? livePresentationFixture('movie') : liveSplitFixture();
+  // Test Movie plays a movie with scripts in the Splash player; this covers the live Test Movie.
+  delete p.frameScripts;
   p.layers[0].name = 'Main';
   if (mode === 'guide' || mode === 'offsetGuide' || mode === 'staticGuide') {
     const source = p.layers[0].keys[0].shapes[0];
@@ -243,7 +245,7 @@ for (const hook of ['clone', 'serialize'])
             }
             if (action === 'frame')
               for (const title of ['Last frame', 'First frame'])
-                (document.querySelector(`button[title="${title}"]`) as HTMLButtonElement).click();
+                (document.querySelector(`button[aria-label="${title}"]`) as HTMLButtonElement).click();
             if (action === 'tool')
               for (const label of ['Brush', 'Selection'])
                 (document.querySelector(`[aria-label="${label}"]`) as HTMLButtonElement).click();

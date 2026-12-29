@@ -87,7 +87,8 @@ export async function verifyRepeatWaveform(page: Page, project: Project) {
   await expectMarks([11203], 5, 18);
   const timeline = page.getByLabel('Timeline frames', { exact: true });
   const box = (await timeline.boundingBox())!;
-  await page.mouse.move(box.x + 1, box.y + 10);
+  // The layer list divider covers the first pixels of the frames (Dec 3), so point a little further in.
+  await page.mouse.move(box.x + 12, box.y + 10);
   await page.mouse.wheel(0, -100);
   await expect.poll(() => rail.evaluate(element => element.scrollLeft)).toBe(5 * 24);
   await expectMarks([11203], 5, 24);

@@ -1,0 +1,19 @@
+.script-breakpoint {
+  cursor: pointer;
+}
+.script-breakpoint::before {
+  content: '';
+  position: absolute;
+  top: calc(50% - 5px);
+  left: calc(50% - 5px);
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #e5484d;
+}
+.script-breakpoint-line {
+  background: rgb(229 72 77 / 14%);
+}
+.monaco-editor .glyph-margin {
+  cursor: pointer;
+}

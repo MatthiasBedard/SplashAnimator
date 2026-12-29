@@ -8,7 +8,7 @@ import { symbolInstance } from '../../packages/geometry/src/symbols';
 import { encodeEmbeddedFont } from '../../packages/document/src/embedded-font';
 import { pathToFileURL } from 'node:url';
 import { extractWebDownload, openWebExport, readWebDownload, readWebExport } from './web-export-files';
-import { exportHtmlFromShortcut, openHtmlShortcut } from './export-settings';
+import { exportHtmlFromShortcut, openHtmlShortcut, previousHtmlPlayer } from './export-settings';
 import { audioClippingFixture } from '../audio-reduce-clipping';
 import { testMovieEventFixture } from '../test-movie-audio';
 
@@ -204,6 +204,7 @@ for (const mode of ['standard-event', 'stream-event', 'high-rate-event', 'high-r
   await page.getByRole('button', { name: 'Export…', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
   await dialog.getByLabel('Export format', { exact: true }).selectOption('html');
+  await previousHtmlPlayer(page);
   await dialog.getByLabel('HTML audio format').selectOption(hasEvents ? 'wav-events' : 'wav', { timeout: 4000 });
   await dialog.getByLabel('WAV for assets/audio/tone.wav').setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav',
     buffer: Buffer.from(encodePcm16Wav([new Float32Array(sourceFrames).fill(.5)], rate)) });
@@ -335,6 +336,7 @@ test('HTML Opus mixes close 96 kHz edits before converting the exact scene range
   await page.getByRole('button', { name: 'Export…', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
   await dialog.getByLabel('Export format').selectOption('html');
+  await previousHtmlPlayer(page);
   const codec = dialog.getByLabel('HTML audio format');
   test.skip(await codec.locator('option[value="opus"]').isDisabled(), 'Requires native Opus encoding.');
   await codec.selectOption('opus');
@@ -518,7 +520,8 @@ test('busy Export keeps its disabled Close button visible during scrolling', asy
   await dialog.getByLabel('Export format').selectOption('still');
   await dialog.getByRole('button', { name: 'Export frame…', exact: true }).click();
   await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, 'finishStillExport'))).toBe('function');
-  const body = dialog.locator('.popup-body');
+  // Since Dec 4 the settings scroll inside the dialog body, above its fixed status footer.
+  const body = dialog.locator('.export-layout');
   await expect.poll(() => body.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
   await body.evaluate(element => { element.scrollTop = element.scrollHeight; });
   expect(await body.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
@@ -671,6 +674,7 @@ test('Web folder download plays locally and over HTTP with separate media', asyn
   await page.getByRole('button', { name: 'Export…', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
   await dialog.getByLabel('Export format', { exact: true }).selectOption('html');
+  await previousHtmlPlayer(page);
   await expect(dialog.getByLabel('HTML output')).toHaveCount(0);
   await dialog.getByLabel('HTML audio format').selectOption('wav');
   await dialog.getByLabel(`WAV for ${audioPath}`).setInputFiles({
@@ -681,7 +685,8 @@ test('Web folder download plays locally and over HTTP with separate media', asyn
     page.waitForEvent('download'),
     dialog.getByRole('button', { name: 'Export HTML animation…', exact: true }).click(),
   ]);
-  expect(download.suggestedFilename()).toBe('Folder-demo-web.zip');
+  // Folder names keep spaces since Dec 10 (HTML export folder naming).
+  expect(download.suggestedFilename()).toBe('Folder demo-web.zip');
   const files = await readWebDownload(download);
   expect(Array.from(files.keys()).sort()).toEqual([
     'assets/audio/soundtrack.wav', 'assets/fonts/font-1.ttf', 'assets/images/image-1.png',
@@ -701,9 +706,20 @@ test('Web folder download plays locally and over HTTP with separate media', asyn
     const play = viewer.getByRole('button', { name: 'Play animation' });
     await expect(play).toBeEnabled();
     await play.click();
-    await expect.poll(() => viewer.locator('canvas').evaluate(canvas =>
-      Array.from((canvas as HTMLCanvasElement).getContext('2d')!.getImageData(8, 8, 1, 1).data)
-    )).toEqual([255, 0, 0, 255]);
+    // Opened from disk, the page draws plain images straight from their files (Dec 10), which
+    // bars reading the canvas, so read the picture from a screenshot.
+    const canvas = viewer.locator('canvas');
+    const pixel = async () => {
+      const scale = await canvas.evaluate(element => element.getBoundingClientRect().width / (element as HTMLCanvasElement).width);
+      const shot = (await canvas.screenshot()).toString('base64');
+      return page.evaluate(async ({ shot, scale }) => {
+        const image = await createImageBitmap(new Blob([Uint8Array.from(atob(shot), c => c.charCodeAt(0))], { type: 'image/png' }));
+        const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+        context.drawImage(image, 0, 0);
+        return Array.from(context.getImageData(Math.floor(8.5 * scale), Math.floor(8.5 * scale), 1, 1).data);
+      }, { shot, scale });
+    };
+    await expect.poll(pixel).toEqual([255, 0, 0, 255]);
     await expect(viewer.getByRole('alert')).toHaveCount(0);
     expect(requests.some(url => url.endsWith('/data/local-media.js'))).toBe(mode === 'local');
     await viewer.close();
@@ -817,6 +833,7 @@ test(`HTML export embeds the selected ${mix} soundtrack format and follows the a
     await page.getByRole('button', { name: 'Export…', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
     await dialog.getByLabel('Export format', { exact: true }).selectOption('html');
+    await previousHtmlPlayer(page);
     const codec = dialog.getByLabel('HTML audio format');
     await expect(codec).toHaveValue('wav');
     if (format !== 'wav') await codec.selectOption(format);
@@ -988,6 +1005,7 @@ test('HTML clipping protection stops WAV and Opus before publishing and allows r
   await page.getByRole('button', { name: 'Export…', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Export', exact: true });
   await dialog.getByLabel('Export format', { exact: true }).selectOption('html');
+  await previousHtmlPlayer(page);
   const format = dialog.getByLabel('HTML audio format', { exact: true });
   const guard = dialog.getByRole('checkbox', { name: 'Stop export if the mix clips', exact: true });
   const normal = dialog.getByRole('button', { name: 'Export HTML animation…', exact: true });
@@ -1137,6 +1155,7 @@ test('Export keeps keyboard focus inside and returns it to the invoking command'
   await open();
   await expect(format).toBeFocused();
   await format.selectOption('html');
+  await previousHtmlPlayer(page);
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     dialog.getByRole('button', { name: 'Export HTML animation…', exact: true }).press('Enter'),
@@ -1177,11 +1196,14 @@ test('desktop HTML chooser cancellation keeps keyboard focus and permits an exac
   async function quickExport() {
     await expect(file).toBeFocused();
     await page.keyboard.press('ArrowDown');
-    for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowDown');
+    // Down past the commands above the HTML export, however many the File menu has.
+    for (let i = 0; i < 16 && !await action(page).evaluate(element => element === document.activeElement); i++) await page.keyboard.press('ArrowDown');
     await expect(action(page)).toBeFocused();
     await page.keyboard.press('Enter');
     const settings = page.getByRole('dialog', { name: 'Export', exact: true });
     await expect(settings.getByLabel('Export format')).toHaveValue('html');
+    // The web folder chooser tested here belongs to the previous player; the Splash player is the default.
+    await previousHtmlPlayer(page);
     return settings;
   }
   const quick = await quickExport();
@@ -1200,6 +1222,7 @@ test('desktop HTML chooser cancellation keeps keyboard focus and permits an exac
 
   const dialog = await f.open();
   await dialog.getByLabel('Export format').selectOption('html');
+  await previousHtmlPlayer(page);
   await action(dialog).press('Enter');
   await expect.poll(async () => (await requests()).length).toBe(3);
   await complete(null);
@@ -1225,6 +1248,7 @@ for (const entry of ['shortcut', 'dialog'] as const) {
     const f = await setup(page, true);
     const dialog = entry === 'dialog' ? await f.open() : await openHtmlShortcut(page);
     await dialog.getByLabel('Export format', { exact: true }).selectOption('html');
+    await previousHtmlPlayer(page);
     const downloading = page.waitForEvent('download');
     await dialog.getByRole('button', { name: 'Export HTML animation…', exact: true }).click();
     const files = await readWebDownload(await downloading);
@@ -1384,6 +1408,7 @@ for (const kind of ['png', 'gif', 'html'] as const)
     const f = await setup(page),
       dialog = await f.open();
     await dialog.getByLabel('Export format', { exact: true }).selectOption(kind);
+    if (kind === 'html') await previousHtmlPlayer(page);
     if (kind === 'png') {
       await dialog.getByLabel('PNG export scale', { exact: true }).selectOption('2');
       await dialog.getByLabel('Transparent PNG background', { exact: true }).check();

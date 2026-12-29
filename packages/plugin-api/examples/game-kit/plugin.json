@@ -1,0 +1,22 @@
+{
+  "id": "example.game-kit",
+  "name": "Game Kit",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "description": "TypeScript helpers for game scripts: a state machine for enemies and screens, cooldowns for actions, and a typewriter for dialogue.",
+  "author": "Splash Animator examples",
+  "contributes": {
+    "scriptLibraries": [
+      {
+        "id": "game-kit",
+        "title": "Game kit",
+        "description": "Adds StateMachine, Cooldown and Typewriter to scripts/kit. Every script can use them by name.",
+        "files": [
+          { "from": "library/StateMachine.ts", "to": "kit/StateMachine.ts" },
+          { "from": "library/Cooldown.ts", "to": "kit/Cooldown.ts" },
+          { "from": "library/Typewriter.ts", "to": "kit/Typewriter.ts" }
+        ]
+      }
+    ]
+  }
+}

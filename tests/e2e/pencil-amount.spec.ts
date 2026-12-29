@@ -172,12 +172,13 @@ test('current stroke freezes mode and percentage at contact, with next settings 
   await page.getByLabel('Pencil finish simplify', { exact: true }).fill('25');
   await f.draw(180, async () =>
     page.evaluate(() => {
+      // The Pencil settings live in Properties since the Dec 10 tool panels.
       const amount = document.querySelector(
-        '[aria-label="Pencil simplify amount"]',
+        '[aria-label="Pencil finish simplify"]',
       ) as HTMLInputElement;
       amount.value = '100';
       amount.dispatchEvent(new Event('input', { bubbles: true }));
-      const mode = document.querySelector('[aria-label="Pencil mode"]') as HTMLSelectElement;
+      const mode = document.querySelector('[aria-label="Pencil mode in Properties"]') as HTMLSelectElement;
       mode.value = 'straight';
       mode.dispatchEvent(new Event('change', { bubbles: true }));
     }),
@@ -217,23 +218,24 @@ test('strong smoothing finishes only incoming merged ink before joining it to ea
   expect((await f.packets())[1]).toMatchObject({ mode: 'smooth', merge: true, smoothing: 100 });
 });
 
-test('invalid percentage rejects before pointer capture or worker dispatch and allows a corrected stroke', async ({
+test('out-of-range percentages are clamped by the field and a corrected stroke uses the typed amount', async ({
   page,
 }) => {
   const f = await setup(page);
-  for (const value of ['201', '-1', '']) {
-    await page.getByLabel('Pencil finish simplify', { exact: true }).fill(value);
-    const b = (await f.canvas.boundingBox())!;
-    await page.mouse.click(b.x + 140, b.y + 180);
-    await expect(page.getByRole('alert')).toContainText('0 to 200');
-    expect(await f.packets()).toHaveLength(0);
-    expect(await f.read()).toEqual(f.p);
-    await expect.poll(() => f.canvas.evaluate((c) => c.hasPointerCapture(1))).toBe(false);
-    await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  // The Properties field (Dec 10) clamps a typed amount to 0 to 200 and keeps the last value
+  // for an empty entry, so an invalid amount can no longer reach a stroke.
+  const field = page.getByLabel('Pencil finish simplify', { exact: true });
+  for (const [value, kept] of [['201', '200'], ['-1', '0'], ['', '0']]) {
+    await field.fill(value);
+    await field.press('Enter');
+    await expect(field).toHaveValue(kept);
   }
-  await page.getByLabel('Pencil finish simplify', { exact: true }).fill('70');
+  expect(await f.packets()).toHaveLength(0);
+  expect(await f.read()).toEqual(f.p);
+  await field.fill('70');
   await f.draw();
   await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes.length).toBe(1);
+  expect((await f.packets())[0]).toMatchObject({ smoothing: 70 });
 });
 
 test('Brush Simplify controls cap at 200 percent, mirror Properties and reject invalid contact without changing artwork', async ({

@@ -1,0 +1,35 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><!--splash-csp--><title>Plugin panel</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:transparent}iframe{display:block;width:100%;height:100%;border:0}</style></head><body><script>
+// Shows a plugin's panel in a frame inside this sealed page. This page's policy allows no frame
+// navigation, so the panel cannot load another address and cannot reach the network except the
+// places its plugin declared. The panel talks to its plugin with splashPanel.post(data) and hears
+// back through splashPanel.onMessage(handler); this page passes the messages along.
+(() => {
+  'use strict';
+  // What a panel's own code gets as window.splashPanel.
+  const helper = '<script>(() => { "use strict"; const handlers = new Set();' +
+    'addEventListener("message", event => { const data = event.data;' +
+    ' if (event.source !== parent || !data || typeof data !== "object" || !("splashPlugin" in data)) return;' +
+    ' for (const handler of [...handlers]) try { handler(data.splashPlugin); } catch (error) { console.error(error); } });' +
+    'Object.defineProperty(window, "splashPanel", { value: Object.freeze({' +
+    ' post(data) { parent.postMessage({ splashPanel: data }, "*"); },' +
+    ' onMessage(handler) { if (typeof handler !== "function") throw new TypeError("Pass a function."); handlers.add(handler); return () => handlers.delete(handler); } }) }); })();<\/script>';
+  let panel = null;
+  addEventListener('message', event => {
+    const data = event.data;
+    if (!data || typeof data !== 'object') return;
+    if (event.source === parent) {
+      if (data.splashPanelBoot === 1 && !panel && typeof data.html === 'string') {
+        const theme = typeof data.theme === 'string' ? data.theme.replace(/<\/style/gi, '') : '';
+        panel = document.createElement('iframe');
+        panel.setAttribute('sandbox', 'allow-scripts allow-forms');
+        panel.title = typeof data.title === 'string' ? data.title.slice(0, 100) : 'Plugin panel';
+        panel.srcdoc = '<!doctype html><meta charset="utf-8"><meta http-equiv="x-dns-prefetch-control" content="off">' + helper + '<style>' + theme + '</style>' + data.html;
+        document.body.append(panel);
+      } else if ('splashPlugin' in data && panel) panel.contentWindow.postMessage({ splashPlugin: data.splashPlugin }, '*');
+    } else if (panel && event.source === panel.contentWindow && 'splashPanel' in data)
+      parent.postMessage({ splashPanel: data.splashPanel }, '*');
+  });
+  parent.postMessage({ splashPanelReady: 1 }, '*');
+})();
+</script></body></html>

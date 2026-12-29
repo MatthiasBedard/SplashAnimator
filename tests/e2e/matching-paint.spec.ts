@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
-import type { Project } from '../../packages/document/src';
+import type { Project, Vector } from '../../packages/document/src';
+import { objectBounds } from '../../packages/geometry/src';
 test('matching fill and stroke selections drive edits without changing unselected paint', async ({
   page,
 }) => {
@@ -22,18 +23,34 @@ test('matching fill and stroke selections drive edits without changing unselecte
   }
   await page.getByRole('button', { name: 'Selection', exact: true }).click();
   const before = await read();
+  // Merge Drawing keeps each rectangle as a fill and an outline whose points hold the position,
+  // and settling rebuilds the outlines, so compare where each kind of piece sits.
+  const lefts = (shapes: Vector[], kind: string, fill?: string) => shapes
+    .filter((s) => s.kind === kind && (!fill || s.fill === fill))
+    .map((s) => Math.round(objectBounds(s).left * 1000) / 1000)
+    .sort((a, b) => a - b);
+  const shifted = (kind: string, fill?: string) => lefts(before, kind, fill).map((x) => x + 1);
   for (const part of ['fill', 'stroke']) {
-    await page.mouse.click(b.x + 240, b.y + 220);
+    // Pick the first rectangle's fill inside it, and its outline on its left edge.
+    await page.mouse.click(b.x + (part === 'fill' ? 240 : 200), b.y + 220);
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
     await page.getByRole('button', { name: `Select matching ${part} paint`, exact: true }).click();
     await stage.focus();
     await page.keyboard.press('ArrowRight');
-    const moved = await read();
-    expect(moved[0].x).toBe(before[0].x + 1);
-    expect(moved[1].x).toBe(before[1].x + 1);
-    expect(moved[2].x).toBe(before[2].x + (part === 'stroke' ? 1 : 0));
+    // The nudged paint floats until it is deselected.
+    await page.keyboard.press('Escape');
+    if (part === 'fill') {
+      await expect.poll(async () => lefts(await read(), 'polygon', '#00ff00')).toEqual(shifted('polygon', '#00ff00'));
+      expect(lefts(await read(), 'polygon', '#ff0000')).toEqual(lefts(before, 'polygon', '#ff0000'));
+      expect(lefts(await read(), 'path')).toEqual(lefts(before, 'path'));
+    } else {
+      await expect.poll(async () => lefts(await read(), 'path')).toEqual(shifted('path'));
+      expect(lefts(await read(), 'polygon')).toEqual(lefts(before, 'polygon'));
+    }
+    // Undo after the drop has settled: the editor ignores shortcuts while it is busy.
+    await expect(page.locator('main.editor')).not.toHaveAttribute('inert', '');
     await page.keyboard.press('Control+z');
-    expect(await read()).toEqual(before);
+    await expect.poll(read).toEqual(before);
   }
   await expect(page.getByRole('alert')).toHaveCount(0);
 });

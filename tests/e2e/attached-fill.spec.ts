@@ -349,6 +349,10 @@ test('Selection keeps a touching Object Drawing stroke independent', async ({ pa
   const f = await setup(page, 'object');
   await page.getByRole('button', { name: 'Selection', exact: true }).click();
   await f.drag(140, 60, 0, -40);
+  // The moved stroke floats until it is deselected.
+  await f.canvas.press('Escape');
+  await expect.poll(async () => worldNodes((await f.read()).layers[0].keys[0].shapes[1]))
+    .toEqual([{ x: 40, y: 20 }, { x: 240, y: 20 }]);
   const [paint, stroke] = (await f.read()).layers[0].keys[0].shapes;
   expect(paint).toEqual(f.p.layers[0].keys[0].shapes[0]);
   expect(worldNodes(stroke)).toEqual([{ x: 40, y: 20 }, { x: 240, y: 20 }]);
@@ -548,7 +552,8 @@ for(const scope of ['scene','symbol'] as const) {
       await expect(workspace).toHaveCount(0);
     }
     const changed=await read(), artwork=scope==='symbol'?changed.symbols![0].shapes:changed.layers[0].keys[0].shapes;
-    const savedLine=artwork.find(s=>s.id===line.id)!, savedFace=artwork.find(s=>s.id===face.id)!;
+    // Applying rebuilds the edited line under a new id (planar drops, Dec), so find it by kind.
+    const savedLine=artwork.find(s=>s.kind==='bezier'&&s.fillEnabled===false)!, savedFace=artwork.find(s=>s.id===face.id)!;
     expect([count(savedLine),count(savedFace)]).toEqual([2,4]);
     const curve=worldNodes(savedLine), fill=worldNodes(savedFace);
     expect(fill.slice(0,2)).toEqual(curve);

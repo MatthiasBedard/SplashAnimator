@@ -22,6 +22,11 @@ export default ts.config(
     languageOptions: { parserOptions: { parser: ts.parser } },
   },
   {
+    // The scripting API takes and gives values of any type on purpose, as ActionScript's `*` does.
+    files: ['packages/player/src/runtime/**'],
+    rules: { '@typescript-eslint/no-explicit-any': 'off', '@typescript-eslint/no-this-alias': 'off' },
+  },
+  {
     rules: {
       'svelte/require-each-key': 'off',
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],

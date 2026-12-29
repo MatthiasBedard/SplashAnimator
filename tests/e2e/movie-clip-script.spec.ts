@@ -3,12 +3,13 @@ import { join, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { extractWebDownload, readWebDownload, openWebExport } from './web-export-files';
 import { audioFadeFixture } from '../audio-fade-preset';
-import { openExportSettings } from './export-settings';
+import { openExportSettings, previousHtmlPlayer } from './export-settings';
 import { expect, test } from './editor-test';
 import { newProject, newLayer, type Vector } from '../../packages/document/src';
 import { symbolInstance } from '../../packages/geometry/src/symbols';
 
-for (const mode of ['Test Movie', 'HTML export'] as const)
+// The previous HTML player. Test Movie plays scripted movies with the Splash player.
+for (const mode of ['HTML export'] as const)
   test(
     mode + ' dispatches clicks on stopped Movie Clip artwork and displays property writes',
     async ({ page }) => {
@@ -101,22 +102,15 @@ actor.addEventListener("click",event=>{
       }, project);
       await page.goto('/');
       await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
-      let canvas = page.locator('canvas');
-      if (mode === 'Test Movie') {
-        await page.getByRole('button', { name: 'Control', exact: true }).click();
-        await page.getByRole('button', { name: 'Test movie', exact: false }).first().click();
-        canvas = page
-          .frameLocator('iframe[title="Interactive Movie Clip playback"]')
-          .locator('canvas');
-      } else {
-        const settings = await openExportSettings(page);
-        await settings.getByLabel('Export format', { exact: true }).selectOption('html');
-        const [file] = await Promise.all([
-          page.waitForEvent('download'),
-          settings.getByRole('button', { name: 'Export HTML animation…', exact: true }).click(),
-        ]);
-        await openWebExport(page, await readWebDownload(file));
-      }
+      const canvas = page.locator('canvas');
+      const settings = await openExportSettings(page);
+      await settings.getByLabel('Export format', { exact: true }).selectOption('html');
+      await previousHtmlPlayer(page);
+      const [file] = await Promise.all([
+        page.waitForEvent('download'),
+        settings.getByRole('button', { name: 'Export HTML animation…', exact: true }).click(),
+      ]);
+      await openWebExport(page, await readWebDownload(file));
       await expect(canvas).toHaveAttribute('data-script-artwork', 'ready');
       await expect.poll(() => canvas.getAttribute('data-tick')).not.toBe('0');
       const color = (x: number) =>
@@ -177,6 +171,7 @@ for (const event of [false, true]) test(event ? 'exported Event audio finishes a
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   const settings = await openExportSettings(page);
   await settings.getByLabel('Export format').selectOption('html');
+  await previousHtmlPlayer(page);
   await expect(settings.getByLabel('HTML audio format', { exact: true })).toHaveValue(event ? 'wav-events' : 'wav');
   await settings.getByLabel('WAV for assets/audio/tone.wav').setInputFiles({
     name: 'tone.wav', mimeType: 'audio/wav', buffer: Buffer.from(bytes),

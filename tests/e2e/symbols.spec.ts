@@ -1,6 +1,6 @@
 import { installMovieAudioClock } from '../test-movie-audio';
 import { useSceneAudioWorkspace } from '../scene-audio-workspace';
-import { openExportSettings } from './export-settings';
+import { openExportSettings, previousHtmlPlayer } from './export-settings';
 import { readFile, writeFile } from 'node:fs/promises';
 import { pcm16WavFixture } from '../wav-fixture';
 import { openWebExport, readWebDownload } from './web-export-files';
@@ -1009,6 +1009,7 @@ test(`HTML publishes a synchronized soundtrack from ${movie ? 'Movie Clips' : 'p
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   const settings = await openExportSettings(page);
   await settings.getByLabel('Export format').selectOption('html');
+  await previousHtmlPlayer(page);
   const audio = settings.getByLabel('HTML audio format', { exact: true });
   await expect(audio).toHaveValue('wav');
   if (mode !== 'wav') await audio.selectOption(mode);
@@ -1051,6 +1052,7 @@ for (const localCues of [false, true]) test(
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   const settings = await openExportSettings(page);
   await settings.getByLabel('Export format').selectOption('html');
+  await previousHtmlPlayer(page);
   const audio = settings.getByLabel('HTML audio format', { exact: true });
   await expect(audio.locator('option[value="wav-loop"]')).toHaveCount(1, { timeout: 3000 });
   await audio.selectOption('wav-loop');
@@ -1089,6 +1091,7 @@ test('published HTML plays one pass with Movie Clip audio and independent scene 
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   const settings = await openExportSettings(page);
   await settings.getByLabel('Export format').selectOption('html');
+  await previousHtmlPlayer(page);
   await settings.getByLabel('HTML audio format').selectOption('wav-events');
   await expect(settings.getByRole('checkbox', { name: 'Include Movie Clip audio', exact: true })).toBeChecked();
   await settings.getByLabel(`WAV for ${path}`, { exact: true }).setInputFiles({
@@ -1124,6 +1127,7 @@ test('mixed HTML can retain looping scene sound with Movie Clip audio turned off
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   const settings = await openExportSettings(page);
   await settings.getByLabel('Export format', { exact: true }).selectOption('html');
+  await previousHtmlPlayer(page);
   await settings.getByLabel('HTML audio format', { exact: true }).selectOption('wav');
   const includeMovie = settings.getByRole('checkbox', { name: 'Include Movie Clip audio', exact: true });
   await expect(includeMovie).toBeChecked();
@@ -1267,6 +1271,7 @@ test('published HTML plays independent button sounds from one shared WAV', async
   await page.getByRole('button', { name: 'Recover changes', exact: true }).click();
   const settings = await openExportSettings(page);
   await settings.getByLabel('Export format').selectOption('html');
+  await previousHtmlPlayer(page);
   await expect(settings.getByLabel('Include button sounds', { exact: true })).toBeChecked({ timeout: 4500 });
   test.skip(!license, 'Requires a signed export fixture.');
   const exportButton = settings.getByRole('button', { name: 'Export HTML animation…', exact: true });

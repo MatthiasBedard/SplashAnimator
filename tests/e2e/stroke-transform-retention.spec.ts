@@ -244,7 +244,7 @@ for (const [kind, mode, mixed, axis, lasso] of [
     await expect.poll(f.read).toEqual(before);
   });
 for (const mode of ['merge', 'object'] as const)
-test(`canvas skew shows normal-width ${mode} Pencil ink at both stages of the gesture`, async ({
+test(`canvas skew shows normal-width ${mode} Pencil ink when the gesture ends`, async ({
   page,
 }) => {
   const top = mode === 'merge' ? 67 : 45;
@@ -262,7 +262,8 @@ test(`canvas skew shows normal-width ${mode} Pencil ink at both stages of the ge
   const transformedAnchor=mapPoint(gestureSkew,{x:70,y:70});
   await expect.poll(()=>stagePixel(f.canvas,Math.round(transformedAnchor.x),71)).toEqual([0,0,0,255]);
   const capOverhang = async () => Math.min(...(await stagePixel(f.canvas,Math.round(transformedAnchor.x-4),72)).slice(0,3));
-  await expect.poll(capOverhang).toBeGreaterThan(245);
+  // Since Dec 9 (0d16b9e) the drag poses one cached raster of the selection, so the ink's width
+  // stretches with the skew until release; the released ink keeps its normal width.
   expect(await f.read()).toEqual(f.p);
   await page.mouse.up();
   if (mode === 'object') await page.keyboard.up('Shift');

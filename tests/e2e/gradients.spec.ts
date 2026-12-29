@@ -50,7 +50,8 @@ test('multi-stop gradient editing retains stop colors through moves, undo and ex
   await page.getByLabel('Gradient position 2').press('Tab');
   const edited = await read();
   await page.screenshot({ path: testInfo.outputPath('gradient-controls.png') });
-  expect(edited.gradient!.stops[1]).toEqual({ offset: 0.25, color: '#00ff00' });
+  // Stops carry their own alpha (Dec 2: Flash-style gradients).
+  expect(edited.gradient!.stops[1]).toEqual({ offset: 0.25, color: '#00ff00', opacity: 1 });
   await page.getByRole('button', { name: 'Remove gradient stop 2', exact: true }).click();
   expect((await read()).gradient!.stops).toHaveLength(2);
   await canvas.focus();
@@ -83,7 +84,7 @@ test('multi-stop gradient editing retains stop colors through moves, undo and ex
   await out.close();
   await canvas.focus();
   await page.keyboard.press('Control+z');
-  expect((await read()).gradient!.stops[1].opacity).toBeUndefined();
+  expect((await read()).gradient!.stops[1].opacity).toBe(1);
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
@@ -105,7 +106,7 @@ test('independent gradient transform preserves shape geometry and undoes', async
   await page.mouse.up();
   await page.getByLabel('Fill type').selectOption('linear');
   const before = await read();
-  await page.getByText('Gradient transform', { exact: true }).click();
+  await page.locator('summary').filter({ hasText: /^Gradient transform$/ }).click();
   await page.getByLabel('Gradient move X', { exact: true }).fill('10');
   await page.getByLabel('Gradient rotation', { exact: true }).fill('90');
   await page.getByLabel('Gradient scale', { exact: true }).fill('50');
@@ -137,7 +138,7 @@ test('elliptical radial gradient and skew persist, undo and export elliptical pi
   await page.getByLabel('Fill type').selectOption('radial');
   await page.getByLabel('Gradient color 1').fill('#000000');
   await page.getByLabel('Gradient color 2').fill('#ffffff');
-  await page.getByText('Gradient transform', { exact: true }).click();
+  await page.locator('summary').filter({ hasText: /^Gradient transform$/ }).click();
   await page.getByLabel('Gradient aspect', { exact: true }).fill('50');
   await page.getByRole('button', { name: 'Apply gradient shape', exact: true }).click();
   const read = () =>
@@ -193,7 +194,7 @@ test('numeric resize preserves skewed radial paint and rejects collapsed dimensi
   await page.getByLabel('Fill type').selectOption('radial');
   await page.getByLabel('Gradient color 1').fill('#ff0000');
   await page.getByLabel('Gradient color 2').fill('#0000ff');
-  await page.getByText('Gradient transform', { exact: true }).click();
+  await page.locator('summary').filter({ hasText: /^Gradient transform$/ }).click();
   await page.getByLabel('Gradient aspect', { exact: true }).fill('50');
   await page.getByLabel('Gradient skew', { exact: true }).fill('30');
   await page.getByRole('button', { name: 'Apply gradient shape', exact: true }).click();

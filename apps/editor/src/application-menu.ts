@@ -3,6 +3,7 @@ export const applicationMenuNames = [
   'Edit',
   'View',
   'Insert',
+  'Commands',
   'Control',
   'Window',
   'Help',

@@ -13,5 +13,7 @@
     "noEmit": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["apps/**/*.ts", "apps/**/*.svelte", "packages/**/*.ts", "tests/**/*.ts", "*.ts"]
+  "include": ["apps/**/*.ts", "apps/**/*.svelte", "packages/**/*.ts", "tests/**/*.ts", "*.ts"],
+  // Plugin code and its types have a project of their own: splash, the plugins' global, is not the editor's.
+  "exclude": ["packages/plugin-api"]
 }

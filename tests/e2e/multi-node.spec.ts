@@ -33,8 +33,12 @@ test('multiple anchors nudge together and undo restores the path', async ({ page
   expect(smooth.nodes![0].out).toBeDefined();
   expect(smooth.nodes![1].in).toBeDefined();
   expect(smooth.nodes![2].in).toBeUndefined();
-  for (let i = 0; i < 4; i++)
-    expect(worldPoint(smooth, smooth.nodes![i])).toEqual(worldPoint(before, before.nodes![i]));
+  for (let i = 0; i < 4; i++) {
+    // Smoothing rebuilds the path's frame, which can round the last digit of a position.
+    const at = worldPoint(smooth, smooth.nodes![i]), was = worldPoint(before, before.nodes![i]);
+    expect(at.x).toBeCloseTo(was.x, 9);
+    expect(at.y).toBeCloseTo(was.y, 9);
+  }
   await page.getByRole('button', { name: 'Corner selected anchors', exact: true }).click();
   expect((await read()).nodes![1].in).toBeUndefined();
   await stage.focus();

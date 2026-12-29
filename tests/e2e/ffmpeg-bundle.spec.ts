@@ -226,6 +226,8 @@ test('desktop FFmpeg stages exact selected PNG pixels for silent WebM and discar
     Reflect.set(window, 'desktopCapture', { calls, frames });
     Reflect.set(window, '__TAURI_INTERNALS__', {
       metadata: { currentWindow: { label: 'main' } },
+      // The desktop app listens for Web Server events at start (Dec 11).
+      transformCallback: () => 0,
       invoke: async (command: string, args: unknown, options?: { headers: Record<string, string> }) => {
         if (command === 'read_license') return license;
         if (!command.startsWith('ffmpeg_')) return null;
@@ -259,7 +261,10 @@ test('desktop FFmpeg stages exact selected PNG pixels for silent WebM and discar
   await exportDialog.getByLabel('Export format').selectOption('webm');
   await exportDialog.getByLabel('Export start frame').fill('3');
   await exportDialog.getByLabel('Export end frame').fill('5');
-  await exportDialog.getByLabel('Transparent background').check();
+  // Since Dec 4 the background and size are under Advanced video settings, and lossy WebM
+  // offers the transparent capture as a white background.
+  await exportDialog.getByText('Advanced video settings', { exact: true }).click();
+  await exportDialog.getByLabel('White background').check();
   await exportDialog.getByLabel('Resolution').selectOption('0.5');
   const dialog = exportDialog;
   await expect(dialog.getByLabel('Opus target bitrate', { exact: true })).toHaveCount(0);
@@ -1041,6 +1046,8 @@ for (const mode of [
       if (await dialog.count())
         await dialog.getByLabel('Close FFmpeg bundle', { exact: true }).click();
       const retry = await open(page);
+      // The soundtrack is included by default since Dec 3, so the retry needs its WAV again.
+      if (audio) await supplyFFmpegAudio(retry);
       const down = page.waitForEvent('download');
       await retry.getByRole('button', { name: 'Export FFmpeg input ZIP', exact: true }).click();
       const result = await down;
@@ -1483,6 +1490,8 @@ for (const mode of [
       root.ffSave.phase = '';
     });
     const retry = await open(page, false, 1, false, true);
+    // The soundtrack is included by default since Dec 3, so the retry needs its WAV again.
+    if (audio) await supplyFFmpegAudio(retry);
     await retry.getByRole('button', { name: 'Save FFmpeg input ZIP', exact: true }).click();
     await expect(retry.getByRole('status')).toContainText('Saved');
     expect(
@@ -1711,8 +1720,12 @@ for (const save of [false, true]) test(`FFmpeg input bundle clipping guard prote
   const before = await fixture.read();
   const dialog = await open(page, save, 1, false, save);
   const protect = dialog.getByLabel('Stop export if the mix clips', { exact: true });
+  // The soundtrack is included by default since Dec 3.
+  const include = dialog.getByLabel('Include project audio in FFmpeg bundle');
+  await expect(include).toBeChecked();
+  await include.uncheck();
   await expect(protect).toHaveCount(0);
-  await dialog.getByLabel('Include project audio in FFmpeg bundle').check();
+  await include.check();
   await expect(protect).toBeVisible({ timeout: 4000 });
   await expect(protect).not.toBeChecked();
   await dialog.getByLabel('FFmpeg WAV for assets/audio/tone.wav').setInputFiles({

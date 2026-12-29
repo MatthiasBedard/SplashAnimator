@@ -4,6 +4,7 @@ import { mapPoint, matrix, multiply, type Matrix } from './affine';
 import { armatureKernel, type BoneState, type ReachOptions } from './armature-kernel';
 import { normalizeVector } from './drawing';
 import { objectBounds } from './layout';
+import { pointWeights } from './skin-weights';
 import { symbolLocalPivot } from './symbols';
 
 /*
@@ -65,27 +66,6 @@ export function artworkJoint(shape: Vector): Point {
   return { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
 }
 
-function distanceToBone(p: Point, head: Point, tail: Point) {
-  const dx = tail.x - head.x, dy = tail.y - head.y;
-  const t = Math.max(0, Math.min(1, ((p.x - head.x) * dx + (p.y - head.y) * dy) / (dx * dx + dy * dy || 1)));
-  return Math.hypot(p.x - head.x - dx * t, p.y - head.y - dy * t);
-}
-
-/**
- * Skin weights for one rest point: it follows its nearest bone, and blends with the second
- * nearest only close to where they meet, so limbs stay rigid and joints bend smoothly.
- */
-function pointWeights(p: Point, bones: { index: number; head: Point; tail: Point; length: number }[]) {
-  if (bones.length === 1) return [{ index: bones[0].index, weight: 1 }];
-  const ranked = bones.map(bone => ({ index: bone.index, distance: distanceToBone(p, bone.head, bone.tail), length: bone.length }))
-    .sort((a, b) => a.distance - b.distance).slice(0, 2);
-  const softness = Math.max(1e-6, Math.min(ranked[0].length, ranked[1].length) * 0.3);
-  const t = Math.min(1, (ranked[1].distance - ranked[0].distance) / softness);
-  const first = 0.5 + 0.5 * t * t * (3 - 2 * t);
-  return first === 1 ? [{ index: ranked[0].index, weight: 1 }]
-    : [{ index: ranked[0].index, weight: first }, { index: ranked[1].index, weight: 1 - first }];
-}
-
 type Deform = (p: Point) => Point;
 
 function deformShapePoints(shape: Vector, deform: Deform): Vector {
@@ -116,6 +96,27 @@ export function moveRigid(shape: Vector, motion: Matrix): Vector {
   if (Math.abs(position.x - shape.x) < 1e-12 && Math.abs(position.y - shape.y) < 1e-12 && Math.abs(turn) < 1e-12)
     return shape;
   return { ...shape, x: position.x, y: position.y, rotation: wrapAngle(shape.rotation + turn) };
+}
+
+/** Does a skinned drawing bend, or does it follow its nearest bone as a whole? */
+const bends = (shape: Vector, bones: number) => bones > 1 && ['path', 'brush', 'bezier', 'polygon', 'line'].includes(shape.kind);
+const nearestBone = (shape: Vector, bones: Parameters<typeof pointWeights>[1]) =>
+  pointWeights(artworkJoint(shape), bones).sort((a, b) => b.weight - a.weight)[0].index;
+
+/** The bones each piece of the rest artwork follows: one moves it as a whole, several bend it, none leaves it. */
+export function artworkBones(armature: Armature): number[][] {
+  const rest = solveForward(armature, restPose(armature));
+  return armature.artwork.map(shape => {
+    const bound = armature.bindings.find(binding => binding.shapeId === shape.id);
+    if (bound) return [boneIndex(armature, bound.boneId)];
+    const skin = armature.skins?.find(item => item.shapeId === shape.id);
+    if (!skin) return [];
+    const bones = skin.boneIds.map(id => {
+      const index = boneIndex(armature, id);
+      return { index, head: rest[index].head, tail: rest[index].tail, length: armature.bones[index].length };
+    });
+    return bends(shape, bones.length) ? bones.map(bone => bone.index) : [nearestBone(shape, bones)];
+  });
 }
 
 /**
@@ -151,10 +152,7 @@ export function createArmaturePoser(armature: Armature) {
       if (bound !== undefined) return moveRigid(shape, motions[bound]);
       const skin = skins.get(shape.id);
       if (!skin) return shape;
-      if (skin.length === 1 || !['path', 'brush', 'bezier', 'polygon', 'line'].includes(shape.kind)) {
-        const nearest = pointWeights(artworkJoint(shape), skin).sort((a, b) => b.weight - a.weight)[0];
-        return moveRigid(shape, motions[nearest.index]);
-      }
+      if (!bends(shape, skin.length)) return moveRigid(shape, motions[nearestBone(shape, skin)]);
       return deformShapePoints(shape, p => {
         let x = 0, y = 0;
         for (const { index, weight } of weightsFor(shape.id, p)) {

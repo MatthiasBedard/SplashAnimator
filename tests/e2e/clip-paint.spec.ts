@@ -134,6 +134,8 @@ test('merge lasso copies without edits, cuts paint, pastes and restores with und
   expect(await read()).toEqual(cut);
   await page.keyboard.press('Control+z');
   expect(await read()).toEqual(before);
+  // Pasting into Merge Drawing switches to the Selection tool so the pasted paint can be placed.
+  await page.getByRole('button', { name: 'Lasso', exact: true }).click();
   await region();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Cut paint region', exact: true })).toBeDisabled();

@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { choosePluginFolder, pluginFolder, setPluginFolder } from './desktop-plugins';
 
+  let { onchange }: { onchange?: () => void } = $props();
   let folder = $state<string | null>(null);
   let busy = $state(false);
   let problem = $state('');
@@ -19,6 +20,7 @@
       if (chosen !== null) {
         setPluginFolder(chosen);
         folder = chosen;
+        onchange?.();
       }
     } catch (error) {
       problem = typeof error === 'string' ? error : 'Could not change the plugin folder.';
@@ -32,6 +34,7 @@
     try {
       setPluginFolder(null);
       folder = null;
+      onchange?.();
     } catch {
       problem = 'Could not reset the plugin folder.';
     }

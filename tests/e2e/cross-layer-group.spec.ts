@@ -247,8 +247,15 @@ for (const entry of ['keyboard', 'menu', 'context'] as const)
     const submit = f.dialog.getByRole('button', { name: 'Group selected artwork', exact: true });
     if (entry === 'keyboard') {
       await expect(destination).toBeFocused();
+      // The window's own Close button comes first, before the destination (Nov 30 popup windows);
+      // Tab still wraps around inside the dialog.
+      const close = f.dialog.getByRole('button', { name: 'Close dialog', exact: true });
+      await page.keyboard.press('Shift+Tab');
+      await expect(close).toBeFocused();
       await page.keyboard.press('Shift+Tab');
       await expect(f.dialog.getByRole('button', { name: 'Cancel grouping', exact: true })).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(close).toBeFocused();
       await page.keyboard.press('Tab');
       await expect(destination).toBeFocused();
       await page.keyboard.press('Escape');
@@ -287,6 +294,8 @@ for (const entry of ['keyboard', 'menu', 'context'] as const)
     await page.mouse.down();
     await page.mouse.move(b.x, b.y, { steps: 3 });
     await page.mouse.up();
+    // The moved group floats until it is deselected.
+    await f.stage.press('Escape');
     await expect.poll(async () => (await f.read()).layers[0].keys[0].shapes[1].x).toBe(180);
     await f.stage.focus();
     await page.keyboard.press('Control+z');
