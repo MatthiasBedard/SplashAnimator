@@ -1,5 +1,7 @@
 /** Retained snapshot payload, shared by Undo and Redo for each editing history. */
 export const HISTORY_BYTE_LIMIT = 16 * 1024 * 1024;
+/** Undo steps a document keeps by default; the preferences can change it. */
+export const HISTORY_STEP_LIMIT = 100;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -19,18 +21,27 @@ export class HistoryCapture<T> {
   get snapshot(): T { return (this.#decoded ??= { value: JSON.parse(this.#json) as T }).value; }
 }
 
+/** Any character outside Latin-1 makes the browser keep a string at two bytes per character. */
+const WIDE_CHARACTER = /[^\u0000-\u00ff]/;
+
+/**
+ * One Undo step. Text that is all Latin-1 is kept as the very string it was captured from: the
+ * editor already holds that string, the browser stores it at one byte per character, and it is
+ * charged one byte per character. Text with any wider character is kept as UTF-8 bytes (as small as
+ * before, and charged per byte), because the string itself would take two bytes per character.
+ */
 export class HistoryEntry<T> {
-  readonly #payload: Uint8Array;
+  readonly #payload: string | Uint8Array;
   readonly bytes: number;
 
   constructor(snapshot: T | HistoryCapture<T>, readonly label = '') {
     const text = snapshot instanceof HistoryCapture ? snapshot.json : JSON.stringify(snapshot);
     if (text === undefined) throw Error('Invalid history snapshot.');
-    this.#payload = encoder.encode(text);
-    this.bytes = this.#payload.byteLength + label.length * 2;
+    this.#payload = WIDE_CHARACTER.test(text) ? encoder.encode(text) : text;
+    this.bytes = (typeof this.#payload === 'string' ? this.#payload.length : this.#payload.byteLength) + label.length * 2;
   }
   readJson(): string {
-    return decoder.decode(this.#payload);
+    return typeof this.#payload === 'string' ? this.#payload : decoder.decode(this.#payload);
   }
   read(): T {
     return JSON.parse(this.readJson()) as T;

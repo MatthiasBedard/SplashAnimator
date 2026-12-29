@@ -1,5 +1,5 @@
 import { MAX_AUDIO_ENVELOPE_POINTS, MAX_AUDIO_FILE_BYTES, MAX_AUDIO_PCM_BYTES } from './audio-limits';
-import { appendHistory, HISTORY_BYTE_LIMIT, HistoryCapture, HistoryEntry, historyBytes, moveHistory } from './history-storage';
+import { appendHistory, HISTORY_BYTE_LIMIT, HISTORY_STEP_LIMIT, HistoryCapture, HistoryEntry, historyBytes, moveHistory } from './history-storage';
 import {validateSavedLayerMasks} from './layer-masks';
 import { validateBoneAttachment, validateBoneBinding, type BoneAttachment, type BoneBinding } from './bone-binding';
 import { validateArmature, type Armature } from './armature';
@@ -1382,14 +1382,21 @@ export class History {
   private future: HistoryEntry<Project>[] = [];
   private notice = '';
 
-  constructor(private byteLimit = HISTORY_BYTE_LIMIT) {
+  constructor(private byteLimit = HISTORY_BYTE_LIMIT, private stepLimit = HISTORY_STEP_LIMIT) {
     if (!Number.isSafeInteger(byteLimit) || byteLimit < 1) throw Error('Invalid Undo history byte budget.');
+    if (!Number.isSafeInteger(stepLimit) || stepLimit < 1) throw Error('Invalid Undo history step limit.');
   }
 
   /** The Undo memory budget, from the preferences; older steps are trimmed on the next edit. */
   setByteLimit(byteLimit: number) {
     if (!Number.isSafeInteger(byteLimit) || byteLimit < 1) throw Error('Invalid Undo history byte budget.');
     this.byteLimit = byteLimit;
+  }
+
+  /** The most Undo steps (and, separately, Redo steps) to keep, from the preferences; applied on the next edit. */
+  setStepLimit(stepLimit: number) {
+    if (!Number.isSafeInteger(stepLimit) || stepLimit < 1) throw Error('Invalid Undo history step limit.');
+    this.stepLimit = stepLimit;
   }
 
   get undoLabel() { return this.past.at(-1)?.label; }
@@ -1403,7 +1410,7 @@ export class History {
   prepareRecord(before: Project | HistoryCapture<Project>, label: string) {
     const revision = this.revision;
     const snapshot = new HistoryEntry(before, label);
-    const past = appendHistory(this.past, snapshot, this.byteLimit, 100);
+    const past = appendHistory(this.past, snapshot, this.byteLimit, this.stepLimit);
     const notice = snapshot.bytes > this.byteLimit ? 'An edit was too large to undo.' :
       historyBytes(this.past) + snapshot.bytes > this.byteLimit
         ? 'Older Undo history was trimmed.' : this.notice;
@@ -1433,7 +1440,7 @@ export class History {
     const json = entry.readJson();
     const project = JSON.parse(json) as Project;
     const inverse = new HistoryEntry(current, entry.label);
-    const next = moveHistory(from, to, inverse, this.byteLimit, 100);
+    const next = moveHistory(from, to, inverse, this.byteLimit, this.stepLimit);
     if (revision !== this.revision) throw Error('History changed while preparing this step.');
     this.revision++;
     this.past = redo ? next.destination : next.source;

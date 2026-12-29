@@ -81,7 +81,7 @@
   import { CANVAS_ZOOM_CEILING, CANVAS_ZOOM_FLOOR, EDITOR_PREFERENCES_CONTEXT, EDITOR_PREFERENCES_KEY,
     SNAP_DISTANCE_MAX, SNAP_DISTANCE_MIN, VIEW_SETTLE_DELAY_MIN, VIEW_SETTLE_DELAY_MAX, VIEW_CACHE_MARGIN_MIN, VIEW_CACHE_MARGIN_MAX,
     SELECTION_OUTLINE_CACHE_MIN, SELECTION_OUTLINE_CACHE_MAX, IMPORT_IMAGE_FILE_MIN, IMPORT_IMAGE_FILE_MAX,
-    UNDO_HISTORY_MIB_MIN, UNDO_HISTORY_MIB_MAX, editorPreferenceDefaults, loadEditorPreferences, normalizeEditorPreferences, type TouchMode } from './editor-preferences';
+    UNDO_HISTORY_MIB_MIN, UNDO_HISTORY_MIB_MAX, UNDO_HISTORY_STEPS_MIN, UNDO_HISTORY_STEPS_MAX, editorPreferenceDefaults, loadEditorPreferences, normalizeEditorPreferences, type TouchMode } from './editor-preferences';
   import { exportShortcuts, loadShortcuts, shortcutDisplay, shortcutAria, shortcutForKey, shortcutTooltip, isTimelineNavigationKey, shortcutText, shortcutPress, SHORTCUTS_KEY, toolShortcut, type ShortcutAction, type ShortcutOverrides } from './editor-shortcuts';
   import { BOTTOM_DOCK_HEADER_HEIGHT, workspaceSizing, DEFAULT_WORKSPACE_SIZES, type WorkspaceSizeKey } from './workspace-sizes';
   import {PANEL_CATALOG,PANEL_LAYOUT_KEY,loadPanelLayout,defaultPanelLayout,togglePanel,activatePanel} from './panel-layout';
@@ -109,6 +109,7 @@
   let importImageSide = $state(initialPreferences.importImageSide);
   let importImageFileMiB = $state(initialPreferences.importImageFileMiB);
   let undoHistoryMiB = $state(initialPreferences.undoHistoryMiB);
+  let undoHistorySteps = $state(initialPreferences.undoHistorySteps);
   // Exported images can be scaled down and compressed; the project keeps its originals.
   let htmlImageSize = $state<WebImageSize>(initialPreferences.webImageSize);
   let htmlImageQuality = $state<WebImageQuality>(initialPreferences.webImageQuality);
@@ -126,13 +127,14 @@
       stabilization, brushSmoothing, brushOptimize, pencilSmoothing, pencilOptimize, eraserSmoothing, eraserOptimize, removeCoveredStrokes,
       selectionLayers, selectionGesture, heldFrameMove, selectAllOnKeyframe, autosaveSeconds,
       viewCache, viewSettleDelay, viewCacheMargin, brushPreviewScale, selectionOutlineCacheFrom, brushSizeCursor, pencilSizeCursor, samplerZoom, closeColorSelectorOnPick,
-      importImageSide, importImageFileMiB, undoHistoryMiB, webImageSize: htmlImageSize, webImageQuality: htmlImageQuality,
+      importImageSide, importImageFileMiB, undoHistoryMiB, undoHistorySteps, webImageSize: htmlImageSize, webImageQuality: htmlImageQuality,
       webPlayFromDisk: htmlPlayFromDisk, webCompactTweens: htmlCompactTweens, quickMenu: quickMenuLayout, quickMenuShortcuts, quickMenuWrap, toolbar: toolbarLayout,
     });
   }
   setContext(EDITOR_PREFERENCES_CONTEXT, currentEditorPreferences);
   $effect(() => setBitmapImportLimits(importImageSide, importImageFileMiB));
   $effect(() => history.setByteLimit(undoHistoryMiB * 1024 * 1024));
+  $effect(() => history.setStepLimit(undoHistorySteps));
   $effect(() => {
     const preferences = currentEditorPreferences();
     try { localStorage.setItem(EDITOR_PREFERENCES_KEY, JSON.stringify(preferences)); }
@@ -19924,6 +19926,10 @@
           min={UNDO_HISTORY_MIB_MIN} max={UNDO_HISTORY_MIB_MAX} value={undoHistoryMiB}
           onchange={e => undoHistoryMiB = integerPreference(e.currentTarget, undoHistoryMiB)} /></label>
         <p class="hint">More memory keeps more Undo steps for large artwork. Images do not count against it. Older steps are dropped on the next edit when the history is over this size.</p>
+        <label>Undo steps per document <input aria-label="Undo steps" type="number" step="1"
+          min={UNDO_HISTORY_STEPS_MIN} max={UNDO_HISTORY_STEPS_MAX} value={undoHistorySteps}
+          onchange={e => undoHistorySteps = integerPreference(e.currentTarget, undoHistorySteps)} /></label>
+        <p class="hint">The most edits you can undo, as long as they fit in the memory above. Older steps are dropped on the next edit.</p>
         <label>Scale imported images down to
           <select aria-label="Imported image size" bind:value={importImageSide}>
             <option value={8192}>8192 pixels per side</option>
@@ -19941,7 +19947,7 @@
           viewCache = editorPreferenceDefaults.viewCache; viewSettleDelay = editorPreferenceDefaults.viewSettleDelay;
           viewCacheMargin = editorPreferenceDefaults.viewCacheMargin; brushPreviewScale = editorPreferenceDefaults.brushPreviewScale;
           selectionOutlineCacheFrom = editorPreferenceDefaults.selectionOutlineCacheFrom;
-          undoHistoryMiB = editorPreferenceDefaults.undoHistoryMiB; importImageSide = editorPreferenceDefaults.importImageSide;
+          undoHistoryMiB = editorPreferenceDefaults.undoHistoryMiB; undoHistorySteps = editorPreferenceDefaults.undoHistorySteps; importImageSide = editorPreferenceDefaults.importImageSide;
           importImageFileMiB = editorPreferenceDefaults.importImageFileMiB;
         }}>Restore defaults</button>
       </div>
