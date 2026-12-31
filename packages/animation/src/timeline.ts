@@ -26,7 +26,7 @@ import {
   MAX_SYMBOL_ARTWORK,
   symbolArtworks,
   validateProject,
-  checkProject,
+  assertProject,
   type ButtonStates,
   type Layer,
   type Project,
@@ -356,7 +356,7 @@ export function editRootExposure(
   const removedAudio = !extend && isAudioKeyframe(layer, frame) &&
     project.audioClips?.some(clip => clip.layerId === layerId && clip.startFrame === frame);
   const bound = ownedAudio || removedAudio;
-  if (bound) checkProject(project);
+  if (bound) assertProject(project);
   const duration = extend ? insertDuration : project.duration;
   const keys = extend
     ? layer.keys.map((key) => (key.frame > frame ? { ...key, frame: key.frame + count } : key))
@@ -372,7 +372,7 @@ export function editRootExposure(
     { kind: 'insert', at: frame + 1, count }));
   if (removedAudio) publishAudioClips(candidate, project.audioClips!.filter(clip =>
     clip.layerId !== layerId || clip.startFrame !== frame));
-  if (bound) checkProject(candidate);
+  if (bound) assertProject(candidate);
   layer.keys = keys;
   project.duration = duration;
   publishFrameAnnotations(project, candidate);

@@ -1,4 +1,5 @@
 import { MAX_BLUR_RADIUS } from '../../../packages/document/src/blur';
+import { BRUSH_PREVIEW_SCALES, type BrushPreviewScale } from '../../../packages/stage/src/brush-preview';
 import type { WebImageQuality, WebImageSize } from './export-images';
 import { normalizeToolbarLayout, TOOLBAR_DEFAULTS } from './toolbar-layout';
 import { normalizeQuickMenu, normalizeQuickMenuShortcuts, QUICK_MENU_SHORTCUT_DEFAULTS, type QuickMenuLayout } from './quick-menu';
@@ -23,6 +24,8 @@ export const IMPORT_IMAGE_FILE_MIN = 1;
 export const IMPORT_IMAGE_FILE_MAX = 64;
 export const UNDO_HISTORY_MIB_MIN = 4;
 export const UNDO_HISTORY_MIB_MAX = 512;
+export const UNDO_HISTORY_STEPS_MIN = 1;
+export const UNDO_HISTORY_STEPS_MAX = 1000;
 /** The Android and iOS apps; their defaults suit a phone or tablet held in the hand. */
 export const mobilePlatform = ['android', 'ios'].includes(String(import.meta.env?.TAURI_ENV_PLATFORM ?? ''));
 export function preferenceDefaults(mobile: boolean) { return {
@@ -76,6 +79,7 @@ export function preferenceDefaults(mobile: boolean) { return {
   brushSizeCursor: false,
   /** The Eyedropper and the color picker's sampler show an enlarged view of the pixels at the pointer. */
   samplerZoom: true,
+  closeColorSelectorOnPick: false,
   pencilSizeCursor: false,
   // New paint in Merge Drawing removes the parts of earlier lines it covers.
   removeCoveredStrokes: true,
@@ -96,6 +100,8 @@ export function preferenceDefaults(mobile: boolean) { return {
   viewSettleDelay: 150,
   // Megapixels drawn around the view so a pan can reuse them.
   viewCacheMargin: 24,
+  // The Brush's live paint is drawn at this share of the screen's resolution per side; the finished paint is exact.
+  brushPreviewScale: 1 as BrushPreviewScale,
   // From this many selected items, their outlines are drawn once and reused while the view moves.
   selectionOutlineCacheFrom: 64,
   // Imported images larger than this many pixels on a side are scaled down to it.
@@ -104,6 +110,7 @@ export function preferenceDefaults(mobile: boolean) { return {
   importImageFileMiB: 64,
   // Memory for Undo and Redo steps of each open document.
   undoHistoryMiB: 16,
+  undoHistorySteps: 100,
   // The HTML export's image size and compression, as last chosen.
   webImageSize: 'original' as WebImageSize,
   webImageQuality: 'original' as WebImageQuality,
@@ -157,6 +164,7 @@ export function normalizeEditorPreferences(value: unknown, defaults: EditorPrefe
     pencilOptimize: enabled('pencilOptimize'),
     eraserSmoothing: number('eraserSmoothing', 0, 200), eraserOptimize: enabled('eraserOptimize'),
     samplerZoom: enabled('samplerZoom'),
+    closeColorSelectorOnPick: enabled('closeColorSelectorOnPick'),
     brushSizeCursor: enabled('brushSizeCursor'), pencilSizeCursor: enabled('pencilSizeCursor'), removeCoveredStrokes: enabled('removeCoveredStrokes'),
     selectionLayers: data.selectionLayers === 'visible' ? 'visible' : 'active',
     selectionGesture: data.selectionGesture === 'lasso' || data.selectionGesture === 'polygon' ? data.selectionGesture : 'box',
@@ -167,10 +175,13 @@ export function normalizeEditorPreferences(value: unknown, defaults: EditorPrefe
     viewCache: enabled('viewCache'),
     viewSettleDelay: Math.round(number('viewSettleDelay', VIEW_SETTLE_DELAY_MIN, VIEW_SETTLE_DELAY_MAX)),
     viewCacheMargin: Math.round(number('viewCacheMargin', VIEW_CACHE_MARGIN_MIN, VIEW_CACHE_MARGIN_MAX)),
+    brushPreviewScale: (BRUSH_PREVIEW_SCALES as readonly unknown[]).includes(data.brushPreviewScale)
+      ? data.brushPreviewScale as BrushPreviewScale : defaults.brushPreviewScale,
     selectionOutlineCacheFrom: Math.round(number('selectionOutlineCacheFrom', SELECTION_OUTLINE_CACHE_MIN, SELECTION_OUTLINE_CACHE_MAX)),
     importImageSide: (IMPORT_IMAGE_SIDES as readonly unknown[]).includes(data.importImageSide) ? data.importImageSide as number : defaults.importImageSide,
     importImageFileMiB: Math.round(number('importImageFileMiB', IMPORT_IMAGE_FILE_MIN, IMPORT_IMAGE_FILE_MAX)),
     undoHistoryMiB: Math.round(number('undoHistoryMiB', UNDO_HISTORY_MIB_MIN, UNDO_HISTORY_MIB_MAX)),
+    undoHistorySteps: Math.round(number('undoHistorySteps', UNDO_HISTORY_STEPS_MIN, UNDO_HISTORY_STEPS_MAX)),
     webImageSize: (['original', '4096', '2048', '1024'] as unknown[]).includes(data.webImageSize) ? data.webImageSize! : defaults.webImageSize,
     webImageQuality: (['original', 'high', 'medium', 'low'] as unknown[]).includes(data.webImageQuality) ? data.webImageQuality! : defaults.webImageQuality,
     webPlayFromDisk: enabled('webPlayFromDisk'),

@@ -6,7 +6,7 @@
  * on the editor's thread. Without worker support the same code runs in the page.
  */
 import type { Project } from '../../../packages/document/src/index';
-import { ClientDocument, diffProjects, type ClientMessage, type HostMessage, type SyncOp } from './remote-sync';
+import { ClientDocument, diffProjects, packOps, StaleDelta, unpackOps, type ClientMessage, type HostMessage, type PlainUpdate, type SyncOp } from './remote-sync';
 
 type Update = Extract<HostMessage, { t: 'update' }>;
 
@@ -29,12 +29,17 @@ export type CoreReply = {
   ops?: string;
   /** For `settle`: whether the update was taken. */
   settled?: boolean;
+  /** The update does not fit what this device holds: ask the PC for the document again. */
+  resync?: boolean;
 };
 
 export class ClientCore {
-  private docs = new Map<string, { doc: ClientDocument; local: Project }>();
+  /** `lost`: an update did not fit; the document waits for the PC's snapshot. */
+  private docs = new Map<string, { doc: ClientDocument; local: Project; lost?: boolean }>();
   private bitmaps = new Map<string, string>();
   private me = '';
+  /** The PC reads packed operations. */
+  private packed = false;
 
   /** The editor's text names stored bitmaps by blob: URLs; the PC knows them by data: URLs. */
   private parseLocal(json: string): Project {
@@ -45,8 +50,12 @@ export class ClientCore {
 
   private edit(id: string): string | undefined {
     const entry = this.docs.get(id);
-    const edit = entry?.doc.nextEdit(entry.local);
-    return edit && JSON.stringify(edit satisfies ClientMessage);
+    if (!entry || entry.lost) return;
+    entry.doc.moves = this.packed;
+    const base = entry.doc.shared, edit = entry.doc.nextEdit(entry.local);
+    if (!edit) return;
+    // A shape that grew travels as pieces of the version the PC has, plus what is new.
+    return JSON.stringify((this.packed ? { ...edit, ops: packOps(edit.ops, base) } : edit) satisfies ClientMessage);
   }
 
   handle(request: CoreRequest): CoreReply {
@@ -58,12 +67,13 @@ export class ClientCore {
         const message = JSON.parse(request.text) as HostMessage;
         if (message.t === 'welcome') {
           this.me = message.you;
+          this.packed = message.delta === 1;
           this.docs.clear();
           for (const doc of message.documents)
             this.docs.set(doc.id, { doc: new ClientDocument(doc.id, doc.project, doc.rev), local: doc.project });
         } else if (message.t === 'snapshot') {
           const { doc } = message, known = this.docs.get(doc.id);
-          if (known) { known.doc.reset(doc.project, doc.rev); known.local = doc.project; }
+          if (known) { known.doc.reset(doc.project, doc.rev); known.local = doc.project; known.lost = false; }
           else this.docs.set(doc.id, { doc: new ClientDocument(doc.id, doc.project, doc.rev), local: doc.project });
         } else if (message.t === 'documents') {
           for (const id of [...this.docs.keys()]) if (!message.documents.some(doc => doc.id === id)) this.docs.delete(id);
@@ -77,9 +87,18 @@ export class ClientCore {
         return { edit: this.edit(request.doc) };
       }
       case 'update': {
-        const { update } = request, entry = this.docs.get(update.doc);
-        if (!entry) return { settled: true };
+        const entry = this.docs.get(request.update.doc);
+        // A lost document takes nothing until the PC's snapshot replaces it.
+        if (!entry || entry.lost) return { settled: true };
         if (request.json !== undefined) entry.local = this.parseLocal(request.json);
+        let update: PlainUpdate;
+        try {
+          update = { ...request.update, ops: unpackOps(request.update.ops, entry.doc.shared) };
+        } catch (cause) {
+          if (!(cause instanceof StaleDelta)) throw cause;
+          entry.lost = true;
+          return { settled: true, resync: true };
+        }
         if (request.mode === 'settle') {
           const settled = entry.doc.settle(entry.local, update, this.me);
           return { settled, edit: settled ? this.edit(update.doc) : undefined };
@@ -87,7 +106,8 @@ export class ClientCore {
         const next = entry.doc.receive(entry.local, update, this.me);
         let ops: SyncOp[] | undefined;
         if (next !== entry.local) {
-          ops = diffProjects(entry.local, next, true);
+          // For this device's editor: renumbered keyframes keep their artwork objects.
+          ops = diffProjects(entry.local, next, true, true);
           entry.local = next;
         }
         // The answer to this tablet's own edit lets the next one go.

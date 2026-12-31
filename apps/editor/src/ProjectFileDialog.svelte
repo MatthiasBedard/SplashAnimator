@@ -4,22 +4,25 @@
   import { wrapDialogTab } from './dialog-focus';
 
   let {
-    kind, name = $bindable(), folders, desktop, copy, busy, error, save, open, close,
+    kind, name = $bindable(), folders, desktop, android, copy, busy, error, save, open, browse, close,
   }: {
     kind: 'open' | 'save' | 'link';
     name: string;
     folders: string[];
     desktop: boolean;
+    android: boolean;
     copy: boolean;
     busy: boolean;
     error: string;
-    save: () => Promise<void>;
+    save: (external: boolean) => Promise<void>;
     open: (folder: string) => Promise<unknown>;
+    browse: () => Promise<unknown>;
     close: () => void;
   } = $props();
   let dialog = $state<HTMLDialogElement>(null!);
   let nameInput = $state<HTMLInputElement>();
   let progress = $state<HTMLElement>();
+  let external = $state(false);
 
   onMount(() => {
     const element = dialog;
@@ -54,10 +57,18 @@
     <span class="eyebrow">PROJECT DIRECTORY</span>
     <h2>{copy ? 'Save a new copy' : 'Give your project a home'}</h2>
     <p>All editable vectors and project data stay together in a real <strong>.spl folder</strong>.</p>
-    <form onsubmit={(event) => { event.preventDefault(); void run(save); }}>
+    <form onsubmit={(event) => { event.preventDefault(); void run(() => save(external)); }}>
       <label>Project name<input class="name-input" bind:this={nameInput} bind:value={name} disabled={busy} /></label>
+      {#if android}
+        <label>Save in
+          <select bind:value={external} disabled={busy}>
+            <option value={false}>App library</option>
+            <option value={true}>Device or network drive…</option>
+          </select>
+        </label>
+      {/if}
       <p class="hint">
-        {desktop ? 'Choose a parent folder in the next dialog.' : 'Stored in the local development projects directory.'}
+        {desktop || external ? 'Choose a parent folder in the next dialog.' : android ? 'Stored in the app library.' : 'Stored in the local development projects directory.'}
         Existing folders are never overwritten.
       </p>
       <button type="submit" class="primary-button" disabled={busy}>{busy ? 'Saving…' : 'Save project folder'}</button>
@@ -75,9 +86,14 @@
       {/each}
     </div>
   {:else}
-    <span class="eyebrow">LOCAL PROJECTS</span>
+    <span class="eyebrow">{android ? 'PROJECT FOLDERS' : 'LOCAL PROJECTS'}</span>
     <h2>Open a project</h2>
-    {#if !folders.length}<p>No saved .spl folders yet. Save a project to get started.</p>{/if}
+    {#if android}
+      <button type="button" class="primary-button" disabled={busy} onclick={() => void run(browse)}>Browse device or network drive…</button>
+      <p class="hint">Choose the <strong>.spl folder</strong> containing project.json. Network drives must be available in the Android folder picker.</p>
+      <h3>App library</h3>
+    {/if}
+    {#if !folders.length}<p>{android ? 'No projects in the app library yet.' : 'No saved .spl folders yet. Save a project to get started.'}</p>{/if}
     <div class="project-list">
       {#each folders as folder}
         <button type="button" disabled={busy} onclick={() => void run(() => open(folder))}>

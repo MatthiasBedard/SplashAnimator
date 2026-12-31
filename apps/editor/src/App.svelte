@@ -28,6 +28,12 @@
   import EncoderSourcePreference from './EncoderSourcePreference.svelte';
   import UpdateDialog from './UpdateDialog.svelte';
   import ProjectFileDialog from './ProjectFileDialog.svelte';
+  import ProjectCleanup from './ProjectCleanup.svelte';
+  import WelcomeScreen from './WelcomeScreen.svelte';
+  import { ON_APP_OPEN_CHOICES, loadOnAppOpen, resolveAppOpen, saveOnAppOpen } from './app-open';
+  import { PROJECT_TEMPLATES, applyProjectTemplate, templateSummary, type ProjectTemplate } from './project-templates';
+  import { androidProjectSelection, forgetRecentProject, loadRecentProjects, rememberRecentProject, updateRecentProjects,
+    type RecentProject } from './recent-projects';
   import SceneManager from './SceneManager.svelte';
   import { changeProjectScenes, projectSceneData, projectScenes, type SceneCommand } from '../../../packages/document/src/scenes';
   import { openDocumentation } from './documentation-window';
@@ -81,7 +87,7 @@
   import { CANVAS_ZOOM_CEILING, CANVAS_ZOOM_FLOOR, EDITOR_PREFERENCES_CONTEXT, EDITOR_PREFERENCES_KEY,
     SNAP_DISTANCE_MAX, SNAP_DISTANCE_MIN, VIEW_SETTLE_DELAY_MIN, VIEW_SETTLE_DELAY_MAX, VIEW_CACHE_MARGIN_MIN, VIEW_CACHE_MARGIN_MAX,
     SELECTION_OUTLINE_CACHE_MIN, SELECTION_OUTLINE_CACHE_MAX, IMPORT_IMAGE_FILE_MIN, IMPORT_IMAGE_FILE_MAX,
-    UNDO_HISTORY_MIB_MIN, UNDO_HISTORY_MIB_MAX, editorPreferenceDefaults, loadEditorPreferences, normalizeEditorPreferences, type TouchMode } from './editor-preferences';
+    UNDO_HISTORY_MIB_MIN, UNDO_HISTORY_MIB_MAX, UNDO_HISTORY_STEPS_MIN, UNDO_HISTORY_STEPS_MAX, editorPreferenceDefaults, loadEditorPreferences, normalizeEditorPreferences, type TouchMode } from './editor-preferences';
   import { exportShortcuts, loadShortcuts, shortcutDisplay, shortcutAria, shortcutForKey, shortcutTooltip, isTimelineNavigationKey, shortcutText, shortcutPress, SHORTCUTS_KEY, toolShortcut, type ShortcutAction, type ShortcutOverrides } from './editor-shortcuts';
   import { BOTTOM_DOCK_HEADER_HEIGHT, workspaceSizing, DEFAULT_WORKSPACE_SIZES, type WorkspaceSizeKey } from './workspace-sizes';
   import {PANEL_CATALOG,PANEL_LAYOUT_KEY,loadPanelLayout,defaultPanelLayout,togglePanel,activatePanel} from './panel-layout';
@@ -100,13 +106,16 @@
   let viewCache = $state(initialPreferences.viewCache);
   let brushSizeCursor = $state(initialPreferences.brushSizeCursor);
   let samplerZoom = $state(initialPreferences.samplerZoom);
+  let closeColorSelectorOnPick = $state(initialPreferences.closeColorSelectorOnPick);
   let pencilSizeCursor = $state(initialPreferences.pencilSizeCursor);
   let viewSettleDelay = $state(initialPreferences.viewSettleDelay);
   let viewCacheMargin = $state(initialPreferences.viewCacheMargin);
+  let brushPreviewScale = $state(initialPreferences.brushPreviewScale);
   let selectionOutlineCacheFrom = $state(initialPreferences.selectionOutlineCacheFrom);
   let importImageSide = $state(initialPreferences.importImageSide);
   let importImageFileMiB = $state(initialPreferences.importImageFileMiB);
   let undoHistoryMiB = $state(initialPreferences.undoHistoryMiB);
+  let undoHistorySteps = $state(initialPreferences.undoHistorySteps);
   // Exported images can be scaled down and compressed; the project keeps its originals.
   let htmlImageSize = $state<WebImageSize>(initialPreferences.webImageSize);
   let htmlImageQuality = $state<WebImageQuality>(initialPreferences.webImageQuality);
@@ -123,14 +132,15 @@
       pressureOpacity, contactOpacityMinimum, contactOpacityResponse,
       stabilization, brushSmoothing, brushOptimize, pencilSmoothing, pencilOptimize, eraserSmoothing, eraserOptimize, removeCoveredStrokes,
       selectionLayers, selectionGesture, heldFrameMove, selectAllOnKeyframe, autosaveSeconds,
-      viewCache, viewSettleDelay, viewCacheMargin, selectionOutlineCacheFrom, brushSizeCursor, pencilSizeCursor, samplerZoom,
-      importImageSide, importImageFileMiB, undoHistoryMiB, webImageSize: htmlImageSize, webImageQuality: htmlImageQuality,
+      viewCache, viewSettleDelay, viewCacheMargin, brushPreviewScale, selectionOutlineCacheFrom, brushSizeCursor, pencilSizeCursor, samplerZoom, closeColorSelectorOnPick,
+      importImageSide, importImageFileMiB, undoHistoryMiB, undoHistorySteps, webImageSize: htmlImageSize, webImageQuality: htmlImageQuality,
       webPlayFromDisk: htmlPlayFromDisk, webCompactTweens: htmlCompactTweens, quickMenu: quickMenuLayout, quickMenuShortcuts, quickMenuWrap, toolbar: toolbarLayout,
     });
   }
   setContext(EDITOR_PREFERENCES_CONTEXT, currentEditorPreferences);
   $effect(() => setBitmapImportLimits(importImageSide, importImageFileMiB));
   $effect(() => history.setByteLimit(undoHistoryMiB * 1024 * 1024));
+  $effect(() => history.setStepLimit(undoHistorySteps));
   $effect(() => {
     const preferences = currentEditorPreferences();
     try { localStorage.setItem(EDITOR_PREFERENCES_KEY, JSON.stringify(preferences)); }
@@ -2986,7 +2996,7 @@
   import {
     newProject,
     newLayer,
-    clone,
+    clone as cloneValue,
     id,
     keyAt,
     layerFrameCount,
@@ -2994,7 +3004,7 @@
     symbolLayers,
     History,
     validateProject,
-    checkProject,
+    assertProject,
     type Project,
     type SymbolDefinition,
     type Vector,
@@ -3084,7 +3094,9 @@
   import { mergeEditedPiecesInWorker, pencilInWorker, shapeInWorker, eraseObjectsInWorker, rebuildCurrentLayerInWorker, mergeSelectedArtworkInWorker, mergeStrokeCurvesInWorker, mergeInWorker, brushInWorker, selectPaintRegionInWorker, deletePaintRegionInWorker, splitPaintRegionInWorker, fitContoursInWorker, smoothSelectionInWorker, touchingLinesInWorker, connectedStrokesInWorker } from './geometry-worker';
   import { createDrawingWorkerPreparation } from './geometry-worker';
   import { HistoryCapture } from '../../../packages/document/src/history-storage';
-  import { encodeBrushScene } from './brush-scene-json';
+  import { encodeProjectText } from './project-text';
+  import { createProjectTextCache } from './project-text-cache.svelte';
+  import { retainedDrawingChecker } from './retained-drawing-check';
   import type { BrushDamage } from '../../../packages/geometry/src/brush-commit';
   import { overlaps } from '../../../packages/geometry/src/bounds-index';
   import { matrix as shapeMatrix } from '../../../packages/geometry/src/affine';
@@ -3714,7 +3726,7 @@
     frameStart = $state(0),
     layerStart = $state(0);
   let menu = $state(''),
-    modal = $state<'closeDocument' | 'save' | 'open' | 'link' | 'help' | 'scenes' | 'preferences' | 'programCheck' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | 'symbolButtonPreview' | 'libraryOpus' | 'audioImport' | 'fontImport' | 'ffmpegExport' | 'layerProperties' | 'timelineFolder' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
+    modal = $state<'closeDocument' | 'cleanup' | 'save' | 'open' | 'link' | 'help' | 'scenes' | 'preferences' | 'programCheck' | 'livePreview' | 'liveSplit' | 'liveMovie' | 'liveCreate' | 'liveRemove' | 'liveEdit' | 'maskPreview' | 'audioPreview' | 'audioClips' | 'audioPlacement' | 'librarySoundPlacement' | 'symbolButtonPreview' | 'libraryOpus' | 'audioImport' | 'fontImport' | 'ffmpegExport' | 'layerProperties' | 'timelineFolder' | 'timelineTween' | 'convertSymbol' | 'traceBitmap' | 'export' | null>(null),
     saveName = $state('Untitled'),
     folders = $state<string[]>([]);
   type ApplicationMenu = (typeof applicationMenuNames)[number];
@@ -3752,6 +3764,11 @@
     const dropdown = document.getElementById(`application-menu-${menu}`);
     if (!(trigger && path.includes(trigger)) && !(dropdown && path.includes(dropdown))) menu = '';
   }
+  // The welcome screen covers the workspace, so the menus that edit, view or play the document
+  // under it wait until a project is started or opened.
+  function applicationMenuAvailable(name: ApplicationMenu) {
+    return !welcomeOpen || name === 'File' || name === 'Help';
+  }
   function toggleApplicationMenu(name: ApplicationMenu, event: MouseEvent) {
     menu = menu === name ? '' : name;
     if (event.detail === 0 && menu === name) void focusApplicationMenuAction(name);
@@ -3762,8 +3779,9 @@
     const target = event.target instanceof HTMLElement ? event.target : undefined;
     const trigger = target?.closest('.menu-host')?.querySelector<HTMLButtonElement>('[data-application-menu]');
     const name = trigger?.dataset.applicationMenu as ApplicationMenu | undefined;
+    const names = applicationMenuNames.filter(applicationMenuAvailable);
     if (event.key === 'F10') {
-      const first = applicationMenuTrigger(applicationMenuNames[0]);
+      const first = applicationMenuTrigger(names[0]);
       if (!first || first.closest('[inert]') || modal || helpDialog || workspaceManagerOpen ||
           symbolEditing || stageText || preview || gesture || contextMenu) return false;
       event.preventDefault();
@@ -3789,9 +3807,9 @@
     }
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault();
-      const index = applicationMenuNames.indexOf(name);
+      const index = names.indexOf(name);
       const offset = event.key === 'ArrowLeft' ? -1 : 1;
-      const next = applicationMenuNames[(index + offset + applicationMenuNames.length) % applicationMenuNames.length];
+      const next = names[(index + offset + names.length) % names.length];
       if (menu) menu = next;
       applicationMenuTrigger(next)?.focus();
       if (!onTrigger) void focusApplicationMenuAction(next);
@@ -3803,7 +3821,7 @@
     if (onTrigger) {
       if (event.key === 'Home' || event.key === 'End') {
         menu = '';
-        applicationMenuTrigger(applicationMenuNames.at(last ? -1 : 0)!)?.focus();
+        applicationMenuTrigger(names.at(last ? -1 : 0)!)?.focus();
       } else {
         menu = name;
         void focusApplicationMenuAction(name, last);
@@ -3876,7 +3894,6 @@
     gesture: EditorGesture | null = null;
   type QueuedBrush = { kind: 'brush'; stroke: Vector; amount: number; optimize: boolean; mode: BrushPaintMode; recolor?: BrushRecolor; label?: string; allLayers?: boolean; objects: boolean; selected: string[]; removeCoveredStrokes: boolean; viewScale: number };
   const drawingWorker = createDrawingWorkerPreparation();
-  const brushSignatureSources = new WeakSet<Project>();
   // A recent, bounded before-image can be decoded after reactive release
   // updates. Larger or edited sources and queued followers still yield a task.
   const quickBrushSource = new WeakMap<Project, number>();
@@ -5207,14 +5224,17 @@
     status = 'Editing ' + scope.session.definition.name;
   }
   function writeProjectRecovery(value: string) {
-    if (!scopedSymbol && !exportScope) cacheDocumentRecovery(packDocumentRecovery(value, parkedRecovery()), reportRecoveryWriteFailure);
+    if (scopedSymbol || exportScope) return;
+    // A Web Server browser never offers a PC project for recovery (the PC keeps it), so it
+    // does not store one: writing the whole project after every edit only blocked the tablet.
+    cacheDocumentRecovery(packDocumentRecovery(remoteDocumentOf(projectFolder) ? null : value, parkedRecovery()), reportRecoveryWriteFailure);
   }
   function reportRecoveryWriteFailure() {
     status = 'Recovery cache is full; save the project folder.';
   }
   function parkedRecovery(): EditorRecovery[] {
     return [
-      ...openDocuments.flatMap(({ state }) => state?.dirty
+      ...openDocuments.flatMap(({ state }) => state?.dirty && !remoteDocumentOf(state.projectFolder)
         ? [{ project: state.project, folder: state.projectFolder, manifest: state.manifest }] : []),
       ...(recovery ? [recovery] : []), ...recoveryQueue,
     ];
@@ -5222,7 +5242,7 @@
   function refreshDocumentRecovery() {
     if (scopedSymbol || exportScope) return;
     try {
-      const snapshot = dirty ? JSON.stringify({ project, folder: projectFolder, manifest }) : null;
+      const snapshot = dirty && !remoteDocumentOf(projectFolder) ? JSON.stringify({ project, folder: projectFolder, manifest }) : null;
       cacheDocumentRecovery(packDocumentRecovery(snapshot, parkedRecovery()), reportRecoveryWriteFailure);
     } catch {
       status = 'Recovery cache is full; save the project folders.';
@@ -5331,7 +5351,8 @@
   function recordChange(before: Project | HistoryCapture<Project>, label: string,
     beforeSignature = before instanceof HistoryCapture ? before.json : JSON.stringify(before)) {
     if (beforeSignature === projectRenderSignature) return;
-    history.record(before, label);
+    // The before-image's text exists already: Undo keeps it instead of making it again.
+    history.record(before instanceof HistoryCapture ? before : new HistoryCapture<Project>(beforeSignature), label);
     historyTick++;
     dirty = true;
     status = label;
@@ -6260,15 +6281,16 @@
     }
   }
   async function commitQueuedPencil(owner: DrawingQueueOwner, job: QueuedPencil) {
-    const stamp = projectRenderSignature, before: Project = JSON.parse(stamp), revision = historyTick;
+    const stamp = projectRenderSignature, before = new HistoryCapture<Project>(stamp), revision = historyTick;
     const original = activeLayer;
     const merge = !job.objects;
     const splitLayer = merge
       ? groupScope.length > 0 || original.keys.some(k => k.shapes.some(s => s.kind === 'text' || s.kind === 'symbol' || s.groups?.length))
       : original.drawingMode === 'merge';
-    const destination = splitLayer ? newLayer(merge ? 'Pencil paint' : 'Pencil objects', before.layers) : original;
+    const destination = splitLayer ? newLayer(merge ? 'Pencil paint' : 'Pencil objects', project.layers) : original;
     const key = keyAt(destination, frame);
-    const input = merge && !splitLayer ? keyAt(before.layers.find(l => l.id === owner.layer)!, frame).shapes : [];
+    const input = merge && !splitLayer ? keyArtworkCopy(owner.layer, frame) ??
+      keyAt(before.snapshot.layers.find(l => l.id === owner.layer)!, frame).shapes : [];
     const incoming = !splitLayer && groupScope.length ? { ...job.shape, groups: [...groupScope] } : job.shape;
     const result = await pencilInWorker(input, incoming, job.mode, merge, job.smoothing, job.optimize,
       drawingWorker.take(), job.viewScale);
@@ -6278,7 +6300,7 @@
       return true;
     }
     if (result.retainedOverlap) {
-      validateRetainedDrawing(destination, key, result.shapes);
+      await validateRetainedDrawingInBackground(destination, key, result.shapes);
       if (!drawingJobCurrent(owner, revision, stamp)) return false;
     }
     if (merge) {
@@ -6293,7 +6315,7 @@
     }
     if (!merge) insertInScope([result.shape]);
     selected = merge ? [] : [result.shape.id];
-    changed(before, merge ? 'Merge drawing' : 'Draw ' + result.shape.kind, stamp);
+    changed(before, merge ? 'Merge drawing' : 'Draw ' + result.shape.kind);
     if (result.retainedOverlap) status = 'Pencil stroke kept separately. The overlap could not be merged safely.';
     return true;
   }
@@ -6307,7 +6329,24 @@
     const layers = project.layers.includes(layer)
       ? project.layers.map((l) => l === layer ? replacement : l)
       : [...project.layers, replacement];
-    validateProject({ ...project, layers });
+    assertProject({ ...project, layers });
+  }
+  const drawingChecks = retainedDrawingChecker(() => new Worker(new URL('./retained-drawing-worker.ts', import.meta.url),
+    { type: 'module', name: 'Splash drawing check' }));
+  // validateRetainedDrawing for a commit that already waits for a worker: the same check on the
+  // project's text, off this thread. The project may change meanwhile, so callers look again.
+  async function validateRetainedDrawingInBackground(layer: Project['layers'][number], key: ReturnType<typeof keyAt>,
+    artwork: Vector[]) {
+    const at = layer.keys.indexOf(key);
+    if (at < 0 || !project.layers.includes(layer)) return validateRetainedDrawing(layer, key, artwork);
+    validateLiveGraphicData(artwork);
+    let failed: string | undefined;
+    try {
+      failed = await drawingChecks.check({ text: projectRenderSignature, layer: layer.id, key: at, artwork });
+    } catch {
+      return validateRetainedDrawing(layer, key, artwork);
+    }
+    if (failed !== undefined) throw Error(failed);
   }
   type FloatingPaintSelection =
     | { kind: 'objects'; selected: string[]; moved?: string[] }
@@ -6498,7 +6537,7 @@
         ? prepareMatchingFillJoins(resolved, moved, true) : undefined;
       const artwork = joined?.artwork ?? resolved;
       if (artwork.length !== candidates.length || artwork.some((shape, index) => shape !== candidates[index])) {
-        validateRetainedDrawing(layer, key, artwork);
+        await validateRetainedDrawingInBackground(layer, key, artwork);
         if (!current()) return;
         const sameStep = drop.revision === revision || drop.batch?.revision === revision;
         const before = !sameStep || layer.liveMotionSpans?.length
@@ -6627,7 +6666,6 @@
   }
   async function commitQueuedBrush(owner: DrawingQueueOwner, job: QueuedBrush) {
     const stamp = projectRenderSignature, capture = new HistoryCapture<Project>(stamp);
-    const before = capture.snapshot;
     const scope = [...groupScope], revision = historyTick;
     const original = activeLayer;
     // Recoloring changes the artwork where it is: it follows the layer's drawing mode and never
@@ -6637,22 +6675,25 @@
       ? original.drawingMode === 'merge'
       : original.drawingMode !== 'merge' && (scope.length > 0 || original.keys.some((k) =>
           k.shapes.some((s) => s.kind === 'text' || s.kind === 'symbol' || s.groups?.length)));
-    const destination = splitLayer ? newLayer(objects ? 'Brush objects' : 'Brush paint', before.layers) : original;
+    const destination = splitLayer ? newLayer(objects ? 'Brush objects' : 'Brush paint', project.layers) : original;
     const drawingScope = splitLayer ? [] : scope;
     const key = keyAt(destination, frame);
-    const input = splitLayer ? [] : keyAt(before.layers.find((l) => l.id === owner.layer)!, owner.frame).shapes;
+    // Only the keyframe being painted on is decoded, not the whole project.
+    const input = splitLayer ? [] : keyArtworkCopy(owner.layer, owner.frame) ??
+      keyAt(capture.snapshot.layers.find((l) => l.id === owner.layer)!, owner.frame).shapes;
     const merge = !objects;
     const { mode } = job;
     const clipsArtwork = mode !== 'normal' && mode !== 'behind';
     const independent = !merge && !clipsArtwork;
     const normalMerge = merge && !splitLayer && mode === 'normal';
-    const retainRoots = (normalMerge || !!job.recolor) && !scopedSymbol && !scope.length &&
-      project.layers.every(layer => layer.keys.length === 1) && !project.symbols?.length;
+    // Shapes the stroke leaves alone stay the objects they are, on any keyframe of an animation:
+    // only what the stroke changed is drawn, saved for Undo and shared again.
+    const retainRoots = (normalMerge || !!job.recolor) && !scopedSymbol && !scope.length;
     const backdrop = normalMerge ? brushBackdropView(input) : undefined;
     const region = (normalMerge || !!job.recolor) && retainRoots && !backdrop ? regionBackdropView() : undefined;
     const brush = drawingScope.length ? { ...job.stroke, groups: drawingScope } : job.stroke;
     // Sample all layers: the artwork of the visible layers under this one, near the stroke.
-    const under = job.recolor && job.allLayers ? artworkUnder(before, owner, job.stroke) : undefined;
+    const under = job.recolor && job.allLayers ? artworkUnder(capture.snapshot, owner, job.stroke) : undefined;
     let at = input.length;
     if (mode === 'behind') {
       const first = input.findIndex((s) => inScope(s, drawingScope));
@@ -6688,7 +6729,7 @@
     const current = () => !dropDisposed && drawingJobCurrent(owner, revision, stamp);
     if (!current()) return false;
     if (retainedOverlap) {
-      validateRetainedDrawing(destination, key,
+      await validateRetainedDrawingInBackground(destination, key,
         independent ? [...input.slice(0, at), ...result, ...input.slice(at)] : result);
       if (!current()) return false;
     }
@@ -6711,8 +6752,9 @@
       if (!retainRoots || originalShapes.length !== input.length)
         throw Error('Brush artwork changed before restoring unchanged roots.');
       published = result.slice();
-      const otherRoots = project.layers.length > 1
-        ? new Set(project.layers.filter(layer => layer !== original).flatMap(layer => layer.keys[0].shapes))
+      // A shape object that another keyframe also holds is not kept: this keyframe gets its own.
+      const otherRoots = project.layers.length > 1 || original.keys.length > 1
+        ? new Set(project.layers.flatMap(layer => layer.keys.flatMap(other => other === key ? [] : other.shapes)))
         : undefined;
       for (const { input: source, output } of unchangedRoots) {
         const shape = originalShapes[source];
@@ -6734,7 +6776,6 @@
     if (merge) destination.drawingMode = 'merge';
     if (independent) key.shapes.splice(at, 0, ...result);
     else key.shapes = published;
-    if (retainRoots) cacheBrushSceneRoots(project, independent ? undefined : { key, published });
     if (splitLayer) enterDrawingLayer(owner, destination);
     if (merge) selected = [];
     else if (mode !== 'selection' && mode !== 'recolor') {
@@ -6925,10 +6966,11 @@
       ? mergeStrokeCurvesInWorker(input) : mergeInWorker(input);
   }
   async function commitQueuedShape(owner: DrawingQueueOwner, job: QueuedShape) {
-    const stamp = projectRenderSignature, before: Project = JSON.parse(stamp), revision = historyTick;
+    const stamp = projectRenderSignature, before = new HistoryCapture<Project>(stamp), revision = historyTick;
     const key = keyAt(activeLayer, frame), merge = activeLayer.drawingMode === 'merge';
     const shape = groupScope.length ? { ...job.shape, groups: [...groupScope] } : job.shape;
-    const input = merge ? keyAt(before.layers.find(l => l.id === owner.layer)!, frame).shapes : [];
+    const input = merge ? keyArtworkCopy(owner.layer, frame) ??
+      keyAt(before.snapshot.layers.find(l => l.id === owner.layer)!, frame).shapes : [];
     const result = merge || job.smoothPen !== undefined
       ? await shapeInWorker(input, { shape, merge, smoothPen: job.smoothPen, removeCoveredStrokes: job.removeCoveredStrokes })
       : { shapes: [shape] };
@@ -7090,7 +7132,7 @@
   }
   /** Edits from another device wait only for what is mid-flight here, not for dialogs or symbol editing. */
   function remoteAdoptBlocked() {
-    return !!(busy || gesture || pendingDrawingJobs || penDraft || timelineDrag || workspacePreview || hierarchyDrag ||
+    return !!(modal === 'cleanup' || busy || gesture || pendingDrawingJobs || penDraft || timelineDrag || workspacePreview || hierarchyDrag ||
       stageText || playing || preview || timelineAudio || exportScope || (symbolEditing && !scopedSymbol) || panelOpen ||
       liveCurveConfig || libraryProperties || libraryMoving || systemCopyPending || systemPastePending || publishingSymbolTimeline);
   }
@@ -7140,7 +7182,6 @@
     documents: sharedDocuments,
     canAdopt: () => !remoteAdoptBlocked(),
     adopt: adoptRemoteProject,
-    validate: validateProject,
     async save(doc) {
       if (doc !== activeDocument) return 'Switch to this project on the PC to save it.';
       if (!projectFolder) return 'This project has not been saved yet. Save it once on the PC.';
@@ -7213,6 +7254,99 @@
     status = 'Disconnected from the PC';
   }
   onDestroy(() => remoteClient?.disconnect());
+
+  // Welcome screen (Preferences > General > On app open). The app always holds a document, so
+  // the welcome screen covers the workspace while that document is still the untouched new
+  // project: Start new replaces it, opening a project replaces it, and Blank project keeps it.
+  const savedOnAppOpen = loadOnAppOpen(localStorage), savedRecentProjects = loadRecentProjects(localStorage);
+  let onAppOpen = $state(savedOnAppOpen);
+  let recentProjects = $state.raw(savedRecentProjects);
+  // A browser opened from a Web Server link shows the PC's projects, which arrive on their own.
+  const appOpen = resolveAppOpen(savedOnAppOpen, savedRecentProjects, !!remoteClient);
+  let welcomeOpen = $state(appOpen.show === 'welcome');
+  let welcomeNotice = $state('');
+  // Recent folders that could not be opened in this session, with the reason.
+  let unavailableRecent = $state.raw<Record<string, string>>({});
+  function syncAndroidRecents() {
+    if (android) void request('recent', { folders: recentProjects.map(entry => entry.folder) }).catch(() => {
+      status = 'To reopen this project, choose its folder again with Browse.';
+    });
+  }
+  function rememberProject(folder: string, name: string) {
+    if (remoteDocumentOf(folder)) return;
+    recentProjects = updateRecentProjects(localStorage, list => rememberRecentProject(list, { folder, name }, Date.now()));
+    syncAndroidRecents();
+    if (folder in unavailableRecent) unavailableRecent = Object.fromEntries(Object.entries(unavailableRecent).filter(([key]) => key !== folder));
+  }
+  function forgetProject(entry: RecentProject) {
+    recentProjects = updateRecentProjects(localStorage, list => forgetRecentProject(list, entry.folder));
+    syncAndroidRecents();
+  }
+  async function leaveWelcome() {
+    welcomeOpen = false;
+    welcomeNotice = '';
+    await tick();
+    if (!modal && !helpDialog) canvas?.focus({ preventScroll: true });
+  }
+  // A recovered, opened or shared project takes the place of the untouched one under the welcome screen.
+  $effect(() => {
+    if (welcomeOpen && (dirty || projectFolder || openDocuments.length > 1)) void leaveWelcome();
+  });
+  function startFromTemplate(template: ProjectTemplate) {
+    if (documentActionBlocked()) return;
+    const next = applyProjectTemplate(newDrawingProject(), template);
+    if (!dirty && !projectFolder && openDocuments.length === 1) resetDocumentView(next, null, null);
+    else addDocumentTab(next, null, null);
+    brushObjects = false;
+    pencilObjects = false;
+    status = `New ${template.name} project · ${templateSummary(template)}`;
+    refreshDocumentRecovery();
+    void leaveWelcome();
+  }
+  /** Opens a project from the recent list. Returns false when it could not be opened; the reason is kept for the list. */
+  async function openRecentProject(entry: RecentProject) {
+    if (documentActionBlocked()) return false;
+    menu = '';
+    welcomeNotice = '';
+    const before = error;
+    let opened = false;
+    busy = true;
+    try {
+      let folder = entry.folder;
+      if (desktop) {
+        await nativeFolderReleases;
+        // The desktop app only opens folders the user chose. This one was chosen when it was
+        // opened or saved before, so it is registered again by its saved path.
+        folder = await request<string>('link', { project: folder });
+      }
+      error = '';
+      opened = await open(folder, true);
+      if (desktop && !tabForFolder(folder)) releaseNativeFolder(folder);
+    } catch (cause) {
+      error = String(cause);
+    } finally {
+      busy = false;
+    }
+    if (!opened) {
+      // The reason belongs to this entry of the list, not to the document underneath.
+      const reason = error.replace(/^(Error: )+/, '');
+      unavailableRecent = { ...unavailableRecent, [entry.folder]:
+        // The desktop app's answer when the saved path is no longer a .spl folder.
+        /Select an actual \.spl directory|cannot find the (path|file)|No such file/i.test(reason)
+          ? 'Its folder was moved, renamed or deleted.' : reason || 'Its folder could not be read.' };
+      error = before;
+    }
+    return opened;
+  }
+  onMount(() => {
+    if (appOpen.show !== 'last') return;
+    const last = appOpen.project;
+    void openRecentProject(last).then(opened => {
+      if (opened || dirty || projectFolder || openDocuments.length > 1) return;
+      welcomeNotice = `${last.name} could not be reopened, so the welcome screen is shown instead.`;
+      welcomeOpen = true;
+    });
+  });
   $effect(() => {
     // Any committed edit, document switch or end of a drag shares changes and applies waiting ones.
     void historyTick; void activeDocument; void openDocuments; void project.name; void documentActionBlocked(); void remoteAdoptBlocked();
@@ -7364,7 +7498,6 @@
     gesture = null;
     crossLayerMode=false;crossLayerPolicy++;
     project = p;
-    cacheBrushSceneRoots(project);
     multiPivotX = p.multiFramePivot?.x ?? 0;
     multiPivotY = p.multiFramePivot?.y ?? 0;
     layerId = p.layers[0].id;
@@ -7383,6 +7516,13 @@
   }
   function newDocument() {
     if (documentActionBlocked()) return;
+    if (welcomeOpen) {
+      // The untouched project under the welcome screen is the new document.
+      menu = '';
+      status = 'New document';
+      void leaveWelcome();
+      return;
+    }
     if (finishPaintSelectionBefore(newDocument)) return;
     const next = newDrawingProject();
     const used = new Set(openDocuments.map(tab => tab.state?.project.name ?? project.name));
@@ -8006,8 +8146,9 @@
     ctx.restore();
   }
   async function commitQueuedErase(owner: DrawingQueueOwner, job: QueuedErase) {
-    const stamp = projectRenderSignature, before: Project = JSON.parse(stamp), revision = historyTick;
-    const key = keyAt(activeLayer, frame), input = keyAt(before.layers.find(l => l.id === owner.layer)!, frame).shapes;
+    const stamp = projectRenderSignature, before = new HistoryCapture<Project>(stamp), revision = historyTick;
+    const key = keyAt(activeLayer, frame), input = keyArtworkCopy(owner.layer, frame) ??
+      keyAt(before.snapshot.layers.find(l => l.id === owner.layer)!, frame).shapes;
     const { mode, trail, radius, selection, smoothing, optimize, pressure } = job, merge = activeLayer.drawingMode === 'merge';
     const eligible = (s: Vector) => directMember(s) && (!selection || selection.includes(s.id));
     let result: Vector[], nextSelection: string[] = [], preserved = 0, retainedBoundaries: true | undefined;
@@ -8027,7 +8168,10 @@
       } else ({ artwork: result, preserved, retainedBoundaries } = await mergeInWorker(input, options));
     }
     if (!drawingJobCurrent(owner, revision, stamp)) return false;
-    if (merge) validateRetainedDrawing(activeLayer, key, result);
+    if (merge) {
+      await validateRetainedDrawingInBackground(activeLayer, key, result);
+      if (!drawingJobCurrent(owner, revision, stamp)) return false;
+    }
     key.shapes = result;
     selected = selection ? nextSelection : [];
     changed(before, mode === 'objects' && merge && !selection ? 'Erase merge drawing' : 'Erase ' + mode);
@@ -8040,14 +8184,14 @@
     return stagePick(point, editable, 0, editable) ?? stagePick(point, editable, radius, editable);
   }
   async function commitQueuedPaint(owner: DrawingQueueOwner, job: QueuedPaint) {
-    const stamp = projectRenderSignature, before: Project = JSON.parse(stamp), revision = historyTick;
+    const stamp = projectRenderSignature, before = new HistoryCapture<Project>(stamp), revision = historyTick;
     const picked = pickPaintTarget(job.point, job.radius);
     if (picked?.shape.kind === 'symbol') {
       status = 'Break apart the symbol before changing its paint.';
       return true;
     }
     const layer = picked?.layer ?? activeLayer, key = keyAt(layer, frame), merge = layer.drawingMode === 'merge';
-    const input = clone(keyAt(before.layers.find(l => l.id === layer.id)!, frame).shapes);
+    const input = keyArtworkCopy(layer.id, frame) ?? keyAt(before.snapshot.layers.find(l => l.id === layer.id)!, frame).shapes;
     const target = picked && input.find(s => s.id === picked.shape.id);
     let result: Vector[], nextSelection: string[] = [], label: string;
     let fillJoin: ReturnType<typeof joinLayerFills>;
@@ -12870,7 +13014,7 @@
     const data = event.clipboardData;
     const target = event.target;
     if (target instanceof Element && target.closest('[data-script-panel]'))return;
-    if (!data || event.defaultPrevented || canvasResize || helpDialog || workspaceManagerOpen || modal || stageText || preview ||
+    if (!data || event.defaultPrevented || canvasResize || helpDialog || workspaceManagerOpen || welcomeOpen || modal || stageText || preview ||
         symbolEditing || crossGroupDraft ||
         target instanceof HTMLElement && (target.isContentEditable ||
           target.closest('input, textarea, select, [role="textbox"], [aria-label="Timeline frames"]'))) return;
@@ -14372,7 +14516,7 @@
       if(output===stamp){current();return false;}
       if(scopedSymbol)assertSymbolHasArtwork(candidate.layers);
       const recovery=encodeDocumentRecovery(output,folder,savedManifest),commit=sourceHistory.prepareRecord(capture,label);
-      validateLiveGraphicData(candidate);checkProject(candidate);current(true);
+      validateLiveGraphicData(candidate);assertProject(candidate);current(true);
       commit();project=candidate;selected=[];paintRegion=[];groupScope=[];nodeSelection=null;nodeIndices=[];playing=false;historyTick++;dirty=true;status=label;error='';
       try{writeProjectRecovery(recovery);}catch{status='Recovery cache is full; save the project folder.';}
       return true;
@@ -15083,6 +15227,45 @@
     void restoreFileCommandFocus(origin, opened ? projectFolder : undefined);
   }
 
+  let cleanupTarget = $state.raw<{
+    owner: string; history: History; tick: number; folder: string | null; revision: string | null;
+  }>();
+  async function openProjectCleanup() {
+    if (documentActionBlocked() || remoteDocumentOf(projectFolder)) return;
+    fileDialogOrigin = fileCommandOrigin();
+    menu = '';
+    busy = true;
+    try {
+      if (autosaveJob) await autosaveJob;
+      cleanupTarget = {
+        owner: activeDocument, history, tick: historyTick, folder: projectFolder,
+        revision: manifest ? JSON.parse(manifest).revision : null,
+      };
+      modal = 'cleanup';
+    } catch (e) { error = String(e); }
+    finally { busy = false; }
+  }
+  function closeProjectCleanup() {
+    cleanupTarget = undefined;
+    closeProjectFileDialog();
+  }
+  async function applyProjectCleanup(undo: boolean, cleanup: { stamp: string; keep: number; unused: boolean } | null, message: string) {
+    const target = cleanupTarget;
+    if (!target || modal !== 'cleanup' || busy || autosaveJob || target.owner !== activeDocument ||
+        history !== target.history || historyTick !== target.tick || projectFolder !== target.folder)
+      throw Error('The open project changed. Reopen Cleanup Project.');
+    busy = true;
+    try {
+      if (cleanup) await request('cleanup', { project: target.folder, revision: target.revision, cleanup });
+      if (undo) {
+        target.history.clear();
+        historyTick++;
+      }
+      status = message;
+      closeProjectCleanup();
+    } finally { busy = false; }
+  }
+
   async function openDialog() {
     if (documentActionBlocked()) return;
     const origin = fileCommandOrigin();
@@ -15109,14 +15292,15 @@
       if (modal !== 'open') void restoreFileCommandFocus(opened ? canvas : origin, opened ? projectFolder : undefined);
     }
   }
-  async function open(folder: string, fromPicker = false) {
+  async function open(folder: string | null, fromPicker = false) {
     if (scopedSymbol || (busy && !fromPicker)) return false;
     busy = true;
     try {
       if (android) {
         await nativeFolderReleases;
-        folder = await request<string>('select', { project: folder });
+        folder = await request<string | null>('select', androidProjectSelection(folder));
       }
+      if (!folder) return false;
       const existing = tabForFolder(folder);
       if (existing) {
         if (existing.id !== activeDocument) switchDocument(existing.id);
@@ -15139,6 +15323,7 @@
         resetDocumentView(loaded.project, folder, loaded.manifest);
       else addDocumentTab(loaded.project, folder, loaded.manifest);
       status = `Opened ${project.name}`;
+      rememberProject(folder, project.name);
       error = [loaded.missingAssets.length ? `Missing assets: ${loaded.missingAssets.join(', ')}` : '', recoveryError]
         .filter(Boolean).join(' · ');
       autosaveManifest = saved?.manifest ?? null;
@@ -15156,7 +15341,7 @@
       error = String(e);
       return false;
     } finally {
-      if (android && !tabForFolder(folder)) releaseNativeFolder(folder);
+      if (android && folder && !tabForFolder(folder)) releaseNativeFolder(folder);
       busy = false;
     }
   }
@@ -15168,7 +15353,7 @@
     saveName = projectFolder ? `${project.name} copy` : project.name;
     modal = 'save';
   }
-  async function save(as = false) {
+  async function save(as = false, external = false) {
     if (scopedSymbol) { leaveSymbolScene(true); return; }
     if (remoteClient && remoteDocumentOf(projectFolder)) {
       menu = '';
@@ -15178,7 +15363,7 @@
       return;
     }
     if (!canPublishOutput()) return;
-    if (closeAfterSave === activeDocument && finishPaintSelectionBefore(() => { void save(as); })) return;
+    if (closeAfterSave === activeDocument && finishPaintSelectionBefore(() => { void save(as, external); })) return;
     const origin = fileCommandOrigin();
     if (penDraft) await finishPen();
     menu = '';
@@ -15205,14 +15390,16 @@
         if (!/^[a-zA-Z0-9][a-zA-Z0-9 _-]{0,80}$/.test(saveName))
           throw new Error('Use 1–81 letters, numbers, spaces, - or _ for the folder name.');
         const pending = pendingFirstSaves.get(owner);
-        if (!originalFolder && pending?.name === saveName) folder = pending.folder;
+        if (!external && !originalFolder && pending?.name === saveName) folder = pending.folder;
         else {
           releasePendingFirstSave(owner);
+          if (external) await nativeFolderReleases;
           folder = await request<string | null>(originalFolder ? 'duplicate' : 'create', {
             project: `${saveName}.spl`,
             source: originalFolder,
+            ...(external && { external: true }),
           });
-          if (!originalFolder && folder) pendingFirstSaves.set(owner, { name: saveName, folder });
+          if (!external && !originalFolder && folder) pendingFirstSaves.set(owner, { name: saveName, folder });
         }
         if (!folder) return;
         snapshot.name = saveName;
@@ -15251,6 +15438,7 @@
       }
       dirty = receipt.warning !== null || JSON.stringify(project) !== JSON.stringify(snapshot);
       saved = !dirty;
+      rememberProject(folder, snapshot.name);
       refreshDocumentRecovery();
       if (promoteDraft) pendingDraftCleanup.set(folder, draft);
       const pendingDraft = pendingDraftCleanup.get(folder);
@@ -15270,6 +15458,7 @@
       error = String(e);
     } finally {
       busy = false;
+      if (external && folder && folder !== originalFolder && folder !== projectFolder) releaseNativeFolder(folder);
       if (saved && closeAfterSave === owner) { closeAfterSave = null; finishDocumentClose(owner); }
     }
   }
@@ -15321,7 +15510,7 @@
         throw Error('Save or close this folder’s open tab before recovering an older copy.');
       if ((desktop || android) && r.folder && !existing) {
         await nativeFolderReleases;
-        const selectedFolder = await request<string | null>('select', android ? { project: r.folder.split('/').at(-1) } : undefined);
+        const selectedFolder = await request<string | null>('select', android ? androidProjectSelection(r.folder) : undefined);
         if (!selectedFolder) return;
         if (selectedFolder !== r.folder) {
           if (!tabForFolder(selectedFolder)) releaseNativeFolder(selectedFolder);
@@ -17060,6 +17249,13 @@
       return;
     }
     if(applicationMenuKeys(e))return;
+    if (welcomeOpen) {
+      // The workspace is covered: only the welcome screen's own keys act on the document under it.
+      if (modal || helpDialog || workspaceManagerOpen || busy || e.defaultPrevented || e.isComposing) return;
+      if (e.key === 'Escape' && !e.repeat) { e.preventDefault(); void leaveWelcome(); }
+      else if (shortcutForKey(e, shortcutOverrides) === 'open') { e.preventDefault(); void openDialog(); }
+      return;
+    }
     if(drawingControlKeys(e))return;
     if(e.key==='Escape'&&regrab){e.preventDefault();endRegrab();return;}
     if (helpDialog || workspaceManagerOpen || e.defaultPrevented || e.isComposing || e.getModifierState('AltGraph')) return;
@@ -17452,42 +17648,17 @@
     } }, e, performance.now());
   }
   const stageMasks = $derived(authoringLayerMasks(project.layers, project.layerMasks));
-  class BrushRootJson {
-    readonly shape: Vector;
-    /** The text as of its last computation; read without reactive tracking. */
-    last: string | undefined;
-    readonly text = $derived.by(() => this.last = JSON.stringify(this.shape));
-    constructor(shape: Vector) { this.shape = shape; }
-  }
-  const brushRootJson = new WeakMap<Vector, BrushRootJson>();
-  function cacheBrushSceneRoots(scene: Project, change?: { key: Project['layers'][number]['keys'][number]; published: readonly Vector[] }) {
-    if (scene.symbols?.length || !scene.layers.every(layer => layer.keys.length === 1)) return;
-    if (change && brushSignatureSources.has(scene) && change.key.shapes.length === change.published.length) {
-      // Only the roots this stroke made are new: the kept ones are the same objects, already
-      // cached. Reading every root through the reactive project cost more than the stroke.
-      for (let i = 0; i < change.published.length; i++) {
-        if (brushRootJson.has(change.published[i])) continue;
-        const shape = change.key.shapes[i];
-        if (!brushRootJson.has(shape)) brushRootJson.set(shape, new BrushRootJson(shape));
-      }
-      return;
-    }
-    // Create these outside the scene's reactive evaluation. Each root owns
-    // its encoded value independently of whichever consumer reads it first.
-    for (const layer of scene.layers)
-      for (const shape of layer.keys[0].shapes)
-        if (!brushRootJson.has(shape)) brushRootJson.set(shape, new BrushRootJson(shape));
-    brushSignatureSources.add(scene);
-  }
-  function encodeBrushRoot(shape: Vector) {
-    return brushRootJson.get(shape)?.text ?? JSON.stringify(shape);
-  }
+  // The project's JSON text is kept in pieces: every shape, keyframe, layer, symbol and scene
+  // owns the text of what it holds, and re-reads only what an edit changed (project-text.ts).
+  // Serializing the whole project after every stroke, through the reactive state, froze a
+  // tablet for over a second once a project had a few keyframes of artwork.
+  const projectText = createProjectTextCache();
   // Whether the latest signature read every root's own text, so each root's `last` is current.
   let signatureFromRoots = false;
   const projectRenderSignature = $derived.by(() => {
-    const roots = brushSignatureSources.has(project) ? encodeBrushScene(project, encodeBrushRoot) : undefined;
-    signatureFromRoots = roots !== undefined;
-    return roots ?? JSON.stringify(project);
+    const pieces = encodeProjectText(project, projectText.cache);
+    signatureFromRoots = pieces !== undefined;
+    return pieces ?? JSON.stringify(project);
   });
   // A new token each time the document's content changes. Repaints of an unchanged document
   // (pan, zoom, hover) reuse each shape's compiled path instead of re-checking its geometry,
@@ -18284,7 +18455,24 @@
   }
   // Each brush scene root keeps its own JSON, recomputed only when that root changes. Reading
   // the epoch made the signature current, which read every root of the scene.
-  const brushRootText = (shape: Vector) => signatureFromRoots ? brushRootJson.get(shape)?.last : undefined;
+  const brushRootText = (shape: Vector) => signatureFromRoots ? projectText.lastShapeText(shape) : undefined;
+  /**
+   * A detached copy. The live project is copied from the text the editor keeps for it:
+   * reading the whole reactive project again took most of an edit on a long animation.
+   */
+  function clone<T>(value: T): T {
+    return (value as unknown) === project ? JSON.parse(projectRenderSignature) as T : cloneValue(value);
+  }
+  /**
+   * Detached copies of one keyframe's artwork, from the text the editor keeps for that
+   * keyframe, so preparing a stroke does not decode the rest of the project. Call it right
+   * after reading `projectRenderSignature`, which brings every piece's text up to date.
+   */
+  function keyArtworkCopy(layer: string, at: number): Vector[] | undefined {
+    const source = project.layers.find(row => row.id === layer);
+    const kept = source && signatureFromRoots ? projectText.lastNodeText(keyAt(source, at)) : undefined;
+    return kept === undefined ? undefined : (JSON.parse(kept) as ReturnType<typeof keyAt>).shapes;
+  }
   function paintStageScene(ctx: CanvasRenderingContext2D, alphaOnly = false) {
     setGeometryEpoch(geometryEpoch);
     setGeometryText(brushRootText);
@@ -18418,6 +18606,7 @@
     else for (const track of layerArtwork) paintTrack(ctx,track,alphaOnly);
   }
   const brushPreview = new BrushPreview(() => render());
+  $effect(() => { brushPreview.scale = brushPreviewScale; });
   const brushMaskBackdrop = new StageBackdrop();
   let brushMaskOwner: NonNullable<SymbolEditScope['stage']>['enclosingMask'];
   function clearBrushMaskBackdrop() {
@@ -19929,7 +20118,7 @@
 
 {#if crossGroupDraft}<CrossLayerGroup project={crossGroupDraft.project} frame={crossGroupDraft.frame} preferred={crossGroupDraft.preferred} selection={crossGroupDraft.selection} maskedLayer={crossGroupDraft.maskedLayer} apply={async(request,admit)=>{await publishCrossLayerChange(request,undefined,admit);}} cancel={dismissCrossLayerGroup}/>{/if}
 <svelte:window onclickcapture={preventDropdownLabelActivation} onpointerdowncapture={(e)=>{if(e.target!==canvas||!e.isPrimary||e.button!==0||e.shiftKey||e.altKey||e.ctrlKey||e.metaKey||tool!=='select'||temporaryHand)flushSelectionFloat();dismissOutsideApplicationMenu(e);}} onkeydowncapture={floatKeyCapture} onwheelcapture={flushSelectionFloat} ondblclickcapture={flushSelectionFloat} onresize={flushSelectionFloat} ondragover={preventFileDropNavigation} ondrop={preventFileDropNavigation} onblur={()=>{flushSelectionFloat();endRegrab();timelineEdit.cancel();endTimelineScrub();spaceHand=false;temporarySelectionHeld=false;hoverShift=false;canvasTouch.end();endCanvasPan();stageDispatch.blurAuthored();cancelHierarchyDrag();}} onkeydown={keyboard} onpaste={pasteCanvasArtwork} onkeyup={(e) => {hoverAlt=e.altKey;hoverShift=e.shiftKey;if(e.key===' ')spaceHand=false;if(!e.ctrlKey&&!e.metaKey)temporarySelectionHeld=false;}} />
-<ColorPickerHost {projectColors} sampleZoom={samplerZoom} />
+<ColorPickerHost {projectColors} sampleZoom={samplerZoom} closeOnPick={closeColorSelectorOnPick} />
 <SamplerLens bind:this={eyedropperLens} at={eyedropperAt && !temporaryHand && !canvasPanButtons && !playing && !preview ? eyedropperAt : null}
   zoom={samplerZoom} hint="Click takes the fill. Right-click takes it as the stroke color." />
 {#if modal === 'symbolButtonPreview' && symbolButtonPreview}
@@ -19971,9 +20160,16 @@
     {#snippet accessibility()}<AccessibilityPreferences />{/snippet}
     {#snippet general()}
       <div class="preference-fields">
+        <label>On app open
+          <select aria-label="On app open" bind:value={onAppOpen} onchange={() => saveOnAppOpen(localStorage, onAppOpen)}>
+            {#each ON_APP_OPEN_CHOICES as choice (choice.value)}<option value={choice.value}>{choice.label}</option>{/each}
+          </select>
+        </label>
+        <p class="hint">What the editor shows when the app starts. Last project reopens the project you opened or saved most recently; if it is not there any more, the welcome screen is shown.</p>
         <label>Zoom with the mouse wheel <input type="checkbox" bind:checked={wheelZoomByDefault} /></label>
-        <label title="While the Eyedropper or the color picker's sampler is in use, show an enlarged view of the pixels at the pointer above the color.">Show a zoomed view while sampling colors <input type="checkbox" bind:checked={samplerZoom} /></label>
         <p class="hint">When off, hold Ctrl or Command while scrolling to zoom.</p>
+        <label title="While the Eyedropper or the color picker's sampler is in use, show an enlarged view of the pixels at the pointer above the color.">Show a zoomed view while sampling colors <input type="checkbox" bind:checked={samplerZoom} /></label>
+        <label title="Close the popup after choosing a swatch from Palette or Project colors.">Close color selector on color pick <input type="checkbox" bind:checked={closeColorSelectorOnPick} /></label>
         <label>Minimum canvas zoom (%) <input type="number" step="0.1"
           min={canvasZoomPercent(CANVAS_ZOOM_FLOOR)} max={canvasZoomPercent(maxCanvasZoom)} value={canvasZoomPercent(minCanvasZoom)}
           onchange={e => minCanvasZoom = zoomPreference(e.currentTarget, minCanvasZoom, CANVAS_ZOOM_FLOOR, maxCanvasZoom)} /></label>
@@ -20031,10 +20227,22 @@
           min={SELECTION_OUTLINE_CACHE_MIN} max={SELECTION_OUTLINE_CACHE_MAX} value={selectionOutlineCacheFrom} disabled={!viewCache}
           onchange={e => selectionOutlineCacheFrom = integerPreference(e.currentTarget, selectionOutlineCacheFrom)} /></label>
         <p class="hint">Large selections draw their outlines once and move them with the view.</p>
+        <label>Brush preview while drawing
+          <select aria-label="Brush preview resolution" bind:value={brushPreviewScale}>
+            <option value={1}>Full resolution</option>
+            <option value={0.5}>Half resolution</option>
+            <option value={0.25}>Quarter resolution</option>
+          </select>
+        </label>
+        <p class="hint">Lower resolutions draw the paint under the pen with fewer pixels, which can keep Brush strokes smooth on tablets with dense screens. The paint looks softer until you lift the pen; the finished paint is always sharp.</p>
         <label>Undo history memory per document (MiB) <input aria-label="Undo history memory" type="number" step="1"
           min={UNDO_HISTORY_MIB_MIN} max={UNDO_HISTORY_MIB_MAX} value={undoHistoryMiB}
           onchange={e => undoHistoryMiB = integerPreference(e.currentTarget, undoHistoryMiB)} /></label>
         <p class="hint">More memory keeps more Undo steps for large artwork. Images do not count against it. Older steps are dropped on the next edit when the history is over this size.</p>
+        <label>Undo steps per document <input aria-label="Undo steps" type="number" step="1"
+          min={UNDO_HISTORY_STEPS_MIN} max={UNDO_HISTORY_STEPS_MAX} value={undoHistorySteps}
+          onchange={e => undoHistorySteps = integerPreference(e.currentTarget, undoHistorySteps)} /></label>
+        <p class="hint">The most edits you can undo, as long as they fit in the memory above. Older steps are dropped on the next edit.</p>
         <label>Scale imported images down to
           <select aria-label="Imported image size" bind:value={importImageSide}>
             <option value={8192}>8192 pixels per side</option>
@@ -20050,8 +20258,9 @@
         <p class="hint">Imported files up to this size are kept exactly as they are. Larger files are re-encoded, and scaled down until they fit. The most a project can hold is {IMPORT_IMAGE_FILE_MAX} MiB per image.</p>
         <button type="button" onclick={() => {
           viewCache = editorPreferenceDefaults.viewCache; viewSettleDelay = editorPreferenceDefaults.viewSettleDelay;
-          viewCacheMargin = editorPreferenceDefaults.viewCacheMargin; selectionOutlineCacheFrom = editorPreferenceDefaults.selectionOutlineCacheFrom;
-          undoHistoryMiB = editorPreferenceDefaults.undoHistoryMiB; importImageSide = editorPreferenceDefaults.importImageSide;
+          viewCacheMargin = editorPreferenceDefaults.viewCacheMargin; brushPreviewScale = editorPreferenceDefaults.brushPreviewScale;
+          selectionOutlineCacheFrom = editorPreferenceDefaults.selectionOutlineCacheFrom;
+          undoHistoryMiB = editorPreferenceDefaults.undoHistoryMiB; undoHistorySteps = editorPreferenceDefaults.undoHistorySteps; importImageSide = editorPreferenceDefaults.importImageSide;
           importImageFileMiB = editorPreferenceDefaults.importImageFileMiB;
         }}>Restore defaults</button>
       </div>
@@ -20352,11 +20561,16 @@
         }}>
         <button class:active={menu === name} data-application-menu={name} data-help-menu={name === 'Help' ? '' : undefined} data-workspace-menu={name === 'Window' ? '' : undefined}
           aria-expanded={menu===name} aria-controls={menu===name?`application-menu-${name}`:undefined}
+          disabled={!applicationMenuAvailable(name)}
           onclick={(event) => toggleApplicationMenu(name,event)}
           >{name}</button
         >
         {#if menu === name}<div class="dropdown" class:window-menu={name==='Window'} id={`application-menu-${name}`} use:keepApplicationMenuInView>
-            {#if name === 'File'}<button disabled={documentActionBlocked()} onclick={newDocument}>New project</button>
+            {#if name === 'File' && welcomeOpen}<button disabled={documentActionBlocked()} onclick={newDocument}>New project</button><button title={shortcutTitle('Open project','open')}
+                onclick={openDialog}>Open .spl folder…{#if shortcutLabel('open')} <kbd>{shortcutLabel('open')}</kbd>{/if}</button>
+              <hr />
+              <button disabled={busy || !!modal} onclick={openPreferences}>Preferences…</button>
+            {:else if name === 'File'}<button disabled={documentActionBlocked()} onclick={newDocument}>New project</button>
               <button title="Opens the web page with finished projects to take apart: games and an interactive card. Download one and open its .spl folder." onclick={openSampleProjects}>Sample projects…</button>
               <hr /><button title={shortcutTitle('Open project','open')}
                 disabled={!!scopedSymbol} onclick={openDialog}>Open .spl folder…{#if shortcutLabel('open')} <kbd>{shortcutLabel('open')}</kbd>{/if}</button
@@ -20364,6 +20578,7 @@
                 disabled={busy || !!scopedSymbol || !license.savingAllowed}
                 onclick={() => saveAs()}>Save As / duplicate…{#if shortcutLabel('saveAs')} <kbd aria-hidden="true">{shortcutLabel('saveAs')}</kbd>{/if}</button
               >
+              <button disabled={documentActionBlocked() || !!remoteDocumentOf(projectFolder)} onclick={openProjectCleanup}>Cleanup Project…</button>
               <hr />
               <button disabled={!canImportAudioFromFile('library')} onclick={()=>openFileAudioImport('library')}>Import audio to Library…</button>
               <button disabled={!canImportAudioFromFile('timeline')} onclick={()=>openFileAudioImport('timeline')}>Import audio to timeline…</button>
@@ -20729,7 +20944,7 @@
         onclick={() => openUpdate(true)}>Update Available</button>
     {/if}
     {#if license.claims}
-      <button class="publish" disabled={!license.savingAllowed || foregroundBusy || preview || !!penDraft} aria-disabled={pendingDrawingJobs || undefined} onclick={()=>openExport('html')}><span aria-hidden="true">↗</span> Export</button>
+      <button class="publish" disabled={!license.savingAllowed || foregroundBusy || preview || !!penDraft || welcomeOpen} aria-disabled={pendingDrawingJobs || undefined} onclick={()=>openExport('html')}><span aria-hidden="true">↗</span> Export</button>
     {:else}
       <button class="publish register-prompt" onclick={() => { menu = ''; registerFromToolbar = true; helpDialog = 'register'; }}>Register Splash Animator</button>
     {/if}
@@ -20737,7 +20952,8 @@
   </nav>
   <div class="document-tabs">
     <nav class="document-tab-list" aria-label="Open documents">
-      {#each openDocuments as tab (tab.id)}
+      {#if welcomeOpen}<div class="document-tab-item current"><span class="document-tab current" aria-current="page">Welcome</span></div>{/if}
+      {#each welcomeOpen ? [] : openDocuments as tab (tab.id)}
         {@const current = tab.id === activeDocument}
         {@const documentName = tab.state?.project.name ?? scopedSymbol?.source.project.name ?? project.name}
         <div class="document-tab-item" class:current>
@@ -20756,6 +20972,8 @@
     <span class="saved-state"
       >{foregroundBusy
         ? 'Writing…'
+        : welcomeOpen
+          ? ''
         : dirty
           ? 'Unsaved changes'
           : projectFolder
@@ -20781,7 +20999,13 @@
         }}>Dismiss</button
       >
     </div>{/if}
-  <main class="editor" class:inspector-left={inspectorLeft} class:inspector-collapsed={panelLayout.sidebarVisible && inspectorCollapsed} aria-label={scopedSymbol ? 'Symbol editing workspace' : undefined} bind:this={workspaceEditor} style:--tools-width={`${workspace.tools}px`} style:--inspector-width={`${workspace.inspector}px`} style:--timeline-height={`${workspace.timeline}px`} style:--timeline-content-height={`${workspace.timelineContent}px`} inert={foregroundBusy}>
+  <main class="editor" class:welcome-open={welcomeOpen} class:inspector-left={inspectorLeft} class:inspector-collapsed={panelLayout.sidebarVisible && inspectorCollapsed} aria-label={scopedSymbol ? 'Symbol editing workspace' : undefined} bind:this={workspaceEditor} style:--tools-width={`${workspace.tools}px`} style:--inspector-width={`${workspace.inspector}px`} style:--timeline-height={`${workspace.timeline}px`} style:--timeline-content-height={`${workspace.timelineContent}px`} inert={foregroundBusy}>
+    {#if welcomeOpen}
+      <WelcomeScreen {android} templates={PROJECT_TEMPLATES} blankSummary={templateSummary(project)} recent={recentProjects}
+        unavailable={unavailableRecent} notice={welcomeNotice} busy={busy || !!modal}
+        start={startFromTemplate} startBlank={() => void leaveWelcome()} openProject={() => void openDialog()}
+        openRecent={entry => void openRecentProject(entry)} forget={forgetProject} preferences={openPreferences} />
+    {/if}
     <aside id="drawing-tools-panel" class="tools" aria-label="Drawing tools"
       style:--tool-button={`${TOOLBAR_ICON_SIZES[toolbarLayout.iconSize].button}px`} style:--tool-icon={`${TOOLBAR_ICON_SIZES[toolbarLayout.iconSize].icon}px`}
       style:--tool-columns={toolbarLayout.columns || undefined} class:fixed-columns={!!toolbarLayout.columns}>
@@ -23044,9 +23268,13 @@
     go={(place,line,column)=>{testedMovie=undefined;void openScriptPlace(place,{line,column});}}/>{/key}
 {/if}
 {#if modal==='ffmpegExport'&&ffmpegConfig}{#key ffmpegConfig.id}<FFmpegExport save={ffmpegConfig.save} finalizing={ffmpegFinalizing} assets={ffmpegConfig.assets} automatic={ffmpegConfig.automatic} summary={ffmpegConfig.summary} working={!!ffmpegJob} message={status} failure={ffmpegFailure} start={downloadFFmpeg} cancel={()=>ffmpegJob?.abort()} close={ffmpegCloseFor(ffmpegConfig.id)}/>{/key}
+{:else if modal==='cleanup' && cleanupTarget}
+  <ProjectCleanup name={project.name} folder={cleanupTarget.folder} revision={cleanupTarget.revision}
+    undoCount={history.undoCount} redoCount={history.redoCount} retainedBytes={history.retainedBytes}
+    apply={applyProjectCleanup} close={closeProjectCleanup}/>
 {:else if modal==='open'||modal==='save'||modal==='link'}
-  <ProjectFileDialog kind={modal} bind:name={saveName} {folders} {desktop} copy={!!projectFolder}
-    {busy} {error} save={()=>save(true)} open={modal==='link'?linkProject:open} close={()=>closeProjectFileDialog()}/>
+  <ProjectFileDialog kind={modal} bind:name={saveName} {folders} {desktop} {android} copy={!!projectFolder}
+    {busy} {error} save={external=>save(true,external)} browse={()=>open(null)} open={modal==='link'?linkProject:open} close={()=>closeProjectFileDialog()}/>
 {:else if modal==='programCheck'}
   <ScriptProgramCheck check={checkScripts} open={(place,location)=>void openScriptPlace(place,location)} dismiss={dismissScriptDialog} />
 {:else if modal==='closeDocument' && closeDocumentPrompt}

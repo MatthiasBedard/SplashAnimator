@@ -312,6 +312,9 @@ kbd {
   flex: 1;
   min-height: 0;
 }
+/* The welcome screen covers the workspace. The panels keep their layout, so the stage is already
+   sized when a project starts, but they take no pointer, focus or screen-reader attention. */
+.editor.welcome-open > :not(.welcome-screen) { visibility: hidden; }
 .editor.inspector-left > .tools { order: -2; }
 .editor.inspector-left > #properties-sidebar { order: -1; }
 .editor.inspector-collapsed {
