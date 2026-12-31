@@ -391,10 +391,13 @@ for (const action of ['source', 'frame', 'reentry'] as const)
       const native = JSON.stringify;
       Object.assign(window, { keyframeHook: 0 });
       JSON.stringify = ((value: unknown, ...rest: unknown[]) => {
-        const q = (value as { project?: Project })?.project;
+        // The editor encodes the prepared project itself (it used to encode it inside the
+        // recovery record) right before it publishes.
+        const q = value as Project | undefined;
         if (
           !(window as unknown as { keyframeHook: number }).keyframeHook &&
-          q?.layers?.[0]?.keys.some((k) => k.frame === 4) &&
+          Array.isArray(q?.layers) &&
+          q.layers[0]?.keys?.some((k) => k.frame === 4) &&
           q.layers[0].liveMotionSpans?.length === 2
         ) {
           (window as unknown as { keyframeHook: number }).keyframeHook++;

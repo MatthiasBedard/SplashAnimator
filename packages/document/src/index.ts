@@ -539,6 +539,12 @@ function validateMultiFramePivot(pivot: Project['multiFramePivot']) {
   );
 }
 export function validateProject(input: unknown): Project {
+  checkProject(input);
+  return clone(input);
+}
+/** The checks of validateProject without its detached copy, for a caller that goes on using
+ * the object it already owns. Copying a large project costs far more than checking it. */
+export function checkProject(input: unknown): asserts input is Project {
   assert(input && typeof input === 'object', 'expected an object');
   const project = input as Project;
   validateSceneCatalog(project);
@@ -550,7 +556,6 @@ export function validateProject(input: unknown): Project {
       if (entry.data) validateDocument(projectWithSceneData(activeOnly, entry.data));
     }
   }
-  return clone(project);
 }
 function validateDocument(input: unknown, references?: Set<string>): void {
   assert(input && typeof input === 'object', 'expected an object');

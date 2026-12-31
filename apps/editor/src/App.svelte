@@ -2994,6 +2994,7 @@
     symbolLayers,
     History,
     validateProject,
+    checkProject,
     type Project,
     type SymbolDefinition,
     type Vector,
@@ -14360,21 +14361,18 @@
     try{
       const original=project,sourceHistory=history,revision=historyTick,folder=projectFolder,savedManifest=manifest;
       const context=()=>selectionTrajectoryStamp({frame,layerId,frameAnchor,frameAnchorLayer,selectedBatchLayers,groupScope,selected});
-      // One plain snapshot serves as the stamp source and the detached before-image.
-      const snapshot=$state.snapshot(original) as Project;
-      validateLiveGraphicData(snapshot);validateProject(snapshot);
-      const stamp=selectionTrajectoryStamp(snapshot),owned=context(),manifestStamp=selectionTrajectoryStamp(manifest);
+      // The document's current text is the before-image for Undo, and decoding it gives the
+      // detached copy to prepare from, as in insertTimelineCell.
+      const capture=new HistoryCapture<Project>(projectRenderSignature),before=capture.snapshot,stamp=capture.json,owned=context();
       // Preparation is synchronous and never writes to original. Identity checks run at every
-      // step; the complete source stamp runs once more before publication (full=true).
-      const current=(full=false)=>{validate();if(timelineMoveReentered||project!==original||history!==sourceHistory||historyTick!==revision||context()!==owned||projectFolder!==folder||manifest!==savedManifest||selectionTrajectoryStamp(manifest)!==manifestStamp||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||modal||liveCurveConfig||full&&selectionTrajectoryStamp(original)!==stamp)throw Error('The original timeline edit source or context changed. Try again.');};
-      current();const before=snapshot;current();
-      if(selectionTrajectoryStamp(before)!==stamp)throw Error('Timeline movement snapshot changed.');
-      const candidate=prepare(before,current),output=selectionTrajectoryStamp(candidate);
+      // step; the document's text is compared once more before publication (full=true).
+      const current=(full=false)=>{validate();if(timelineMoveReentered||project!==original||history!==sourceHistory||historyTick!==revision||context()!==owned||projectFolder!==folder||manifest!==savedManifest||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||modal||liveCurveConfig||full&&projectRenderSignature!==stamp)throw Error('The original timeline edit source or context changed. Try again.');};
+      current();
+      const candidate=prepare(before,current),output=JSON.stringify(candidate);
       if(output===stamp){current();return false;}
       if(scopedSymbol)assertSymbolHasArtwork(candidate.layers);
-      const recovery=JSON.stringify({project:candidate,folder,manifest:savedManifest}),commit=sourceHistory.prepareRecord(before,label);
-      validateLiveGraphicData(candidate);validateProject(candidate);current(true);
-      if(selectionTrajectoryStamp(candidate)!==output||selectionTrajectoryStamp(before)!==stamp)throw Error('Prepared timeline movement changed before publication.');
+      const recovery=encodeDocumentRecovery(output,folder,savedManifest),commit=sourceHistory.prepareRecord(capture,label);
+      validateLiveGraphicData(candidate);checkProject(candidate);current(true);
       commit();project=candidate;selected=[];paintRegion=[];groupScope=[];nodeSelection=null;nodeIndices=[];playing=false;historyTick++;dirty=true;status=label;error='';
       try{writeProjectRecovery(recovery);}catch{status='Recovery cache is full; save the project folder.';}
       return true;
@@ -14401,8 +14399,6 @@
     const changed = publishFrameTransaction(kind === 'keys' ? 'Remove keyframes' : 'Delete frames', (candidate, current) => {
       const edited = structuredClone(candidate);
       current();
-      if (selectionTrajectoryStamp(edited) !== selectionTrajectoryStamp(candidate))
-        throw Error('The frame deletion snapshot changed.');
       if (kind === 'keys') removeLayerKeyframes(edited, tracks, start, end, scopedSymbol?.session.id);
       else removeTimelineFrames(edited, tracks, start, end);
       return edited;
@@ -14750,29 +14746,29 @@
         const selectionStamp = JSON.stringify(insertion);
         if (tracks.some(id => original.layers.find(layer => layer.id === id)?.locked))
           throw Error('Unlock the selected layers before inserting frames.');
-        // One plain snapshot serves as the stamp source and the detached before-image.
-        const snapshot=$state.snapshot(original) as Project;
-        validateLiveGraphicData(snapshot);validateProject(snapshot);
-        const stamp=selectionTrajectoryStamp(snapshot),manifestStamp=selectionTrajectoryStamp(manifest);
+        // The document's current text is the before-image for Undo, and decoding it gives the
+        // detached copy to prepare from. Copying or re-reading the live document cost seconds
+        // on a large project; this costs milliseconds.
+        const capture=new HistoryCapture<Project>(projectRenderSignature),before=capture.snapshot,stamp=capture.json;
         // Preparation is synchronous and never writes to original. Identity checks run at every
-        // step; the complete source stamp runs once more before publication (full=true).
-        const current=(full=false)=>{if(timelineKeyReentered||project!==original||history!==sourceHistory||historyTick!==revision||frame!==sourceFrame||layerId!==track||JSON.stringify(groupScope)!==scope||selectionTrajectoryStamp(selected)!==selection||projectFolder!==folder||manifest!==savedManifest||selectionTrajectoryStamp(manifest)!==manifestStamp||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||modal||liveCurveConfig||full&&selectionTrajectoryStamp(original)!==stamp)throw Error('The original keyframe source or timeline context changed. Try again.');};
+        // step; the document's text is compared once more before publication (full=true).
+        const current=(full=false)=>{if(timelineKeyReentered||project!==original||history!==sourceHistory||historyTick!==revision||frame!==sourceFrame||layerId!==track||JSON.stringify(groupScope)!==scope||selectionTrajectoryStamp(selected)!==selection||projectFolder!==folder||manifest!==savedManifest||busy||gesture||timelineDrag||penDraft||pendingDrawingJobs||modal||liveCurveConfig||full&&projectRenderSignature!==stamp)throw Error('The original keyframe source or timeline context changed. Try again.');};
         const admit = () => {
           current();
           if (futureTimelineCell !== futurePick || futureTimelineBlock !== futureBlock ||
               (removing && multiFrameArtworkMode) || (!removing && JSON.stringify(timelineInsertionRange(at)) !== selectionStamp))
             throw Error('The selected timeline cells changed. Try again.');
         };
-        admit();const before=snapshot;admit();
-        if(selectionTrajectoryStamp(before)!==stamp)throw Error('Original keyframe snapshot changed.');
+        admit();
+        // The prepared project is checked as a whole there, and shares every layer the command
+        // left alone with the before-image.
         const candidate=prepareTimelineRowInsertions(before,tracks,position,action,admit,scopedSymbol?.session.id,count);
-        const output=selectionTrajectoryStamp(candidate);
+        const output=JSON.stringify(candidate);
         const chosen=action==='frame'||removing?[...selected]:candidate.layers.find(l=>l.id===track)!.keys.find(k=>k.frame===targetFrame)!.shapes.map(s=>s.id);
         const label=action==='frame'?'Insert frame':action==='blank'?'Insert blank keyframe':action==='plain'?'Insert plain keyframe':action==='remove-motion'?'Remove motion tween':action==='remove-shape'?'Remove shape tween':'Insert keyframe';
         if(output===stamp){admit();selected=chosen;playing=false;error='';return;}
-        const recovery=JSON.stringify({project:candidate,folder,manifest:savedManifest}),commit=sourceHistory.prepareRecord(before,label);
-        validateProject(candidate);validateLiveGraphicData(candidate);admit();current(true);
-        if(selectionTrajectoryStamp(candidate)!==output||selectionTrajectoryStamp(before)!==stamp)throw Error('Prepared keyframe changed before publication.');
+        const recovery=encodeDocumentRecovery(output,folder,savedManifest),commit=sourceHistory.prepareRecord(capture,label);
+        admit();current(true);
         commit();futureTimelinePick=null;futureTimelineRange=null;project=candidate;frame=targetFrame;selected=chosen;paintRegion=[];groupScope=[];nodeSelection=null;nodeIndices=[];
         timelineBlockSelected = tracks.length > 1 || count > 1;
         frameAnchor = timelineBlockSelected || keepFrameSelected ? position : null;

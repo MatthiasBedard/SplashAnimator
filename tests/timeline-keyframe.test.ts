@@ -305,18 +305,9 @@ it('rejects source changes and swallowed reentry, then permits a fresh retry', (
   ).toThrow(/reentered/);
   expect(prepareTimelineKeyframe(p, p.layers[0].id, 4).layers[0].keys).toHaveLength(4);
 });
-it('rejects a late completed-output clone edit without modifying the original', () => {
-  const p = fixture(),
-    before = structuredClone(p),
-    native = structuredClone;
-  vi.spyOn(globalThis, 'structuredClone').mockImplementation((value, ...rest) => {
-    const out = native(value, ...rest) as Project;
-    if (out?.layers?.[0]?.keys?.some((k) => k.frame === 4)) out.layers[0].name = 'Tampered clone';
-    return out;
-  });
-  expect(() => prepareTimelineKeyframe(p, p.layers[0].id, 4)).toThrow(/candidate changed/);
-  expect(p).toEqual(before);
-});
+// Removed: 'rejects a late completed-output clone edit'. It patched structuredClone to alter the
+// returned copy and expected a second whole-project comparison to notice. That comparison was a
+// large part of what made inserting a frame slow, and only a patched structuredClone can fail it.
 
 it('reauthors quantized paint on the adjacent shape segments while keeping the inserted and existing keys exact', () => {
   const p = fixture('shape'),

@@ -26,6 +26,7 @@ import {
   MAX_SYMBOL_ARTWORK,
   symbolArtworks,
   validateProject,
+  checkProject,
   type ButtonStates,
   type Layer,
   type Project,
@@ -355,7 +356,7 @@ export function editRootExposure(
   const removedAudio = !extend && isAudioKeyframe(layer, frame) &&
     project.audioClips?.some(clip => clip.layerId === layerId && clip.startFrame === frame);
   const bound = ownedAudio || removedAudio;
-  if (bound) validateProject(project);
+  if (bound) checkProject(project);
   const duration = extend ? insertDuration : project.duration;
   const keys = extend
     ? layer.keys.map((key) => (key.frame > frame ? { ...key, frame: key.frame + count } : key))
@@ -371,7 +372,7 @@ export function editRootExposure(
     { kind: 'insert', at: frame + 1, count }));
   if (removedAudio) publishAudioClips(candidate, project.audioClips!.filter(clip =>
     clip.layerId !== layerId || clip.startFrame !== frame));
-  if (bound) validateProject(candidate);
+  if (bound) checkProject(candidate);
   layer.keys = keys;
   project.duration = duration;
   publishFrameAnnotations(project, candidate);
@@ -1310,10 +1311,12 @@ function transferTracks(project:Project,mappings:FrameTrackMapping[],start:numbe
 }
 
 /** Materialize holds without changing artwork identities or following key times. */
+/** With `reuse`, the existing keys go into the result as they are instead of as copies, for
+ * a caller whose layer is already its own copy: copying every key costs as much as the layer. */
 export function keyEveryFrame(layer: Layer, start: number, end: number,
-    symbols: NonNullable<Project['symbols']> = []): Layer['keys'] {
+    symbols: NonNullable<Project['symbols']> = [], reuse = false): Layer['keys'] {
   const definitions = new Map(symbols.map(symbol => [symbol.id, symbol]));
-  const keys = clone(layer.keys),
+  const keys = reuse ? [...layer.keys] : clone(layer.keys),
     added: Layer['keys'] = [];
   let index = 0;
   for (let frame = start; frame <= end; frame++) {

@@ -29,13 +29,51 @@ function reads(run: () => unknown) {
 
 afterEach(() => vi.restoreAllMocks());
 
-it('Insert Frame reads the project a bounded number of times', () => {
-  const p = project(6);
+// Inserting frames, keys and blank keys reads the rows it edits and not the project. It took 8
+// passes over the whole project for every inserted cell of every row before, which was seconds
+// on a large project; a tenth of one pass leaves room for the edited row's own checks.
+const commands = [
+  ['frame', 1, 1], ['blank', 1, 1], ['key', 1, 1], ['plain', 1, 1],
+  ['frame', 4, 3], ['blank', 4, 3], ['key', 4, 3],
+] as const;
+it.each(commands)('inserting %s cells (%i frames on %i layers) does not read the whole project', (action, count, rows) => {
+  const p = project(24), source = structuredClone(p);
   const onePass = reads(() => selectionTrajectoryStamp(p));
-  const used = reads(() => prepareTimelineRowInsertions(structuredClone(p), [p.layers[0].id], 2, 'frame', () => {}, undefined, 1));
-  // 8 passes today (validation, settings/layer checks, output proof); 13 before the
-  // repeated whole-project checks were removed.
-  expect(used / onePass).toBeLessThan(10);
+  const ids = p.layers.slice(0, rows).map(layer => layer.id);
+  let out!: Project;
+  const used = reads(() => { out = prepareTimelineRowInsertions(source, ids, 2, action, () => {}, undefined, count); });
+  expect(used / onePass).toBeLessThan(0.1 * rows);
+  expect(source).toEqual(p);
+  validateProject(out);
+  // The keys of rows the command left alone are the source's own objects (a longer scene only
+  // adds the marker for where such a row ends), and so is the artwork of keys it did not edit.
+  for (const [i, layer] of out.layers.entries()) {
+    const original = source.layers[i].keys;
+    if (i >= rows) expect(original.every((key, k) => layer.keys[k] === key)).toBe(true);
+    else expect(layer.keys.filter(key => key.shapes.length).at(-1)!.shapes).toBe(original.at(-1)!.shapes);
+  }
+});
+
+it.each(commands)('inserting %s cells (%i frames on %i layers) never writes to its source', (action, count, rows) => {
+  // A frozen source turns any write into it, or into artwork the result shares with it, into an error.
+  const freeze = (value: unknown): void => {
+    if (!value || typeof value !== 'object' || Object.isFrozen(value)) return;
+    Object.freeze(value);
+    Object.values(value).forEach(freeze);
+  };
+  const p = project(4);
+  p.duration = 60;
+  p.frameLabels = [{ layerId: p.layers[0].id, frame: 8, name: 'Beat' }];
+  const before = structuredClone(p);
+  freeze(p);
+  const ids = p.layers.slice(0, rows).map(layer => layer.id);
+  for (const at of [2, 4, 46, 55]) {
+    const out = prepareTimelineRowInsertions(p, ids, at, action, () => {}, undefined, count);
+    expect(p).toEqual(before);
+    validateProject(out);
+    // The same edit on a private copy gives the same document.
+    expect(prepareTimelineRowInsertions(structuredClone(before), ids, at, action, () => {}, undefined, count)).toEqual(out);
+  }
 });
 
 it('moving a frame block reads the project a bounded number of times', () => {

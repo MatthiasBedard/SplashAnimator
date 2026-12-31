@@ -129,7 +129,10 @@ it('allows hidden unlocked tween timing edits without altering visibility or loc
   expect(out).toEqual(expected(before, 4));
   expect(p).toEqual(before);
 });
-for (const change of ['source', 'context', 'candidate'] as const)
+// A third case changed the prepared project inside structuredClone and expected the insert to
+// notice. The insert no longer re-reads the whole prepared project after copying it (that was
+// most of its cost), and nothing but a patched structuredClone can change it there.
+for (const change of ['source', 'context'] as const)
   it(`rejects actual late ${change} edits after sparse timing is prepared`, () => {
     const p = fixture(),
       before = structuredClone(p),
@@ -140,7 +143,6 @@ for (const change of ['source', 'context', 'candidate'] as const)
       if (!fired && q?.layers?.[0]?.liveMotionSpans?.[0]?.end === 9) {
         fired = true;
         if (change === 'source') p.name = 'User edit';
-        if (change === 'candidate') q.layers[0].keys[0].shapes[0].x++;
       }
       return native(value, ...rest);
     });
