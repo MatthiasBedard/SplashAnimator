@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract as Docs
 import android.provider.DocumentsContract.Document as Doc
+import android.webkit.MimeTypeMap
 import androidx.activity.result.ActivityResult
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
@@ -229,12 +230,38 @@ private class Drive(private val resolver: ContentResolver, private val tree: Uri
         result
     }
 
+    // A provider names a new file after the requested type as well as the requested name.
+    // Asked for plain binary data called main.ts, many of them (network shares above all)
+    // store main.ts.bin, because Android knows .ts as another type. Asking for the type
+    // Android gives the extension keeps the name. Unknown extensions stay plain binary data.
+    private fun type(label: String): String =
+        MimeTypeMap.getSingleton().getMimeTypeFromExtension(label.substringAfterLast('.', "").lowercase())
+            ?: "application/octet-stream"
+
     fun create(parent: Uri, label: String, directory: Boolean = false): Uri {
         check(label !in children(parent)) { "$label already exists. Choose another name." }
-        val mime = if (directory) Doc.MIME_TYPE_DIR else "application/octet-stream"
-        val uri = Docs.createDocument(resolver, parent, mime, label)
+        val mime = if (directory) Doc.MIME_TYPE_DIR else type(label)
+        var uri = Docs.createDocument(resolver, parent, mime, label)
             ?: error("Cannot create $label. Check write access or use Save As.")
-        check(name(uri) == label) { "The drive changed the requested name $label. Choose another location." }
+        var stored = name(uri)
+        if (stored != label) {
+            // The provider chose another name after all. Renaming the new, still empty
+            // document usually gives it the one that was asked for.
+            val renamed = try {
+                Docs.renameDocument(resolver, uri, label)
+            } catch (_: Exception) {
+                null
+            }
+            if (renamed != null) {
+                uri = renamed
+                stored = name(uri)
+            }
+        }
+        if (stored != label) {
+            runCatching { Docs.deleteDocument(resolver, uri) }
+            error("This drive stores $label as $stored and will not rename it, so the project " +
+                "could not be opened from there again. Save to another folder or drive.")
+        }
         listings.getValue(parent)[label] = Entry(uri, directory)
         return uri
     }
@@ -301,7 +328,8 @@ private class Drive(private val resolver: ContentResolver, private val tree: Uri
             val backup = current?.let { rename(it, backupName) }
             try {
                 val saved = rename(temp, label)
-                check(name(saved) == label) { "The drive changed the file name." }
+                val kept = name(saved)
+                check(kept == label) { "This drive stores $label as $kept. Save to another folder or drive." }
             } catch (e: Exception) {
                 if (backup != null) {
                     try {

@@ -141,5 +141,10 @@ Every spec file was run against a production build (`vite build` with a throwawa
 - What is left after any edit on such a project is about 200 ms for `projectRenderSignature` (JSON of the whole reactive document). Every edit pays it, also a layer toggle.
 - Against `vite preview`, `editor.spec.ts` (lines 40, 143, 153, 164) and `shortcuts.spec.ts` (65, 162) fail with and without these changes; not looked into.
 
+## Android project folders (Dec 2026)
+- On Android a project is opened and saved through the system's document providers (device storage, network shares, cloud apps): `apps/editor/src-tauri/android/ProjectTreePlugin.kt`, copied into the generated Gradle project by `build.rs`, with the Rust side in `src-tauri/src/android_tree.rs`. The editor works on a private copy in the app's cache and the plugin publishes it to the provider.
+- A provider may store a new file under another name than asked. The usual cause is the requested type: plain binary data called `main.ts` becomes `main.ts.bin` on many network shares, so `Drive.create` asks for the type Android maps the extension to, then tries a rename, and only then refuses, naming what the drive stored. Names must match exactly because the project is read back by name.
+- There is no Android SDK on this PC: Kotlin changes cannot be compiled or run here. Keep them small and say so; Matthias builds the APK.
+
 ## Reproducing user reports
 Ask for, or try both values of, the settings that change behavior: Selection layers mode (Active layer / Visible), drawing mode (Merge / Object), inside a symbol or on the scene, and whether the frame is a key or inside a tween.
