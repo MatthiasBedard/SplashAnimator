@@ -82,7 +82,7 @@ mod tests {
         manifest: &str,
         sync: impl FnMut(&Path, &Handle) -> io::Result<()>,
     ) -> Result<crate::CommitReceipt> {
-        commit_with_publish_check(root, "project.json", manifest, Some(expected), || {
+        commit_with_publish_check(root, "project.json", manifest, Some(expected), |_| {
             confirm_asset_directories(root, manifest, sync)
         })
     }

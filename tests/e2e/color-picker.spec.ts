@@ -66,6 +66,63 @@ test('color wells open the shared picker with hue, alpha slider and hex, one und
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
+test('the close button preserves the color and automatic closing only follows a swatch pick', async ({ page }, testInfo) => {
+  await page.goto('/');
+  const fill = page.getByLabel('Drawing fill', { exact: true });
+  const picker = page.getByRole('dialog', { name: 'Color picker', exact: true });
+  const close = picker.getByRole('button', { name: 'Close color picker' });
+  const swatch = picker.getByRole('button', { name: 'Picker palette #2389ED', exact: true });
+  await fill.click();
+  await swatch.click();
+  await expect(picker).toBeVisible();
+  await picker.screenshot({ path: testInfo.outputPath('selector.png') });
+  await close.click();
+  await expect(picker).toBeHidden();
+  await expect(fill).toHaveValue('#2389ed');
+  await expect(fill).toBeFocused();
+
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('button', { name: 'Preferences…', exact: true }).click();
+  const preferences = page.getByRole('dialog', { name: 'Preferences', exact: true });
+  const autoClose = preferences.getByLabel('Close color selector on color pick', { exact: true });
+  await expect(autoClose).not.toBeChecked();
+  await autoClose.check();
+  await preferences.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.reload();
+  await fill.click();
+  const hex = picker.getByLabel('Hex color', { exact: true });
+  await hex.fill('#ff0000');
+  await hex.press('Enter');
+  await picker.getByLabel('Alpha', { exact: true }).fill('40');
+  await expect(hex).toHaveValue('#FF000066');
+  await swatch.click();
+  await expect(picker).toBeHidden();
+  await expect(fill).toHaveValue('#2389ed');
+  await expect(fill).toBeFocused();
+});
+
+test.describe('touch color selector', () => {
+  test.use({ hasTouch: true, viewport: { width: 1024, height: 600 } });
+
+  test('tapping a project color closes the popup, and the close button works independently', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('splash-editor-preferences-v1',
+      JSON.stringify({ closeColorSelectorOnPick: true })));
+    await page.goto('/');
+    const fill = page.getByLabel('Drawing fill', { exact: true });
+    const picker = page.getByRole('dialog', { name: 'Color picker', exact: true });
+    await fill.tap();
+    const swatch = picker.getByRole('group', { name: 'Picker project colors' }).getByRole('button').first();
+    const color = await swatch.getAttribute('data-color');
+    await swatch.tap();
+    await expect(picker).toBeHidden();
+    await expect(fill).toHaveValue(color!);
+    await fill.tap();
+    await picker.getByRole('button', { name: 'Close color picker' }).tap();
+    await expect(picker).toBeHidden();
+    await expect(fill).toHaveValue(color!);
+  });
+});
+
 test('the picker stays on screen, scrolls all palette and project colors, and offers RGB, HSL and CMYK modes', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 620 });
   await page.goto('/');

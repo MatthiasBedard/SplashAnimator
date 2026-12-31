@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { newProject } from '../../packages/document/src';
+import { chooseAppOpen } from '../app-open-choice';
 
 test('at 200% browser zoom the canvas and timeline stay usable', async ({ playwright, baseURL }, testInfo) => {
   const extension = testInfo.outputPath('zoom-extension');
@@ -37,6 +38,7 @@ test('at 200% browser zoom the canvas and timeline stay usable', async ({ playwr
       strokeWidth: 0,
       points: [],
     }];
+    await chooseAppOpen(page, 'new');
     await page.addInitScript(project => localStorage.setItem(
       'splash-recovery-v1', JSON.stringify({ project, folder: null, manifest: null }),
     ), project);

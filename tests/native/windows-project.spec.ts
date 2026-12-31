@@ -1,4 +1,5 @@
 import { useSceneAudioWorkspace } from '../scene-audio-workspace';
+import { chooseAppOpen } from '../app-open-choice';
 import { openTimelineAudioMenu } from '../timeline-audio-menu';
 import { showAudioClipSection } from '../audio-clip-section';
 import {audioTailFixture,removeArtworkTail,removeFramesBeforeAudio,shiftedAudioTailFixture} from '../audio-tail-removal';
@@ -3430,6 +3431,8 @@ async function launchNative(
     const { targetInfos } = await connection.send('Target.getTargets');
     const editor = targetInfos.find((target) => target.type === 'page' && packaged(target.url));
     if (!editor) throw Error('The native WebView did not open the packaged editor.');
+    // These workflows start on the new project, not on the first launch's welcome screen.
+    await chooseAppOpen(page, 'new');
     await beforeNavigation?.(page);
     await page.goto(editor.url, { waitUntil: beforeNavigation ? 'commit' : 'load' });
     return { owner: app.pid, page, close, stopped, connection };

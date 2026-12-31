@@ -78,7 +78,6 @@
 
 <div class="scanner">
   <div class="view">
-    <!-- svelte-ignore a11y_media_has_caption -->
     <video bind:this={video} playsinline muted></video>
     <span class="frame" aria-hidden="true"></span>
   </div>

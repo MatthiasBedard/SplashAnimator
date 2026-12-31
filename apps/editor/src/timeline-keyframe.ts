@@ -1,4 +1,4 @@
-import { id, layerFrameCount, setLayerFrameCount, checkProject, type AudioClip, type Keyframe, type Layer, type LiveMotionSpan, type Project } from '../../../packages/document/src';
+import { id, layerFrameCount, setLayerFrameCount, assertProject, type AudioClip, type Keyframe, type Layer, type LiveMotionSpan, type Project } from '../../../packages/document/src';
 import { cameraTweenAt } from './camera-tween';
 import { splitCameraTiming } from '../../../packages/document/src/camera';
 import { isAudioKeyframe } from '../../../packages/animation/src/audio-frame-anchors';
@@ -188,7 +188,7 @@ function prepareOnce(source: Project, layerIds: readonly string[], validate: () 
     };
     current();
     const candidate = run(current);
-    checkProject(candidate);
+    assertProject(candidate);
     if (detach) validateLiveGraphicData(candidate);
     else validateChangedGraphicData(source, candidate);
     const output = detach ? structuredClone(candidate) : candidate;
@@ -412,7 +412,7 @@ function insertTimelineFrames(
           else delete candidate.audioClips;
           layer.keys = exposureLayer.keys;
           layer.liveMotionSpans = spans.map(span => insertTimeAfter(span, at, count));
-          checkProject(candidate);
+          assertProject(candidate);
           for (const [i, span] of layer.liveMotionSpans.entries()) {
             if (spans[i].end <= at) continue;
             const sampler = createMotionFrameSampler(samplingProject(), layerId, span);

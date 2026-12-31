@@ -1,7 +1,7 @@
 import { resizeBitmap } from './bitmap';
 import { responseSweepSamples } from './brush-response-sweep';
 import { simplifyBrushSamples } from './brush-simplify';
-import type { Point, Vector } from '@splash/document';
+import { editableGeometry, type Point, type Vector } from '@splash/document';
 import { matrix, mapPoint } from './affine';
 import { localAuthoringBounds } from './authoring-box';
 import { resizeGradient } from './gradient';
@@ -429,6 +429,8 @@ export function normalizeVector(s: Vector): void {
     s.height = box.bottom - box.top;
     return;
   }
+  // The points move in place: a sealed list is made ordinary first.
+  editableGeometry(s);
   const points = s.contours
     ? s.contours.flatMap((r) =>
         r.flatMap((n) => [n, ...(n.in ? [n.in] : []), ...(n.out ? [n.out] : [])]),
@@ -472,6 +474,7 @@ export function normalizeVector(s: Vector): void {
       }
 }
 export function scaleVector(s: Vector, sx: number, sy: number) {
+  editableGeometry(s);
   const bitmap = s.bitmap ? resizeBitmap(s.bitmap, sx, sy) : undefined;
   const gradient = s.gradient
     ? resizeGradient(

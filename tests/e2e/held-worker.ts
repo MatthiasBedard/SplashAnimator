@@ -10,7 +10,19 @@ export async function holdGeometry(page: Page) {
       pendingGeometry: () => queue.length,
     });
     window.Worker = class extends NativeWorker {
+      // The check of a finished edit (retained-drawing-worker.ts) is not geometry: it runs
+      // after the held result is released, and nothing would release it again.
+      private free: boolean;
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.free = options?.name === 'Splash drawing check';
+      }
       postMessage(message: unknown, transfer: Transferable[] | StructuredSerializeOptions = []) {
+        if (this.free) {
+          if (Array.isArray(transfer)) super.postMessage(message, transfer);
+          else super.postMessage(message, transfer);
+          return;
+        }
         queue.push((fail) => {
           if (fail)
             this.dispatchEvent(
