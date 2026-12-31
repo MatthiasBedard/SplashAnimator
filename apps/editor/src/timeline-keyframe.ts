@@ -1,4 +1,4 @@
-import { id, layerFrameCount, setLayerFrameCount, validateProject, type AudioClip, type Keyframe, type Layer, type LiveMotionSpan, type Project } from '../../../packages/document/src';
+import { id, layerFrameCount, setLayerFrameCount, checkProject, type AudioClip, type Keyframe, type Layer, type LiveMotionSpan, type Project } from '../../../packages/document/src';
 import { cameraTweenAt } from './camera-tween';
 import { splitCameraTiming } from '../../../packages/document/src/camera';
 import { isAudioKeyframe } from '../../../packages/animation/src/audio-frame-anchors';
@@ -101,24 +101,130 @@ function annotationsAfterInsertion(source: Project, layers: ReadonlySet<string>,
   return annotations;
 }
 
+/** A copy of one layer that a row command may edit in place. A layer without tweens shares
+ * each key's artwork with the source: its commands add, drop and renumber keys and never write
+ * into a key's shapes, and a frame-by-frame layer can hold most of a project. */
+function editableLayer(layer: Layer): Layer {
+  if (layer.cameraLayer || layer.armature || layer.liveMotionSpans?.length ||
+      layer.keys.some(key => key.openMotionTween || key.spatial))
+    return structuredClone(layer);
+  const own = (record: object, shared: string) => {
+    const copy: Record<string, unknown> = { ...record };
+    for (const [field, value] of Object.entries(copy))
+      if (field !== shared && value && typeof value === 'object') copy[field] = structuredClone(value);
+    return copy;
+  };
+  const copy = own(layer, 'keys');
+  copy.keys = layer.keys.map(key => own(key, 'shapes'));
+  return copy as unknown as Layer;
+}
+/** Equal data. Parts an edit left alone are the same objects, so most comparisons end here
+ * without reading any artwork. */
+function same(a: unknown, b: unknown) {
+  return a === b || selectionTrajectoryStamp(a) === selectionTrajectoryStamp(b);
+}
+function sameKeys(a: readonly Keyframe[], b: readonly Keyframe[]) {
+  return a.length === b.length && a.every((key, i) => {
+    const other = b[i];
+    return key === other || (key.shapes === other.shapes
+      ? same({ ...key, shapes: undefined }, { ...other, shapes: undefined }) : same(key, other));
+  });
+}
+/** Every project field apart from the layers and the duration. */
+function sameSettings(a: Project, b: Project) {
+  const left = a as unknown as Record<string, unknown>, right = b as unknown as Record<string, unknown>;
+  return [...new Set([...Object.keys(left), ...Object.keys(right)])].every(field =>
+    field === 'layers' || field === 'duration' || same(left[field], right[field]));
+}
+/** What the source holds, down to the keys of the edited layers, by identity. A command
+ * prepares synchronously and never writes to its source; this catches an admission
+ * callback that replaces any of it meanwhile, without reading the artwork. */
+function sourceOutline(source: Project, layerIds: readonly string[]) {
+  const outline: unknown[] = [];
+  for (const [field, value] of Object.entries(source)) outline.push(field, value);
+  for (const layer of source.layers) {
+    outline.push(layer);
+    if (!layerIds.includes(layer.id)) continue;
+    for (const [field, value] of Object.entries(layer)) outline.push(field, value);
+    for (const key of layer.keys) outline.push(key, key.frame, key.shapes, key.shapes.length);
+  }
+  return outline;
+}
+/** The plain-data checks look at one value at a time, so parts shared with the source need
+ * no second pass. */
+function validateChangedGraphicData(source: Project, candidate: Project) {
+  const changed: unknown[] = [], settings = source as unknown as Record<string, unknown>;
+  for (const [field, value] of Object.entries(candidate))
+    if (field !== 'layers' && value !== settings[field]) changed.push(value);
+  const before = new Map(source.layers.map(layer => [layer.id, layer]));
+  for (const layer of candidate.layers) {
+    const prior = before.get(layer.id);
+    if (layer === prior) continue;
+    const known = new Set(prior?.keys.map(key => key.shapes));
+    changed.push({ ...layer, keys: layer.keys.map(key => known.has(key.shapes) ? { ...key, shapes: [] } : key) });
+  }
+  validateLiveGraphicData(changed);
+}
+/** One command on one source: refuses reentry, runs the synchronous preparation, checks the
+ * complete result once and confirms the source is still the one it started from. */
+function prepareOnce(source: Project, layerIds: readonly string[], validate: () => void,
+    run: (current: () => void) => Project, detach: boolean): Project {
+  const prior = preparing.get(source);
+  if (prior) {
+    prior.invalid = true;
+    throw Error('Keyframe preparation cannot reenter.');
+  }
+  const entry = { invalid: false };
+  preparing.set(source, entry);
+  try {
+    const outline = sourceOutline(source, layerIds);
+    const current = () => {
+      const result = validate() as unknown;
+      if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
+        void Promise.resolve(result).catch(() => {});
+        throw Error('Keyframe admission must be synchronous.');
+      }
+      if (entry.invalid) throw Error('Original keyframe source changed or reentered.');
+    };
+    current();
+    const candidate = run(current);
+    checkProject(candidate);
+    if (detach) validateLiveGraphicData(candidate);
+    else validateChangedGraphicData(source, candidate);
+    const output = detach ? structuredClone(candidate) : candidate;
+    current();
+    const after = sourceOutline(source, layerIds);
+    if (after.length !== outline.length || after.some((item, i) => !Object.is(item, outline[i])))
+      throw Error('Original keyframe source changed or reentered.');
+    return output;
+  } finally {
+    preparing.delete(source);
+  }
+}
+
+/** Insert frames, keys or blank keys on several rows as one edit. The result shares every
+ * part the command left alone with `source`, so the cost follows the edited layers and not
+ * the project: pass a detached copy that nothing else will write to. */
 export function prepareTimelineRowInsertions(source: Project, layerIds: readonly string[], at: number,
     action: TimelineCellCommand, validate: () => void, symbolId?: string, count = 1) {
-  let candidate = source;
-  const batchAnnotations = layerIds.length > 1 && action === 'frame' &&
-    (source.frameLabels?.length || source.frameScripts?.length || source.frameComments?.length);
-  // Adjacent annotated keys can move together into each other's old columns.
-  // Resolve ownership on the complete block before preparing individual rows.
-  const annotations = batchAnnotations ? annotationsAfterInsertion(source, new Set(layerIds), at, count) : undefined;
-  if (annotations) {
-    candidate = { ...source };
-    publishFrameAnnotations(candidate, {});
-  }
-  for (const id of layerIds) candidate = prepareTimelineFrameInsertion(candidate, id, at, action, validate, symbolId, count);
-  if (annotations) {
-    publishFrameAnnotations(candidate, annotations);
-    validateProject(candidate);
-  }
-  return candidate;
+  return prepareOnce(source, layerIds, validate, current => {
+    let candidate = source;
+    const batchAnnotations = layerIds.length > 1 && action === 'frame' &&
+      (source.frameLabels?.length || source.frameScripts?.length || source.frameComments?.length);
+    // Adjacent annotated keys can move together into each other's old columns.
+    // Resolve ownership on the complete block before preparing individual rows.
+    const annotations = batchAnnotations ? annotationsAfterInsertion(source, new Set(layerIds), at, count) : undefined;
+    if (annotations) {
+      candidate = { ...source };
+      publishFrameAnnotations(candidate, {});
+    }
+    for (const id of layerIds) candidate = insertTimelineFrames(candidate, id, at, action, current, symbolId, count);
+    if (annotations) {
+      if (candidate === source) candidate = { ...source };
+      publishFrameAnnotations(candidate, annotations);
+    }
+    return candidate;
+  }, false);
 }
 
 /** Prepare the ordinary timeline key command without writing source or history.
@@ -185,33 +291,21 @@ export function prepareTimelineFrameInsertion(
   symbolId?: string,
   count = 1,
 ): Project {
-  const prior = preparing.get(source);
-  if (prior) {
-    prior.invalid = true;
-    throw Error('Keyframe preparation cannot reenter.');
-  }
-  const entry = { invalid: false };
-  preparing.set(source, entry);
-  try {
-    validateLiveGraphicData(source);
-    validateProject(source);
-    const stamp = selectionTrajectoryStamp(source);
-    // This function never writes to source, so only the caller's admission
-    // callback could. Each step re-admits; the complete source comparison runs
-    // once more before the prepared project is returned (see unchanged below).
-    const current = () => {
-      const result = validate() as unknown;
-      if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
-        void Promise.resolve(result).catch(() => {});
-        throw Error('Keyframe admission must be synchronous.');
-      }
-      if (entry.invalid) throw Error('Original keyframe source changed or reentered.');
-    };
-    const unchanged = () => {
-      current();
-      if (selectionTrajectoryStamp(source) !== stamp)
-        throw Error('Original keyframe source changed or reentered.');
-    };
+  return prepareOnce(source, [layerId], validate,
+    current => insertTimelineFrames(source, layerId, at, action, current, symbolId, count), true);
+}
+
+/** The edit itself. It writes only to copies it made, and returns a project that shares every
+ * untouched layer, key and setting with `source`. */
+function insertTimelineFrames(
+  source: Project,
+  layerId: string,
+  at: number,
+  action: TimelineCellCommand,
+  current: () => void,
+  symbolId: string | undefined,
+  count: number,
+): Project {
     current();
     if (
       !Number.isSafeInteger(at) ||
@@ -229,9 +323,9 @@ export function prepareTimelineFrameInsertion(
       // Every selected frame becomes a blank key, as in Flash. The far end goes first so each
       // earlier blank key never holds artwork carried from a later one.
       if (at + count - 1 >= 100000) throw Error('Timeline duration limit exceeded.');
-      let blanked = structuredClone(source);
+      let blanked = source;
       for (let cell = at + count - 1; cell >= at; cell--)
-        blanked = prepareTimelineFrameInsertion(blanked, layerId, cell, 'blank', current, symbolId);
+        blanked = insertTimelineFrames(blanked, layerId, cell, 'blank', current, symbolId, 1);
       return blanked;
     }
     const keyRange = action === 'key' && count > 1;
@@ -242,12 +336,9 @@ export function prepareTimelineFrameInsertion(
       ? Math.max(originalLength, at) + count : Math.max(originalLength, end + 1);
     const duration = Math.max(source.duration, nextLength);
     if (duration > 100000) throw Error('Timeline duration limit exceeded.');
-    let candidate = structuredClone(source);
+    const layer = editableLayer(sourceLayer);
+    let candidate: Project = { ...source, layers: source.layers.map(track => track === sourceLayer ? layer : track) };
     current();
-    if (selectionTrajectoryStamp(candidate) !== stamp)
-      throw Error('Keyframe source clone changed.');
-    const layer = candidate.layers.find((layer) => layer.id === layerId);
-    if (!layer || layer.locked) throw Error('Timeline layer is locked or missing.');
     const capturedKeys = layer.keys;
     if (blank) trimTweensForBlankKey(candidate, layer, at);
     const keysBeforeInsertion = capturedKeys === layer.keys ? sourceLayer.keys : structuredClone(layer.keys);
@@ -257,7 +348,7 @@ export function prepareTimelineFrameInsertion(
       // establishes the continuation before its interior is promoted to keys.
       let keyed = candidate;
       for (let cell = end; cell >= at; cell--)
-        keyed = prepareTimelineFrameInsertion(keyed, layerId, cell, 'key', current, symbolId);
+        keyed = insertTimelineFrames(keyed, layerId, cell, 'key', current, symbolId, 1);
       return keyed;
     }
     const removing = action === 'remove-motion' || action === 'remove-shape';
@@ -321,7 +412,7 @@ export function prepareTimelineFrameInsertion(
           else delete candidate.audioClips;
           layer.keys = exposureLayer.keys;
           layer.liveMotionSpans = spans.map(span => insertTimeAfter(span, at, count));
-          validateProject(candidate);
+          checkProject(candidate);
           for (const [i, span] of layer.liveMotionSpans.entries()) {
             if (spans[i].end <= at) continue;
             const sampler = createMotionFrameSampler(samplingProject(), layerId, span);
@@ -331,7 +422,7 @@ export function prepareTimelineFrameInsertion(
         } else editRootExposure(candidate, layerId, at, 'insert-frame', duration, count);
       }
     } else if (keyRange) {
-      layer.keys = keyEveryFrame(layer, at, end, candidate.symbols);
+      layer.keys = keyEveryFrame(layer, at, end, candidate.symbols, true);
     } else if (span) {
       const sampler = createMotionFrameSampler(candidate, layerId, span);
       let promoted: string;
@@ -431,64 +522,36 @@ export function prepareTimelineFrameInsertion(
     if (
       candidate.duration !== duration ||
       // Settings only: every layer is compared on its own below.
-      selectionTrajectoryStamp({
-        ...candidate,
-        duration: source.duration,
-        layers: [],
-      }) !== selectionTrajectoryStamp({ ...expectedSettings, layers: [] }) ||
-      selectionTrajectoryStamp(candidate.layers.map((layer) => layer.id)) !==
-        selectionTrajectoryStamp(source.layers.map((layer) => layer.id)) ||
-      candidate.layers.some(
-        (layer, i) =>
-          layer.id !== layerId &&
-          selectionTrajectoryStamp(layer) !== selectionTrajectoryStamp(source.layers[i]),
-      ) ||
+      !sameSettings(candidate, expectedSettings) ||
+      candidate.layers.length !== source.layers.length ||
+      candidate.layers.some((layer, i) => layer.id !== source.layers[i].id ||
+        (layer.id !== layerId && !same(layer, source.layers[i]))) ||
       (action === 'frame'
-        ? selectionTrajectoryStamp(editedLayer.liveMotionSpans) !==
-            selectionTrajectoryStamp(
-              originalLayer.liveMotionSpans?.map(span => insertTimeAfter(span, at, count)),
-            ) ||
-          selectionTrajectoryStamp({
-            ...editedLayer,
-            keys: undefined,
-            liveMotionSpans: undefined,
-          }) !==
-            selectionTrajectoryStamp({
-              ...originalLayer,
-              keys: undefined,
-              liveMotionSpans: undefined,
-            }) ||
-          selectionTrajectoryStamp(editedLayer.keys) !==
-            selectionTrajectoryStamp(
-              (extendingLayer ? originalLayer.keys.filter(key => !key.endOfLayer || key.frame !== originalLength) : originalLayer.keys)
-                .map((key) => at < originalLength && key.frame > at ? { ...key, frame: key.frame + count } : key)
-                .filter(key => !key.endOfLayer || key.frame !== duration)
-                .concat(extendingLayer && originalLength === 0 ? [{ frame: 0, shapes: [] }] : []),
-            )
-        : selectionTrajectoryStamp(outsideKeys(editedLayer.keys)) !==
-          selectionTrajectoryStamp(outsideKeys(expectedKeys)))
+        ? !same(editedLayer.liveMotionSpans,
+            originalLayer.liveMotionSpans?.map(span => insertTimeAfter(span, at, count))) ||
+          !same({ ...editedLayer, keys: undefined, liveMotionSpans: undefined },
+            { ...originalLayer, keys: undefined, liveMotionSpans: undefined }) ||
+          !sameKeys(editedLayer.keys,
+            (extendingLayer ? originalLayer.keys.filter(key => !key.endOfLayer || key.frame !== originalLength) : originalLayer.keys)
+              .map((key) => at < originalLength && key.frame > at ? { ...key, frame: key.frame + count } : key)
+              .filter(key => !key.endOfLayer || key.frame !== duration)
+              .concat(extendingLayer && originalLength === 0 ? [{ frame: 0, shapes: [] }] : []))
+        : !sameKeys(outsideKeys(editedLayer.keys), outsideKeys(expectedKeys)))
     )
       throw Error('Keyframe preparation changed outside artwork or project settings.');
     if (!removing) {
       for (const [i, track] of candidate.layers.entries()) {
-        const length = track.id === layerId ? nextLength : layerFrameCount(source.layers[i], source.duration);
-        setLayerFrameCount(track, length, duration);
+        if (track.id === layerId) {
+          setLayerFrameCount(track, nextLength, duration);
+          continue;
+        }
+        // Another layer keeps its length. It stays the source's own object unless a longer
+        // scene means it now needs a marker for where it ends.
+        const fitted = { ...track };
+        setLayerFrameCount(fitted, layerFrameCount(source.layers[i], source.duration), duration);
+        if (!sameKeys(fitted.keys, track.keys)) candidate.layers[i] = fitted;
       }
     }
-    validateProject(candidate);
-    validateLiveGraphicData(candidate);
-    // Callers publish the detached copy. Equal stamps prove it is the exact
-    // validated candidate, so validating the copy again would repeat the same work.
-    const expected = selectionTrajectoryStamp(candidate);
-    const output = structuredClone(candidate);
-    unchanged();
-    if (
-      selectionTrajectoryStamp(candidate) !== expected ||
-      selectionTrajectoryStamp(output) !== expected
-    )
-      throw Error('Complete keyframe candidate changed.');
-    return output;
-  } finally {
-    preparing.delete(source);
-  }
+    current();
+    return candidate;
 }

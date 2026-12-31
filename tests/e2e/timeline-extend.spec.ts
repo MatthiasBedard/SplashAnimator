@@ -550,15 +550,19 @@ for (const change of ['source', 'frame'] as const)
     const f = await setup(page, true, false, false, 'motion');
     await f.open(4);
     await page.keyboard.press('Escape');
+    // The edit arrives while the editor encodes the prepared project, which is after the
+    // retimed recipes exist and before they are published. It used to arrive inside the
+    // insert's copy of the whole prepared project; the insert no longer makes that copy.
     await page.evaluate((change) => {
-      const native = structuredClone;
+      const native = JSON.stringify;
       Object.assign(window, { sparseTimeHook: 0 });
-      window.structuredClone = function <T>(value: T, options?: StructuredSerializeOptions): T {
+      JSON.stringify = function (value: unknown, ...rest: []) {
         const q = value as Project,
           w = window as unknown as { sparseTimeHook: number };
         if (
           !w.sparseTimeHook &&
-          q?.layers?.find((l) => l.id === 'track')?.liveMotionSpans?.[0]?.end === 9
+          Array.isArray(q?.layers) &&
+          q.layers.find((l) => l.id === 'track')?.liveMotionSpans?.[0]?.end === 9
         ) {
           w.sparseTimeHook++;
           const input = document.querySelector(
@@ -567,8 +571,8 @@ for (const change of ['source', 'frame'] as const)
           input.value = change === 'source' ? 'User edit' : '2';
           input.dispatchEvent(new Event('change', { bubbles: true }));
         }
-        return native(value, options);
-      };
+        return native(value, ...rest);
+      } as typeof JSON.stringify;
     }, change);
     await f.timeline.focus();
     await page.keyboard.press('F5');
