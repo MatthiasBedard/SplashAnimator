@@ -37,6 +37,10 @@ async function openMergeStage(page: Page, width = 400, height = 320, shapes: Vec
   },{p,width,height});
   return { canvas, at, draw, read, pixel };
 }
+/** The layer's shapes after publishing a floating selection: a dragged selection floats as a cached
+ * image and reaches the document only when something needs it, such as another key (Dec 7, a27ed94). */
+const readPublished = (page: Page) => page.evaluate(() => (JSON.parse((document.body.dispatchEvent(
+  new KeyboardEvent('keydown', { key: 'Control', bubbles: true })), localStorage.getItem('splash-recovery-v1'))!).project as Project).layers[0].keys[0].shapes);
 
 test('Pencil keeps close rounded junctions separate through both saved filled boundaries', async ({ page }) => {
   const saved = anotherMergeFailFrame();
@@ -930,10 +934,10 @@ test('merge fail saved scene unites overlapping purple faces and cuts through th
   await page.getByRole('button',{name:'Selection',exact:true}).click();
   // Regrab the floating paint and return it to the saved intersections before deselecting.
   await draw([cap,shifted]);
-  await expect.poll(async ()=>(await read()).find(s=>s.id===moving.id)?.x).toBeCloseTo(moving.x+80,5);
+  await expect.poll(async ()=>(await readPublished(page)).find(s=>s.id===moving.id)?.x).toBeCloseTo(moving.x+80,5);
   const floating = await read();
   await draw([shifted,cap]);
-  await expect.poll(async ()=>(await read()).find(s=>s.id===moving.id)?.x).toBeCloseTo(moving.x,5);
+  await expect.poll(async ()=>(await readPublished(page)).find(s=>s.id===moving.id)?.x).toBeCloseTo(moving.x,5);
   await page.mouse.click(...at({x:800,y:455}));
   await expect.poll(async () => {
     const art = await read();
@@ -1093,7 +1097,7 @@ test('select fail settles a mixed drag before a new red Brush cuts that paint', 
   await page.mouse.click(...f.at(park(lineEnd)));
   await page.keyboard.up('Shift');
   await f.draw([park(cap),cap]);
-  await expect.poll(async()=> (await f.read()).find(s=>s.id===pencil.id)?.x).toBeCloseTo(pencil.x,6);
+  await expect.poll(async()=> (await readPublished(page)).find(s=>s.id===pencil.id)?.x).toBeCloseTo(pencil.x,6);
   await expect.poll(async()=>owners(await f.read(),contact).length).toBeGreaterThan(1);
   await page.mouse.click(...f.at({x:870,y:360}));
   await expect.poll(async()=>owners(await f.read(),contact).map(s=>s.fill)).toEqual([purple.fill]);
