@@ -279,3 +279,101 @@ test('short timelines retain native rails without scrolling or changing frame se
   await v.evaluate((el) => (el.scrollTop = 1000));
   await expect(page.locator('.frame-readout')).toContainText('Frame 1');
 });
+
+// A desktop draws scrollbars that take room in the rails. A touch device gives them none (at best
+// a hairline over the content, which a tablet's web view may show only while scrolling), so there
+// the rails draw their own thumbs. Reported on Android, Jan 2027.
+async function openLongTimeline(page: import('@playwright/test').Page, frames = 200, layers = 20) {
+  const project = newProject();
+  project.duration = frames;
+  const layer = project.layers[0];
+  project.layers = Array.from({ length: layers }, (_, i) => ({ ...structuredClone(layer), id: `layer-${i}`, name: `Track ${i}` }));
+  await page.addInitScript(project => localStorage.setItem('splash-recovery-v1',
+    JSON.stringify({ project, folder: null, manifest: null })), project);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Recover changes', exact: true }).click({ timeout: 30_000 });
+  await expect(page.locator('[data-project-recovery]')).toHaveCount(0);
+  return project;
+}
+
+test('system scrollbars that take room keep the rails to themselves', async ({ page }) => {
+  await openLongTimeline(page);
+  const rail = page.getByLabel('Timeline scroll', { exact: true });
+  expect(await rail.evaluate((el: HTMLElement) => el.offsetHeight - el.clientHeight)).toBeGreaterThan(0);
+  await expect(page.locator('[data-timeline-scroll-thumb]')).toHaveCount(0);
+});
+
+test.describe('where the system gives the scrollbars no room', () => {
+  test.use({ viewport: { width: 1280, height: 800 }, isMobile: true, hasTouch: true });
+
+  type At = { x: number; y: number };
+  /** A real finger as the browser sees it: it may turn the drag into a scroll, which a made-up pointer event never does. */
+  async function finger(page: import('@playwright/test').Page) {
+    const cdp = await page.context().newCDPSession(page);
+    const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: At) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [{ x: Math.round(at.x), y: Math.round(at.y), id: 1 }] : [] });
+    return {
+      down: (at: At) => send('touchStart', at),
+      async move(from: At, to: At, steps = 8) {
+        for (let i = 1; i <= steps; i++) await send('touchMove', { x: from.x + (to.x - from.x) * i / steps, y: from.y + (to.y - from.y) * i / steps });
+      },
+      up: () => send('touchEnd'),
+    };
+  }
+  const centre = async (locator: import('@playwright/test').Locator) => {
+    const box = (await locator.boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2, box };
+  };
+
+  test('the rails draw thumbs that a finger drags, and a tap beside one moves a screenful', async ({ page }) => {
+    const project = await openLongTimeline(page);
+    const frames = page.getByLabel('Timeline scroll', { exact: true });
+    const layers = page.getByLabel('Timeline layer scroll', { exact: true });
+    // No room from the system, and still the same named, scrollable rails.
+    expect(await frames.evaluate((el: HTMLElement) => [el.offsetHeight - el.clientHeight, el.scrollWidth > el.clientWidth])).toEqual([0, true]);
+    expect(await layers.evaluate((el: HTMLElement) => [el.offsetWidth - el.clientWidth, el.scrollHeight > el.clientHeight])).toEqual([0, true]);
+    const frameThumb = page.locator('[data-timeline-scroll-thumb="frames"] .timeline-scroll-thumb');
+    const layerThumb = page.locator('[data-timeline-scroll-thumb="layers"] .timeline-scroll-thumb');
+    await expect(frameThumb).toBeVisible();
+    await expect(layerThumb).toBeVisible();
+    const touch = await finger(page);
+
+    const from = await centre(frameThumb);
+    const track = (await page.locator('[data-timeline-scroll-thumb="frames"]').boundingBox())!;
+    const travel = track.width - from.box.width;
+    await touch.down(from);
+    await touch.move(from, { x: from.x + 200, y: from.y });
+    await touch.up();
+    const dragged = Number(await frames.getAttribute('aria-valuenow'));
+    console.log('finger drag: frames', dragged, 'travel', Math.round(travel), 'expected', Math.round((200 / travel) * 200));
+    expect(Math.abs(dragged - (200 / travel) * 200)).toBeLessThanOrEqual(2);
+    expect(await frames.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+    expect(Math.abs((await centre(frameThumb)).x - (from.x + 200))).toBeLessThanOrEqual(4);
+
+    const top = await centre(layerThumb);
+    await touch.down(top);
+    await touch.move(top, { x: top.x, y: top.y + 60 });
+    await touch.up();
+    const rows = Number(await layers.getAttribute('aria-valuenow'));
+    console.log('finger drag: layers', rows);
+    expect(rows).toBeGreaterThan(0);
+    await expect(page.locator('.layer-list .layer-row').first()).not.toContainText('Track 19');
+
+    // A tap on the track after the thumb moves on by what fits in the view.
+    const before = Number(await frames.getAttribute('aria-valuenow'));
+    const end = { x: track.x + track.width - 6, y: track.y + track.height / 2 };
+    await touch.down(end);
+    await touch.up();
+    const paged = Number(await frames.getAttribute('aria-valuenow'));
+    console.log('tap beside the thumb: frames', before, '->', paged);
+    expect(paged).toBeGreaterThan(before + 5);
+    // Scrolling is a view change only.
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('splash-recovery-v1')!).project)).toEqual(project);
+  });
+
+  test('a timeline that fits draws no thumb', async ({ page }) => {
+    await openLongTimeline(page, 10, 1);
+    await expect(page.getByLabel('Timeline scroll', { exact: true })).toHaveAttribute('aria-valuemax', '0');
+    await expect(page.locator('[data-timeline-scroll-thumb]')).toHaveCount(0);
+  });
+});
