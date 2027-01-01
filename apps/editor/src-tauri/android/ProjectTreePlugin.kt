@@ -15,6 +15,7 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.UUID
@@ -24,6 +25,8 @@ import org.json.JSONObject
 private const val MANIFEST = "project.json"
 private const val AUTOSAVE = ".splash/autosaves/latest.json"
 private const val CONFLICT = "Project changed on the drive. Reopen it or use Save As."
+// How long a drive may show no progress on a file it was sent before Save gives up.
+private const val SETTLE_MS = 15_000L
 
 // Provider I/O can block on a network share. Serialize it away from the Activity
 // thread and keep the grants private to this instance of the editor.
@@ -272,26 +275,65 @@ private class Drive(private val resolver: ContentResolver, private val tree: Uri
         check(!entry.directory && Docs.deleteDocument(resolver, entry.uri)) { "The drive refused to delete a file." }
     }
 
-    fun matches(uri: Uri, file: File): Boolean {
-        fun digest(stream: InputStream): ByteArray {
-            val hash = MessageDigest.getInstance("SHA-256")
-            stream.use {
-                val buf = ByteArray(65536)
-                while (true) {
-                    val size = it.read(buf)
-                    if (size < 0) break
-                    hash.update(buf, 0, size)
-                }
+    // How many bytes a stream held, and their SHA-256.
+    private fun digest(stream: InputStream): Pair<Long, ByteArray> {
+        val hash = MessageDigest.getInstance("SHA-256")
+        var size = 0L
+        stream.use {
+            val buf = ByteArray(65536)
+            while (true) {
+                val count = it.read(buf)
+                if (count < 0) break
+                hash.update(buf, 0, count)
+                size += count
             }
-            return hash.digest()
         }
-        return digest(input(uri)).contentEquals(digest(file.inputStream()))
+        return Pair(size, hash.digest())
     }
 
-    private fun upload(uri: Uri, file: File) {
+    fun matches(uri: Uri, file: File): Boolean =
+        digest(input(uri)).second.contentEquals(digest(file.inputStream()).second)
+
+    // Closing the stream does not mean the file has arrived. Many providers, network shares
+    // above all, send what was written in the background, and until they are done a read
+    // returns nothing, a part of the file, or an error. So the drive is asked to finish where
+    // it can be asked, and then gets time: for as long as more of the file keeps arriving,
+    // and SETTLE_MS after that stops. Only then is the file called incomplete.
+    private fun upload(uri: Uri, file: File, name: String = file.name) {
         val output = resolver.openOutputStream(uri, "w") ?: error("Cannot write to this drive.")
-        output.use { out -> file.inputStream().use { it.copyTo(out, 65536) } }
-        check(matches(uri, file)) { "The drive did not store the complete file. Retry Save." }
+        output.use { out ->
+            file.inputStream().use { it.copyTo(out, 65536) }
+            out.flush()
+            // Not every provider's stream can be synced. The read below decides either way.
+            runCatching { (out as? FileOutputStream)?.fd?.sync() }
+        }
+        val wanted = digest(file.inputStream())
+        var held = -2L
+        var quiet = 0L
+        var pause = 50L
+        while (true) {
+            val stored = try {
+                digest(input(uri))
+            } catch (_: Exception) {
+                null
+            }
+            if (stored != null && stored.first == wanted.first && stored.second.contentEquals(wanted.second)) return
+            val size = stored?.first ?: -1L
+            if (size != held) {
+                held = size
+                quiet = 0L
+            }
+            if (quiet >= SETTLE_MS) break
+            Thread.sleep(pause)
+            quiet += pause
+            pause = (pause * 2).coerceAtMost(1000L)
+        }
+        error(when {
+            held < 0 -> "The drive accepted $name but it cannot be read back. Check the connection and retry Save."
+            held != wanted.first ->
+                "The drive holds $held of ${wanted.first} bytes of $name. Check the connection and retry Save."
+            else -> "The drive returns other contents for $name than were saved. Retry Save."
+        })
     }
 
     fun component(parent: Uri, file: File) {
@@ -319,7 +361,7 @@ private class Drive(private val resolver: ContentResolver, private val tree: Uri
         val id = UUID.randomUUID()
         val temp = create(parent, "splash-$id.tmp")
         try {
-            upload(temp, staged)
+            upload(temp, staged, label)
             refresh()
             val current = children(parent)[label]?.uri
             if (expected == null) check(current == null) { CONFLICT }
