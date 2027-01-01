@@ -79,6 +79,8 @@ export function preferenceDefaults(mobile: boolean) { return {
   brushSizeCursor: false,
   /** The Eyedropper and the color picker's sampler show an enlarged view of the pixels at the pointer. */
   samplerZoom: true,
+  /** The Clipboard tool's icon beside Export: copy a marked area of the drawing as a picture. */
+  clipboardTool: true,
   closeColorSelectorOnPick: false,
   pencilSizeCursor: false,
   // New paint in Merge Drawing removes the parts of earlier lines it covers.
@@ -164,6 +166,7 @@ export function normalizeEditorPreferences(value: unknown, defaults: EditorPrefe
     pencilOptimize: enabled('pencilOptimize'),
     eraserSmoothing: number('eraserSmoothing', 0, 200), eraserOptimize: enabled('eraserOptimize'),
     samplerZoom: enabled('samplerZoom'),
+    clipboardTool: enabled('clipboardTool'),
     closeColorSelectorOnPick: enabled('closeColorSelectorOnPick'),
     brushSizeCursor: enabled('brushSizeCursor'), pencilSizeCursor: enabled('pencilSizeCursor'), removeCoveredStrokes: enabled('removeCoveredStrokes'),
     selectionLayers: data.selectionLayers === 'visible' ? 'visible' : 'active',

@@ -106,6 +106,7 @@
   let viewCache = $state(initialPreferences.viewCache);
   let brushSizeCursor = $state(initialPreferences.brushSizeCursor);
   let samplerZoom = $state(initialPreferences.samplerZoom);
+  let clipboardTool = $state(initialPreferences.clipboardTool);
   let closeColorSelectorOnPick = $state(initialPreferences.closeColorSelectorOnPick);
   let pencilSizeCursor = $state(initialPreferences.pencilSizeCursor);
   let viewSettleDelay = $state(initialPreferences.viewSettleDelay);
@@ -132,7 +133,7 @@
       pressureOpacity, contactOpacityMinimum, contactOpacityResponse,
       stabilization, brushSmoothing, brushOptimize, pencilSmoothing, pencilOptimize, eraserSmoothing, eraserOptimize, removeCoveredStrokes,
       selectionLayers, selectionGesture, heldFrameMove, selectAllOnKeyframe, autosaveSeconds,
-      viewCache, viewSettleDelay, viewCacheMargin, brushPreviewScale, selectionOutlineCacheFrom, brushSizeCursor, pencilSizeCursor, samplerZoom, closeColorSelectorOnPick,
+      viewCache, viewSettleDelay, viewCacheMargin, brushPreviewScale, selectionOutlineCacheFrom, brushSizeCursor, pencilSizeCursor, samplerZoom, clipboardTool, closeColorSelectorOnPick,
       importImageSide, importImageFileMiB, undoHistoryMiB, undoHistorySteps, webImageSize: htmlImageSize, webImageQuality: htmlImageQuality,
       webPlayFromDisk: htmlPlayFromDisk, webCompactTweens: htmlCompactTweens, quickMenu: quickMenuLayout, quickMenuShortcuts, quickMenuWrap, toolbar: toolbarLayout,
     });
@@ -15215,7 +15216,7 @@
   const canvasCovered = $derived(panelOpen && !panelFloating && scriptDock === 'canvas' && panelSelected);
   /** What ends the tool: the drawing area is hidden, replaced or owned by another editor. */
   function clipboardCaptureInterrupted() {
-    return !!(modal || helpDialog || workspaceManagerOpen || welcomeOpen || preview || canvasResize || stageText ||
+    return !!(!clipboardTool || modal || helpDialog || workspaceManagerOpen || welcomeOpen || preview || canvasResize || stageText ||
       liveCurveConfig || canvasCovered);
   }
   function clipboardCaptureBlocked() {
@@ -20289,6 +20290,7 @@
         <p class="hint">When off, hold Ctrl or Command while scrolling to zoom.</p>
         <label title="While the Eyedropper or the color picker's sampler is in use, show an enlarged view of the pixels at the pointer above the color.">Show a zoomed view while sampling colors <input type="checkbox" bind:checked={samplerZoom} /></label>
         <label title="Close the popup after choosing a swatch from Palette or Project colors.">Close color selector on color pick <input type="checkbox" bind:checked={closeColorSelectorOnPick} /></label>
+        <label title="The clipboard icon beside Export marks an area of the drawing and copies it to the clipboard as a picture. Turn it off to hide the icon.">Show the Clipboard tool beside Export <input type="checkbox" bind:checked={clipboardTool} /></label>
         <label>Minimum canvas zoom (%) <input type="number" step="0.1"
           min={canvasZoomPercent(CANVAS_ZOOM_FLOOR)} max={canvasZoomPercent(maxCanvasZoom)} value={canvasZoomPercent(minCanvasZoom)}
           onchange={e => minCanvasZoom = zoomPreference(e.currentTarget, minCanvasZoom, CANVAS_ZOOM_FLOOR, maxCanvasZoom)} /></label>
@@ -21069,7 +21071,7 @@
           <button type="button" class="accept" title="Send the marked area to the clipboard (Enter)"
             disabled={!clipboardCapture.rect || clipboardCapture.copying} onclick={sendClipboardCapture}>OK</button>
         </div>
-      {:else}
+      {:else if clipboardTool}
         <button type="button" class="clipboard-capture" bind:this={clipboardCaptureButton}
           aria-label="Clipboard" title="Clipboard: copy part of the drawing area as a picture"
           disabled={!license.savingAllowed || clipboardCaptureBlocked()} onclick={beginClipboardCapture}>

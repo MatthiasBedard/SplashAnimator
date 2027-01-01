@@ -155,3 +155,38 @@ test('Clipboard tool leaves without copying on Cancel and Escape', async ({ page
   const picture = await clipboardPicture(page, [[Math.round(30 * ratio), Math.round(25 * ratio)]]);
   expect(picture).toEqual({ width: Math.round(60 * ratio), height: Math.round(50 * ratio), colors: [[255, 0, 0, 255]] });
 });
+
+test('Preferences turn the Clipboard tool off and on again', async ({ page }) => {
+  await setup(page);
+  const tool = page.getByRole('button', { name: 'Clipboard', exact: true });
+  const publish = page.locator('.menubar .publish');
+  await expect(tool).toBeVisible();
+  const setting = async (on: boolean) => {
+    await page.getByRole('button', { name: 'File', exact: true }).click();
+    await page.getByRole('button', { name: 'Preferences…', exact: true }).click();
+    const preferences = page.getByRole('dialog', { name: 'Preferences', exact: true });
+    const shown = preferences.getByLabel('Show the Clipboard tool beside Export', { exact: true });
+    await expect(shown).toBeChecked({ checked: !on });
+    await shown.setChecked(on);
+    await preferences.getByRole('button', { name: 'Done', exact: true }).click();
+  };
+  const right = async () => { const box = (await publish.boundingBox())!; return box.x + box.width; };
+  const edge = await right();
+
+  await setting(false);
+  await expect(tool).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Clipboard', exact: true })).toHaveCount(0);
+  // Export stays where it was, at the right end of the menu bar.
+  await expect(publish).toBeVisible();
+  expect(await right()).toBeCloseTo(edge, 0);
+
+  // The choice is kept for the next start.
+  await page.reload();
+  await expect(publish).toBeVisible({ timeout: 30_000 });
+  await expect(tool).toHaveCount(0);
+
+  await setting(true);
+  await expect(tool).toBeVisible();
+  await tool.click();
+  await expect(page.getByRole('group', { name: 'Clipboard', exact: true })).toBeVisible();
+});

@@ -3,6 +3,7 @@ import {
   canCopyPicture, captureFromDrag, captureHandles, capturePixels, copyCanvasPicture, fitCapture, moveCapture,
   resizeCapture,
 } from '../apps/editor/src/clipboard-capture';
+import { editorPreferenceDefaults, normalizeEditorPreferences } from '../apps/editor/src/editor-preferences';
 
 const view = { width: 400, height: 300 };
 
@@ -88,5 +89,14 @@ describe('Clipboard tool copy', () => {
       await expect(copyCanvasPicture({ write: async () => { throw Error('Write permission denied.'); } }, fine))
         .rejects.toThrow('Write permission denied.');
     } finally { vi.unstubAllGlobals(); }
+  });
+});
+
+describe('Clipboard tool preference', () => {
+  it('shows the tool unless it was turned off', () => {
+    expect(editorPreferenceDefaults.clipboardTool).toBe(true);
+    expect(normalizeEditorPreferences({}).clipboardTool).toBe(true);
+    expect(normalizeEditorPreferences({ clipboardTool: false }).clipboardTool).toBe(false);
+    expect(normalizeEditorPreferences({ clipboardTool: 'no' }).clipboardTool).toBe(true);
   });
 });
