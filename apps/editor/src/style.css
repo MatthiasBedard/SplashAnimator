@@ -156,6 +156,39 @@ kbd {
   padding: 3px 8px;
   flex-shrink: 0;
 }
+/* The Clipboard tool sits left of Export and takes over pushing both to the right. */
+.menubar .clipboard-capture,
+.menubar .clipboard-capture-actions {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.menubar .clipboard-capture {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 7px;
+}
+/* A press must land on the button itself: a click deferred while a stroke settles is replayed on its target. */
+.menubar .clipboard-capture svg {
+  pointer-events: none;
+}
+.menubar .clipboard-capture-actions {
+  display: flex;
+  gap: 4px;
+}
+.menubar .clipboard-capture-actions button {
+  padding: 3px 10px;
+}
+.menubar .clipboard-capture-actions .accept {
+  background: var(--brand);
+  color: var(--on-brand);
+  font-weight: 650;
+}
+.menubar .clipboard-capture-actions .accept:hover:enabled {
+  background: var(--brand-hover);
+}
+.menubar :is(.clipboard-capture, .clipboard-capture-actions) + .publish {
+  margin-left: 6px;
+}
 .menubar .publish:hover,
 .primary-button:hover {
   background: var(--brand-hover);

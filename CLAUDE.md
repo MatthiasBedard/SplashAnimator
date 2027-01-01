@@ -149,3 +149,9 @@ Every spec file was run against a production build (`vite build` with a throwawa
 
 ## Reproducing user reports
 Ask for, or try both values of, the settings that change behavior: Selection layers mode (Active layer / Visible), drawing mode (Merge / Object), inside a symbol or on the scene, and whether the frame is a key or inside a tween.
+
+## Clipboard tool (clipboard-tool, Jan 2027)
+- The clipboard icon left of Export (`beginClipboardCapture` in App.svelte) marks an area of the drawing area; Cancel and OK replace the icon while it is open. `ClipboardCaptureOverlay.svelte` covers the viewport and owns drawing, moving and resizing the area (view units, like a screenshot: it does not follow a pan or zoom); `clipboard-capture.ts` has the rectangle math and the clipboard write.
+- OK paints the scene again into its own canvas at screen resolution (`paintClipboardCapture`: the same three calls as the stage backdrop, so no selection marks, guides or rulers; the grid and onion skins are part of the scene) over the pasteboard color and writes one PNG with `navigator.clipboard.write`. The write must start inside the press, so nothing is awaited before it. There is no clipboard on an http page (a Web Server browser): the tool says so and stays open.
+- Clicks in the menu bar made while a stroke settles are replayed on their target (`deferWhileDrawingSettles`), and only on an HTMLElement: an icon inside a menu bar button needs `pointer-events: none`. `gesture` is not reactive: don't use it in what disables a button.
+- Tests: `tests/clipboard-capture.test.ts`; browser `pnpm test:licensing tests/e2e/clipboard-capture.spec.ts` (the tool sits beside Export, which only a registered copy shows).

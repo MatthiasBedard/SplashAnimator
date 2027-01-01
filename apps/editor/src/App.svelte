@@ -2889,6 +2889,8 @@
   import { onMount, onDestroy, setContext, tick, untrack } from 'svelte';
   import TimelinePanel from './TimelinePanel.svelte';
   import CanvasResizeOverlay, { type CanvasResizeBounds } from './CanvasResizeOverlay.svelte';
+  import ClipboardCaptureOverlay from './ClipboardCaptureOverlay.svelte';
+  import { canCopyPicture, capturePixels, copyCanvasPicture, type CaptureRect } from './clipboard-capture';
   import InlineLayerName from './InlineLayerName.svelte';
   import { hasCamera, sceneCamera, sampleSpatial, defaultCamera, defaultDepth, depthTweenEnabled, type DepthField, type Depth, type Camera } from '../../../packages/document/src/camera';
   import { cameraGPUAvailable } from '../../../packages/stage/src';
@@ -3935,7 +3937,7 @@
   // Where the mouse or pen hovers over the canvas, for the brush and pencil size cursor.
   let sizeCursorPoint = $state<{ x: number; y: number } | null>(null);
   const sizeCursor = $derived.by(() => {
-    if (!sizeCursorPoint || temporaryHand || canvasPanButtons || temporarySelectionCursor || canvasResize || playing) return null;
+    if (!sizeCursorPoint || temporaryHand || canvasPanButtons || temporarySelectionCursor || canvasResize || clipboardCapture || playing) return null;
     let width: number, aspect = 1, angle = 0;
     if (brushTool && brushSizeCursor) {
       width = brushDocumentSize * zoom;
@@ -15205,6 +15207,93 @@
     (resizeCanvasButton ?? canvas)?.focus({ preventScroll: true });
   }
 
+  // Clipboard tool: copy an area of the drawing area to the system clipboard as a picture.
+  // The area is kept in view units, like a screenshot: it stays put when the view moves.
+  let clipboardCapture = $state.raw<{ rect?: CaptureRect; copying?: boolean }>();
+  let clipboardCaptureButton = $state<HTMLButtonElement>();
+  const canvasCovered = $derived(panelOpen && !panelFloating && scriptDock === 'canvas' && panelSelected);
+  /** What ends the tool: the drawing area is hidden, replaced or owned by another editor. */
+  function clipboardCaptureInterrupted() {
+    return !!(modal || helpDialog || workspaceManagerOpen || welcomeOpen || preview || canvasResize || stageText ||
+      liveCurveConfig || canvasCovered);
+  }
+  function clipboardCaptureBlocked() {
+    return !!(clipboardCaptureInterrupted() || foregroundBusy || playing || penDraft);
+  }
+  $effect(() => {
+    if (clipboardCapture && clipboardCaptureInterrupted()) clipboardCapture = undefined;
+  });
+  function beginClipboardCapture() {
+    // `gesture` is not reactive state, so it is checked here and not in what disables the button.
+    if (clipboardCapture || clipboardCaptureBlocked() || gesture || !canPublishOutput()) return;
+    menu = '';
+    endCanvasPan();
+    hover = null;
+    selectionTransformHover = null;
+    error = '';
+    clipboardCapture = {};
+    status = 'Clipboard: drag over the part of the drawing to copy, then press OK';
+  }
+  function previewClipboardCapture(rect: CaptureRect | undefined) {
+    if (clipboardCapture && !clipboardCapture.copying) clipboardCapture = { rect };
+  }
+  async function endClipboardCapture(message = 'Clipboard cancelled') {
+    if (!clipboardCapture) return;
+    clipboardCapture = undefined;
+    status = message;
+    await tick();
+    (clipboardCaptureButton ?? canvas)?.focus({ preventScroll: true });
+  }
+  /** The scene as the drawing area shows it inside the area, without selection marks or guides. */
+  function paintClipboardCapture(rect: CaptureRect) {
+    const dpr = displayPixelRatio();
+    const pixels = capturePixels(rect, { width: viewWidth, height: viewHeight }, dpr);
+    if (!pixels) throw Error('Drag a larger area to copy.');
+    const picture = document.createElement('canvas');
+    picture.width = pixels.width;
+    picture.height = pixels.height;
+    const ctx = picture.getContext('2d')!;
+    ctx.fillStyle = getComputedStyle(viewport).backgroundColor;
+    ctx.fillRect(0, 0, pixels.width, pixels.height);
+    ctx.setTransform(dpr, 0, 0, dpr, -pixels.left, -pixels.top);
+    ctx.transform(...camera.matrix);
+    const [a, b, c, d, e, f] = camera.matrix;
+    backdropPaintBounds = stageViewBounds([a, b, c, d, e - pixels.left / dpr, f - pixels.top / dpr],
+      { width: pixels.width / dpr, height: pixels.height / dpr });
+    try {
+      paintSymbolReference(ctx, false);
+      paintSymbolArtwork(ctx);
+      paintSymbolReference(ctx, true);
+    } finally { backdropPaintBounds = null; }
+    return picture;
+  }
+  // Not async before the write: the browser accepts it only inside the press itself.
+  function sendClipboardCapture() {
+    const state = clipboardCapture;
+    if (!state?.rect || state.copying || !canPublishOutput()) return;
+    const system = navigator.clipboard;
+    if (!canCopyPicture(system)) {
+      error = window.isSecureContext
+        ? 'This browser cannot put pictures on the clipboard.'
+        : 'This browser only allows the clipboard on a secure (https) page. Use the desktop app to copy pictures.';
+      return;
+    }
+    error = '';
+    let copy: Promise<void>, size: string;
+    try {
+      const picture = paintClipboardCapture(state.rect);
+      size = `${picture.width} × ${picture.height} px`;
+      copy = copyCanvasPicture(system, picture);
+    } catch (cause) { error = String(cause); return; }
+    clipboardCapture = { ...state, copying: true };
+    void copy.then(
+      () => endClipboardCapture(`Copied ${size} to the clipboard`),
+      cause => {
+        if (clipboardCapture?.copying) clipboardCapture = { rect: state.rect };
+        error = `The picture was not copied: ${cause instanceof Error ? cause.message : String(cause)}`;
+      });
+  }
+
   let fileDialogOrigin: HTMLElement | undefined;
   function fileCommandOrigin() {
     const active = document.activeElement;
@@ -20944,6 +21033,23 @@
         onclick={() => openUpdate(true)}>Update Available</button>
     {/if}
     {#if license.claims}
+      {#if clipboardCapture}
+        <div class="clipboard-capture-actions" role="group" aria-label="Clipboard">
+          <button type="button" title="Leave the Clipboard tool (Escape)" onclick={() => endClipboardCapture()}>Cancel</button>
+          <button type="button" class="accept" title="Send the marked area to the clipboard (Enter)"
+            disabled={!clipboardCapture.rect || clipboardCapture.copying} onclick={sendClipboardCapture}>OK</button>
+        </div>
+      {:else}
+        <button type="button" class="clipboard-capture" bind:this={clipboardCaptureButton}
+          aria-label="Clipboard" title="Clipboard: copy part of the drawing area as a picture"
+          disabled={!license.savingAllowed || clipboardCaptureBlocked()} onclick={beginClipboardCapture}>
+          <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round">
+            <rect x="3" y="2.75" width="10" height="11.5" rx="1.3"/>
+            <rect x="5.75" y="1.25" width="4.5" height="3" rx="0.8" fill="currentColor"/>
+            <path d="M5.5 7.75h5M5.5 10.5h5"/>
+          </svg>
+        </button>
+      {/if}
       <button class="publish" disabled={!license.savingAllowed || foregroundBusy || preview || !!penDraft || welcomeOpen} aria-disabled={pendingDrawingJobs || undefined} onclick={()=>openExport('html')}><span aria-hidden="true">↗</span> Export</button>
     {:else}
       <button class="publish register-prompt" onclick={() => { menu = ''; registerFromToolbar = true; helpDialog = 'register'; }}>Register Splash Animator</button>
@@ -21240,6 +21346,11 @@
             style:left="{sizeCursor.x}px" style:top="{sizeCursor.y}px"
             style:width="{sizeCursor.width}px" style:height="{sizeCursor.height}px"
             style:transform="translate(-50%, -50%) rotate({sizeCursor.angle}deg)"></div>
+        {/if}
+        {#if clipboardCapture}
+          <ClipboardCaptureOverlay rect={clipboardCapture.rect} {viewWidth} {viewHeight} pixelRatio={displayPixelRatio()}
+            change={previewClipboardCapture} accept={sendClipboardCapture} cancel={() => endClipboardCapture()}
+            wheel={wheelZoom} />
         {/if}
         {#if canvasResize}
           <CanvasResizeOverlay bounds={canvasResize.bounds} matrix={camera.matrix} {viewWidth} {viewHeight}
