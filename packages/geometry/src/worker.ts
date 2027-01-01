@@ -9,8 +9,9 @@ import { paintRegionBounds } from './paint-region-transform';
 import { withSelectionClipping } from './paint-clipping';
 import type { PaintRegion, RegionOperation } from './paint-region';
 import { combinePaintRegion, prepareEditorPaintSelection, preparePaintDrop, clipPaint, splitPaintSelection, deletePaintRegion, type PaintClip, type PaintDrop } from './clip-paint';
-import { hasVectorFill, mayIntersectPaint, mergeVectors, mergeDrawingVectors, mergeControlBounds } from './merge';
-import { planarMergeLayer, planarBucket } from './planar-merge';
+import { hasVectorFill, mayIntersectPaint, mergeDrawingVectors, mergeControlBounds } from './merge';
+import { planarMergeLayer } from './planar-merge';
+import { bucketRegion } from './bucket-region';
 import { validateDetachedLiveGraphicData } from '../../document/src/live-motion';
 import { partitionInkOverPaint, partitionJoinedPaint } from './ink-paint-cut';
 import { planVacatedInkHealing } from './join-recolored-fills';
@@ -312,9 +313,8 @@ self.onmessage = (
     }
     if (bucket) {
       // The exact area the planar map encloses there, or the older enclosure search (which also
-      // closes gaps) when it finds none.
-      const region = planarBucket(shapes, bucket.paint, bucket.point);
-      self.postMessage({ id, result: region ? [region] : mergeVectors(shapes, bucket) });
+      // closes gaps) when it finds none; read from the shapes near the click where that is enough.
+      self.postMessage({ id, result: bucketRegion(shapes, bucket) });
       return;
     }
     if (convert) {

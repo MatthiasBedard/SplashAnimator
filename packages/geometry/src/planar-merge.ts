@@ -522,6 +522,16 @@ export function planarFillJoin(artwork: Vector[], seeds: readonly string[]): Pla
  * `paint`. Islands inside it stay holes. `undefined` when the planar map can't answer (shapes it
  * doesn't take, or no closed area there): the caller falls back to its own enclosure search. */
 export function planarBucket(shapes: readonly Vector[], paint: Vector, point: Point): Vector | undefined {
+  const answer = planarBucketAnswer(shapes, paint, point);
+  return typeof answer === 'object' ? answer.region : undefined;
+}
+
+/** What the planar map says about the Bucket at `point`: the enclosed empty area; `covered` when
+ * paint of these shapes lies there (more shapes can only cover more); `open` when the empty area
+ * there reaches the outside of these shapes (more shapes could still close it); `undefined` when
+ * the map can't answer. */
+export function planarBucketAnswer(shapes: readonly Vector[], paint: Vector, point: Point):
+  { region: Vector } | 'covered' | 'open' | undefined {
   if (!shapes.length || !shapes.every(planarMergeable)) return;
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
   for (const s of shapes) {
@@ -533,7 +543,7 @@ export function planarBucket(shapes: readonly Vector[], paint: Vector, point: Po
     right = Math.max(right, b.right);
     bottom = Math.max(bottom, b.bottom);
   }
-  if (!(point.x > left && point.x < right && point.y > top && point.y < bottom)) return;
+  if (!(point.x > left && point.x < right && point.y > top && point.y < bottom)) return 'open';
   // Everything sits on a sheet of the new paint. The sheet's regions left showing, between
   // visible lines and paint, are the empty areas; the one around the outside is open.
   left -= 8; top -= 8; right += 8; bottom += 8;
@@ -568,15 +578,15 @@ export function planarBucket(shapes: readonly Vector[], paint: Vector, point: Po
   let found: Piece | undefined;
   for (const piece of merged.fills) {
     if (piece.item !== 0 || !insidePath(piece.path, point)) continue;
-    if (insidePath(piece.path, open)) return;
+    if (insidePath(piece.path, open)) return 'open';
     found = piece;
     break;
   }
-  if (!found) return;
+  if (!found) return 'covered';
   const region = fillVector({ ...paint, x: 0, y: 0, rotation: 0, transform: undefined }, found.path);
   if (!region) return;
   region.id = paint.id;
-  return region;
+  return { region };
 }
 
 /** Even-odd containment of `p` by a path of lines and cubics (cubics in short chords). */

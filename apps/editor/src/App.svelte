@@ -8270,7 +8270,8 @@
     }
     if (!drawingJobCurrent(owner, revision, stamp)) return false;
     if (fillJoin) settleContainedPaintDrops(key, fillJoin);
-    key.shapes = result;
+    // Only the painted or joined shapes are new objects: the rest stay the keyframe's own.
+    key.shapes = retainUnchangedRoots(key, result);
     layerId = owner.layer = layer.id;
     selected = nextSelection;
     changed(before, label);
@@ -18561,6 +18562,35 @@
     const source = project.layers.find(row => row.id === layer);
     const kept = source && signatureFromRoots ? projectText.lastNodeText(keyAt(source, at)) : undefined;
     return kept === undefined ? undefined : (JSON.parse(kept) as ReturnType<typeof keyAt>).shapes;
+  }
+  /**
+   * Artwork prepared from a detached copy of a keyframe, with every shape the edit left exactly
+   * as it was swapped back for the keyframe's own object. The project text, the renderer and
+   * Undo keep what they hold for those objects, so a commit costs what it changed and not what
+   * the keyframe holds. Call it in the commit itself, after the last check that the project is
+   * still the one the copy was made from.
+   */
+  function retainUnchangedRoots(key: ReturnType<typeof keyAt>, artwork: Vector[]): Vector[] {
+    if (!signatureFromRoots) return artwork;
+    // Local identity lookups during one synchronous commit, never UI state.
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
+    const own = new Map<string, Vector>();
+    for (const shape of key.shapes) own.set(shape.id, shape);
+    // A shape object that another keyframe also holds is not kept: this keyframe gets its own.
+    let others: Set<Vector> | undefined;
+    let kept = 0;
+    const published = artwork.map(shape => {
+      const original = own.get(shape.id);
+      if (!original) return shape;
+      const text = projectText.lastShapeText(original);
+      if (text === undefined || text !== JSON.stringify(shape)) return shape;
+      others ??= new Set(project.layers.length > 1 || project.layers.some(layer => layer.keys.length > 1)
+        ? project.layers.flatMap(layer => layer.keys.flatMap(other => other === key ? [] : other.shapes)) : []);
+      if (others.has(original)) return shape;
+      kept++;
+      return original;
+    });
+    return kept ? published : artwork;
   }
   function paintStageScene(ctx: CanvasRenderingContext2D, alphaOnly = false) {
     setGeometryEpoch(geometryEpoch);
